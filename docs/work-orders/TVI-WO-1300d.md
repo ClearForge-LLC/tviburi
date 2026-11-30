@@ -33,6 +33,11 @@
 > - **(2) Build to the ruling.** Each rule comes with a planted firmware, and each test with a mutant it kills.
 > - **(3) The release, v0.1.1** (or the version `RUL-14`'s release rule gives), by `TVI-WO-2100`'s path. The two builds are byte-identical, `verify` passes, and the release notes name every consumer-visible change. Aethelgard re-pins in its own work order.
 >
+> - **(4) Widened by the 2026-11-30 audit** (`docs/reviews/2026-11-30-fable-audit.md`; Scotty ruled it the same day):
+>   - **F8, an enforcing ArduPilot boot in CI.** One boot from the built tarball, every guard enforcing, judged by `tviburi-check`. It runs in `ci` and in `release.yml`, once with the HSI fixture and once with the HSE ELF. This replaces the recorded-mode GPIO-only job as the claim behind "arms with 0 records".
+>   - **F11, the live-rule set in each witness.** Each witness names the rules that are live in this run: which neighbours are guards, the package, the revision. `tviburi-check` takes the expected set and fails a run that has fewer. This is how the subset contract above becomes checkable, not just stated.
+>   - **F14, stdin held on a pipe.** Every harness holds Renode's stdin on a pipe carrying `quit\n`, as Aethelgard's runner does. Re-measure the memory budget, re-plant its self-test, and say whether the consumer's cap can return toward 1 GiB.
+>
 > It is NOT:
 > - the timer guard taking DShot's burst semantics, and the DMA guard acknowledging paced `TIM1_UP` (Aethelgard `4417` option (c)). That is the next Tviburi work order, a roadmap row here;
 > - any change to Aethelgard;
@@ -53,7 +58,9 @@
   - a restate file in the tarball edited by one byte (the binding check fails).
 - **The subset contract:** `witnessed.sh` and `tviburi-check` agree on a subset run, as the contract states.
 - **Every Phase 1 gate case still passes** (`TVI-WO-1205`'s clauses 1–7).
-- **The memory budget holds** (`1201`'s job).
+- **The memory budget holds** (`1201`'s job), re-measured with stdin on a pipe (F14).
+- **CI boots ArduPilot enforcing,** HSI and HSE, from the tarball, judged by `tviburi-check` (F8). A planted would-refuse in any guard, not only GPIO, fails the job.
+- **Each witness names its live rules,** and a subset run missing one fails `tviburi-check` (F11), with a mutant.
 - **The release:** two byte-identical builds; `verify` passes; release notes with every changed hash.
 - **CI is green.**
 
@@ -62,7 +69,7 @@
 - **Fence:**
   - `model/` (the RCC, USART and DMA guards and their restatements);
   - `scripts/build-release` and `tools/`, for the tarball and the contract;
-  - `tests/`;
+  - `tests/` and `.github/workflows/` (the enforcing boot, F8);
   - `spike/1300d/`;
   - `docs/releases/`;
   - `docs/work-orders/TVI-WO-1300d*`.
