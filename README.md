@@ -2,7 +2,11 @@
 
 A digital twin for commercial microcontrollers that refuses to claim it has simulated anything it has not actually modeled.
 
-**Status:** Phase 1. One guarded peripheral, SPI1 on the STM32H7, refuses its unmodeled paths and passes unmodified ArduPilot's SPI start (`TVI-WO-0100a`, `0100b`, merged). The RCC guard is being built (`TVI-WO-1300`). Nothing is released yet (`TVI-WO-1200` builds the release). No consumer uses Tviburi yet. The supported entry points are Tviburi's runner (`scripts/tviburi-spike`) and the records contract: a load witness, then an end record, with no refusal, on Renode's log under the guarded peripheral's name. A consumer checks it with `tools/tviburi-check`. Renode's own exit status is not a verdict.
+**Status:** Phase 1's gate is judged met under the recommended cut (`TVI-WO-1205`). The first release, **v0.1.0, was published 2026-11-28** from `53478fa` (tag `v0.1.0`); its MANIFEST restates 34 STM32H7 instances. Phase 2, the consumer's integration, is under way: Aethelgard pins v0.1.0 by hash in its tools image, and no Aethelgard verdict is guarded yet. **Two limits to know before trusting a pass** (`docs/reviews/2026-11-30-fable-audit.md`):
+- **Not every field above the cut refuses.** Of 1,982, 399 are guarded and 1,583 are read, which means they pass with no record. 143 rows are known `stock-wrong`, and an acknowledged path passes for every firmware.
+- **v0.1.0 refuses every ArduPilot H7 build with an HSE at 0 s.** `TVI-WO-1300d` fixes it.
+
+The supported entry points are Tviburi's runner (`scripts/tviburi-spike`) and the records contract: a load witness, then an end record, with no refusal, on Renode's log under the guarded peripheral's name. A consumer checks it with `tools/tviburi-check`. Renode's own exit status is not a verdict.
 
 ## Where to go
 
