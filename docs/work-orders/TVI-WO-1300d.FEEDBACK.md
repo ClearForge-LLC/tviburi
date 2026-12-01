@@ -89,9 +89,8 @@ These were needed, and are named here so the architect sees each:
 - **The armed run** (`spike/1205/harness/replay-armed.sh`, which runs `spike/1100a/harness/inner.sh`) is not among them. Measured after the ruling, it boots the tree's own `tests/1301/replay-1301.sh`, which 2c holds.
   - Its peaks fell from 4,250,748–4,414,288 KiB on main to 645,500–646,564 KiB on 2c, with 0 records on both sides (`spike/1300d/out/armed-2c.txt`).
   - **Any re-measure of the guarded boot's memory,** which is Scotty's open question on the 1.5 GiB cap, must use the held stdin. On it, the guarded armed run peaks at about 0.62 GiB.
-- **The release version.** The work order's "(or the version `RUL-14`'s release rule gives)" names no rule: `RUL-14` is about languages, and no other ruling sets a version.
-  - The architect ruled v0.2.0, since format 3 breaks a format-2 reader and a 0.x minor bump says a consumer must change something.
-  - A release-version rule for the architecture is the architect's to write.
+- **The release version.** The work order's "(or the version `RUL-14`'s release rule gives)" named no rule: `RUL-14` is about languages. The architect has since written one, `RUL-09` (e) (#82). It makes format 3 v0.2.0, and the release notes cite it.
+- **The armed run's rows** (`spike/1205/harness`, `spike/1100a/harness/inner.sh`) were ruled backlog and are dropped, by the architect's acceptance (2026-12-01T10:42Z) of the measurement above.
 
 ## 6. Adversarial pass (the work order's §5)
 
