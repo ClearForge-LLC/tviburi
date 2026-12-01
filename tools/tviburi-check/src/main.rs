@@ -20,6 +20,11 @@
 //!                record from any other source.
 //!   1  FAIL    - anything else: no witness (the guard did not load), no end (the simulator crashed
 //!                or was killed), a malformed or out-of-sequence record, or bad arguments.
+//! With `--expect FILE` (TVI-WO-1300d, F11; ruled 2026-12-01T05:16Z Q5), each line `<peripheral> <item>...` names what that
+//! peripheral's end record must carry in its `live` field (what its guard's rules found when the machine first started, e.g.
+//! `pwr=guard`, `rcc=held`, `package=LQFP144`): a missing or different item fails the run, by name, so a run under fewer
+//! guards than the consumer expects cannot pass as the full set. A line for a peripheral not named is a usage failure.
+//!   tviburi-check [--expect FILE] <expected-model-version> <log-file> <peripheral>...
 //! An end record shows that Renode tore the machine down cleanly. SIGTERM also tears it down
 //! cleanly (measured), so a PASS does not show that the consumer's own script reached its end.
 
@@ -47,6 +52,7 @@ struct Channel {
     next_seq: u64,
     witness: bool,
     end: bool,
+    live: Option<String>,
 }
 
 const LEVELS: [&str; 5] = ["NOISY", "DEBUG", "INFO", "WARNING", "ERROR"];
@@ -90,6 +96,11 @@ fn is_version(v: &str) -> bool {
 }
 
 pub fn check(log: &str, expected_version: &str, peripherals: &[String]) -> Report {
+    check_expecting(log, expected_version, peripherals, &BTreeMap::new())
+}
+
+/// `check`, then each expected item (F11) held to the peripheral's end record's `live` items.
+pub fn check_expecting(log: &str, expected_version: &str, peripherals: &[String], expect: &BTreeMap<String, Vec<String>>) -> Report {
     let mut channels: BTreeMap<&str, Channel> =
         peripherals.iter().map(|p| (p.as_str(), Channel::default())).collect();
     let mut refusals = Vec::new();
@@ -155,9 +166,30 @@ pub fn check(log: &str, expected_version: &str, peripherals: &[String]) -> Repor
                 ch.witness = true;
             }
             "refusal" => {}
-            "end" => ch.end = true,
+            "end" => {
+                ch.end = true;
+                ch.live = match record.get("live") {
+                    Some(Value::Str(l)) => Some(l.clone()),
+                    _ => None,
+                };
+            }
             "would-refuse" => problems.push(fail("a would-refuse record: a recorded-mode run is never a pass (RUL-19)")),
             other => problems.push(fail(&format!("unknown record kind {other:?}"))),
+        }
+    }
+    for (name, items) in expect {
+        let Some(ch) = channels.get(name.as_str()) else { continue };
+        let Some(live) = ch.live.as_deref() else {
+            if ch.end {
+                problems.push(format!("{name}: the end record carries no live items, and {} are expected", items.join(" ")));
+            }
+            continue;
+        };
+        let have: Vec<&str> = live.split(' ').collect();
+        for item in items {
+            if !have.contains(&item.as_str()) {
+                problems.push(format!("{name}: expected live item {item}, but its end record says \"{live}\": a rule this run expects did not run"));
+            }
         }
     }
     for (name, ch) in &channels {
@@ -184,10 +216,34 @@ fn usage_ok(args: &[String]) -> bool {
     args.len() >= 3 && !args.iter().any(|a| a.starts_with('-')) && is_version(&args[0])
 }
 
+/// `--expect FILE`'s lines: `<peripheral> <item>...`, `#` comments and blank lines skipped; every peripheral must be named.
+fn expectations(text: &str, peripherals: &[String]) -> Result<BTreeMap<String, Vec<String>>, String> {
+    let mut out = BTreeMap::new();
+    for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
+        let mut w = line.split_whitespace();
+        let name = w.next().unwrap_or_default().to_string();
+        if !peripherals.contains(&name) {
+            return Err(format!("--expect names {name}, which is not a peripheral on the command line"));
+        }
+        let items: Vec<String> = w.map(str::to_string).collect();
+        if items.is_empty() || items.iter().any(|i| !i.contains('=')) || out.insert(name.clone(), items).is_some() {
+            return Err(format!("--expect: `{line}` is not `<peripheral> <name=value>...`, once per peripheral"));
+        }
+    }
+    Ok(out)
+}
+
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let expect_file = if args.first().is_some_and(|a| a == "--expect") && args.len() > 1 {
+        let f = args[1].clone();
+        args.drain(..2);
+        Some(f)
+    } else {
+        None
+    };
     if !usage_ok(&args) {
-        eprintln!("usage: tviburi-check <expected-model-version sha256:...> <renode-log-file> <guarded-peripheral>...");
+        eprintln!("usage: tviburi-check [--expect FILE] <expected-model-version sha256:...> <renode-log-file> <guarded-peripheral>...");
         println!("CHECK FAIL: usage");
         return ExitCode::from(1);
     }
@@ -198,7 +254,15 @@ fn main() -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    let report = check(&log, &args[0], &args[2..]);
+    let expect = match expect_file.map(|f| std::fs::read_to_string(&f).map_err(|e| format!("cannot read {f}: {e}")).and_then(|t| expectations(&t, &args[2..]))) {
+        None => BTreeMap::new(),
+        Some(Ok(e)) => e,
+        Some(Err(e)) => {
+            println!("CHECK FAIL: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    let report = check_expecting(&log, &args[0], &args[2..], &expect);
     for r in &report.refusals {
         println!("REFUSAL {r}");
     }
@@ -234,6 +298,34 @@ mod tests {
     }
     fn run(log: &str) -> Verdict {
         check(log, V, &["spi1".to_string()]).verdict
+    }
+
+    fn end_live(seq: u32, live: &str) -> String {
+        rec("INFO", "spi1", &format!(r#"{{"tviburi":"end","seq":{seq},"guard":"G","model_version":"{V}","live":"{live}"}}"#))
+    }
+    fn expecting(log: &str, items: &[&str]) -> Report {
+        let e = BTreeMap::from([("spi1".to_string(), items.iter().map(|i| i.to_string()).collect())]);
+        check_expecting(log, V, &["spi1".to_string()], &e)
+    }
+
+    #[test]
+    fn f11_live_items_are_held_to_the_expected_set() {
+        assert_eq!(expecting(&(witness(0) + &end_live(1, "rcc=held pwr=guard")), &["pwr=guard", "rcc=held"]).verdict, Verdict::Pass);
+        let r = expecting(&(witness(0) + &end_live(1, "rcc=held pwr=none")), &["pwr=guard", "rcc=held"]);
+        assert_eq!(r.verdict, Verdict::Fail);
+        assert!(r.problems.iter().any(|p| p.contains("expected live item pwr=guard")), "{:?}", r.problems);
+        assert_eq!(expecting(&(witness(0) + &end(1)), &["rcc=held"]).verdict, Verdict::Fail, "no live field under --expect");
+        assert_eq!(run(&(witness(0) + &end_live(1, "pwr=none"))), Verdict::Pass, "without --expect the field is read as before");
+    }
+
+    #[test]
+    fn f11_an_expect_file_names_only_given_peripherals_once_each() {
+        let p = ["spi1".to_string()];
+        assert_eq!(expectations("# c\n\nspi1 rcc=held pwr=guard\n", &p).unwrap()["spi1"], vec!["rcc=held", "pwr=guard"]);
+        assert!(expectations("spi2 rcc=held\n", &p).is_err());
+        assert!(expectations("spi1\n", &p).is_err());
+        assert!(expectations("spi1 held\n", &p).is_err());
+        assert!(expectations("spi1 a=b\nspi1 c=d\n", &p).is_err());
     }
 
     #[test]

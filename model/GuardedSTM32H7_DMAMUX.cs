@@ -74,6 +74,9 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         {
             this.machine = machine;
             records = new Records(machine, this, nameof(GuardedSTM32H7_DMAMUX), mode);
+            // TVI-WO-1300d F11 (ruled Q5): what this guard's rules found around it at the machine's first start, on its end record.
+            records.Live = () => new[] { "rcc=" + (Rcc() != null ? "guard" : "none"),
+                "dma1=" + DmaItem("sysbus.dma1"), "dma2=" + DmaItem("sysbus.dma2") };
             if(numberOfOutputRequestChannels != Channels || numberOfRequestGeneratorChannels != Generators)
             {
                 config = numberOfOutputRequestChannels + " channels and " + numberOfRequestGeneratorChannels
@@ -428,6 +431,13 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         // The state of the DMA stream DMAMUX1 channel c serves (0 off, 1 running, 2 completed with EN set): DMA1's streams are
         // channels 0-7, DMA2's 8-15 (§17.3.2 p696), from the DMA guard at that controller; off when it has none, or has not yet
         // been reached (its ChannelBase is set at its first access: a stream never written is off).
+        // F11: whether the instance at `name` is a DMA guard. By IPeripheral: Renode's TryGetByName<T> throws InvalidCastException,
+        // not false, when the name holds another type (measured: a stock dma1, TVI-WO-1300d dmamux-f11dma).
+        private string DmaItem(string name)
+        {
+            return Records.Named<GuardedSTM32DMA>(machine, name) != null ? "guard" : "none";
+        }
+
         private int StreamState(int c)
         {
             var k = c / 8;

@@ -11,8 +11,8 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
 IMAGE=$(sed -n 's/^IMAGE=//p' "$here/tests/spike.sh")
-CASES="pair pairrec pairtx pinc pinc1 parmem routes fixture live livedone livesame reserved se ge byte misaligned read clock clockone rst rstroute reset recorded norcc addr registrations fields pairs ledger regen"
-MONITOR="misaligned read clock clockone rst rstroute reset recorded norcc addr registrations fields pairs ledger regen"
+CASES="pair pairrec pairtx pinc pinc1 parmem routes fixture live livedone livesame reserved se ge byte misaligned read clock clockone rst rstroute reset recorded norcc addr registrations fields pairs ledger regen f11full f11dma f11stock"
+MONITOR="misaligned read clock clockone rst rstroute reset recorded norcc addr registrations fields pairs ledger regen f11full f11dma f11stock"
 PATHS=$(for c in $CASES; do case " $MONITOR " in *" $c "*) ;; *) printf '"%s",' "$c" ;; esac; done | sed 's/,$//')
 scratch=${TVIBURI_SCRATCH:-$HOME/.cache/tviburi}
 mkdir -p "$scratch"
@@ -38,7 +38,8 @@ fails=0
 check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails + 1)); fi; }
 
 # One container: build the check and (for a firmware case) the planted firmware, run Renode on the case's monitor script, then the
-# check on the log, naming every guarded source. Outputs in $work/<name>. The board is main's; PLATFORM_SED, a sed script applied
+# check on the log, naming every guarded source (CHECK_GUARDS, another list), with --expect $work/<name>/expect.txt where a case
+# writes one (TVI-WO-1300d F11). Outputs in $work/<name>. The board is main's; PLATFORM_SED, a sed script applied
 # to it; PLATFORM, another platform file instead.
 run_case() { # run_case <name> <firmware path or -> <monitor lines...>
   local name=$1 fw=$2; shift 2
@@ -66,8 +67,9 @@ run_case() { # run_case <name> <firmware path or -> <monitor lines...>
     fi
     timeout 120 renode --disable-gui --console --plain /out/run.resc </dev/null >/out/renode.out 2>&1
     echo "renode-exit=$?"
-    /out/target/debug/tviburi-check "$v" /out/renode-log.txt $2
-  ' _ "$fw" "$GUARDS" "$PATHS" </dev/null >"$work/$name.stdout" 2>&1 || rc=$?
+    if [ -f /out/expect.txt ]; then /out/target/debug/tviburi-check --expect /out/expect.txt "$v" /out/renode-log.txt $2
+    else /out/target/debug/tviburi-check "$v" /out/renode-log.txt $2; fi
+  ' _ "$fw" "${CHECK_GUARDS:-$GUARDS}" "$PATHS" </dev/null >"$work/$name.stdout" 2>&1 || rc=$?
   echo "--- $name ($fw): exit $rc"; grep -E '^(CHECK|PROBLEM)' "$work/$name.stdout" || true
 }
 
@@ -302,6 +304,42 @@ sys.exit(0 if ok else 1)
       -f /repo/model/stm32h7-dmamux-restate.awk /opt/renode/platforms/cpus/stm32h7.repl > /out/restate.repl' </dev/null >"$work/regen.stdout" 2>&1 || rc=$?
     check "regen: the restatement regenerates from the pinned stm32h7.repl, byte for byte (RUL-09 (b))" \
       "[ \$rc = 0 ] && cmp -s '$work/regen/restate.repl' '$src/model/stm32h7-dmamux-restate.repl'" ;;
+  f11stock)
+    # The architect's review of #81: a stock rcc with a guarded usart1 and adc3. The machine starts, and each guard's end reports
+    # rcc=none (and the USART kernel=none) rather than its snapshot throwing (Records.Named, by IPeripheral).
+    mkdir -p "$work/f11stock"; printf 'usart1 rcc=none kernel=none\nadc3 rcc=none\n' > "$work/f11stock/expect.txt"
+    CHECK_GUARDS="usart1 adc3" PLATFORM=/repo/tests/1308/f11-stock-rcc.repl run_case f11stock - 'emulation RunFor "0.0001"'
+    check "f11stock: with the rcc stock, the guarded usart1 and adc3 start, and their ends report rcc=none (usart1 also kernel=none): the run passes --expect" \
+      "[ \$rc = 0 ] && grep -qx 'CHECK PASS' '$work/f11stock.stdout'" ;;
+  f11full|f11dma)
+    # TVI-WO-1300d F11 (ruled 2026-12-01T05:16Z Q5): each guard's end record carries what its rules found when the machine first
+    # started, and tviburi-check --expect holds a run to the set its consumer restated. The board's full set: the RCC and flash
+    # guards find no PWR guard (the board has none: TVI-WO-1309), and the query has no rule for i2c3's kernel clock.
+    for g in $GUARDS; do
+      case $g in
+        spi1) echo "$g rcc=held" ;; rcc) echo "$g pwr=none" ;; gpioPort?) echo "$g package=LQFP144" ;; timer1|timer8) ;;
+        dma1|dma2) echo "$g dmamux=guard other=guard" ;; flashController) echo "$g pwr=none rcc=guard" ;;
+        usart?|uart?|i2c1|i2c2) echo "$g rcc=held kernel=query" ;; i2c3) echo "$g rcc=held kernel=none" ;;
+        adcM1S2|adc3) echo "$g rcc=held dma=guard revision=V" ;; dmamux1) echo "$g rcc=guard dma1=guard dma2=guard" ;;
+        *) echo "f11: no expected items for $g" >&2; exit 2 ;;
+      esac
+    done > "$work/f11.expect"
+    mkdir -p "$work/$t"
+    if [ $t = f11full ]; then
+      cp "$work/f11.expect" "$work/$t/expect.txt"
+      run_case f11full - 'emulation RunFor "0.0001"'
+      check "f11full: every guard on the board ends with the live items its consumer expects (tviburi-check --expect), so the run passes" \
+        "[ \$rc = 0 ] && grep -qx 'CHECK PASS' '$work/f11full.stdout' && [ \$(grep -ac '\"tviburi\":\"end\".*\"live\":' '$work/f11full/renode-log.txt') = \$(echo \$GUARDS | wc -w) ]"
+    else
+      # The DMA restatement left out (a unit, TVI-WO-1300d Q4): dma1 and dma2 are stock, and the DMAMUX1 and ADC guards' rules that
+      # need a DMA guard go quiet; checked against the full set, the run fails, naming each.
+      grep -v '^dma[12] ' "$work/f11.expect" > "$work/$t/expect.txt"
+      CHECK_GUARDS=$(echo $GUARDS | tr ' ' '\n' | grep -vx 'dma[12]' | tr '\n' ' ') \
+      PLATFORM_SED='/stm32h7-dma-restate.repl/d; /^tviburiDma[12]:$/,/^    mode:/d' run_case f11dma - 'emulation RunFor "0.0001"'
+      check "f11dma: the DMA unit left out, the run fails the full set by name: dmamux1 found no dma1 or dma2 guard, and each ADC no DMA guard" \
+        "[ \$rc = 1 ] && grep -q 'PROBLEM dmamux1: expected live item dma1=guard' '$work/f11dma.stdout' && grep -q 'PROBLEM dmamux1: expected live item dma2=guard' '$work/f11dma.stdout' \
+         && grep -q 'PROBLEM adc3: expected live item dma=guard' '$work/f11dma.stdout' && [ \$(grep -c '^PROBLEM' '$work/f11dma.stdout') = 4 ]"
+    fi ;;
   *) echo "unknown case: $t" >&2; exit 2 ;;
   esac
 done

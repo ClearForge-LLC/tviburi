@@ -141,6 +141,9 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             inner = new STM32DMA(machine);
             connections = Enumerable.Range(0, Streams).ToDictionary(i => i, i => (IGPIO)lines[i]);
             records = new Records(machine, this, nameof(GuardedSTM32DMA), mode);
+            // TVI-WO-1300d F11 (ruled Q5): what this guard's rules found around it at the machine's first start, on its end record.
+            records.Live = () => new[] { "dmamux=" + (dmamux is GuardedSTM32H7_DMAMUX ? "guard" : dmamux != null ? "stock" : "none"),
+                "other=" + (machine.GetPeripheralsOfType<GuardedSTM32DMA>().Any(g => g != this) ? "guard" : "none") };
             ResetCopies();
         }
 

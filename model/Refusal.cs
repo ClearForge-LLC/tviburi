@@ -13,6 +13,11 @@
 //             exception, SIGKILL) leaves none (measured). SIGTERM still disposes, so an end record
 //             shows a clean teardown, not that the consumer's script completed.
 //             The logger is flushed after it, so a clean quit never loses it (TVI-WO-1204 (2)).
+//             It carries `live` (TVI-WO-1300d, F11; ruled 2026-12-01T05:16Z Q5): what this guard's rules found around it when the
+//             machine first started, as space-separated `name=value` items (`pwr=guard`, `rcc=held`, `package=LQFP144`; empty for a
+//             guard that looks for nothing), so a run under fewer guards says which rules went quiet; "not started" if it never
+//             started. The witness cannot say it: it is emitted at registration, before a later neighbour exists. Additive: a
+//             reader that ignores unknown fields reads the end as before; tools/tviburi-check --expect holds it to a set.
 // Recorded mode's contract (RUL-19; TVI-WO-1204 (3), ruled 2026-11-26T12:21Z), written here once; each guard's header cites it:
 //   - Enforcing: the first rule that fires refuses the access, and no later rule is evaluated for it.
 //   - Recorded: every rule is evaluated for the access, in the guard's order, and each that fires records a `would-refuse`
@@ -45,6 +50,7 @@
 //
 // The halt after a refusal is best-effort: the rest of the translation block may run (RUL-08).
 
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -71,6 +77,21 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 loadFailure = "mode must be \"" + Enforcing + "\" or \"" + RecordedMode + "\", not " + (mode == null ? "null" : Json(mode));
             }
             machine.PeripheralsChanged += OnPeripheralsChanged;
+            if(machine is Machine m)
+            {
+                m.StateChanged += SnapshotAtStart;
+            }
+        }
+
+        // The guard's live items (F11): read once, when the machine first starts, from the platform as loaded.
+        public Func<IEnumerable<string>> Live { get; set; }
+
+        // The peripheral at `name` if it is a T, else null; never a throw. Renode's TryGetByName<T> throws InvalidCastException, not
+        // false, when the name holds another type (measured, TVI-WO-1300d: a stock dma1), and a live snapshot runs in a StateChanged
+        // handler with no catch, where a platform with fewer guards (a stock rcc) is the run it must report, not crash.
+        public static T Named<T>(IMachine machine, string name) where T : class
+        {
+            return machine.TryGetByName<IPeripheral>(name, out var p) ? p as T : null;
         }
 
         public const string LoadCitation = "Tviburi records contract (RUL-12); northstar invariant 5";
@@ -123,7 +144,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         {
             if(named)
             {
-                Emit(LogLevel.Info, "end", ",\"guard\":" + Json(guard) + ",\"model_version\":" + Json(version));
+                Emit(LogLevel.Info, "end", ",\"guard\":" + Json(guard) + ",\"model_version\":" + Json(version) + ",\"live\":" + Json(live ?? NotStarted));
                 // The teardown race (TVI-WO-1204 (1), (2)): under asynchronous logging, Renode's default, Emit only enqueues, and
                 // a clean quit disposes the machines, then this emulation's logger, whose writer thread is cancelled with its
                 // queue undrained, so a queued end record is never written. Flushing here writes every queued entry before this
@@ -131,6 +152,16 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 // quits lost an end record without it, 0 of 50 with it. Under synchronous logging it only flushes the backends.
                 Logger.Flush();
             }
+        }
+
+        private void SnapshotAtStart(IMachine m, MachineStateChangedEventArgs args)
+        {
+            if(args.CurrentState != MachineStateChangedEventArgs.State.Started)
+            {
+                return;
+            }
+            ((Machine)m).StateChanged -= SnapshotAtStart;
+            live = string.Join(" ", Live?.Invoke() ?? Enumerable.Empty<string>());
         }
 
         private void OnPeripheralsChanged(IMachine m, PeripheralsChangedEventArgs args)
@@ -183,5 +214,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private readonly object sync = new object();
         private bool named;
         private int seq;
+        private string live;
+        private const string NotStarted = "not started";
     }
 }

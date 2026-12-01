@@ -36,7 +36,7 @@ R04-sequence	tools/tviburi-check/src/main.rs	Some(Value::Number(s)) if s.parse::
 R05-witnessVersion	tools/tviburi-check/src/main.rs	} else if !matches!(record.get("model_version"), Some(Value::Str(v)) if v == expected_version) {	} else if false {	unit
 R06-endRequired	tools/tviburi-check/src/main.rs	if !ch.end {	if false {	unit
 R07-witnessRequired	tools/tviburi-check/src/main.rs	if !ch.witness {	if false {	unit
-R08-afterEnd	tools/tviburi-check/src/main.rs	if ch.end {	if false {	unit
+R08-afterEnd	tools/tviburi-check/src/main.rs	if ch.end {\n            problems.push(fail("record after the end record"));	if false {\n            problems.push(fail("record after the end record"));	unit
 R09-malformed	tools/tviburi-check/src/main.rs	problems.push(fail(&format!("malformed record ({e})")));	(empty)	unit
 R10-duplicateKey	tools/tviburi-check/src/json.rs	if map.insert(key.clone(), v).is_some() {	if map.insert(key.clone(), v).is_some() && false {	unit
 R11-trailingInput	tools/tviburi-check/src/json.rs	if p.i != p.s.len() {	if false {	unit
@@ -705,3 +705,9 @@ R34-restateFileLines	tools/tviburi-release/src/main.rs	        m += &format!("fi
 R35-restateMembers	tools/tviburi-release/src/main.rs	    files.extend(restate_files.iter().map(|(n, b)| (n.as_str(), b.as_slice())));\n	(empty)	manifest verify
 R36-verifyMembers	tools/tviburi-release/src/main.rs	.chain(listed.iter().filter(|n| *n != TEMPLATE).cloned())	.chain(std::iter::empty())	verify
 R37-restateSet	tools/tviburi-release/src/main.rs	if committed.len() != names.len() || !names.iter().all(|n| committed.contains(&n.as_str()))	if false	manifest
+LV01-endLive	model/Refusal.cs	 + ",\\"live\\":" + Json(live ?? NotStarted)	(empty)	dmamux-f11full
+LV02-snapshot	model/Refusal.cs	live = string.Join(" ", Live?.Invoke() ?? Enumerable.Empty<string>());	live = "";	dmamux-f11full
+LV03-dmamuxDma1	model/GuardedSTM32H7_DMAMUX.cs	Records.Named<GuardedSTM32DMA>(machine, name) != null ? "guard" : "none"	true ? "guard" : "none"	dmamux-f11dma
+LV04-adcDma	model/GuardedSTM32H7_ADC.cs	"dma=" + (host.GetPeripheralsOfType<GuardedSTM32DMA>().Any() ? "guard" : "none")	"dma=guard"	dmamux-f11dma
+LV05-checkItem	tools/tviburi-check/src/main.rs	if !have.contains(&item.as_str()) {	if false {	dmamux-f11dma
+LV06-namedTyped	model/Refusal.cs	return machine.TryGetByName<IPeripheral>(name, out var p) ? p as T : null;	return machine.TryGetByName<T>(name, out var p) ? p : null;	dmamux-f11stock

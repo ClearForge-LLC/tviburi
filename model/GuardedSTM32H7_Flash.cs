@@ -75,6 +75,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             this.machine = machine;
             this.optionBytes = optionBytes;
             records = new Records(machine, this, nameof(GuardedSTM32H7_Flash), mode);
+            // TVI-WO-1300d F11 (ruled Q5): what this guard's rules found around it at the machine's first start, on its end record.
+            records.Live = () => new[] { "pwr=" + (Pwr() != null ? "guard" : "none"), "rcc=" + (Rcc() != null ? "guard" : "none") };
             if(machine is Machine m)
             {
                 m.StateChanged += FindRccAtStart;
