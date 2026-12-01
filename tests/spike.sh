@@ -15,7 +15,7 @@
 set -euo pipefail
 
 IMAGE=ghcr.io/clearforge-llc/aethelgard-tools@sha256:1e0ab105ec42bdba66b773464f0b6679d622e4afdafef30ec4931e4326f49c63
-ACCEPTANCE="unit modf modeled ardupilot generated field stable cfg2first iolock rmw forge stock-forge stock-modf modf-page removed-console crash-console crash-runner nomark conditions fields load crash identity verify reproducible manifest lognames guards teardown witnessed recorded allowlist"
+ACCEPTANCE="unit modf modeled ardupilot generated field stable cfg2first iolock rmw forge stock-forge stock-modf modf-page removed-console crash-console crash-runner nomark conditions fields load crash identity verify reproducible manifest lognames guards teardown witnessed recorded allowlist held"
 ADVERSARIAL="adv-removed adv-extra-arg adv-bad-variant adv-hook adv-loglevel adv-spray adv-noend adv-version adv-recorded adv-noname adv-release adv-cache"
 # TVI-WO-1300: the RCC guard's cases live in tests/1300/rcc.sh; each is a test here, rcc-<case>, run as part of the
 # acceptance group, so CI and tests/mutants.sh reach them.
@@ -94,7 +94,7 @@ run() { # run <name> <variant> [tree]: the runner on <tree> (default: the source
 renode_in() { # renode_in <name> <tree> <resc> [podman args...]: the release, Renode on a monitor script, the check
   local name=$1 tree=$2 resc=$3; shift 3
   pod "$name" "$tree" -v "$work/check-build:/check:ro,Z" "$@" -- sh -c "v=\$(/repo/scripts/build-release) || exit 9; \
-    timeout 120 renode --disable-gui --console --plain $resc </dev/null >/out/renode.out 2>&1; \
+    /repo/scripts/renode-held 120 renode --disable-gui --console --plain $resc >/out/renode.out 2>&1; \
     echo renode-exit=\$?; /check/debug/tviburi-check \$v /out/renode-log.txt \$(/repo/scripts/guards)"
 }
 
@@ -294,11 +294,11 @@ aet_console() { # aet_console <name> <tree> <variant> [kill]: kill: SIGKILL Reno
       # R3 (ruled 10:15Z): the killed run never reaches quit first. The firmware spins after its last write (firmware/spi1.rs
       # ends in a loop), and 100 s of virtual time takes far longer than the 0.1 s the poll needs to see the witness.
       printf "include @/repo/scripts/prelude.resc\nsysbus LoadELF @/out/fw.elf\ncpu VectorTableOffset 0x08000000\nemulation RunFor \"100\"\n" >/out/run.resc
-      renode --config /tmp/aet/renode.config --disable-gui --console --plain /out/run.resc </dev/null >/out/renode.out 2>&1 & pid=$!
+      renode --config /tmp/aet/renode.config --disable-gui --console --plain /out/run.resc <"$(/repo/scripts/renode-held --fifo /tmp)" >/out/renode.out 2>&1 & pid=$!
       for i in $(seq 1200); do grep -aq "^.\?\[[0-9:.]*\] \[INFO\] spi1: {\"tviburi\":\"witness\".*}.\?$" /out/renode.out && { echo witness-seen-before-kill; break; }; sleep 0.1; done
       kill -9 $pid; wait $pid; echo "renode-exit=$?"
     else
-      timeout 120 renode --config /tmp/aet/renode.config --disable-gui --console --plain /out/run.resc </dev/null >/out/renode.out 2>&1
+      /repo/scripts/renode-held 120 renode --config /tmp/aet/renode.config --disable-gui --console --plain /out/run.resc >/out/renode.out 2>&1
       echo "renode-exit=$?"
     fi
     /out/target/debug/tviburi-check "$v" /out/renode.out $(/repo/scripts/guards)'
@@ -492,7 +492,7 @@ t_crash() {
   pod crash "$src" -v "$work/check-build:/check:ro,Z" -- sh -c '
     v=$(/repo/scripts/build-release) || exit 9
     printf "include @/repo/scripts/prelude.resc\nemulation RunFor \"100\"\nquit\n" >/out/long.resc
-    renode --disable-gui --console --plain /out/long.resc </dev/null >/out/renode.out 2>&1 & pid=$!
+    renode --disable-gui --console --plain /out/long.resc <"$(/repo/scripts/renode-held --fifo /tmp)" >/out/renode.out 2>&1 & pid=$!
     # the whole witness line, its closing brace included: the log is flushed in blocks, and a kill inside the line leaves it
     # malformed (TVI-WO-1304: after the DMA and flash witnesses, spi1'"'"'s line straddled a block on every run)
     for i in $(seq 600); do grep -q "spi1: {\"tviburi\":\"witness\".*}\$" /out/renode-log.txt 2>/dev/null && break; sleep 0.1; done
@@ -514,7 +514,7 @@ t_identity() {
   need_check
   pod id-empty "$src" -v "$work/check-build:/check:ro,Z" -- sh -c 'v=$(/repo/scripts/build-release) || exit 9
     printf "include @/repo/scripts/prelude.resc\nquit\n" >/out/empty.resc; cd /out
-    env -i /opt/renode/renode --disable-gui --console --plain /out/empty.resc </dev/null >/out/renode.out 2>&1
+    env -i /opt/renode/renode --disable-gui --console --plain /out/empty.resc <"$(/repo/scripts/renode-held --fifo /tmp)" >/out/renode.out 2>&1
     /check/debug/tviburi-check $v /out/renode-log.txt $(/repo/scripts/guards)'
   check "the witness's version is the same with TVIBURI_MODEL_DIR at another directory (and the run PASSes), and with an empty environment" \
     "grep -qx 'VERDICT PASS' '$work/id-otherdir.stdout' && [ \$(version_of id-otherdir) = $v ] && spi1_records id-otherdir 'recs[0][\"model_version\"] == \"$v\"' \
@@ -720,6 +720,12 @@ t_teardown() {
     "[ \$rc -eq 0 ] && grep -q '^teardown: 0 of 4 clean quits lost' '$work/teardown.stdout' && [ \"\$(awk 'NR > 1' '$work/teardown/teardown.tsv' | wc -l)\" = 3 ]"
 }
 
+t_held() { # TVI-WO-1300d F14: every line in scripts/ and tests/ that starts Renode gives it the held pipe, never /dev/null
+  starts() { grep -rnE --exclude='*.tsv' '(^|[ ;(/])renode +(--[a-z]|"\$\{args)' "$src/scripts" "$src/tests" 2>/dev/null | grep -vE '^[^:]*:[0-9]+:\s*#|renode --version' ; }
+  check "held: every Renode started by a harness or the runner reads a held pipe carrying quit (scripts/renode-held, or its --fifo, or the replays' own), none /dev/null ($(starts | wc -l) sites)" \
+    '[ "$(starts | wc -l)" -ge 20 ] && ! starts | grep -q "/dev/null" && ! starts | grep -vqE "renode-held|<\"\\\$held\"|< \"\\\$held\""'
+}
+
 t_witnessed() {
   # TVI-WO-1204 (6): tests/1301/witnessed.sh, which the budget job runs on each branch boot of the consumer's fixture, names the
   # instances, never counts them. Consoles in RUL-11's framing, made from this tree's own MANIFEST: one witness per instance
@@ -735,6 +741,21 @@ t_witnessed() {
      && ! bash '$src/tests/1301/witnessed.sh' '$d/less.txt' '$m' >'$d/less.out' && grep -q 'no witness for timer8 (of ' '$d/less.out' \
      && ! bash '$src/tests/1301/witnessed.sh' '$d/renamed.txt' '$m' >/dev/null \
      && ! bash '$src/tests/1301/witnessed.sh' '$d/all.txt' '$d/planted.MANIFEST' >'$d/planted.out' && grep -q 'no witness for timer5 (of ' '$d/planted.out'"
+  # TVI-WO-1300d (Q4's subset contract): a run with the DMA unit left out. witnessed.sh given the restated instances and tviburi-check
+  # given the same list agree (both pass); against every instance the MANIFEST puts under a guard, both fail.
+  need_check
+  local v="sha256:$(sha256sum <"$m" | cut -c1-64)" all sub i
+  all=$(awk '$1 == "restate" || $1 == "retype" {print $3}' "$m" | sort -u | paste -sd' ' -)
+  sub=$(printf '%s\n' $all | grep -vx 'dma[12]' | paste -sd' ' -)
+  for i in $sub; do
+    printf '[00:00:00.000000000] [INFO] %s: {"tviburi":"witness","seq":0,"guard":"G","model_version":"%s","mode":"enforcing"}\n' "$i" "$v"
+    printf '[00:00:01.000000000] [INFO] %s: {"tviburi":"end","seq":1,"guard":"G","model_version":"%s"}\n' "$i" "$v"
+  done >"$d/subset.txt"
+  pod witnessed-agree "$src" -v "$work/check-build:/check:ro,Z" -v "$d:/d:ro,Z" -- sh -c "/check/debug/tviburi-check $v /d/subset.txt $sub >/dev/null; echo C1=\$?; /check/debug/tviburi-check $v /d/subset.txt $all >/dev/null; echo C2=\$?"
+  check "witnessed: on a subset run (the DMA unit left out), witnessed.sh given the restated instances and tviburi-check given the same list both pass; against every instance under a guard both fail (dma1 dma2 named)" \
+    "bash '$src/tests/1301/witnessed.sh' '$d/subset.txt' '$m' $sub >/dev/null && ! bash '$src/tests/1301/witnessed.sh' '$d/subset.txt' '$m' >'$d/subset.out' \
+     && grep -q 'no witness for dma1 dma2 (of ' '$d/subset.out' && grep -qx C1=0 '$work/witnessed-agree.stdout' && grep -qx C2=1 '$work/witnessed-agree.stdout' \
+     && ! bash '$src/tests/1301/witnessed.sh' '$d/subset.txt' '$m' timer5 >/dev/null"
 }
 
 t_reproducible() {
@@ -935,7 +956,7 @@ t_adv-cache() {
     for r in a b; do
       rm -rf /out/release; cp -r /out/$r /out/release
       printf "include @/repo/scripts/prelude.resc\nquit\n" >/out/boot.resc
-      HOME=/out/home renode --disable-gui --console --plain /out/boot.resc </dev/null >/out/$r.out 2>&1; echo boot-$r=$?
+      HOME=/out/home renode --disable-gui --console --plain /out/boot.resc <"$(/repo/scripts/renode-held --fifo /tmp)" >/out/$r.out 2>&1; echo boot-$r=$?
       mv /out/renode-log.txt /out/$r-log.txt
     done
     echo a=$a; echo b=$b; echo cached=$(find /out/home/.config/renode/compiler-cache -type f | wc -l)'

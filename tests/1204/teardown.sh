@@ -19,7 +19,7 @@ printf 'run\texit\tends_log\tends_console\twitnesses_log\n' > /out/teardown.tsv
 bad=${first:-0}
 for i in $(seq "$N"); do
   rm -f /out/renode-log.txt
-  timeout 120 renode --disable-gui --console --plain /out/held.resc </dev/null >/out/renode.out 2>&1; rc=$?
+  /repo/scripts/renode-held 120 renode --disable-gui --console --plain /out/held.resc >/out/renode.out 2>&1; rc=$?
   el=$(grep -ac '{"tviburi":"end"' /out/renode-log.txt); ec=$(grep -ac '{"tviburi":"end"' /out/renode.out)
   wl=$(grep -ac '{"tviburi":"witness"' /out/renode-log.txt)
   printf '%s\t%s\t%s\t%s\t%s\n' "$i" "$rc" "$el" "$ec" "$wl" >> /out/teardown.tsv

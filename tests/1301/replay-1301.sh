@@ -33,12 +33,21 @@ for i in "${!args[@]}"; do
   [ "${args[$i]}" = "-e" ] || continue
   c=${args[$((i + 1))]}
   [ -s /tmp/release/Tviburi.cs ] || /repo/scripts/build-release /repo /tmp/release > /out/$n-$mode.release.txt 2>&1 || { echo "replay-1301: release build failed" >&2; exit 3; }
+  # ACCEPT_RETYPE=drop (TVI-WO-1300d F8, as Aethelgard 4417's replay): the consumer's own DShot models (its platform's tail from the
+  # `AET-WO-4412 D4` comment, and their include lines) left out, TIM1's declared frequency kept, so Tviburi's timer and DMA guards run.
+  if [ "${ACCEPT_RETYPE:-keep}" = drop ] && grep -q 'AET-WO-4412 D4' "$plat"; then
+    hz=$(awk '/^aethelgardTimer1: /{f=1} f && /^    frequency:/{print $2; exit}' "$plat")
+    awk '/AET-WO-4412 D4/{exit} {print}' "$plat" > "$plat.new" && cat "$plat.new" > "$plat" && rm "$plat.new"
+    [ -z "$hz" ] || printf 'timer1:\n    frequency: %s\n' "$hz" >> "$plat"
+    sed -i 's/\baethelgardTimer\([0-9]*\)@/timer\1@/g' "$plat"
+    c=$(printf '%s' "$c" | sed 's#include @[^;]*/AethelgardSTM32[A-Za-z]*\.cs; *##g'); args[$((i + 1))]=$c
+  fi
   sed -i 's/^\(spi[0-9]*\): SPI\.STM32H7_SPI @ {/\1: Tviburi.GuardedSTM32H7_SPI @ {/' "$plat"
-  sed -i '/RegistrationPeripheralAlias\.SPI[0-9]*$/{n;s/^    }$/    }\n    mode: "recorded"/}' "$plat"
+  sed -i '/RegistrationPeripheralAlias\.SPI[0-9]*$/{n;s/^    }$/    }\n    mode: "'"${ACCEPT_MODE:-recorded}"'"/}' "$plat"
   sed -i 's/^\( *\)rcc RegistrationPeripheralAlias/\1tviburiRcc RegistrationPeripheralAlias/' "$plat"
   props=$(awk '/^rcc:$/{f=1; next} f && /^ /{print; next} {f=0}' "$plat")
   awk '/^rcc:$/{f=1; next} f && /^ /{next} {f=0; print}' "$plat" > "$plat.new" && cat "$plat.new" > "$plat" && rm "$plat.new"
-  { cat /repo/model/stm32h7-rcc-restate.repl; printf '\ntviburiRcc:\n    mode: "recorded"\n'; [ -n "$props" ] && printf '%s\n' "$props"; } >> "$plat"
+  { cat /repo/model/stm32h7-rcc-restate.repl; printf '\ntviburiRcc:\n    mode: "%s"\n' "${ACCEPT_MODE:-recorded}"; [ -n "$props" ] && printf '%s\n' "$props"; } >> "$plat"
   # A tree without a guard's restate file (main before 1301) replays without that guard: one harness wires both
   # trees of TVI-WO-1201's budget (ruled 2026-11-23T23:12Z).
   if [ -f /repo/model/stm32h7-gpio-restate.repl ]; then
@@ -154,12 +163,17 @@ for i in "${!args[@]}"; do
       printf 'tviburiPwr:\n    mode: "%s"\n    revision: "V"\n\n' "${ACCEPT_MODE:-recorded}"; } >> "$plat"
   fi
   args[$((i + 1))]=${c/'mach create; '/'include @/tmp/release/Tviburi.cs; mach create; '}
+  # ACCEPT_PLANT (TVI-WO-1300d F8's self-test): monitor commands before the ELF loads, so a planted access each guard refuses.
+  [ -z "${ACCEPT_PLANT:-}" ] || args[$((i + 1))]=${args[$((i + 1))]/'sysbus LoadELF'/"$ACCEPT_PLANT; sysbus LoadELF"}
 done
 printf '%s\n' "${args[@]}" > /out/$n-$mode.argv.txt
 cp "$plat" /out/$n-$mode.platform-booted.repl
 cd "$d"
 start=$(date +%s.%N)
-env -i HOME="$d" TMPDIR="$d" DOTNET_EnableDiagnostics=0 DOTNET_EnableWriteXorExecute=0 /opt/renode/renode "${args[@]}" < /dev/null > /out/$n-$mode.console.txt 2>&1 &
+# Renode's stdin: a held pipe carrying `quit`, as scripts/renode-held makes it (TVI-WO-1300d F14), made here because this harness
+# runs on both sides' trees (tests/1301/ci-memory.sh), and main's may have no scripts/renode-held.
+held=/tmp/stdin.fifo; rm -f "$held"; mkfifo "$held"; ( printf 'quit\n'; exec sleep 100000 ) >"$held" 2>/dev/null &
+env -i HOME="$d" TMPDIR="$d" DOTNET_EnableDiagnostics=0 DOTNET_EnableWriteXorExecute=0 /opt/renode/renode "${args[@]}" < "$held" > /out/$n-$mode.console.txt 2>&1 &
 sleep 0.05
 peak=0; hwm=0
 while kill -0 $! 2>/dev/null; do

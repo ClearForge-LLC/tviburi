@@ -44,7 +44,10 @@ for mode in "$@"; do
   cd "$d"
   start=$(date +%s.%N)
   envs=(HOME="$d" TMPDIR="$d" DOTNET_EnableDiagnostics=0 DOTNET_EnableWriteXorExecute=0)
-  env -i "${envs[@]}" /opt/renode/renode "${args[@]}" < /dev/null > /out/$n-$mode.console.txt 2>&1 &
+  # Renode's stdin: a held pipe carrying `quit`, as scripts/renode-held makes it (TVI-WO-1300d F14), made here because the
+  # harness runs on other trees too.
+  held=/tmp/stdin.$n.fifo; rm -f "$held"; mkfifo "$held"; ( printf 'quit\n'; exec sleep 100000 ) >"$held" 2>/dev/null &
+  env -i "${envs[@]}" /opt/renode/renode "${args[@]}" < "$held" > /out/$n-$mode.console.txt 2>&1 &
   sleep 0.05
   peak=0; hwm=0
   while kill -0 $! 2>/dev/null; do
