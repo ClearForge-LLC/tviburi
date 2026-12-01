@@ -36,7 +36,7 @@ R04-sequence	tools/tviburi-check/src/main.rs	Some(Value::Number(s)) if s.parse::
 R05-witnessVersion	tools/tviburi-check/src/main.rs	} else if !matches!(record.get("model_version"), Some(Value::Str(v)) if v == expected_version) {	} else if false {	unit
 R06-endRequired	tools/tviburi-check/src/main.rs	if !ch.end {	if false {	unit
 R07-witnessRequired	tools/tviburi-check/src/main.rs	if !ch.witness {	if false {	unit
-R08-afterEnd	tools/tviburi-check/src/main.rs	if ch.end {	if false {	unit
+R08-afterEnd	tools/tviburi-check/src/main.rs	if ch.end {\n            problems.push(fail("record after the end record"));	if false {\n            problems.push(fail("record after the end record"));	unit
 R09-malformed	tools/tviburi-check/src/main.rs	problems.push(fail(&format!("malformed record ({e})")));	(empty)	unit
 R10-duplicateKey	tools/tviburi-check/src/json.rs	if map.insert(key.clone(), v).is_some() {	if map.insert(key.clone(), v).is_some() && false {	unit
 R11-trailingInput	tools/tviburi-check/src/json.rs	if p.i != p.s.len() {	if false {	unit
