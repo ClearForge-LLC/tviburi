@@ -31,7 +31,7 @@ tar -C "$d" -xf "$tar"
 cd "$d"
 [ "$(ls -A | LC_ALL=C sort | tr '\n' ' ')" = "$want" ] || no "the tarball holds $(ls -A | tr '\n' ' ')"
 for f in $listed; do
-  [ "$(sha <"$f")" = "$(sed -n "s/^file \([0-9a-f]\{64\}\) $(printf '%s' "$f" | sed 's/[.]/\\./g')\$/\1/p" MANIFEST)" ] || no "$f's bytes are not the MANIFEST's"
+  [ "$(sha <"$f")" = "$(sed -n "s/^file \([0-9a-f]\{64\}\) $(printf '%s' "$f" | sed 's/[.]/\\./g')\$/\1/p" MANIFEST)" ] || no "$( [ "$f" = TviburiRelease.cs.template ] && echo "the template" || echo "$f")'s bytes are not the MANIFEST's"
 done
 grep -q '^file [0-9a-f]\{64\} TviburiRelease\.cs\.template$' MANIFEST || no "the MANIFEST lists no template"
 o=$(sed -n 's/^overlay \([0-9a-f]\{64\}\) [0-9]* Tviburi\.cs$/\1/p' MANIFEST)
