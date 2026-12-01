@@ -13,5 +13,4 @@ adc3: @none
 tviburiAdc3: Tviburi.GuardedSTM32H7_ADC @ sysbus 0x58026000 as "adc3"
     referenceVoltage: 3.3
     externalEventFrequency: 1000
-    dmaChannel: 115
     revision: "V"
