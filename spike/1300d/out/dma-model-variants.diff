@@ -1,0 +1,175 @@
+# Scratch-only variants of Aethelgard's models/renode/AethelgardSTM32DMA.cs (Aethelgard main 14357f4a, byte-identical to R5's copy), as unified diffs against it. Never committed to Aethelgard.
+## base
+--- orig
++++ base
+@@ -202,7 +202,7 @@
+             {
+                 var b = StreamBase + id * StreamStep;
+                 map[b + 0x0] = new DoubleWordRegister(parent)
+-                    .WithFlag(0, out en, name: "EN", writeCallback: (_, v) => OnEnableWrite(v))
++                    .WithFlag(0, out en, name: "EN", writeCallback: (o, v) => OnEnableWrite(o, v))
+                     .WithTaggedFlag("DMEIE", 1)
+                     .WithTaggedFlag("TEIE", 2)
+                     .WithTaggedFlag("HTIE", 3)
+@@ -274,10 +274,11 @@
+                 }
+             }
+ 
+-            private void OnEnableWrite(bool value)
++            private void OnEnableWrite(bool old, bool value)
+             {
+                 if(!value)
+                 {
++                    //TCIF if(old && !pacedActive && ndt.Value != 0) { parent.tcif[id].Value = true; parent.UpdateInterrupts(); }
+                     if(pacedActive)
+                     {
+                         pacedActive = false;
+@@ -294,6 +295,7 @@
+                 {
+                     return; // already running; EN written 1 again
+                 }
++                //OFF if(!old) { dataOffset = 0; }
+                 if(dir.Value == Direction.MemoryToPeripheral && parent.IsPacedRequest(id))
+                 {
+                     pacedActive = true;
+## tcif
+--- orig
++++ tcif
+@@ -202,7 +202,7 @@
+             {
+                 var b = StreamBase + id * StreamStep;
+                 map[b + 0x0] = new DoubleWordRegister(parent)
+-                    .WithFlag(0, out en, name: "EN", writeCallback: (_, v) => OnEnableWrite(v))
++                    .WithFlag(0, out en, name: "EN", writeCallback: (o, v) => OnEnableWrite(o, v))
+                     .WithTaggedFlag("DMEIE", 1)
+                     .WithTaggedFlag("TEIE", 2)
+                     .WithTaggedFlag("HTIE", 3)
+@@ -274,10 +274,11 @@
+                 }
+             }
+ 
+-            private void OnEnableWrite(bool value)
++            private void OnEnableWrite(bool old, bool value)
+             {
+                 if(!value)
+                 {
++                    if(old && !pacedActive && ndt.Value != 0) { parent.tcif[id].Value = true; parent.UpdateInterrupts(); }
+                     if(pacedActive)
+                     {
+                         pacedActive = false;
+@@ -294,6 +295,7 @@
+                 {
+                     return; // already running; EN written 1 again
+                 }
++                //OFF if(!old) { dataOffset = 0; }
+                 if(dir.Value == Direction.MemoryToPeripheral && parent.IsPacedRequest(id))
+                 {
+                     pacedActive = true;
+## off
+--- orig
++++ off
+@@ -202,7 +202,7 @@
+             {
+                 var b = StreamBase + id * StreamStep;
+                 map[b + 0x0] = new DoubleWordRegister(parent)
+-                    .WithFlag(0, out en, name: "EN", writeCallback: (_, v) => OnEnableWrite(v))
++                    .WithFlag(0, out en, name: "EN", writeCallback: (o, v) => OnEnableWrite(o, v))
+                     .WithTaggedFlag("DMEIE", 1)
+                     .WithTaggedFlag("TEIE", 2)
+                     .WithTaggedFlag("HTIE", 3)
+@@ -274,10 +274,11 @@
+                 }
+             }
+ 
+-            private void OnEnableWrite(bool value)
++            private void OnEnableWrite(bool old, bool value)
+             {
+                 if(!value)
+                 {
++                    //TCIF if(old && !pacedActive && ndt.Value != 0) { parent.tcif[id].Value = true; parent.UpdateInterrupts(); }
+                     if(pacedActive)
+                     {
+                         pacedActive = false;
+@@ -294,6 +295,7 @@
+                 {
+                     return; // already running; EN written 1 again
+                 }
++                if(!old) { dataOffset = 0; }
+                 if(dir.Value == Direction.MemoryToPeripheral && parent.IsPacedRequest(id))
+                 {
+                     pacedActive = true;
+## both
+--- orig
++++ both
+@@ -202,7 +202,7 @@
+             {
+                 var b = StreamBase + id * StreamStep;
+                 map[b + 0x0] = new DoubleWordRegister(parent)
+-                    .WithFlag(0, out en, name: "EN", writeCallback: (_, v) => OnEnableWrite(v))
++                    .WithFlag(0, out en, name: "EN", writeCallback: (o, v) => OnEnableWrite(o, v))
+                     .WithTaggedFlag("DMEIE", 1)
+                     .WithTaggedFlag("TEIE", 2)
+                     .WithTaggedFlag("HTIE", 3)
+@@ -274,10 +274,11 @@
+                 }
+             }
+ 
+-            private void OnEnableWrite(bool value)
++            private void OnEnableWrite(bool old, bool value)
+             {
+                 if(!value)
+                 {
++                    if(old && !pacedActive && ndt.Value != 0) { parent.tcif[id].Value = true; parent.UpdateInterrupts(); }
+                     if(pacedActive)
+                     {
+                         pacedActive = false;
+@@ -294,6 +295,7 @@
+                 {
+                     return; // already running; EN written 1 again
+                 }
++                if(!old) { dataOffset = 0; }
+                 if(dir.Value == Direction.MemoryToPeripheral && parent.IsPacedRequest(id))
+                 {
+                     pacedActive = true;
+## trace
+--- orig
++++ trace
+@@ -202,7 +202,7 @@
+             {
+                 var b = StreamBase + id * StreamStep;
+                 map[b + 0x0] = new DoubleWordRegister(parent)
+-                    .WithFlag(0, out en, name: "EN", writeCallback: (_, v) => OnEnableWrite(v))
++                    .WithFlag(0, out en, name: "EN", writeCallback: (o, v) => OnEnableWrite(o, v))
+                     .WithTaggedFlag("DMEIE", 1)
+                     .WithTaggedFlag("TEIE", 2)
+                     .WithTaggedFlag("HTIE", 3)
+@@ -274,10 +274,12 @@
+                 }
+             }
+ 
+-            private void OnEnableWrite(bool value)
++            private void OnEnableWrite(bool old, bool value)
+             {
++                parent.Log(LogLevel.Warning, "TVI1300D en stream {0} {1}->{2} dir {3} ndt {4} m0a 0x{5:X} off {6} tcif {7} paced {8}", id, old, value, dir.Value, ndt.Value, m0a.Value, dataOffset, parent.tcif[id].Value, pacedActive);
+                 if(!value)
+                 {
++                    //TCIF if(old && !pacedActive && ndt.Value != 0) { parent.tcif[id].Value = true; parent.UpdateInterrupts(); }
+                     if(pacedActive)
+                     {
+                         pacedActive = false;
+@@ -294,6 +296,7 @@
+                 {
+                     return; // already running; EN written 1 again
+                 }
++                //OFF if(!old) { dataOffset = 0; }
+                 if(dir.Value == Direction.MemoryToPeripheral && parent.IsPacedRequest(id))
+                 {
+                     pacedActive = true;
+@@ -401,6 +404,7 @@
+                 TransferType srcType, dstType;
+                 bool srcInc, dstInc;
+                 var memOff = minc.Value ? dataOffset : 0;
++                if(dir.Value == Direction.PeripheralToMemory) { parent.Log(LogLevel.Warning, "TVI1300D p2m stream {0} m0a 0x{1:X} off {2} dst 0x{3:X} ndt {4}", id, m0a.Value, dataOffset, m0a.Value + memOff, ndt.Value); }
+                 var perOff = pinc.Value ? dataOffset : 0;
+                 if(dir.Value == Direction.MemoryToPeripheral)
+                 {
