@@ -11,10 +11,10 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
 IMAGE=$(sed -n 's/^IMAGE=//p' "$here/tests/spike.sh")
-CASES="config m1ue over8ue psue psoff stopue reinit reinitstop disable same ap width tdrbyte read field nine kernel clock rxoff idle idleframe idlere dmarx fields ledger registrations recorded reset config2 regen brr0 brr8 brrheld overrun idlekernel idlenorule idlenone idlehse hzcsi hzsyscsi hzsyshse hzvcol hzwide hzdivr hzpllon hzvcoh hzrge hzpll3q hzport hzcsiref hzcfgon hzbyte"
-MONITOR="clock rxoff idle idleframe idlere dmarx fields ledger registrations recorded reset config2 regen brrheld overrun idlekernel idlenone idlehse hzcsi hzsyscsi hzsyshse hzvcol hzwide hzport hzpllon hzcsiref hzbyte"
+CASES="config m1ue over8ue psue psoff stopue reinit reinitstop disable same ap width tdrbyte read field nine kernel clock rxoff idle idleframe idlere dmarx fields ledger registrations recorded reset config2 regen brr0 brr8 brrheld overrun idlekernel idlenorule idlenone idlehse hzcsi hzsyscsi hzsyshse hzvcol hzwide hzdivr hzpllon hzvcoh hzrge hzpll3q hzport hzcsiref hzcfgon hzbyte kernelports"
+MONITOR="clock rxoff idle idleframe idlere dmarx fields ledger registrations recorded reset config2 regen brrheld overrun idlekernel idlenone idlehse hzcsi hzsyscsi hzsyshse hzvcol hzwide hzport hzpllon hzcsiref hzbyte kernelports"
 PATHS=$(for c in $CASES; do case " $MONITOR " in *" $c "*) ;; *) printf '"%s",' "$c" ;; esac; done | sed 's/,$//')
-PATHS="$PATHS,\"hzcsi\",\"hzsyscsi\",\"hzsyshse\",\"hzvcol\",\"hzwide\",\"hzpllon\",\"hzcsiref\""   # TVI-WO-1300c: firmware run with monitor lines after it
+PATHS="$PATHS,\"kernelports\",\"hzcsi\",\"hzsyscsi\",\"hzsyshse\",\"hzvcol\",\"hzwide\",\"hzpllon\",\"hzcsiref\""   # TVI-WO-1300c: firmware run with monitor lines after it
 scratch=${TVIBURI_SCRATCH:-$HOME/.cache/tviburi}
 mkdir -p "$scratch"
 work=$(mktemp -d "$scratch/usart.XXXXXX")
@@ -90,6 +90,23 @@ sys.exit(0 if eval("(" + sys.argv[2] + ")") else 1)
 ' "$work/$1/renode-log.txt" "$2"
 }
 idleat() { bit "$(readout "$1" "$2"20)" 4 0 && bit "$(readout "$1" "$2"40)" 4 1; }   # IDLE clear 20 us after a byte, set at 40 (31.25 us)
+kernels() { # kernels <log>: TVI-WO-1300d Q3, one TVI-USART-KERNEL would-refuse per port (then its IDLE), its selector and enable page
+  python3 -I - "$1" <<'PY'
+import json, sys
+want = {"usart6": ("USART16SEL", "p469 (RCC_APB2ENR.USART6EN)"), "uart4": ("USART234578SEL", "p463 (RCC_APB1LENR.UART4EN)"),
+        "uart5": ("USART234578SEL", "p463 (RCC_APB1LENR.UART5EN)"), "uart7": ("USART234578SEL", "p462 (RCC_APB1LENR.UART7EN)"),
+        "uart8": ("USART234578SEL", "p462 (RCC_APB1LENR.UART8EN)")}
+got = {}
+for l in open(sys.argv[1]):
+    for n in want:
+        if "] " + n + ': {"tviburi":"would-refuse"' in l:
+            got.setdefault(n, []).append(json.loads(l.split(n + ": ", 1)[1]))
+# recorded mode goes on to the receiver's start, which then records TVI-USART-IDLE (no kernel clock, so no frame time): the pair, in order
+ok = sorted(got) == sorted(want) and all([r["rule"] for r in got[n]] == ["TVI-USART-KERNEL", "TVI-USART-IDLE"] and got[n][0]["kind"] == "predicted-fault"
+    and got[n][0]["bit"] == "RCC_D2CCIP2R." + want[n][0] + " = 010" and want[n][1] in got[n][0]["citation"] for n in want)
+sys.exit(0 if ok else 1)
+PY
+}
 bit() { python3 -I -c 'import sys; sys.exit(0 if int(sys.argv[1], 16) >> int(sys.argv[2]) & 1 == int(sys.argv[3]) else 1)' "$@"; }   # bit <hex> <n> <0|1>
 marks=('echo "TVIBURI-MARK-AFTER"' 'sysbus ReadDoubleWord 0x20000104' 'echo "R-READ"' 'sysbus ReadDoubleWord 0x20000108' 'echo "R-READ2"' 'sysbus ReadDoubleWord 0x2000010C')
 clk='sysbus WriteDoubleWord 0x580244F0 0x10'   # USART1EN (p470): an unclocked port is locked on the bus (TVI-WO-1300a)
@@ -385,11 +402,20 @@ sys.exit(0 if ok else 1)
     check "hzbyte: a byte after the source moved to pll3_q_ck under the running port: TVI-USART-IDLE, unmodeled, at the byte (RDR, its value), no rule on a USART (TVI-WO-1300c Q10), and nothing else" \
       "[ \$rc = 1 ] && logged hzbyte 'len(recs) == 1 and recs[0][\"rule\"] == \"TVI-USART-IDLE\" and \"(pll3_q_ck): no rule for its frequency on a USART\" in recs[0][\"bit\"] and recs[0][\"access\"][\"offset\"] == \"0x24\" and recs[0][\"access\"][\"value\"] == \"0x41\"'" ;;
   hzport)
-    # Q6: a port outside the RCC guard's query (usart6) answers "no rule": recorded, USART6EN (the RCC's would-refuse) and a start with RE.
-    PLATFORM_SED='/^tviburiRcc:$/,/mode:/s/enforcing/recorded/; /^tviburiUsart6:$/{n;s/enforcing/recorded/}' run_case hzport - 'cpu IsHalted true' \
-      'sysbus WriteDoubleWord 0x580244F0 0x20' 'sysbus WriteDoubleWord 0x4001140C 0x22C' 'sysbus WriteDoubleWord 0x40011400 0x2000000D'
-    check "hzport: usart6, outside the RCC guard's query, started with RE in recorded mode: TVI-USART-IDLE, unmodeled, its reason the query's (the query is not widened; TVI-WO-1300c Q6)" \
-      "grep -q 'usart6: {\"tviburi\":\"would-refuse\",\"seq\":[0-9]*,\"rule\":\"TVI-USART-IDLE\",\"kind\":\"unmodeled\",.*\"bit\":\"IDLE (bit 4): no kernel clock rule for usart6\"' '$work/hzport/renode-log.txt'" ;;
+    # TVI-WO-1300d (ruled 2026-12-01T05:16Z Q3; was TVI-WO-1300c Q6's port outside the query): usart6, now on the query
+    # (USART16SEL, p417; USART6EN, p469), started with RE on rcc_pclk2: its enable is the guard's own row and its IDLE has a
+    # frame time, so nothing records.
+    run_case hzport - 'cpu IsHalted true' 'sysbus WriteDoubleWord 0x580244F0 0x20' 'sysbus WriteDoubleWord 0x4001140C 0x22C' \
+      'sysbus WriteDoubleWord 0x40011400 0x2000000D' 'echo "R-EN"' 'sysbus ReadDoubleWord 0x580244F0'
+    check "hzport: usart6 on the RCC guard's query, clocked (USART6EN, served from the guard's copy) and started with RE on rcc_pclk2, passes with no record (TVI-WO-1300d Q3)" \
+      "passed hzport && [ \"\$(readout hzport EN)\" = 0x00000020 ]" ;;
+  kernelports)
+    # TVI-WO-1300d Q3: each of the other four ports, on the same query, started with its mux on pll3_q_ck and PLL3 off: recorded,
+    # so every port's start records (firmware/usart.rs path kernelports).
+    PLATFORM_SED='/^tviburiUsart6:$/{n;s/enforcing/recorded/}; /^tviburiUart[4578]:$/{n;s/enforcing/recorded/}' run_case kernelports kernelports \
+      'emulation RunFor "0.001"' "${marks[@]}"
+    check "kernelports: USART6, UART4, UART5, UART7 and UART8, each started with its kernel clock on pll3_q_ck and PLL3 off, record TVI-USART-KERNEL, predicted-fault, once each (then the receiver's TVI-USART-IDLE, recorded), naming its selector and enable page through the RCC guard's query (p417, p462-463, p469)" \
+      "[ \$rc = 1 ] && after kernelports && kernels '$work/kernelports/renode-log.txt'" ;;
   idlenone)
     # Recorded: the other ways to no rule, each from reset: (1) a byte arriving after the source moved to csi_ker_ck under the
     # running port (the RCC guard's TVI-RCC-CLOCK does not fire: the CSI is on, so the mux switches with a clock on both

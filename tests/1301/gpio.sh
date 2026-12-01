@@ -9,8 +9,8 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
 IMAGE=$(sed -n 's/^IMAGE=//p' "$here/tests/spike.sh")
-CASES="valid blank blankfirst afterwards afrh package packageinput pk8af pk8out pc2 nopackage pupdr lckr brr read bsrr bsrrhalf otyper ardupilot gen-s03 recorded config query registrations reset misaligned fields ledger adv-monitor resetwrite recordedtwo twoaddr analogled analogout odrfirst moderfirst analoghold afodr afenter afenterhigh afout afentern inputidr button externalbad resetodr odrhalf exti afswitch afnosrc"
-PATHS='"valid","blank","blankfirst","afterwards","twice","afrh","package","packageinput","pk8af","pk8out","pc2","pupdr","lckr","brr","read","bsrr","bsrrhalf","otyper","ardupilot","gen-s03","analogled","analogout","odrfirst","moderfirst","analoghold","afodr","afenter","afenterhigh","afout","afentern","inputidr","odrhalf","afswitch","afnosrc","idle"'
+CASES="valid blank blankfirst afterwards afrh package packageinput pk8af pk8out pc2 nopackage pupdr lckr brr read bsrr bsrrhalf otyper ardupilot gen-s03 recorded config query registrations reset misaligned fields ledger adv-monitor resetwrite recordedtwo twoaddr analogled analogout odrfirst moderfirst analoghold afodr afenter afenterhigh afout afentern inputidr button externalbad resetodr odrhalf exti afswitch afnosrc mco1 mco2"
+PATHS='"valid","blank","blankfirst","afterwards","twice","afrh","package","packageinput","pk8af","pk8out","pc2","pupdr","lckr","brr","read","bsrr","bsrrhalf","otyper","ardupilot","gen-s03","analogled","analogout","odrfirst","moderfirst","analoghold","afodr","afenter","afenterhigh","afout","afentern","inputidr","odrhalf","afswitch","afnosrc","idle","mco1","mco2"'
 scratch=${TVIBURI_SCRATCH:-$HOME/.cache/tviburi}
 mkdir -p "$scratch"
 work=$(mktemp -d "$scratch/gpio.XXXXXX")
@@ -114,6 +114,14 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
     run_case blank blank "$run" "${marks[@]}"
     check "blank: PA5 on AF6 (blank, p89) put in AF mode refuses TVI-GPIO-AF, predicted-fault, naming the pin, the AF and the page, at the firmware's MODER store" \
       "[ \$rc = 3 ] && first blank 'r[\"rule\"] == \"TVI-GPIO-AF\" and r[\"kind\"] == \"predicted-fault\" and r[\"peripheral\"] == \"sysbus.gpioPortA\" and r[\"register\"] == \"GPIOA_MODER\" and r[\"bit\"] == \"PA5 AF6\" and \"DS12117 Rev 10 Table 9 p89\" in r[\"citation\"] and \"p541\" in r[\"citation\"] and $fw_pc'" ;;
+  mco1|mco2)
+    # TVI-WO-1300d (ruled 2026-12-01T05:16Z Q1): AF0 on PA8 is MCO1 and on PC9 MCO2 (DS12117 Table 9 p89, p92): silicon puts the
+    # RCC's MCO clock on the pin, the twin none. With MCOx and MCOxPRE at reset (hsi_ck, sys_ck; 0000, which may or may not
+    # stop the output: bench row G3).
+    run_case $t $t "$run" "${marks[@]}"
+    if [ $t = mco1 ]; then pin=PA8 sig=MCO1 page=p89 per=gpioPortA reg=GPIOA_MODER; else pin=PC9 sig=MCO2 page=p92 per=gpioPortC reg=GPIOC_MODER; fi
+    check "$t: $pin put in AF mode with AFSEL at reset (AF0, $sig) refuses TVI-GPIO-MCO, unmodeled, at the firmware's MODER store: no clock leaves the chip in the twin" \
+      "[ \$rc = 3 ] && first $t 'r[\"rule\"] == \"TVI-GPIO-MCO\" and r[\"kind\"] == \"unmodeled\" and r[\"peripheral\"] == \"sysbus.$per\" and r[\"register\"] == \"$reg\" and r[\"bit\"] == \"$pin AF0 ($sig)\" and \"DS12117 Rev 10 Table 9 $page\" in r[\"citation\"] and \"p391-392\" in r[\"citation\"] and $fw_pc'" ;;
   blankfirst)
     run_case blankfirst blankfirst "$run" "${marks[@]}"
     check "blankfirst: PA6 put in AF mode with AFSEL at reset (AF0, blank) refuses TVI-GPIO-AF at the MODER store" \

@@ -33,6 +33,8 @@
 //!   path="txother"  - M2P on 44 (usart2_tx_dma: not acknowledged): TVI-DMA-REQUEST, unmodeled.
 //!   path="usart23"  - P2M on 43 (usart2_rx_dma) and 45 (usart3_rx_dma), M2P on 46 (usart3_tx_dma), as ArduPilot's armed run
 //!                     enables them (TVI-WO-1305.measure.md §2.6): passes, acknowledged by name (ruled 2026-11-24T18:55Z Q6).
+//!   path="usart6"   - P2M on 71 (usart6_rx_dma), M2P on 72 (usart6_tx_dma), Sentinel-03's WIFI MAVLink port: passes,
+//!                     71 raised by the USART guard, 72 acknowledged unpaced as 42 and 46 (TVI-WO-1300d Q2; p605).
 //!   path="reload"   - M2M AXI to AXI, 4 words (completed at EN), disabled, then enabled again without NDTR: silicon
 //!                     reloads NDT = 4 (p665), the stock model never does: TVI-DMA-RELOAD, unmodeled.
 //!   path="reassert" - M2P on 42 (completed at EN), then CR written again unchanged with EN = 1: silicon cleared EN at the
@@ -78,6 +80,8 @@ const USART1_TDR: usize = 0x4001_1028;
 const USART2_RDR: usize = 0x4000_4424;
 const USART3_RDR: usize = 0x4000_4824;
 const USART3_TDR: usize = 0x4000_4828;
+const USART6_RDR: usize = 0x4001_1424;
+const USART6_TDR: usize = 0x4001_1428;
 const ADC1: usize = 0x4002_2000;
 const MARK_AFTER: *mut u32 = 0x2000_0104 as *mut u32;
 const MARK_READ: *mut u32 = 0x2000_0108 as *mut u32;
@@ -388,6 +392,13 @@ pub unsafe extern "C" fn reset() -> ! {
         w(s(DMA1, 0, CR), M2M);
         w(s(DMA1, 0, M0AR), DTCM as u32);
         en(DMA1, 0);
+    }
+    #[cfg(path = "usart6")]
+    {
+        cfg(DMA1, 0, 0, Some(71), USART6_RDR, SRAM4, 4, P2M);
+        en(DMA1, 0);
+        cfg(DMA1, 1, 1, Some(72), USART6_TDR, SRAM4 + 0x40, 4, M2P);
+        en(DMA1, 1);
     }
     #[cfg(path = "usart23")]
     {

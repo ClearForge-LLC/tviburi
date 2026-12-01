@@ -56,6 +56,10 @@
 //!   path="hzvcoh"     - HSIDIV /2, PLL2 from 32 MHz / DIVM2 32 = a 1 MHz reference on VCOH: no rule (p346, p347; Q1).
 //!   path="hzrge"      - PLL2 from an 8 MHz reference with PLL2RGE left at 00 (1-2 MHz): no rule (pp. 401-402; Q3).
 //!   path="hzpll3q"    - PLL3 on, USART16SEL = 010 (pll3_q_ck, running): no rule on a USART (the WO's NOT list; Q10).
+//! TVI-WO-1300d (ruled 2026-12-01T05:16Z Q3): the other four ports on the one query.
+//!   path="kernelports" - USART16SEL = 010 and USART234578SEL = 010 (pll3_q_ck, PLL3 off; p417), then USART6, UART4, UART5, UART7
+//!                       and UART8 each clocked (USART6EN p469; UART4EN, UART5EN p463; UART7EN, UART8EN p462) and started as
+//!                       config: TVI-USART-KERNEL, predicted-fault, at each port's start (the case runs them recorded).
 #![no_std]
 #![no_main]
 #![allow(dead_code)]
@@ -70,6 +74,10 @@ const RCC_PLLCKSELR: *mut u32 = 0x5802_4428 as *mut u32;
 const RCC_PLLCFGR: *mut u32 = 0x5802_442C as *mut u32;
 const RCC_PLL2DIVR: *mut u32 = 0x5802_4438 as *mut u32;
 const USART1: usize = 0x4001_1000;
+const RCC_APB1LENR: *mut u32 = 0x5802_44E8 as *mut u32;
+/// USART6, UART4, UART5, UART7, UART8: base (the stock platform's, model/stm32h7-usart-restate.repl), enable register, bit.
+const PORTS: [(usize, *mut u32, u32); 5] = [(0x4001_1400, RCC_APB2ENR, 5), (0x4000_4C00, RCC_APB1LENR, 19),
+    (0x4000_5000, RCC_APB1LENR, 20), (0x4000_7800, RCC_APB1LENR, 30), (0x4000_7C00, RCC_APB1LENR, 31)];
 const CR1: usize = 0x00;
 const CR2: usize = 0x04;
 const CR3: usize = 0x08;
@@ -172,6 +180,17 @@ pub unsafe extern "C" fn reset() -> ! {
         write_volatile(RCC_D2CCIP2R, 2 << 3);                 // USART16SEL = 010, pll3_q_ck
     }
     write_volatile(RCC_APB2ENR, 1 << 4);
+    #[cfg(path = "kernelports")]
+    {
+        write_volatile(RCC_D2CCIP2R, 2 << 3 | 2);
+        for (base, enr, bit) in PORTS {
+            write_volatile(enr, read_volatile(enr) | 1 << bit);
+            write_volatile((base + BRR) as *mut u32, 0x22C);
+            write_volatile((base + CR2) as *mut u32, 0);
+            write_volatile((base + CR1) as *mut u32, FIFOEN_TE_RE);
+            write_volatile((base + CR1) as *mut u32, FIFOEN_TE_RE | 1);
+        }
+    }
     #[cfg(any(path = "config", path = "kernel", path = "idlenorule", path = "hzcsi", path = "hzsyscsi", path = "hzsyshse", path = "hzvcol", path = "hzcsiref", path = "hzcfgon",
               path = "hzwide", path = "hzdivr", path = "hzpllon", path = "hzvcoh", path = "hzrge", path = "hzpll3q"))]
     {

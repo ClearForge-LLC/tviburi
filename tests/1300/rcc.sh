@@ -13,7 +13,7 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
 IMAGE=$(sed -n 's/^IMAGE=//p' "$here/tests/spike.sh")
-CASES="scar switch stuck clocked switched alias field pll divq pllref divm0 sw width read usart2 uncovered fields reset resetfwd spi1rst alias17c registrations hse16 recorded recordedfield recordedtwo hsesw ardupilot gen-s03 gen-hc16 oscclear oscsys rsrbyte misaligned ledger unenabled tim2 lost-pll lost-sel lost-en lost-osc lost-ckper stopped ckper-live blocked cfg2same sel5 divr pll1src kernelq spi1off cstart dma lost-alias adc3 unheld relost-sel relost-pll divr2rmw usart-lost usart-stopped usart-lost-en usart-othersel usart-unheld hse-none hse-declared adc rtcen rtcen-reset hse-zero onehome"
+CASES="scar switch stuck clocked switched alias field pll divq pllref divm0 sw width read usart2 uncovered fields reset resetfwd spi1rst alias17c registrations hse16 recorded recordedfield recordedtwo hsesw ardupilot gen-s03 gen-hc16 oscclear oscsys rsrbyte misaligned ledger unenabled tim2 lost-pll lost-sel lost-en lost-osc lost-ckper stopped ckper-live blocked cfg2same sel5 divr pll1src kernelq spi1off cstart dma lost-alias adc3 unheld relost-sel relost-pll divr2rmw usart-lost usart-stopped usart-lost-en usart-othersel usart-unheld hse-none hse-declared adc rtcen rtcen-reset hse-zero onehome mco"
 scratch=${TVIBURI_SCRATCH:-$HOME/.cache/tviburi}
 mkdir -p "$scratch"
 work=$(mktemp -d "$scratch/rcc.XXXXXX")
@@ -440,6 +440,14 @@ sys.exit(0 if [(x[\"rule\"], x[\"access\"][\"value\"]) for x in r] == [(\"TVI-RC
     run_case adc adc "$run" 'echo "TVIBURI-MARK-AFTER"' "$after"
     check "adc: the armed Sentinel-03 run's refused RCC writes, in its values (ADC12EN, ADC3EN; ADC12LPEN, ADC3LPEN, USART2LPEN, TIM1LPEN cleared) pass with no record (TVI-WO-1300b (3), ruled Q1)" \
       "[ \$rc = 0 ] && grep -qx 'CHECK PASS' '$work/adc.stdout' && console adc | grep -A1 -x TVIBURI-MARK-AFTER | tail -n1 | grep -qx 0xAF7E0002" ;;
+  mco)
+    # TVI-WO-1300d (ruled 2026-12-01T05:16Z Q1): ArduPilot's RCC_CFGR word on an HSE build (MCO1 = 010 hse_ck, MCO1PRE = 4, MCO2 = 000,
+    # MCO2PRE = 4; R5, PC 0x081088B8), written before HSEON as ChibiOS writes it and p391 recommends: passes, and the four MCO
+    # fields read back from the guard's copy (the stock model drops them); a machine Reset clears them (p391-392: reset 0).
+    run_case mco - 'sysbus WriteDoubleWord 0x58024410 0x08908800' 'echo "R-CFGR"' 'sysbus ReadDoubleWord 0x58024410' 'machine Reset' \
+      'echo "R-RESET"' 'sysbus ReadDoubleWord 0x58024410'
+    check "mco: RCC_CFGR = 0x08908800 (MCO1 = hse_ck with the HSE not started, MCO1PRE /4, MCO2 sys_ck /4) passes with no record and its four MCO fields read back (0x08908000: RTCPRE, 13:8, stays acknowledged A2 and dropped by the stock model); 0 after machine Reset" \
+      "[ \$rc = 0 ] && grep -qx 'CHECK PASS' '$work/mco.stdout' && console mco | grep -A1 -x R-CFGR | tail -n1 | grep -qx 0x08908000 && console mco | grep -A1 -x R-RESET | tail -n1 | grep -qx 0x00000000" ;;
   rtcen)
     run_case rtcen rtcen "$run" 'echo "TVIBURI-MARK-AFTER"' "$after" 'echo "R-BDCR0"' 'sysbus ReadDoubleWord 0x20000108' 'echo "R-BKP"' 'sysbus ReadDoubleWord 0x2000010C' 'echo "R-BDCR1"' 'sysbus ReadDoubleWord 0x20000110'
     check "rtcen: RCC_BDCR.RTCEN reads 0 at construction (p427); ArduPilot's set_rtc_backup order (BDCR written 0, an RTC backup register, RTCEN written 1) passes with no record; the BDCR write of 0 leaves rtc unlocked (its backup register reads back: RTCAPBEN = 1, p471); RTCEN reads 1 after (TVI-WO-1300b (5), ruled Q4)" \

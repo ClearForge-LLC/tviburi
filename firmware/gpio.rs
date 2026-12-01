@@ -4,6 +4,8 @@
 //! (TVI-WO-1301.rm0433.md §2), then makes its own accesses and writes the after-marker.
 //!   path="valid"        - PA5 AFSEL = 5 (SPI1_SCK, DS12117 Table 9 p89), then MODER5 = 10: passes.
 //!   path="blank"        - PA5 AFSEL = 6 (blank on p89), then MODER5 = 10: TVI-GPIO-AF, predicted-fault, at the MODER store.
+//!   path="mco1"         - PA8 put in AF mode with its AFSEL at reset (AF0, MCO1 on p89): TVI-GPIO-MCO, unmodeled (TVI-WO-1300d Q1).
+//!   path="mco2"         - PC9 the same (AF0, MCO2 on p92).
 //!   path="blankfirst"   - PA6 put in AF mode with its AFSEL at reset (AF0, blank on p89): TVI-GPIO-AF at the MODER store.
 //!   path="afterwards"   - PA5 in AF mode on AF5, then AFSEL changed to 6: TVI-GPIO-AF at the AFRL store.
 //!   path="twice"        - "blank", then MODER written again with PA5 still in AF mode: in recorded mode, one would-refuse.
@@ -1130,6 +1132,14 @@ pub unsafe extern "C" fn reset() -> ! {
     {
         afsel(GPIOA, 5, 6);
         mode(GPIOA, 5, 2);
+    }
+    #[cfg(path = "mco1")]
+    {
+        mode(GPIOA, 8, 2);   // AFSEL at reset, AF0: MCO1 (DS12117 Table 9 p89)
+    }
+    #[cfg(path = "mco2")]
+    {
+        mode(GPIOC, 9, 2);   // AF0: MCO2 (p92)
     }
     #[cfg(path = "blankfirst")]
     {
