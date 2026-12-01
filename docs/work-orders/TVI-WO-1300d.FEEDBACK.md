@@ -82,9 +82,9 @@ These were needed, and are named here so the architect sees each:
 ## 5a. Backlog rows (ruled)
 
 - **F14's reach** (ruled (b), 2026-12-01): `spike/` launch sites that still give Renode `/dev/null` stay as backlog rows:
-  - `spike/2100/consumer-boot.sh`;
-  - `spike/1150`'s harnesses;
-  - `spike/1100/harness/replay.sh`.
+  - `spike/2100/consumer-boot.sh` (`</dev/null`, line 37);
+  - `spike/1150/harness`: `replay-ap.sh`, `run-reset.sh` and `run-cases.sh` (`< /dev/null`), and `run-retype.sh` and `run-console.sh` (no redirect: the container's stdin);
+  - `spike/1100/harness/replay.sh` (no redirect).
   - None runs in CI or the release.
 - **The armed run** (`spike/1205/harness/replay-armed.sh`, which runs `spike/1100a/harness/inner.sh`) is not among them. Measured after the ruling, it boots the tree's own `tests/1301/replay-1301.sh`, which 2c holds.
   - Its peaks fell from 4,250,748–4,414,288 KiB on main to 645,500–646,564 KiB on 2c, with 0 records on both sides (`spike/1300d/out/armed-2c.txt`).
