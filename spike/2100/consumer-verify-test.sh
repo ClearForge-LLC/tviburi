@@ -1,6 +1,7 @@
 #!/bin/sh
 # spike/2100/consumer-verify-test.sh TARBALL PIN [RENODE_ROOT] — TVI-WO-2100: consumer-verify.sh passes the release and
-# refuses each planted tarball by name: a wrong pin; one overlay byte edited; a ledger byte edited; a fifth, hidden member
+# refuses each planted tarball by name: a wrong pin; one overlay byte edited; a ledger byte edited; a restatement byte
+# edited (TVI-WO-1300d Q4); a fifth, hidden member
 # (`.payload.cs`); a second `Tviburi.cs` member before the real one (adversarial pass, finding 6); the template's
 # placeholder twice; and, with a Renode root, an assembly whose sha256 is not the MANIFEST's (a fake root here; the
 # consumer's real root passes where it is mounted, as the release job does in the image). Exit 0 only if every plant held.
@@ -23,12 +24,15 @@ edit() { # edit NAME FILE SED: a copy of the release with FILE edited, retarred 
 edit overlay Tviburi.cs '0,/records runtime/s//records runtimE/'
 expect overlay "first" "$(v "$w/overlay.tar" "$pin")"
 edit ledger LEDGER.jsonl '2s/"field"/"Field"/'
+# TVI-WO-1300d Q4: one byte of a shipped restatement (format 3: each a `file` line and a member).
+edit restate stm32h7-rcc-restate.repl '0,/tviburiRcc/s//tviburiRcC/'
+expect restate "stm32h7-rcc-restate.repl's bytes are not the MANIFEST's" "$(v "$w/restate.tar" "$pin")"
 expect ledger "LEDGER.jsonl's rows" "$(v "$w/ledger.tar" "$pin")"
 (cd "$w/x" && echo x >.payload.cs && tar -cf "$w/hidden.tar" $order .payload.cs && rm .payload.cs)
-expect hidden "not exactly the four files" "$(v "$w/hidden.tar" "$pin")"
+expect hidden "not exactly the MANIFEST's files" "$(v "$w/hidden.tar" "$pin")"
 mkdir "$w/j" && echo junk >"$w/j/Tviburi.cs"
 (cd "$w/j" && tar -cf "$w/dup.tar" Tviburi.cs) && (cd "$w/x" && tar -rf "$w/dup.tar" $order)
-expect duplicate "not exactly the four files" "$(v "$w/dup.tar" "$pin")"
+expect duplicate "not exactly the MANIFEST's files" "$(v "$w/dup.tar" "$pin")"
 edit placeholder TviburiRelease.cs.template 's|"sha256:@@MANIFEST_SHA256@@"|"sha256:@@MANIFEST_SHA256@@" + "@@MANIFEST_SHA256@@"|'
 expect placeholder "the template" "$(v "$w/placeholder.tar" "$pin")"
 mkdir "$w/fake" && echo a >"$w/fake/Renode.dll" && echo b >"$w/fake/Infrastructure.dll"

@@ -56,6 +56,15 @@ for i in "${!args[@]}"; do
       done
       cat /out/$n-$mode.moved-gpio.txt; } >> "$plat"
   fi
+  # TVI-WO-1308: a tree with the DMAMUX1 restatement gets it with its mode; since TVI-WO-1300d (Q4) a core file, right after the
+  # GPIO restatement and before every unit (the DMA and ADC restatements repoint its routes onto their guards). DMAMUX1 is cancelled and restated (ruled 2026-11-26T09:31Z Q1), so the consumer's own
+  # `-> dmamux1@N` lines (spi1/spi2's DMARecieve) and the consumer's USART blocks' ReceiveDmaRequest lines, which would bind to the
+  # cancelled entry with no error, are repointed onto the guard's variable. A tree without it replays as before.
+  if [ -f /repo/model/stm32h7-dmamux-restate.repl ]; then
+    sed -i 's/-> dmamux1@/-> tviburiDmamux1@/g' "$plat"
+    { echo; cat /repo/model/stm32h7-dmamux-restate.repl; echo
+      printf 'tviburiDmamux1:\n    mode: "%s"\n\n' "${ACCEPT_MODE:-recorded}"; } >> "$plat"
+  fi
   # TVI-WO-1302: a tree with the timer restatement (TIM1 and TIM8 guarded) gets it after the GPIO one, which names the
   # guards' variables. The consumer's untyped `timer1:`/`timer8:` blocks (its frequency) move onto `tviburiTimer1`/`8`
   # (an untyped update binds to the cancelled entry: measured, TVI-WO-1302.measure.md §2.3), and its `timerN@` inputs
@@ -97,11 +106,12 @@ for i in "${!args[@]}"; do
   if [ -f /repo/model/stm32h7-usart-restate.repl ]; then
     awk '/^(usart[1236]|uart[4578]):$/{f=1; sub(/^u/, "tviburiU"); print; next} f && /^ /{print; next} {f=0}' "$plat" > /out/$n-$mode.moved-usart.txt
     awk '/^(usart[1236]|uart[4578]):$/{f=1; next} f && /^ /{next} {f=0; print}' "$plat" > "$plat.new" && cat "$plat.new" > "$plat" && rm "$plat.new"
+    mux=dmamux1; [ -f /repo/model/stm32h7-dmamux-restate.repl ] && mux=tviburiDmamux1   # the DMAMUX1 guard, restated above
     { echo; cat /repo/model/stm32h7-usart-restate.repl; echo
       for u in usart1 usart2 usart3 uart4 uart5 usart6 uart7 uart8; do
         v=tviburiU${u#u}
         printf '%s:\n    mode: "%s"\n' "$v" "${ACCEPT_MODE:-recorded}"
-        for w in ${ACCEPT_USART_DMA:-}; do [ "${w%%:*}" = "$u" ] && printf '    ReceiveDmaRequest -> dmamux1@%s\n' "${w#*:}"; done
+        for w in ${ACCEPT_USART_DMA:-}; do [ "${w%%:*}" = "$u" ] && printf '    ReceiveDmaRequest -> %s@%s\n' "$mux" "${w#*:}"; done
         echo
       done
       cat /out/$n-$mode.moved-usart.txt; } >> "$plat"
@@ -128,15 +138,6 @@ for i in "${!args[@]}"; do
         [ -z "$lv" ] || printf '    levels: "%s"\n' "$lv"
         echo
       done; } >> "$plat"
-  fi
-  # TVI-WO-1308: a tree with the DMAMUX1 restatement gets it last (after the DMA and ADC restatements, whose guards it
-  # updates), with its mode. DMAMUX1 is cancelled and restated (ruled 2026-11-26T09:31Z Q1), so the consumer's own
-  # `-> dmamux1@N` lines (spi1/spi2's DMARecieve) and the USART block's ReceiveDmaRequest lines above, which would bind to the
-  # cancelled entry with no error, are repointed onto the guard's variable. A tree without it replays as before.
-  if [ -f /repo/model/stm32h7-dmamux-restate.repl ]; then
-    sed -i 's/-> dmamux1@/-> tviburiDmamux1@/g' "$plat"
-    { echo; cat /repo/model/stm32h7-dmamux-restate.repl; echo
-      printf 'tviburiDmamux1:\n    mode: "%s"\n\n' "${ACCEPT_MODE:-recorded}"; } >> "$plat"
   fi
   # TVI-WO-1308: a tree with the PWR restatement gets it last, with its mode and the revision "V" (ruled 2026-11-26T09:31Z Q7:
   # required, declared by this replay, as the ADC block does). The stock `pwr` is cancelled (Q13), so the consumer's own untyped

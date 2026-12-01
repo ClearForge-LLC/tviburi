@@ -6,7 +6,9 @@
 #   - `file <sha> TviburiRelease.cs.template`: the template's bytes;
 #   - `overlay <sha> <n> Tviburi.cs`: the first n bytes of Tviburi.cs, and its tail is exactly the template with its one
 #     placeholder (@@MANIFEST_SHA256@@) replaced by the MANIFEST's sha256 (RUL-10 (e));
-#   - the tarball holds exactly the four files, each once (no fifth member, no dotfile, no duplicate a reader might take);
+#   - the tarball holds exactly MANIFEST, Tviburi.cs, LEDGER.jsonl and each `file` line's member, each once (no other member,
+#     no dotfile, no duplicate a reader might take);
+#   - `file <sha> <name>`: each listed member's bytes, the template and (format 3, TVI-WO-1300d Q4) the ten restatements;
 #   - LEDGER.jsonl's first line names the release, and its other lines hash to `ledger-rows`;
 #   - with RENODE_ROOT (the consumer's Renode, e.g. /opt/renode): its Renode.dll and Infrastructure.dll have the sha256s the
 #     MANIFEST's `build` lines name (the strings alone cannot name a rebuilt assembly, TVI-WO-2100 (3)).
@@ -16,17 +18,22 @@ tar=$1 pin=$2 root=${3:-}
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
 no() { echo "CONSUMER VERIFY FAIL: $*"; exit 1; }
-four="LEDGER.jsonl MANIFEST Tviburi.cs TviburiRelease.cs.template "   # sorted, as each check below lists them
-[ "$(tar -tf "$tar" | LC_ALL=C sort | tr '\n' ' ')" = "$four" ] \
-  || no "the tarball's members are $(tar -tf "$tar" | tr '\n' ' '), not exactly the four files once each"
+sha() { sha256sum | cut -c1-64; }
+# The MANIFEST alone first, by the pin: it names every other member.
+tar -C "$d" -xf "$tar" MANIFEST 2>/dev/null || no "the tarball has no MANIFEST"
+m=$(sha <"$d/MANIFEST")
+[ "sha256:$m" = "$pin" ] || no "the MANIFEST is sha256:$m, not the pinned $pin"
+listed=$(sed -n 's/^file [0-9a-f]\{64\} \([A-Za-z0-9._-]*\)$/\1/p' "$d/MANIFEST")
+want=$(printf '%s\n' LEDGER.jsonl MANIFEST Tviburi.cs $listed | LC_ALL=C sort | tr '\n' ' ')   # sorted, as each check below lists them
+[ "$(tar -tf "$tar" | LC_ALL=C sort | tr '\n' ' ')" = "$want" ] \
+  || no "the tarball's members are $(tar -tf "$tar" | tr '\n' ' '), not exactly the MANIFEST's files once each"
 tar -C "$d" -xf "$tar"
 cd "$d"
-sha() { sha256sum | cut -c1-64; }
-[ "$(ls -A | LC_ALL=C sort | tr '\n' ' ')" = "$four" ] || no "the tarball holds $(ls -A | tr '\n' ' ')"
-m=$(sha <MANIFEST)
-[ "sha256:$m" = "$pin" ] || no "the MANIFEST is sha256:$m, not the pinned $pin"
-t=$(sed -n 's/^file \([0-9a-f]\{64\}\) TviburiRelease\.cs\.template$/\1/p' MANIFEST)
-[ -n "$t" ] && [ "$(sha <TviburiRelease.cs.template)" = "$t" ] || no "the template's bytes"
+[ "$(ls -A | LC_ALL=C sort | tr '\n' ' ')" = "$want" ] || no "the tarball holds $(ls -A | tr '\n' ' ')"
+for f in $listed; do
+  [ "$(sha <"$f")" = "$(sed -n "s/^file \([0-9a-f]\{64\}\) $(printf '%s' "$f" | sed 's/[.]/\\./g')\$/\1/p" MANIFEST)" ] || no "$( [ "$f" = TviburiRelease.cs.template ] && echo "the template" || echo "$f")'s bytes are not the MANIFEST's"
+done
+grep -q '^file [0-9a-f]\{64\} TviburiRelease\.cs\.template$' MANIFEST || no "the MANIFEST lists no template"
 o=$(sed -n 's/^overlay \([0-9a-f]\{64\}\) [0-9]* Tviburi\.cs$/\1/p' MANIFEST)
 n=$(sed -n 's/^overlay [0-9a-f]\{64\} \([0-9]*\) Tviburi\.cs$/\1/p' MANIFEST)
 [ -n "$o" ] && [ "$(head -c "$n" Tviburi.cs | sha)" = "$o" ] || no "Tviburi.cs's first $n bytes"
@@ -46,4 +53,4 @@ if [ -n "$root" ]; then
   done
   a=", assemblies $root/Renode.dll and Infrastructure.dll as named"
 fi
-echo "CONSUMER VERIFY PASS: release sha256:$m, overlay $n bytes + the filled template, ledger rows $r$a"
+echo "CONSUMER VERIFY PASS: release sha256:$m, overlay $n bytes + the filled template, ledger rows $r, $(echo $listed | wc -w) listed files$a"
