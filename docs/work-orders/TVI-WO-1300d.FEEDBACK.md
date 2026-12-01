@@ -20,9 +20,9 @@ Builder: the TVI-WO-1300d builder, 2026-12-01.
 | **The ten restate files shipped (MANIFEST format 3), made independent; a one-byte edit fails the binding** | #80 | `manifest`, `verify` G, consumer-verify-test `restate`, planted P5; mutants R34–R37, G28 |
 | **The subset contract** | #80, #81 | The MANIFEST's `restatements` line: the core, then any units. Each witness names its live rules, on `end` (F11), and `tviburi-check --expect` holds a run to the set (`dmamux-f11full`, `-f11dma`; LV01–LV05) |
 | **F14: stdin held on a pipe in every harness** | 2c | `scripts/renode-held`; 20 launch sites; the `held` case and HD01 |
-| **F14: the budget re-measured, its self-test re-run, a spread refusal** | 2c | `spike/1300d/out/budget-2c.txt`. Main 586,888 against branch 591,348 KiB; spreads 8.1 and 5.8 MiB. The self-test: SELFTEST_2C |
+| **F14: the budget re-measured, its self-test re-run, a spread refusal** | 2c | `spike/1300d/out/budget-2c.txt`. Main 586,888 against branch 591,348 KiB; spreads 8.1 and 5.8 MiB. The self-test on the final tree: the planted 64 MiB reads +64.3 MiB (main 585,112, plant 650,948 KiB) and is refused by `budget` alone |
 | **F8: an enforcing ArduPilot boot in CI and release.yml, HSI and HSE, from the tarball, judged by tviburi-check** | 2c | `tests/1301/ci-enforcing.sh`; `spike/1300d/out/enforcing-2c.txt`. HSI and HSE each PASS on 34 instances; the plant is REFUSED, naming RCC, DMA and GPIO |
-| **Every Phase 1 gate case** | each PR | CI's whole suite on each PR. On Furnace: before #79, 272 tests (its five families and the gate's general cases); before #80, the whole acceptance group (511), then 183 after its fix; before #81, 54 targeted tests; before 2c, the whole acceptance group (SUITE_2C) |
+| **Every Phase 1 gate case** | each PR | CI's whole suite on each PR. On Furnace: before #79, 272 tests (its five families and the gate's general cases); before #80, the whole acceptance group (511), then 183 after its fix; before #81, 54 targeted tests; before 2c, the whole acceptance group (514 tests; all pass but `held`, whose first scan matched `tests/mutants.tsv`'s own HD01 row. Since the fix it passes, and so do `witnessed`, both F11 cases, WT01 and HD01 on the final tree) |
 
 ## 2. Findings
 
@@ -48,7 +48,7 @@ Builder: the TVI-WO-1300d builder, 2026-12-01.
 
 **F5. The budget measured a harness artifact, as the audit said.**
 - With stdin held on a pipe, the budget's boot peaked at 584–591 MiB, against 997–1,078 at `/dev/null` (`RESULTS.md` §6).
-- The 64 MiB plant now stands well outside a spread of 6–8 MiB (SELFTEST_2C).
+- The 64 MiB plant now stands well outside a spread of 6–8 MiB (the self-test read it as +64.3 MiB).
 - **The cap question** (1.5 GiB back toward 1 GiB) is the architect's, with Scotty and Aethelgard's `RUL-13`.
 
 ## 3. For Aethelgard
@@ -80,13 +80,14 @@ These were needed, and are named here so the architect sees each:
 
 ## 5a. Backlog rows (ruled)
 
-- **F14's reach** (ruled (b), 2026-12-01): the `spike/` harnesses still give Renode `/dev/null`. Each is a backlog row:
-  - `spike/1205/harness` (the armed run's `replay-armed.sh`);
-  - `spike/1100a/harness/inner.sh`, which it runs;
+- **F14's reach** (ruled (b), 2026-12-01): `spike/` launch sites that still give Renode `/dev/null` stay as backlog rows:
   - `spike/2100/consumer-boot.sh`;
-  - `spike/1150`'s harnesses.
+  - `spike/1150`'s harnesses;
+  - `spike/1100/harness/replay.sh`.
   - None runs in CI or the release.
-  - **The armed run's 4.3 GB peaks** (`spike/1300d/out/armed-2a1.txt`) come from these harnesses. Any re-measure of the guarded boot's memory, which is Scotty's open question on the 1.5 GiB cap, must use the held stdin (`scripts/renode-held`).
+- **The armed run** (`spike/1205/harness/replay-armed.sh`, which runs `spike/1100a/harness/inner.sh`) is not among them. Measured after the ruling, it boots the tree's own `tests/1301/replay-1301.sh`, which 2c holds.
+  - Its peaks fell from 4,250,748–4,414,288 KiB on main to 645,500–646,564 KiB on 2c, with 0 records on both sides (`spike/1300d/out/armed-2c.txt`).
+  - **Any re-measure of the guarded boot's memory,** which is Scotty's open question on the 1.5 GiB cap, must use the held stdin. On it, the guarded armed run peaks at about 0.62 GiB.
 - **The release version.** The work order's "(or the version `RUL-14`'s release rule gives)" names no rule: `RUL-14` is about languages, and no other ruling sets a version.
   - The architect ruled v0.2.0, since format 3 breaks a format-2 reader and a 0.x minor bump says a consumer must change something.
   - A release-version rule for the architecture is the architect's to write.
