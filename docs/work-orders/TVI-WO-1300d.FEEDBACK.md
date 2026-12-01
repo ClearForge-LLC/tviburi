@@ -4,10 +4,12 @@ Builder: the TVI-WO-1300d builder, 2026-12-01.
 - **Stage (1):** measured and stopped (`spike/1300d/PREDICTIONS.md`, `RESULTS.md`), ruled at 05:16Z.
 - **Stage (2):** built as four PRs, since 2a was split at the 600-line flag (accepted 06:06Z):
   - #79, (1) and 2a1, the guards (merged as `7134351f`);
-  - #80, 2a2, the restatement shipped and made independent;
-  - #81, 2b, F11;
-  - 2c, F14 and F8, with this file.
-- **The release v0.2.0 (ruled 2026-12-01) follows in its own PR,** once the stack is on main.
+  - #80, 2a2, the restatement shipped and made independent (merged as `88f9d87`);
+  - #81, 2b, F11 (merged as `c1f20f7`);
+  - #83, 2c, F14 and F8, with this file (merged as `d9e9c1a`).
+- **The release v0.2.0** (`RUL-09` (e)) is built on `d9e9c1a` with `ci/release.sh all`: two builds byte-identical, `verify` passed. The release hash is `sha256:1d09237f8d089ce0dcc05ac0ac7ce2c01eae57768fd50c39ead5474d2ee75091`, and the tarball's sha256 is `a85c7f05…f259`.
+  - Its notes are `docs/releases/v0.2.0.md`, in its own PR.
+  - The release job's dispatch is the architect's; the tag waits on Scotty.
 
 ## 1. What was built, against the work order
 
@@ -71,6 +73,8 @@ Builder: the TVI-WO-1300d builder, 2026-12-01.
 - Bench row G3: whether `MCOxPRE` = 0000 stops the output. Until it is run, `TVI-GPIO-MCO` refuses whatever the prescaler holds.
 - Our board's live set says `pwr=none` for `rcc` and `flashController` (F4 of the audit), and `kernel=none` for `i2c3` (the query does not cover I²C3).
 - F2's `TryGetByName<T>` pattern in the guards' runtime paths (the `live` path is fixed).
+- **`scripts/renode-held` needs a trap** (the architect's review of #83): kill the writer and remove the `held.*` directory on exit.
+  - As built, a run outside a container leaves both behind. The writer dies with the container, but the directory stays in `$TMPDIR`. One was found in Furnace's `/tmp` from my host test and removed.
 
 ## 5. Outside the named fence
 
