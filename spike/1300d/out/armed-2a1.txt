@@ -1,0 +1,11 @@
+# TVI-WO-1300d 2a1: the armed run (spike/1205/harness/replay-armed.sh, unchanged; Sentinel-03 HSI ELF dbf598d8, every guard recorded, 4400h's injection)
+# on main 89dc35e and on 2a1 (44afe7d), interleaved, in tests/spike.sh's image. Records counted from each console.
+/home/forge/.cache/tvi-1300d/armed/run.sh: line 7: i: unbound variable
+main-1 would-refuse=0 refusal=0 witness=34 end=34
+br-2 would-refuse=0 refusal=0 witness=34 end=34
+main-3 would-refuse=0 refusal=0 witness=34 end=34
+br-4 would-refuse=0 refusal=0 witness=34 end=34
+console lines differing (release hash normalised): main-1/br-2 11, main-3/br-4 11, main-1/main-3 8 of 1794719
+the branch's one added line (all else: stock spi2 warning stamps 10 ns apart, and main's own run-to-run lines):
+> [00:00:00.000003980] [WARNING] Unhandled write to offset 0x10. Unhandled bits: [20, 27] when writing value 0x8108003. Tags: MCO1PRE (0x4), MCO2PRE (0x4).
+> 0x0810801B
