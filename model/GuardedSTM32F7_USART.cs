@@ -547,7 +547,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         // `kernel=query` when the query has a rule for its kernel clock (a port with no rule passes Clocked(): F11's quiet rule).
         internal static string[] RccItems(IMachine host, IPeripheral port, string rccName)
         {
-            if(!(host.TryGetLocalName(port, out var name) && host.TryGetByName<GuardedSTM32H7_RCC>(rccName, out var rcc)))
+            var rcc = Records.Named<GuardedSTM32H7_RCC>(host, rccName);
+            if(!host.TryGetLocalName(port, out var name) || rcc == null)
             {
                 return new[] { "rcc=none", "kernel=none" };
             }

@@ -11,8 +11,8 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
 IMAGE=$(sed -n 's/^IMAGE=//p' "$here/tests/spike.sh")
-CASES="pair pairrec pairtx pinc pinc1 parmem routes fixture live livedone livesame reserved se ge byte misaligned read clock clockone rst rstroute reset recorded norcc addr registrations fields pairs ledger regen f11full f11dma"
-MONITOR="misaligned read clock clockone rst rstroute reset recorded norcc addr registrations fields pairs ledger regen f11full f11dma"
+CASES="pair pairrec pairtx pinc pinc1 parmem routes fixture live livedone livesame reserved se ge byte misaligned read clock clockone rst rstroute reset recorded norcc addr registrations fields pairs ledger regen f11full f11dma f11stock"
+MONITOR="misaligned read clock clockone rst rstroute reset recorded norcc addr registrations fields pairs ledger regen f11full f11dma f11stock"
 PATHS=$(for c in $CASES; do case " $MONITOR " in *" $c "*) ;; *) printf '"%s",' "$c" ;; esac; done | sed 's/,$//')
 scratch=${TVIBURI_SCRATCH:-$HOME/.cache/tviburi}
 mkdir -p "$scratch"
@@ -304,6 +304,13 @@ sys.exit(0 if ok else 1)
       -f /repo/model/stm32h7-dmamux-restate.awk /opt/renode/platforms/cpus/stm32h7.repl > /out/restate.repl' </dev/null >"$work/regen.stdout" 2>&1 || rc=$?
     check "regen: the restatement regenerates from the pinned stm32h7.repl, byte for byte (RUL-09 (b))" \
       "[ \$rc = 0 ] && cmp -s '$work/regen/restate.repl' '$src/model/stm32h7-dmamux-restate.repl'" ;;
+  f11stock)
+    # The architect's review of #81: a stock rcc with a guarded usart1 and adc3. The machine starts, and each guard's end reports
+    # rcc=none (and the USART kernel=none) rather than its snapshot throwing (Records.Named, by IPeripheral).
+    mkdir -p "$work/f11stock"; printf 'usart1 rcc=none kernel=none\nadc3 rcc=none\n' > "$work/f11stock/expect.txt"
+    CHECK_GUARDS="usart1 adc3" PLATFORM=/repo/tests/1308/f11-stock-rcc.repl run_case f11stock - 'emulation RunFor "0.0001"'
+    check "f11stock: with the rcc stock, the guarded usart1 and adc3 start, and their ends report rcc=none (usart1 also kernel=none): the run passes --expect" \
+      "[ \$rc = 0 ] && grep -qx 'CHECK PASS' '$work/f11stock.stdout'" ;;
   f11full|f11dma)
     # TVI-WO-1300d F11 (ruled 2026-12-01T05:16Z Q5): each guard's end record carries what its rules found when the machine first
     # started, and tviburi-check --expect holds a run to the set its consumer restated. The board's full set: the RCC and flash

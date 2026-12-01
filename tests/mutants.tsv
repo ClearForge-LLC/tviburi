@@ -707,8 +707,9 @@ R36-verifyMembers	tools/tviburi-release/src/main.rs	.chain(listed.iter().filter(
 R37-restateSet	tools/tviburi-release/src/main.rs	if committed.len() != names.len() || !names.iter().all(|n| committed.contains(&n.as_str()))	if false	manifest
 LV01-endLive	model/Refusal.cs	 + ",\\"live\\":" + Json(live ?? NotStarted)	(empty)	dmamux-f11full
 LV02-snapshot	model/Refusal.cs	live = string.Join(" ", Live?.Invoke() ?? Enumerable.Empty<string>());	live = "";	dmamux-f11full
-LV03-dmamuxDma1	model/GuardedSTM32H7_DMAMUX.cs	p is GuardedSTM32DMA ? "guard" : "none"	true ? "guard" : "none"	dmamux-f11dma
+LV03-dmamuxDma1	model/GuardedSTM32H7_DMAMUX.cs	Records.Named<GuardedSTM32DMA>(machine, name) != null ? "guard" : "none"	true ? "guard" : "none"	dmamux-f11dma
 LV04-adcDma	model/GuardedSTM32H7_ADC.cs	"dma=" + (host.GetPeripheralsOfType<GuardedSTM32DMA>().Any() ? "guard" : "none")	"dma=guard"	dmamux-f11dma
 LV05-checkItem	tools/tviburi-check/src/main.rs	if !have.contains(&item.as_str()) {	if false {	dmamux-f11dma
 HD01-runnerNull	scripts/tviburi-spike	"$root/scripts/renode-held" 120 renode --disable-gui --console --plain "$out/run.resc" >	timeout 120 renode --disable-gui --console --plain "$out/run.resc" </dev/null >	held
 WT01-subsetIgnored	tests/1301/witnessed.sh	  want=$sub\n	(empty)	witnessed
+LV06-namedTyped	model/Refusal.cs	return machine.TryGetByName<IPeripheral>(name, out var p) ? p as T : null;	return machine.TryGetByName<T>(name, out var p) ? p : null;	dmamux-f11stock

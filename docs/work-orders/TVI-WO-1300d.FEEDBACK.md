@@ -7,7 +7,7 @@ Builder: the TVI-WO-1300d builder, 2026-12-01.
   - #80, 2a2, the restatement shipped and made independent;
   - #81, 2b, F11;
   - 2c, F14 and F8, with this file.
-- **The release v0.1.1 follows in its own PR,** once the stack is on main.
+- **The release v0.2.0 (ruled 2026-12-01) follows in its own PR,** once the stack is on main.
 
 ## 1. What was built, against the work order
 
@@ -18,7 +18,7 @@ Builder: the TVI-WO-1300d builder, 2026-12-01.
 | **Sentinel-03's HSE ELF (`ffec68c5`) guarded: no `TVI-RCC-FIELD` on `MCO1` or `USART6EN`** | #79 | `spike/1300d/out/acceptance-r5-full.txt`. The refusals it does raise are all the DShot seam, the next work order's: `DIER.UDE`, `DCR.DBL`, `TIM1_UP`, `DMDIS` |
 | **The MAVLink loss** | (1) | The consumer's DMA model breaks RM0433 Rev 9 §15.3.16 p654. Reproduced, traced, and patched on scratch copies (`RESULTS.md` §1). Tviburi changed nothing (ruled) |
 | **The ten restate files shipped (MANIFEST format 3), made independent; a one-byte edit fails the binding** | #80 | `manifest`, `verify` G, consumer-verify-test `restate`, planted P5; mutants R34–R37, G28 |
-| **The subset contract** | #80, #81 | The MANIFEST's `restatements` line: the core, then any units. Each witness names its live rules, on `end` (F11), and `tviburi-check --expect` holds a run to the set (`dmamux-f11full`, `-f11dma`; LV01–LV05) |
+| **The subset contract** | #80, #81 | The MANIFEST's `restatements` line: the core, then any units. Each witness names its live rules, on `end` (F11), and `tviburi-check --expect` holds a run to the set (`dmamux-f11full`, `-f11dma`, `-f11stock`; LV01–LV06) |
 | **F14: stdin held on a pipe in every harness** | 2c | `scripts/renode-held`; 20 launch sites; the `held` case and HD01 |
 | **F14: the budget re-measured, its self-test re-run, a spread refusal** | 2c | `spike/1300d/out/budget-2c.txt`. Main 586,888 against branch 591,348 KiB; spreads 8.1 and 5.8 MiB. The self-test on the final tree: the planted 64 MiB reads +64.3 MiB (main 585,112, plant 650,948 KiB) and is refused by `budget` alone |
 | **F8: an enforcing ArduPilot boot in CI and release.yml, HSI and HSE, from the tarball, judged by tviburi-check** | 2c | `tests/1301/ci-enforcing.sh`; `spike/1300d/out/enforcing-2c.txt`. HSI and HSE each PASS on 34 instances; the plant is REFUSED, naming RCC, DMA and GPIO |
@@ -33,8 +33,9 @@ Builder: the TVI-WO-1300d builder, 2026-12-01.
 
 **F2. Renode's `TryGetByName<T>` throws `InvalidCastException`, not false, when the name holds another type.**
 - **Found by** `dmamux-f11dma`, where a stock `dma1` sits under the name.
-- **Fixed** in the DMAMUX guard's live lookup, which now goes by `IPeripheral`.
-- **Pre-existing, the same shape:** the USART, I²C, SPI and ADC guards' `TryGetByName<GuardedSTM32H7_RCC>("sysbus.rcc")`. It would crash Renode on a platform whose `rcc` is stock. That fails closed (no end record), and `rcc` is core. Ruled `TVI-WO-1309`'s backlog.
+- **Fixed on the `live` path** (#81, after the architect's review): every lookup by name goes through `Records.Named<T>`, which looks up by `IPeripheral` and casts. Its places are the DMAMUX's `DmaItem`, the USART/I²C `RccItems`, and the ADC's and SPI's `rcc`.
+  - A stock rcc with a guarded usart1 and adc3 starts and reports `rcc=none` (`dmamux-f11stock`). LV06 restores the typed lookup and is killed.
+- **Pre-existing, the same shape, in the guards' runtime paths:** the USART, I²C, SPI and ADC guards' `TryGetByName<GuardedSTM32H7_RCC>("sysbus.rcc")` at an access. It would crash Renode on a platform whose `rcc` is stock. That fails closed (no end record), and `rcc` is core. Ruled `TVI-WO-1309`'s backlog.
 
 **F3. A second source on one pin, even a cancelled one, puts Renode's OR combiner between a timer and the port.**
 - The GPIO guard's source lookup then misses the timer.
@@ -69,7 +70,7 @@ Builder: the TVI-WO-1300d builder, 2026-12-01.
 - Request 72 is acknowledged unpaced, as 42 and 46 are (ruled Q2). It is a path 1309's non-failing record must cover.
 - Bench row G3: whether `MCOxPRE` = 0000 stops the output. Until it is run, `TVI-GPIO-MCO` refuses whatever the prescaler holds.
 - Our board's live set says `pwr=none` for `rcc` and `flashController` (F4 of the audit), and `kernel=none` for `i2c3` (the query does not cover I²C3).
-- F2's `TryGetByName<T>` pattern.
+- F2's `TryGetByName<T>` pattern in the guards' runtime paths (the `live` path is fixed).
 
 ## 5. Outside the named fence
 
