@@ -86,6 +86,14 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         // The guard's live items (F11): read once, when the machine first starts, from the platform as loaded.
         public Func<IEnumerable<string>> Live { get; set; }
 
+        // The peripheral at `name` if it is a T, else null; never a throw. Renode's TryGetByName<T> throws InvalidCastException, not
+        // false, when the name holds another type (measured, TVI-WO-1300d: a stock dma1), and a live snapshot runs in a StateChanged
+        // handler with no catch, where a platform with fewer guards (a stock rcc) is the run it must report, not crash.
+        public static T Named<T>(IMachine machine, string name) where T : class
+        {
+            return machine.TryGetByName<IPeripheral>(name, out var p) ? p as T : null;
+        }
+
         public const string LoadCitation = "Tviburi records contract (RUL-12); northstar invariant 5";
 
         public const string Enforcing = "enforcing";

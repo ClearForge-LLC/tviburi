@@ -1,0 +1,17 @@
+// TVI-WO-1300d F11 (the architect's review of #81, 2026-12-01T09:56Z): a platform with fewer guards, the run F11 reports. The stock
+// rcc stays; usart1 and adc3 are guarded, registered on no RCC guard (none exists). Their live snapshot at the machine's start must
+// report rcc=none, never throw: Renode's TryGetByName<T> throws on a name holding another type.
+using "platforms/boards/nucleo_h753zi.repl"
+
+usart1: @none
+
+tviburiUsart1: Tviburi.GuardedSTM32F7_USART @ sysbus 0x40011000 as "usart1"
+    frequency: 200000000
+
+adc3: @none
+
+tviburiAdc3: Tviburi.GuardedSTM32H7_ADC @ sysbus 0x58026000 as "adc3"
+    referenceVoltage: 3.3
+    externalEventFrequency: 1000
+    dmaChannel: 115
+    revision: "V"

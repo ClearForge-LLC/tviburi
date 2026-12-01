@@ -91,7 +91,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             records = new Records(machine, this, nameof(GuardedSTM32H7_ADC), mode,
                 new[] { new KeyValuePair<string, string>("revision", revision ?? "none") });
             // TVI-WO-1300d F11 (ruled Q5): what this guard's rules found around it at the machine's first start, on its end record.
-            records.Live = () => new[] { "rcc=" + (host.TryGetByName<GuardedSTM32H7_RCC>(RccName, out var r) && r.Holds(Alias, this) ? "held" : "none"),
+            records.Live = () => new[] { "rcc=" + (Records.Named<GuardedSTM32H7_RCC>(host, RccName)?.Holds(Alias, this) == true ? "held" : "none"),
                 "dma=" + (host.GetPeripheralsOfType<GuardedSTM32DMA>().Any() ? "guard" : "none"), "revision=" + (Revision ?? "none") };
             config = revision == "V" || revision == "Y" ? null
                 : "no revision declared (`revision: \"V\"` or `\"Y\"`): the clock, BOOST, LDORDY and RES depend on it (p920, p1039, p1005, p1009, p1016)"

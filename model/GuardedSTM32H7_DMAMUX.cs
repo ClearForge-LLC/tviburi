@@ -435,7 +435,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         // not false, when the name holds another type (measured: a stock dma1, TVI-WO-1300d dmamux-f11dma).
         private string DmaItem(string name)
         {
-            return machine.TryGetByName<IPeripheral>(name, out var p) && p is GuardedSTM32DMA ? "guard" : "none";
+            return Records.Named<GuardedSTM32DMA>(machine, name) != null ? "guard" : "none";
         }
 
         private int StreamState(int c)

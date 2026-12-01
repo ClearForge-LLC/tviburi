@@ -74,7 +74,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         {
             records = new Records(machine, this, nameof(GuardedSTM32H7_SPI), mode);
             // TVI-WO-1300d F11 (ruled Q5): what this guard's rules found around it at the machine's first start, on its end record.
-            records.Live = () => new[] { "rcc=" + (Rcc(out _) != null ? "held" : "none") };
+            records.Live = () => new[] { "rcc=" + (host.TryGetLocalName(this, out var n) && Records.Named<GuardedSTM32H7_RCC>(host, RccName)?.Holds(n, this) == true ? "held" : "none") };
             host = machine;
         }
 
