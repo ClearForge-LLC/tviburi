@@ -2,8 +2,9 @@
 # RUL-09 (b)), as model/stm32h7-rcc-restate.awk and model/stm32h7-gpio-restate.awk do the RCC's and the ports'.
 # Each typed entry `timer1:`/`timer8: Timers.STM32_Timer @ { ... }`: the stock timer cancelled (`timerN: @none`), the
 # guard declared at its address `as "timerN"` with the same block (its `rcc` registration on `tviburiRcc`) and the
-# same properties and interrupt lines. The routes that name either timer are the GPIO restatement's, on the guard's
-# variable (ruled 2026-11-24T06:10Z Q3). Usage: awk -v sha=<sha256 of stm32h7.repl> -f stm32h7-timer-restate.awk stm32h7.repl
+# same properties and interrupt lines. Then the routes that name either timer, which the GPIO restatement (a core file) keeps
+# on the stock names, repointed onto the guards: each timer's outputs into the ports, and each port line that feeds either
+# timer, whole (TVI-WO-1300d, ruled 2026-12-01T05:16Z Q4). Usage: awk -v sha=<sha256 of stm32h7.repl> -f stm32h7-timer-restate.awk stm32h7.repl
 function flush(   b) {
     if (name != "") {
         print name ": @none"
@@ -31,4 +32,14 @@ name != "" && inblk && /^ *\}/ { inblk = 0; next }
 name != "" && inblk { blk = blk $0 "\n"; next }
 name != "" && /^ +[^ ]/ { tail = tail $0 "\n"; next }
 name != "" { flush() }
-END { flush(); print "// " n " timers restated." }
+/^[A-Za-z0-9_]+:$/ { upd = $1; sub(/:$/, "", upd); next }
+upd ~ /^timer[18]$/ && /^ +[^ ]/ && /gpioPort/ { l = $0; gsub(/gpioPort/, "tviburiGpio", l); out[upd] = out[upd] l "\n"; next }
+upd ~ /^gpioPort[A-K]$/ && /^ +[^ ]/ && /timer[18]@/ { l = $0; gsub(/timer1@/, "tviburiTimer1@", l); gsub(/timer8@/, "tviburiTimer8@", l); pin[upd] = pin[upd] l "\n"; if (!(upd in seen)) { seen[upd] = 1; order[++np] = upd }; next }
+/^[^ ]/ { upd = "" }
+END {
+    flush()
+    print "// The GPIO restatement routes TIM1 and TIM8 by their stock names; repointed onto the guards (each pin line whole)."
+    for (t = 1; t <= 8; t += 7) { if (("timer" t) in out) { print "tviburiTimer" t ":"; printf "%s", out["timer" t]; print "" } }
+    for (k = 1; k <= np; k++) { u = order[k]; sub(/gpioPort/, "tviburiGpio", u); print u ":"; printf "%s", pin[order[k]]; print "" }
+    print "// " n " timers restated."
+}

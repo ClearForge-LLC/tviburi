@@ -12,7 +12,8 @@ function flush(   b, v) {
         print v ": Tviburi.GuardedSTM32H7_ADC @ {"
         printf "%s", b
         print "    } as \"" name "\""
-        printf "%s", tail
+        t = tail; gsub(/dmaPeripheral: dmamux1/, "dmaPeripheral: tviburiDmamux1", t)   # the DMAMUX1 guard: after the core (TVI-WO-1300d Q4)
+        printf "%s", t
         print ""
         n++
     }

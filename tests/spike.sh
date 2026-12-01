@@ -552,14 +552,16 @@ t_verify() {
     cp -r /out/release /out/D; rm /out/D/Tviburi.cs; $r verify /out/D $a >/out/D.txt; echo D=$?
     cp -r /out/release /out/F; rm /out/F/tviburi-release.tar; sed -i "s/\"state\":\"inherited-unaudited\"/\"state\":\"guard\"/" /out/F/LEDGER.jsonl
     $r verify /out/F $a >/out/F.txt; echo F=$?
+    cp -r /out/release /out/G; sed -i "0,/tviburiGpioA/s//tviburiGpioa/" /out/G/stm32h7-gpio-restate.repl; $r verify /out/G $a >/out/G.txt; echo G=$?
     grep -c "sha256:$hb\";" /out/C/Tviburi.cs /out/E/Tviburi.cs; grep -c "records runtimE" /out/B/Tviburi.cs'
-  check "verify passes A and fails B (an edited model byte), C (a swapped constant), E (a stale manifest, either pin), D (no overlay), F (a ledger row edited, no tarball)" \
+  check "verify passes A and fails B (an edited model byte), C (a swapped constant), E (a stale manifest, either pin), D (no overlay), F (a ledger row edited, no tarball), G (a shipped restatement's byte edited, TVI-WO-1300d Q4)" \
     "grep -qx A=0 '$work/verify.stdout' && grep -qx B=1 '$work/verify.stdout' && grep -qx C=1 '$work/verify.stdout' \
      && grep -qx E=1 '$work/verify.stdout' && grep -qx E2=1 '$work/verify.stdout' && grep -qx D=1 '$work/verify.stdout' \
      && grep -qx '/out/C/Tviburi.cs:1' '$work/verify.stdout' && grep -qx '/out/E/Tviburi.cs:0' '$work/verify.stdout' && grep -qx 1 '$work/verify.stdout' \
      && grep -q 'FAIL Tviburi.cs is not' '$work/verify/B.txt' && grep -q 'FAIL Tviburi.cs is not' '$work/verify/C.txt' \
      && grep -q 'FAIL MANIFEST sha256' '$work/verify/E.txt' && grep -q 'FAIL Tviburi.cs is not' '$work/verify/E2.txt' && grep -q 'FAIL Tviburi.cs' '$work/verify/D.txt' \
-     && grep -qx F=1 '$work/verify.stdout' && grep -q \"FAIL LEDGER.jsonl's rows are not the manifest's\" '$work/verify/F.txt'"
+     && grep -qx F=1 '$work/verify.stdout' && grep -q \"FAIL LEDGER.jsonl's rows are not the manifest's\" '$work/verify/F.txt' \
+     && grep -qx G=1 '$work/verify.stdout' && grep -qx 'FAIL stm32h7-gpio-restate.repl does not match the manifest' '$work/verify/G.txt'"
 }
 
 t_manifest() { # TVI-WO-1203 (1): the MANIFEST restates or retypes onto a guard only an instance a committed replay runs under it
@@ -573,9 +575,15 @@ t_manifest() { # TVI-WO-1203 (1): the MANIFEST restates or retypes onto a guard 
   # TVI-WO-2100 Q23 (B), Q25: every property row, in pins.tsv's order, and each build line with its assembly's sha256.
   check "the MANIFEST carries every property row of pins.tsv in its order, and each build line its string and sha256" \
     "[ \"\$(sed -n 's/^property /property\t/p' '$work/manifest/release/MANIFEST')\" = \"\$(grep '^property' '$src/tools/tviburi-release/pins.tsv' | sed 's/\t/ /2g')\" ] \
-     && [ \$(grep -c '^property ' '$work/manifest/release/MANIFEST') -gt 30 ] && grep -qx 'tviburi-release-manifest 2' '$work/manifest/release/MANIFEST' \
+     && [ \$(grep -c '^property ' '$work/manifest/release/MANIFEST') -gt 30 ] && grep -qx 'tviburi-release-manifest 3' '$work/manifest/release/MANIFEST' \
      && [ \"\$(grep '^build ' '$work/manifest/release/MANIFEST')\" = \"\$(grep '^build' '$src/tools/tviburi-release/pins.tsv' | tr '\t' ' ')\" ] \
      && [ \$(grep -cE '^build [a-z]+ [^ ]+ [0-9a-f]{64}\$' '$work/manifest/release/MANIFEST') = 2 ]"
+  # TVI-WO-1300d Q4: the ten restatements shipped, each a `file` line in load order (the core, then the units) and a member.
+  local order="rcc gpio dmamux timer dma flash usart i2c adc pwr"
+  check "the MANIFEST lists the ten restatements as files in load order, each its committed bytes, and the tarball holds them after the four" \
+    "[ \"\$(sed -n 's/^file [0-9a-f]\\{64\\} \\(stm32h7-.*\\)\$/\\1/p' '$work/manifest/release/MANIFEST' | tr '\\n' ' ')\" = \"\$(for u in \$order; do printf 'stm32h7-%s-restate.repl ' \$u; done)\" ] \
+     && [ -z \"\$(for u in \$order; do grep -qx \"file \$(sha256sum < '$src/model/stm32h7-'\$u'-restate.repl' | cut -c1-64) stm32h7-\$u-restate.repl\" '$work/manifest/release/MANIFEST' || echo \$u; done)\" ] \
+     && [ \"\$(tar -tf '$work/manifest/release/tviburi-release.tar' | tr '\\n' ' ')\" = \"MANIFEST Tviburi.cs TviburiRelease.cs.template LEDGER.jsonl \$(for u in \$order; do printf 'stm32h7-%s-restate.repl ' \$u; done)\" ]"
   local row=$'Tviburi.GuardedSTM32_Timer\ttimer1 timer8\t-' spi=$'Tviburi.GuardedSTM32H7_SPI\t-\tspi1 spi2'
   planted() { # planted <name> <file> <old> <new> <expected message>: a tree with one edit, whose release must refuse by that message
     fixture "manifest-$1" "$2" "$3" "$4"
@@ -584,6 +592,13 @@ t_manifest() { # TVI-WO-1203 (1): the MANIFEST restates or retypes onto a guard 
   }
   check "planted: the class row names timer5, which no committed restatement runs guarded: the release refuses, naming it" \
     "planted timer5 tools/tviburi-release/pins.tsv \"\$row\" $'Tviburi.GuardedSTM32_Timer\ttimer1 timer5 timer8\t-' 'restates timer5, which no committed restatement'"
+  # TVI-WO-1300d Q4: a restatement the replay loads but the release's core and units do not name would be left out of the tarball.
+  fixture manifest-eleventh tests/1301/replay-1301.sh '  if [ -f /repo/model/stm32h7-pwr-restate.repl ]; then' \
+    $'  if [ -f /repo/model/stm32h7-extra-restate.repl ]; then cat /repo/model/stm32h7-extra-restate.repl; fi\n  if [ -f /repo/model/stm32h7-pwr-restate.repl ]; then'
+  echo '// planted' >"$work/manifest-eleventh.tree/model/stm32h7-extra-restate.repl"
+  pod manifest-eleventh "$work/manifest-eleventh.tree" -- sh -c '/repo/scripts/build-release'
+  check "planted: an eleventh restatement (loaded by the replay) that the release's core and units do not name: the release refuses, naming the set" \
+    "[ \$rc != 0 ] && grep -qF 'not exactly the release' '$work/manifest-eleventh.stdout'"
   # timer5 again, with every form of a restatement that Renode would not load as the guard: commented out (block and one line), its
   # `as` in a trailing comment, an entry cancelled after, and a variable that is not one identifier (adversarial pass, 2a).
   fixture manifest-commented tools/tviburi-release/pins.tsv "$row" $'Tviburi.GuardedSTM32_Timer\ttimer1 timer5 timer8\t-'

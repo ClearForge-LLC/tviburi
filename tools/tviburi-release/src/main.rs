@@ -50,7 +50,13 @@ const TOOL: &str = "tools/tviburi-release";
 const BENCH: &str = "model/bench-checks.tsv";
 /// 2 since TVI-WO-2100 (Q23, Q25): a `build` line carries its assembly's sha256 after the string, so a format-1 reader taking
 /// the rest of the line as the string would misread it; and the `property` lines are new.
-const MANIFEST_FORMAT: &str = "tviburi-release-manifest 2";
+/// 3 since TVI-WO-1300d (ruled 2026-12-01T05:16Z Q4): the ten restate files ship as tarball members, each a `file` line in their
+/// load order, so a format-2 reader would neither bind nor extract them.
+const MANIFEST_FORMAT: &str = "tviburi-release-manifest 3";
+/// The restatements a consumer loads, in this order (TVI-WO-1300d Q4): the three core files first, then any subset of the units.
+/// No file names a variable another file declares except a core one, so a subset is fewer files, never an edited one.
+const CORE: [&str; 3] = ["rcc", "gpio", "dmamux"];
+const UNITS: [&str; 7] = ["timer", "dma", "flash", "usart", "i2c", "adc", "pwr"];
 /// The committed replay (TVI-WO-1203 (1)): it loads every restatement and re-types the consumer's instances; a release
 /// source, since the release reads it.
 const REPLAY: &str = "tests/1301/replay-1301.sh";
@@ -660,6 +666,7 @@ fn build(repo: &Path, renode: &Path, out: &Path) -> Result<(String, String), Str
     m += "sources every file the release reads is a source line, its generator included, so that one release hash names one overlay and one ledger (northstar invariant 3)\n";
     m += "properties each property line is one public constructor parameter of a guard, in pins.tsv's order, which the consumer's platform declares by that name on the guard's entry: required, without it the guard refuses or the platform does not load; optional, its meaning says what absence does (Renode supplies the first parameter, machine, itself); a stock entry's property that no line names for the guard is not the guard's, and the restated entry drops it (the canned pwr's size, initable and script)\n";
     m += "builds the consumer's Renode must be this build: `renode` is Renode.dll and `infrastructure` Infrastructure.dll, under the Renode root; check each file's sha256, because the strings alone cannot name a rebuilt assembly\n";
+    m += &format!("restatements the `file` lines after the template are the platform restatements (RUL-09 (b)), shipped in the tarball, in the order a platform loads them: the core, {}, always and first; then any subset of the units, {}, each after the core. No file names a variable another file declares, except a core file's, so a subset is fewer files, never an edited one: a unit left out leaves its stock instances on the core's registrations and routes, and its guards' rules off, except TIM1's and TIM8's outputs into the ports, which only the timer unit routes (a platform without it routes its own). A platform's own cancel of a stock instance goes after the core\n", CORE.join(", "), UNITS.join(", "));
     for (asm, b, sha) in &pins.builds {
         m += &format!("build {asm} {b} {sha}\n");
     }
@@ -695,6 +702,19 @@ fn build(repo: &Path, renode: &Path, out: &Path) -> Result<(String, String), Str
         m += &format!("source {} {}\n", sha256::hex(&src.bytes), src.path);
     }
     m += &format!("file {} {TEMPLATE}\n", sha256::hex(&template.bytes));
+    // The restatements, shipped, in their load order (TVI-WO-1300d Q4); the committed set must be exactly CORE and UNITS.
+    let names: Vec<String> = CORE.iter().chain(UNITS.iter()).map(|n| format!("stm32h7-{n}-restate.repl")).collect();
+    let committed: Vec<&str> = sources.iter().filter_map(|f| f.path.strip_prefix("model/"))
+        .filter(|n| n.starts_with("stm32h7-") && n.ends_with("-restate.repl")).collect();
+    if committed.len() != names.len() || !names.iter().all(|n| committed.contains(&n.as_str())) {
+        return Err(format!("the committed restatements are {committed:?}, not exactly the release's core and units {names:?}"));
+    }
+    let mut restate_files: Vec<(String, Vec<u8>)> = Vec::new();
+    for n in &names {
+        let f = sources.iter().find(|f| f.path == format!("model/{n}")).ok_or(format!("model/{n}: missing"))?;
+        m += &format!("file {} {n}\n", sha256::hex(&f.bytes));
+        restate_files.push((n.clone(), f.bytes.clone()));
+    }
     m += &format!("overlay {} {} {OVERLAY}\n", sha256::hex(body.as_bytes()), body.len());
     m += &format!("excluded {OVERLAY} the overlay's {} bytes above, then {TEMPLATE} with its placeholder replaced by this manifest's sha256\n", body.len());
     let restates: Vec<(String, String)> = m.lines().filter_map(|l| l.strip_prefix("restate ")).filter_map(|l| {
@@ -711,9 +731,10 @@ fn build(repo: &Path, renode: &Path, out: &Path) -> Result<(String, String), Str
     let ledger = ledger::schema_line(&hash)? + &rows_text;
 
     fs::create_dir(out).map_err(|e| format!("{}: {e} (the output directory must not exist)", out.display()))?;
-    let files: [(&str, &[u8]); 4] =
-        [(MANIFEST, m.as_bytes()), (OVERLAY, shipped.as_bytes()), (TEMPLATE, &template.bytes), (LEDGER, ledger.as_bytes())];
-    for (name, bytes) in files {
+    let mut files: Vec<(&str, &[u8])> =
+        vec![(MANIFEST, m.as_bytes()), (OVERLAY, shipped.as_bytes()), (TEMPLATE, &template.bytes), (LEDGER, ledger.as_bytes())];
+    files.extend(restate_files.iter().map(|(n, b)| (n.as_str(), b.as_slice())));
+    for &(name, bytes) in &files {
         fs::write(out.join(name), bytes).map_err(|e| format!("{name}: {e}"))?;
     }
     fs::write(out.join(TARBALL), tar::archive(&files)).map_err(|e| format!("{TARBALL}: {e}"))?;
@@ -739,11 +760,11 @@ fn verify(dir: &Path, pin: &str) -> Vec<(bool, String)> {
         say(false, format!("{MANIFEST} is not UTF-8"));
         return out;
     };
-    let (mut template, mut body, mut rows) = (None, None, None);
+    let (mut template, mut body, mut rows, mut listed) = (None, None, None, Vec::new());
     for line in manifest.lines() {
         let f: Vec<&str> = line.split(' ').collect();
         match f.as_slice() {
-            ["file", h, name] => match read(name) {
+            ["file", h, name] => match { listed.push(name.to_string()); read(name) } {
                 Ok(b) if sha256::hex(&b) == *h => {
                     say(true, format!("{name} matches the manifest"));
                     if *name == TEMPLATE {
@@ -782,9 +803,11 @@ fn verify(dir: &Path, pin: &str) -> Vec<(bool, String)> {
         _ => say(false, format!("{LEDGER}: missing or not UTF-8")),
     }
     if let Ok(tarball) = read(TARBALL) {
-        let names = [MANIFEST, OVERLAY, TEMPLATE, LEDGER];
-        let bytes: Vec<Vec<u8>> = names.iter().map(|n| read(n).unwrap_or_default()).collect();
-        let files: Vec<(&str, &[u8])> = names.iter().zip(&bytes).map(|(n, b)| (*n, b.as_slice())).collect();
+        // MANIFEST, Tviburi.cs, the template, LEDGER.jsonl, then every other `file` line's member, in the manifest's order (build's).
+        let members: Vec<String> = [MANIFEST, OVERLAY, TEMPLATE, LEDGER].iter().map(|n| n.to_string())
+            .chain(listed.iter().filter(|n| *n != TEMPLATE).cloned()).collect();
+        let bytes: Vec<Vec<u8>> = members.iter().map(|n| read(n).unwrap_or_default()).collect();
+        let files: Vec<(&str, &[u8])> = members.iter().zip(&bytes).map(|(n, b)| (n.as_str(), b.as_slice())).collect();
         if tar::archive(&files) == tarball {
             say(true, format!("{TARBALL} holds exactly these files"));
         } else {

@@ -10,8 +10,12 @@
 #   `gpioPortX` replaced by the guard's variable `tviburiGpioX`.
 # A cancelled port's connections stay in Renode's CombinedInput combiners as inputs that never drive (measured,
 # TVI-WO-1301.rm0433.md §4).
-# TVI-WO-1302 (ruled 2026-11-24T06:10Z Q3): TIM1 and TIM8 are guarded too, so a block's `timer1`/`timer8` is the guard's
-# variable `tviburiTimer1`/`tviburiTimer8` (model/stm32h7-timer-restate.repl). Usage: awk -v sha=<sha256 of stm32h7.repl> -f stm32h7-gpio-restate.awk stm32h7.repl
+# TVI-WO-1300d (ruled 2026-12-01T05:16Z Q4): a core file names no unit's variable. A port's pin lines into TIM1 and TIM8 keep the
+# stock names here, and model/stm32h7-timer-restate.repl, a unit loaded after the core, restates each such line whole onto its
+# guards (the later line replaces the earlier: measured). TIM1's and TIM8's outputs into the ports are the timer unit's alone: a
+# second source on one pin, even a cancelled one, puts Renode's OR combiner between a timer and the port, and the GPIO guard
+# then finds no source for the pin (measured, TVI-WO-1300d 2a2: gpio afenter). A platform that leaves the timer unit out routes
+# its own TIM1/TIM8 outputs, as it would for a model of its own. Usage: awk -v sha=<sha256 of stm32h7.repl> -f stm32h7-gpio-restate.awk stm32h7.repl
 function flush(   b, m, o, u) {
     if (kind == "port") {
         print name ": @none"
@@ -28,9 +32,9 @@ function flush(   b, m, o, u) {
         printf "%s", tail
         print ""
         ports++
-    } else if (kind == "update" && (name ~ /^gpioPort[A-K]$/ || blk ~ /gpioPort[A-K]/)) {
-        b = (name ~ /^timer[18]$/ ? "tviburiT" substr(name, 2) : name) ":\n" blk
-        gsub(/gpioPort/, "tviburiGpio", b); gsub(/timer1@/, "tviburiTimer1@", b); gsub(/timer8@/, "tviburiTimer8@", b)
+    } else if (kind == "update" && name !~ /^timer[18]$/ && (name ~ /^gpioPort[A-K]$/ || blk ~ /gpioPort[A-K]/)) {
+        b = name ":\n" blk
+        gsub(/gpioPort/, "tviburiGpio", b)
         printf "%s\n", b
         updates++
     }

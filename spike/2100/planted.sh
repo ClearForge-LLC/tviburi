@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # spike/2100/planted.sh — TVI-WO-2100 acceptance: the release job (ci/release.sh) fails as planted, each by name.
 #   P1 a commit not on main; P2 a dirty checkout; P3 one byte of a model changed after the first build (the two builds
-#   then differ, and compare names the file and its first differing byte); P4 verify given the wrong hash.
+#   then differ, and compare names the file and its first differing byte); P4 verify given the wrong hash; P5 one byte of
+#   a shipped restatement changed (TVI-WO-1300d Q4).
 # Runs in a throwaway clone of this checkout under $TVIBURI_SCRATCH, so the checkout itself is never touched.
 # Prints one line per plant and exits 0 only if every plant failed for its own reason.
 set -uo pipefail
@@ -35,4 +36,9 @@ r tree "$w/b.tree" "$w/b" >/dev/null
 expect P3-modelbyte "RELEASE FAIL: the two builds differ:.* Tviburi.cs (differ: byte .*tviburi-release.tar (differ: byte" "$(r compare "$w/a" "$w/b")"
 # P4: verify given the wrong hash.
 expect P4-wronghash "RELEASE FAIL: verify against sha256:0000" "$(r verify "$w/a" "sha256:$(printf '%064d' 0)")"
+# P5 (TVI-WO-1300d Q4): one byte of a shipped restatement changed after the build: verify names the file.
+cp -r "$w/a" "$w/c"
+# (pwr: the last restatement in load order, so its line is inside the five ci/release.sh prints of a failed verify)
+sed -i '0,/tviburiPwr/s//tviburiPwR/' "$w/c/release/stm32h7-pwr-restate.repl"
+expect P5-restatebyte "stm32h7-pwr-restate.repl does not match the manifest" "$(r verify "$w/c" "sha256:$(sha256sum <"$w/a/release/MANIFEST" | cut -c1-64)")"
 exit $ok

@@ -7,13 +7,13 @@
 using "platforms/boards/nucleo_h753zi.repl"
 using "./stm32h7-rcc-restate.repl"
 using "./stm32h7-gpio-restate.repl"
+using "./stm32h7-dmamux-restate.repl"
 using "./stm32h7-timer-restate.repl"
 using "./stm32h7-dma-restate.repl"
 using "./stm32h7-flash-restate.repl"
 using "./stm32h7-usart-restate.repl"
 using "./stm32h7-i2c-restate.repl"
 using "./stm32h7-adc-restate.repl"
-using "./stm32h7-dmamux-restate.repl"
 
 // The guard's mode (RUL-19), and the stock board's `rcc: hseFrequency: 8_000_000` restated on the guard: that update
 // lands on the cancelled stock entry (TVI-WO-1300.rm0433.md §6.4).
@@ -77,7 +77,7 @@ tviburiGpioK:
     package: "LQFP144"
 
 // TVI-WO-1302: TIM1 and TIM8 are guarded (stm32h7-timer-restate.repl cancels each stock timer and declares the guard
-// as "timer1"/"timer8"; the GPIO restatement routes their channels to the guard's variable). Each timer's mode (RUL-19).
+// as "timer1"/"timer8", and repoints the GPIO restatement's TIM1/TIM8 routes onto the guards). Each timer's mode (RUL-19).
 tviburiTimer1:
     mode: "enforcing"
 tviburiTimer8:
@@ -153,7 +153,7 @@ tviburiAdc3:
     revision: "V"
 
 // TVI-WO-1308: DMAMUX1 is guarded (stm32h7-dmamux-restate.repl cancels the stock entry, declares the guard as "dmamux1" and
-// restates every reference to it onto the guard; it loads after the DMA and ADC restatements, whose guards it updates). Its
-// mode (RUL-19).
+// restates every reference to it onto the guard; a core file, loaded before the units, whose DMA and ADC restatements repoint
+// its routes onto their guards: TVI-WO-1300d Q4). Its mode (RUL-19).
 tviburiDmamux1:
     mode: "enforcing"

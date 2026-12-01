@@ -171,7 +171,7 @@ G11-resetCheck	model/GuardedSTM32_GPIOPort.cs	if(resets[i] != want[i])	if(false)
 G12-subWordMerge	model/GuardedSTM32_GPIOPort.cs	var word = width == 32 ? value : (Served(b) & ~(mask << shift)) | ((value & mask) << shift);	var word = width == 32 ? value : (value & mask);	gpio-bsrrhalf gpio-afrh
 G13-portFromAddress	model/GuardedSTM32_GPIOPort.cs	port = (char)('A' + (int)((start - PortsBase) / 0x400));	port = 'A';	gpio-package
 G14-tableData	model/GuardedSTM32_GPIOPort.cs	PA5:89:	PA5:90:	afcheck
-G15-restatedRoute	model/stm32h7-gpio-restate.repl	tviburiTimer1:\n    0 -> tviburiGpioA#07@01 | tviburiGpioA#08@01 |	tviburiTimer1:\n    0 -> tviburiGpioA#07@01 |	gpio-registrations
+G15-restatedRoute	model/stm32h7-timer-restate.repl	tviburiTimer1:\n    0 -> tviburiGpioA#07@01 | tviburiGpioA#08@01 |	tviburiTimer1:\n    0 -> tviburiGpioA#07@01 |	gpio-registrations
 G16-boardPackage	model/tviburi-nucleo-h753zi.repl	tviburiGpioH:\n    mode: "enforcing"\n    package: "LQFP144"	tviburiGpioH:\n    mode: "enforcing"	gpio-package
 G17-namesLine	scripts/guards	gpioPortJ gpioPortK timer1	gpioPortJ timer1	modeled
 G18-unlistedPinAf	model/GuardedSTM32_GPIOPort.cs	if(cell == null || cell.Text == "-")	if(cell != null && cell.Text == "-")	gpio-pk8af
@@ -227,13 +227,13 @@ TM20-read	model/GuardedSTM32_Timer.cs	if(b == DmarOffset || !Fields.Any(f => f.O
 TM21-config	model/GuardedSTM32_Timer.cs	if(limit != 0xFFFF)	if(false)	timer-config
 TM22-recordedAll	model/GuardedSTM32_Timer.cs	                RefusedField(offset, b, word, width);\n            }	            }	timer-recorded
 TM23-ccmrCopy	model/GuardedSTM32_Timer.cs	            case Ccmr1Offset: return ccmr1;\n	(empty)	timer-pwm
-TM24-restateTim1	model/stm32h7-gpio-restate.repl	tviburiTimer1:\n    0 -> tviburiGpioA#07@01	timer1:\n    0 -> tviburiGpioA#07@01	gpio-afenterhigh
+TM24-restateTim1	model/stm32h7-timer-restate.repl	tviburiTimer1:\n    0 -> tviburiGpioA#07@01	timer1:\n    0 -> tviburiGpioA#07@01	gpio-afenterhigh
 TM25-lock2NotAt1	model/GuardedSTM32_Timer.cs	return lockLevel >= 2 ? 0xAAAAu : 0;	return lockLevel >= 1 ? 0xAAAAu : 0;	timer-lockbelow
 TM26-lock3NotAt2	model/GuardedSTM32_Timer.cs	return lockLevel >= 3 ? 0x01017878u : 0;	return lockLevel >= 2 ? 0x01017878u : 0;	timer-lockbelow2
 TM27-ossNotAt1	model/GuardedSTM32_Timer.cs	(lockLevel >= 2 ? 0x0C00u : 0)	(lockLevel >= 1 ? 0x0C00u : 0)	timer-lockbelow
 TM28-halfShift	model/GuardedSTM32_Timer.cs	| ((value & mask) << shift);	| (value & mask);	timer-halfhigh
 TM29-stockSeesEnable	model/GuardedSTM32_Timer.cs	b == CcerOffset ? word | AllOutputs : word	word	timer-reenable
-TM30-restateTim8	model/stm32h7-gpio-restate.repl	tviburiTimer8:\n    0 -> tviburiGpioA#05@03	timer8:\n    0 -> tviburiGpioA#05@03	timer-tim8on
+TM30-restateTim8	model/stm32h7-timer-restate.repl	tviburiTimer8:\n    0 -> tviburiGpioA#05@03	timer8:\n    0 -> tviburiGpioA#05@03	timer-tim8on
 TM31-regen	model/GuardedSTM32_Timer.cs	the stock model: the auto-reload value; probed (T1)	the stock model: the auto-reload value	timer-regen
 TM32-gcUnsubscribe	model/GuardedSTM32_Timer.cs	            ((Machine)machine).StateChanged -= CollectAtStart;\n	(empty)	timer-gconce
 TM33-gcSubscribe	model/GuardedSTM32_Timer.cs	                m.StateChanged += CollectAtStart;	                ;	timer-gconce
@@ -264,14 +264,14 @@ DM23-sharedAcross	model/GuardedSTM32DMA.cs	return other == null ? Off : other.St
 DM24-request	model/GuardedSTM32DMA.cs	if(!raised.Contains(id))	if(false)	dma-request
 DM25-txAck	model/GuardedSTM32DMA.cs	private static readonly uint[] RaisedFromMemory = { 38, 40, 42, 46, 72 };	private static readonly uint[] RaisedFromMemory = { 38, 40, 42, 44, 46, 72 };	dma-txother
 DM26-bench	model/bench-checks.tsv	DMA_S0M0AR = 0x20000400 (DTCM (0x20000000-0x2001FFFF))	DMA_S0M0AR = 0x20000401 (DTCM (0x20000000-0x2001FFFF))	dma-ledger
-DM27-route	model/stm32h7-dmamux-restate.repl	    [0-7] -> tviburiDma1@[0-7]\n	(empty)	dma-registrations
+DM27-route	model/stm32h7-dma-restate.repl	    [0-7] -> tviburiDma1@[0-7]\n	(empty)	dma-registrations
 DM28-irq	model/GuardedSTM32DMA.cs	public IReadOnlyDictionary<int, IGPIO> Connections => connections;	public IReadOnlyDictionary<int, IGPIO> Connections => Enumerable.Range(0, Streams).ToDictionary(i => i, i => (IGPIO)new GPIO());	dma-irq
 DM29-config	model/GuardedSTM32DMA.cs	if(dmamux == null)	if(false)	dma-config
 DM30-recordedKeep	model/GuardedSTM32DMA.cs	            word = (word & ~mask) | (old & mask);\n	(empty)	dma-recorded
 DM31-reset	model/GuardedSTM32DMA.cs	            inner.Reset();\n            ResetCopies();	            inner.Reset();	dma-reset
 DM32-clockReg	model/stm32h7-dma-restate.repl	        tviburiRcc RegistrationPeripheralAlias.DMA1\n	(empty)	dma-clock
 DM33-regen	tests/1303/fields.py	"00 only: a stock tag; burst transfers are not modeled", 662),\n        (reg, off, sec, "PBURST	"00 only: a stock tag; bursts are not modeled", 662),\n        (reg, off, sec, "PBURST	dma-regen
-DM34-restateGen	model/stm32h7-dma-restate.awk	    print "    dmamux: dmamux1"	    print "    dmamux:  dmamux1"	manifest
+DM34-restateGen	model/stm32h7-dma-restate.awk	    print "    dmamux: tviburiDmamux1"	    print "    dmamux:  tviburiDmamux1"	manifest
 DM35-instances	tools/tviburi-release/src/main.rs	.filter(|d| d.0 == stock_ty && names.contains(&d.1))	.filter(|d| d.0 == stock_ty)	unit
 DM36-reload	model/GuardedSTM32DMA.cs	var reload = Items(s) == 0 && programmed[s] != 0;	var reload = false;	dma-reload
 DM37-restart	model/GuardedSTM32DMA.cs	var restart = state == Completed && r == CrOffset && (word & EnBit) != 0 && programmed[s] != 0;	var restart = false;	dma-reassert
@@ -700,3 +700,8 @@ DX35-pair71	model/GuardedSTM32H7_DMAMUX.cs	            new Pair(71, "usart6_rx_d
 DX36-pair72	model/GuardedSTM32H7_DMAMUX.cs	            new Pair(72, "usart6_tx_dma", false, 0x40011428,	            new Pair(73, "usart6_tx_dma", false, 0x40011428,	dma-usart6 dmamux-pairs
 G26-mcoEnter	model/GuardedSTM32_GPIOPort.cs	var entering = McoFaults(moder, afrl, afrh) & ~mcoFaulted;	var entering = 0;	gpio-mco1 gpio-mco2
 G27-mcoCell	model/GuardedSTM32_GPIOPort.cs	t.StartsWith("MCO")	t == "MCO1"	gpio-mco2
+G28-coreTimerOutputs	model/stm32h7-gpio-restate.awk	kind == "update" && name !~ /^timer[18]$/ && (	kind == "update" && (	manifest
+R34-restateFileLines	tools/tviburi-release/src/main.rs	        m += &format!("file {} {n}\\n", sha256::hex(&f.bytes));\n	(empty)	manifest
+R35-restateMembers	tools/tviburi-release/src/main.rs	    files.extend(restate_files.iter().map(|(n, b)| (n.as_str(), b.as_slice())));\n	(empty)	manifest verify
+R36-verifyMembers	tools/tviburi-release/src/main.rs	.chain(listed.iter().filter(|n| *n != TEMPLATE).cloned())	.chain(std::iter::empty())	verify
+R37-restateSet	tools/tviburi-release/src/main.rs	if committed.len() != names.len() || !names.iter().all(|n| committed.contains(&n.as_str()))	if false	manifest
