@@ -7,6 +7,8 @@
 //!   ceiling        a branch boot over 1,572,864 KiB, the consumer's ceiling (Aethelgard `RUL-13` as amended
 //!                  2026-11-23)
 //!   budget         the branch's median more than 32 MiB over main's (Scotty, 2026-11-23 evening)
+//!   spread         a side's counted peaks spread over more than the budget, so a 32 MiB step cannot be told from noise
+//!                  (TVI-WO-1300d F14: with Renode's stdin on a held pipe the boot's spread fell from 81 to 7 MiB)
 //! A boot counts only if a peak was sampled, Renode reached the boot's end exactly once, at least one witness
 //! reports the release of the boot's own side and none another, and, on the branch, no GPIO would-refuse.
 //! Exit 0: PASS. Exit 1: refused. Exit 2: the table cannot be read, which fails the step too.
@@ -139,7 +141,13 @@ fn judge(boots: &[Boot]) -> Verdict {
             refusals.push(("too-few-boots", format!("{} has {n} boots, at least {MIN_BOOTS} are needed", side.name())));
         }
         let counted = boots.iter().filter(|b| b.side == side && b.faults().is_empty());
-        med[k] = median(counted.filter_map(|b| b.peak_kib).collect());
+        let peaks: Vec<u64> = counted.filter_map(|b| b.peak_kib).collect();
+        if let (Some(lo), Some(hi)) = (peaks.iter().min(), peaks.iter().max()) {
+            if (hi - lo) as i64 > BUDGET_KIB {
+                refusals.push(("spread", format!("{}'s peaks span {lo}-{hi} KiB, {} KiB, more than the {BUDGET_KIB} KiB budget it must resolve", side.name(), hi - lo)));
+            }
+        }
+        med[k] = median(peaks);
         if med[k].is_none() {
             refusals.push(("too-few-boots", format!("no boot on {} counts, so it has no median", side.name())));
         }
@@ -214,6 +222,16 @@ mod tests {
         [rows(Side::Main, main, 5, 1), rows(Side::Branch, branch, 5, 1)].concat()
     }
 
+    // TVI-WO-1300d F14: a side's spread over the budget refuses; within it, not.
+    #[test]
+    fn a_spread_wider_than_the_budget_refuses() {
+        let mut b = both(588_000, 590_000);
+        b[0].peak_kib = Some(588_000 + 32 * 1024 + 1);
+        assert_eq!(names(&b), ["spread"]);
+        b[0].peak_kib = Some(588_000 + 32 * 1024);
+        assert!(names(&b).is_empty());
+    }
+
     // The four the ruling names.
     #[test]
     fn planted_64_mib_is_refused_by_budget_alone() {
@@ -265,8 +283,8 @@ mod tests {
     }
     #[test]
     fn a_main_boot_over_the_ceiling_is_not_the_branchs() {
-        let mut b = both(1_550_000, 1_550_000);
-        b[0].peak_kib = Some(1_600_000);
+        let mut b = both(1_560_000, 1_550_000);
+        b[0].peak_kib = Some(1_580_000);   // over the ceiling, within the spread (F14)
         assert!(names(&b).is_empty());
     }
 
@@ -275,10 +293,10 @@ mod tests {
     fn the_median_decides() {
         let mut b = rows(Side::Main, 1_000_000, 5, 1);
         b.extend(rows(Side::Branch, 1_000_000, 3, 1));
-        b.extend(rows(Side::Branch, 1_100_000, 2, 4));
+        b.extend(rows(Side::Branch, 1_030_000, 2, 4));   // within the spread (F14), so the median alone decides
         assert!(names(&b).is_empty(), "two high boots of five do not move the median");
         let mut b = rows(Side::Main, 1_000_000, 5, 1);
-        b.extend(rows(Side::Branch, 1_000_000, 2, 1));
+        b.extend(rows(Side::Branch, 1_010_000, 2, 1));
         b.extend(rows(Side::Branch, 1_040_000, 3, 3));
         assert_eq!(names(&b), ["budget"], "three high boots of five do");
     }

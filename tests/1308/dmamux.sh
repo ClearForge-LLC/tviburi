@@ -65,7 +65,7 @@ run_case() { # run_case <name> <firmware path or -> <monitor lines...>
       rustc --edition 2021 --target thumbv7em-none-eabihf -C opt-level=s -C panic=abort -C debuginfo=0 --cfg "path=\"$1\"" \
         --check-cfg "cfg(path, values($3))" -C link-arg=-T/repo/firmware/link.x -o /out/fw.elf /repo/firmware/dmamux.rs || exit 91
     fi
-    timeout 120 renode --disable-gui --console --plain /out/run.resc </dev/null >/out/renode.out 2>&1
+    /repo/scripts/renode-held 120 renode --disable-gui --console --plain /out/run.resc >/out/renode.out 2>&1
     echo "renode-exit=$?"
     if [ -f /out/expect.txt ]; then /out/target/debug/tviburi-check --expect /out/expect.txt "$v" /out/renode-log.txt $2
     else /out/target/debug/tviburi-check "$v" /out/renode-log.txt $2; fi
@@ -315,15 +315,7 @@ sys.exit(0 if ok else 1)
     # TVI-WO-1300d F11 (ruled 2026-12-01T05:16Z Q5): each guard's end record carries what its rules found when the machine first
     # started, and tviburi-check --expect holds a run to the set its consumer restated. The board's full set: the RCC and flash
     # guards find no PWR guard (the board has none: TVI-WO-1309), and the query has no rule for i2c3's kernel clock.
-    for g in $GUARDS; do
-      case $g in
-        spi1) echo "$g rcc=held" ;; rcc) echo "$g pwr=none" ;; gpioPort?) echo "$g package=LQFP144" ;; timer1|timer8) ;;
-        dma1|dma2) echo "$g dmamux=guard other=guard" ;; flashController) echo "$g pwr=none rcc=guard" ;;
-        usart?|uart?|i2c1|i2c2) echo "$g rcc=held kernel=query" ;; i2c3) echo "$g rcc=held kernel=none" ;;
-        adcM1S2|adc3) echo "$g rcc=held dma=guard revision=V" ;; dmamux1) echo "$g rcc=guard dma1=guard dma2=guard" ;;
-        *) echo "f11: no expected items for $g" >&2; exit 2 ;;
-      esac
-    done > "$work/f11.expect"
+    . "$src/tests/1301/live-items.sh"; live_items none $GUARDS > "$work/f11.expect"
     mkdir -p "$work/$t"
     if [ $t = f11full ]; then
       cp "$work/f11.expect" "$work/$t/expect.txt"

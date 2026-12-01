@@ -22,6 +22,9 @@ on:
       - "tests/ci/common.sh"
       - "tests/spike.sh"
       - "tools/tviburi-check/**"
+      - "tests/1301/ci-enforcing.sh"
+      - "tests/1301/replay-1301.sh"
+      - "tests/1301/fixtures/**"
   workflow_dispatch:
     inputs:
       commit:
@@ -63,6 +66,15 @@ jobs:
           sh spike/2100/consumer-verify-test.sh "$d/tviburi-release.tar" "$(cat "$d/hash")"
           podman run --rm --network none -v "$d:/rel:ro" -v "$PWD/spike/2100:/s:ro" "$(sed -n 's/^IMAGE=//p' tests/spike.sh)" \
             sh /s/consumer-verify.sh /rel/tviburi-release.tar "$(cat "$d/hash")" /opt/renode
+      - name: Pull Aethelgard's pinned ArduPilot image, by digest
+        run: podman pull "$(sed -n 's/^AP_IMAGE=//p' tests/1301/ci-memory.sh)"
+      - name: "ArduPilot from the tarball, every guard enforcing, HSI and HSE, judged by tviburi-check --expect (TVI-WO-1300d F8): the pull request's own, or the release kept"
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          d="$RUNNER_TEMP/release"; [ "$EVENT" = pull_request ] && d="$d/dry"
+          h="sha256:$(tar -xOf "$d/tviburi-release.tar" MANIFEST | sha256sum | cut -c1-64)"
+          TVIBURI_CI=1 TVIBURI_SCRATCH="$RUNNER_TEMP/enforcing" tests/1301/ci-enforcing.sh "$d/tviburi-release.tar" "$h"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tviburi-release-${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || inputs.commit }}

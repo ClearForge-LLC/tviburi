@@ -65,7 +65,7 @@ run_case() { # run_case <name> <firmware path or -> <monitor lines...>
         --check-cfg "cfg(path, values(\"clocked\",\"scar\",\"switch\",\"stuck\",\"switched\",\"alias\",\"field\",\"pll\",\"divq\",\"pllref\",\"divm0\",\"sw\",\"width\",\"read\",\"usart2\",\"ardupilot\",\"gen-s03\",\"gen-hc16\",\"unenabled\",\"lost-pll\",\"lost-sel\",\"lost-en\",\"lost-osc\",\"lost-ckper\",\"stopped\",\"ckper-live\",\"blocked\",\"cfg2same\",\"sel5\",\"divr\",\"usart-lost\",\"usart-stopped\",\"usart-lost-en\",\"usart-othersel\",\"hse-on\",\"adc\",\"rtcen\"))" \
         -C link-arg=-T/repo/firmware/link.x -o /out/fw.elf /repo/firmware/rcc.rs || exit 91
     fi
-    timeout 120 renode --disable-gui --console --plain /out/run.resc </dev/null >/out/renode.out 2>&1
+    /repo/scripts/renode-held 120 renode --disable-gui --console --plain /out/run.resc >/out/renode.out 2>&1
     echo "renode-exit=$?"
     /out/target/debug/tviburi-check "$v" /out/renode-log.txt $(/repo/scripts/guards)
   ' _ "$fw" </dev/null >"$work/$name.stdout" 2>&1 || rc=$?

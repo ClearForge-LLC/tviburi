@@ -1,0 +1,16 @@
+macro reset
+"""
+sysbus WriteDoubleWord 0x580244d4 0x0
+sysbus WriteDoubleWord 0x580244d8 0x0
+sysbus WriteDoubleWord 0x580244dc 0x0
+sysbus WriteDoubleWord 0x580244e0 0x0
+sysbus WriteDoubleWord 0x580244e4 0x0
+sysbus WriteDoubleWord 0x580244e8 0x0
+sysbus WriteDoubleWord 0x580244ec 0x0
+sysbus WriteDoubleWord 0x580244f0 0x0
+sysbus WriteDoubleWord 0x580244f4 0x10000
+cpu VectorTableOffset 0x08000000
+python "__import__('sys').aethelgard_rsr = 0x01420000"
+sysbus SetHookAfterPeripheralRead sysbus.rcc "if offset == 0xd0: value = __import__('sys').aethelgard_rsr"
+sysbus SetHookBeforePeripheralWrite sysbus.rcc "if offset == 0xd0 and value & 0x10000: __import__('sys').aethelgard_rsr = 0"
+"""

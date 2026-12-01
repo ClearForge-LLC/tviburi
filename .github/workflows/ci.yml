@@ -123,6 +123,28 @@ jobs:
           TVIBURI_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: TVIBURI_SCRATCH="$RUNNER_TEMP/tviburi" tests/1301/ci-memory.sh
 
+  # TVI-WO-1300d F8 (the 2026-11-30 audit; ruled 2026-12-01T05:16Z Q6): ArduPilot from this tree's release tarball alone, every
+  # guard enforcing, HSI (Sentinel-02) and HSE (Sentinel-03), judged by tools/tviburi-check --expect, with its planted would-refuse
+  # in three guards (tests/1301/ci-enforcing.sh).
+  enforcing:
+    needs: route
+    if: needs.route.outputs.class == 'code'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Pull the pinned tools image, by digest
+        run: podman pull "$(sed -n 's/^IMAGE=//p' tests/spike.sh)"
+      - name: Pull Aethelgard's pinned ArduPilot image, by digest
+        run: podman pull "$(sed -n 's/^AP_IMAGE=//p' tests/1301/ci-memory.sh)"
+      - name: This tree's release, then ArduPilot from its tarball, every guard enforcing, HSI and HSE (F8)
+        run: |
+          mkdir -p "$RUNNER_TEMP/rel"
+          h=$(podman run --rm --network none -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/rel:/out" "$(sed -n 's/^IMAGE=//p' tests/spike.sh)" sh /repo/scripts/build-release /repo /out/release)
+          TVIBURI_CI=1 TVIBURI_SCRATCH="$RUNNER_TEMP/tviburi" tests/1301/ci-enforcing.sh "$RUNNER_TEMP/rel/release/tviburi-release.tar" "$h"
+
   # The budget's own tests: on a push to main always; on a pull request when the route finds the budget's code changed
   # (tools/tviburi-route's BUDGET list, which its inventory checks against what these tests read).
   budget-tests:
@@ -143,7 +165,7 @@ jobs:
         run: TVIBURI_SCRATCH="$RUNNER_TEMP/tviburi" tests/1201/test-budget.sh
 
   ci:
-    needs: [route, shard-1, shard-2, shard-3, shard-4, shard-5, shard-6, shard-7, shard-8, shard-9, shard-10, shard-11, budget, budget-tests]
+    needs: [route, shard-1, shard-2, shard-3, shard-4, shard-5, shard-6, shard-7, shard-8, shard-9, shard-10, shard-11, budget, budget-tests, enforcing]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -155,20 +177,21 @@ jobs:
           ROUTE: ${{ needs.route.result }}
           SHARDS: ${{ needs.shard-1.result }} ${{ needs.shard-2.result }} ${{ needs.shard-3.result }} ${{ needs.shard-4.result }} ${{ needs.shard-5.result }} ${{ needs.shard-6.result }} ${{ needs.shard-7.result }} ${{ needs.shard-8.result }} ${{ needs.shard-9.result }} ${{ needs.shard-10.result }} ${{ needs.shard-11.result }}
           MEMORY: ${{ needs.budget.result }}
+          ENFORCING: ${{ needs.enforcing.result }}
           MEMORY_TESTS: ${{ needs.budget-tests.result }}
         run: |
-          echo "route $ROUTE (class '$CLASS', budget '$BUDGET'); shards $SHARDS; budget $MEMORY; budget-tests $MEMORY_TESTS"
+          echo "route $ROUTE (class '$CLASS', budget '$BUDGET'); shards $SHARDS; budget $MEMORY; budget-tests $MEMORY_TESTS; enforcing $ENFORCING"
           [ "$ROUTE" = success ] || { echo "FAIL the route did not succeed"; exit 1; }
           # Eleven shards and the budget, each named: a result that is missing (a job renamed or dropped from `needs`) is
           # an empty word, so count them.
-          set -- $SHARDS $MEMORY
-          [ $# = 12 ] || { echo "FAIL want every shard's result and the budget's, got $#: '$SHARDS' '$MEMORY'"; exit 1; }
+          set -- $SHARDS $MEMORY $ENFORCING
+          [ $# = 13 ] || { echo "FAIL want every shard's result, the budget's and the enforcing boot's, got $#: '$SHARDS' '$MEMORY' '$ENFORCING'"; exit 1; }
           case "$CLASS" in
             code) want=success ;;
             docs) want=skipped ;;
             *) echo "FAIL the route gave no class"; exit 1 ;;
           esac
-          for r in "$@"; do [ "$r" = "$want" ] || { echo "FAIL a $CLASS change wants every shard and the budget $want: one was $r"; exit 1; }; done
+          for r in "$@"; do [ "$r" = "$want" ] || { echo "FAIL a $CLASS change wants every shard, the budget and the enforcing boot $want: one was $r"; exit 1; }; done
           case "$BUDGET" in
             yes) [ "$MEMORY_TESTS" = success ] || { echo "FAIL the budget's own tests were needed: $MEMORY_TESTS"; exit 1; } ;;
             no) [ "$MEMORY_TESTS" = skipped ] || { echo "FAIL the budget's own tests: $MEMORY_TESTS"; exit 1; } ;;

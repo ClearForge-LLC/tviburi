@@ -1,0 +1,12 @@
+# TVI-WO-1300d F8: tests/1301/ci-enforcing.sh as committed, on Furnace, the release built from 2c's final tree (merged with #81's live-lookup fix; a clone), in tests/spike.sh's image.
+== release 10:00:36
+release sha256:1d09237f8d089ce0dcc05ac0ac7ce2c01eae57768fd50c39ead5474d2ee75091
+== enforcing 10:00:37
+CONSUMER VERIFY PASS: release sha256:1d09237f8d089ce0dcc05ac0ac7ce2c01eae57768fd50c39ead5474d2ee75091, overlay 1075875 bytes + the filled template, ledger rows 24b327ece98efba765c8a884da59b41dbb452f88a0e06012686154823a63caca, 11 listed files, assemblies /opt/renode/Renode.dll and Infrastructure.dll as named
+hsi: CHECK PASS (34 instances; 0 problems)
+ok   hsi: Sentinel-02's HSI ELF, from the tarball, every guard enforcing, passes tviburi-check --expect
+hse: CHECK PASS (34 instances; 0 problems)
+ok   hse: Sentinel-03's HSE ELF (MCO1 = hse_ck, USART6), from the tarball, every guard enforcing, passes tviburi-check --expect
+plant: CHECK REFUSED (34 instances; 0 problems)
+ok   plant: a refusal in three guards (RCC MCO1, DMA1 DMDIS, GPIOA PA5 AF6) before the ELF: the check REFUSES, naming each
+ENFORCING PASS

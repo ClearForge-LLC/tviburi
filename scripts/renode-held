@@ -1,0 +1,28 @@
+#!/bin/sh
+# scripts/renode-held SECONDS COMMAND [ARG...]   — run COMMAND (Renode) under `timeout SECONDS` with its stdin a held pipe
+# scripts/renode-held --fifo DIR                 — make such a pipe under DIR and print its path, for a caller that starts
+#                                                   Renode itself (in the background, to kill it or sample it by its pid)
+# TVI-WO-1300d F14 (the 2026-11-30 audit; ruled 2026-12-01T05:16Z): Renode's stdin is a pipe held open and carrying `quit\n`, as
+# the consumer runs it (Aethelgard's run.rs HELD_STDIN), never /dev/null, whose end Renode 1.17's console queues without bound,
+# so its peak RSS followed wall time (measured, spike/1300d/RESULTS.md §6: the budget's boot 997-1,078 MiB at /dev/null, 584-591
+# MiB on the pipe). Renode runs its script to the end first and reads `quit` after (measured: a script with no `quit` of its
+# own ends there). Every harness that starts Renode starts it this way. POSIX sh, a thin harness (RUL-14).
+set -eu
+held() { # held DIR: the pipe's path; its writer holds it open, carrying `quit\n`, until the container ends
+  d=$(mktemp -d "$1/held.XXXXXX")
+  mkfifo "$d/stdin"
+  # The writer lets go of this function's stdout first, then opens the pipe read-write, which never blocks on Linux (a
+  # write-only open blocks until a reader comes). Otherwise it would hold a caller's $(...) open while it waits, and that
+  # caller would never start the reader (measured: the suite hung at its first runner case).
+  ( exec </dev/null >/dev/null 2>&1 3<>"$d/stdin"; printf 'quit\n' >&3; exec sleep 100000 ) &
+  echo "$d/stdin"
+}
+if [ "$1" = --fifo ]; then
+  held "$2"
+  exit 0
+fi
+s=$1; shift
+f=$(held "${TMPDIR:-/tmp}")
+rc=0
+timeout "$s" "$@" <"$f" || rc=$?
+exit "$rc"

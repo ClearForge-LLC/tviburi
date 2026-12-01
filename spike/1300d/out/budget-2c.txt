@@ -1,0 +1,27 @@
+# TVI-WO-1300d F14: tests/1301/ci-memory.sh on Furnace, main 89dc35e against 2c (adf22bc), Renode's stdin a held pipe on both sides
+# (the harness is the branch's), five boots a side, interleaved; cargo at 6 jobs. The judge's verdict, then its table.
+main release sha256:0b9fff7e499374d5687b98da1546cdd5c563608cc9c1a6f590aaf0e689676003
+branch release sha256:f88c50d5ef8cbc833fb984218537b40da66ee5c04863ea551d540d6318589f2d
+ELF sha256 a799dfb6633537e74a8c3b7d8b6a464f185c255e377a612b7f9fcf8378dab1ef (want a799dfb6633537e74a8c3b7d8b6a464f185c255e377a612b7f9fcf8378dab1ef)
+MEDIANS main 586888 KiB, branch 591348 KiB, difference 4460 KiB (+4.4 MiB)
+PASS: every boot counts, every branch boot at or under 1572864 KiB, the median within 32 MiB of main's
+side	run	peak_kib	wall_s	boot_end	witnesses_own	witnesses_other	would_refuse	rss_anon_kib	rss_file_kib	rss_shmem_kib	anon_huge_kib	threads	processes	snapshot_sum_kib
+main	1	585392	12.56	1	34	0	0	501284	84108	0	0	24	1	585392
+branch	1	589488	11.90	1	34	0	0	499064	90424	0	0	27	1	589488
+branch	2	591348	11.62	1	34	0	0	507240	84324	0	0	25	1	591348
+main	2	591376	11.38	1	34	0	0	506876	84524	0	0	25	1	591376
+main	3	586888	11.39	1	34	0	0	496444	90500	0	0	26	1	586888
+branch	3	585676	11.47	1	34	0	0	503228	84380	0	0	25	1	585676
+branch	4	591588	11.11	1	34	0	0	507076	84688	0	0	25	1	591588
+main	4	583032	11.77	1	34	0	0	492696	90480	0	0	26	1	583032
+main	5	590940	11.75	1	34	0	0	506476	84576	0	0	25	1	590940
+branch	5	591600	11.54	1	34	0	0	506980	84912	0	0	25	1	591600
+
+# The budget's own tests (tests/1201/test-budget.sh) on 2c's final tree, MAIN = 89dc35e: the planted 64 MiB branch.
+== selftest 09:48:26
+ok   not-this-prs-merge (zeros): stopped before any container
+ok   not-this-prs-merge (not-a-merge): stopped before any container
+     REFUSE budget: the branch's median is 65836 KiB over main's, more than 32768 KiB (32 MiB)
+     MEDIANS main 585112 KiB, branch 650948 KiB, difference 65836 KiB (+64.3 MiB)
+ok   planted-64-MiB: refused by budget alone, the medians 65836 KiB apart
+ALL PASS
