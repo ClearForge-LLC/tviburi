@@ -130,3 +130,4 @@ tests/1308/dmamux.sh	docs/
 model/GuardedSTM32H7_PWR.cs	TVI-WO-1308.measure.md
 model/GuardedSTM32H7_PWR.cs	docs/
 firmware/pwr.rs	TVI-WO-1304.measure.md
+spike/1300d/PREDICTIONS.md	FEEDBACK.md

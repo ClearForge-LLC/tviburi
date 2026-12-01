@@ -10,7 +10,7 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
 IMAGE=$(sed -n 's/^IMAGE=//p' "$here/tests/spike.sh")
-CASES="axi tcm itcm partcm below wrap unmapped ndt0 reload reassert sizes fth fthzero reloadtcm en enoff done same disable width read field msize16 route0 route54 mux shared sharedx request txother usart23 fields ledger registrations irq config recorded reset clock offset offsetndt reflect regen circ circoff circen circodd htie circm2p circm2m adc adcoff htien tcie circhi circrec"
+CASES="axi tcm itcm partcm below wrap unmapped ndt0 reload reassert sizes fth fthzero reloadtcm en enoff done same disable width read field msize16 route0 route54 mux shared sharedx request txother usart23 fields ledger registrations irq config recorded reset clock offset offsetndt reflect regen circ circoff circen circodd htie circm2p circm2m adc adcoff htien tcie circhi circrec usart6"
 MONITOR="fields ledger registrations irq config recorded reset clock offset offsetndt reflect regen circ circoff tcie circhi circrec"
 # The planted firmware's paths: every case but the monitor-driven ones.
 PATHS=$(for c in $CASES; do case " $MONITOR " in *" $c "*) ;; *) printf '"%s",' "$c" ;; esac; done | sed 's/,$//')
@@ -169,6 +169,8 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
     "refuses request TVI-DMA-REQUEST unmodeled 'r[\"bit\"] == \"DMAMUX1_C0CR.DMAREQ_ID = 61 (spi3_rx_dma)\"'" ;;
   usart23) check "usart23: peripheral-to-memory streams on 43 and 45 (usart2_rx_dma, usart3_rx_dma) and a memory-to-peripheral stream on 46 (usart3_tx_dma), as ArduPilot's armed run enables them, pass: acknowledged by name (ruled 2026-11-24T18:55Z Q6)" \
     "passes usart23" ;;
+  usart6) check "usart6: a peripheral-to-memory stream on 71 (usart6_rx_dma, raised by the USART guard) and a memory-to-peripheral stream on 72 (usart6_tx_dma, acknowledged unpaced as 42 and 46), Sentinel-03's WIFI MAVLink port, pass (TVI-WO-1300d Q2; p605)" \
+    "passes usart6" ;;
   txother) check "txother: a memory-to-peripheral stream on 44 (usart2_tx_dma, not acknowledged) refuses TVI-DMA-REQUEST, unmodeled" \
     "refuses txother TVI-DMA-REQUEST unmodeled 'r[\"bit\"] == \"DMAMUX1_C0CR.DMAREQ_ID = 44 (usart2_tx_dma)\"'" ;;
   fields)

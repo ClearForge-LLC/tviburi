@@ -274,7 +274,7 @@ pairs = re.findall(r'new Pair\((\d+), \"[^\"]+\", (true|false), (0x[0-9A-F]{8}),
 to = sorted(int(i) for i, d, _ in pairs if d == 'true')
 fr = sorted(int(i) for i, d, _ in pairs if d == 'false')
 print('to', to, ids('RaisedToMemory'), 'from', fr, ids('RaisedFromMemory'))
-sys.exit(0 if to == ids('RaisedToMemory') and fr == ids('RaisedFromMemory') and len(pairs) == 13 else 1)
+sys.exit(0 if to == ids('RaisedToMemory') and fr == ids('RaisedFromMemory') and len(pairs) == 15 else 1)
 EOF" ;;
   ledger)
     mkdir -p "$work/ledger"

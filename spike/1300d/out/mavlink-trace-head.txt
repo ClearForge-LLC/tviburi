@@ -1,0 +1,40 @@
+[00:00:00.003200000] [WARNING] dma1: TVI1300D en stream 0 False->False dir PeripheralToMemory ndt 0 m0a 0x0 off 0 tcif False paced False
+[00:00:00.003200000] [WARNING] dma1: TVI1300D en stream 0 False->False dir PeripheralToMemory ndt 0 m0a 0x0 off 0 tcif False paced False
+[00:00:00.003200000] [WARNING] dma1: TVI1300D en stream 0 False->False dir PeripheralToMemory ndt 0 m0a 0x0 off 0 tcif False paced False
+[00:00:00.003200000] [WARNING] dma1: TVI1300D en stream 0 False->False dir PeripheralToMemory ndt 64 m0a 0x380019A0 off 0 tcif False paced False
+[00:00:00.003200000] [WARNING] dma1: TVI1300D en stream 0 False->True dir PeripheralToMemory ndt 64 m0a 0x380019A0 off 0 tcif False paced False
+[00:00:00.500000000] [WARNING] dma1: TVI1300D p2m stream 0 m0a 0x380019A0 off 0 dst 0x380019A0 ndt 64
+[00:00:00.500086810] [WARNING] dma1: TVI1300D en stream 0 True->False dir PeripheralToMemory ndt 63 m0a 0x380019A0 off 1 tcif False paced False
+[00:00:00.500106220] [WARNING] dma1: TVI1300D en stream 0 False->False dir PeripheralToMemory ndt 63 m0a 0x380019A0 off 1 tcif False paced False
+[00:00:00.500106220] [WARNING] dma1: TVI1300D en stream 0 False->False dir PeripheralToMemory ndt 64 m0a 0x38001940 off 1 tcif False paced False
+[00:00:00.500106220] [WARNING] dma1: TVI1300D en stream 0 False->True dir PeripheralToMemory ndt 64 m0a 0x38001940 off 1 tcif False paced False
+[00:00:00.500186810] [WARNING] dma1: TVI1300D p2m stream 0 m0a 0x38001940 off 1 dst 0x38001941 ndt 64
+[00:00:00.500186810] [WARNING] dma1: TVI1300D en stream 0 True->False dir PeripheralToMemory ndt 63 m0a 0x38001940 off 2 tcif False paced False
+[00:00:00.501119730] [WARNING] dma1: TVI1300D en stream 0 False->False dir PeripheralToMemory ndt 63 m0a 0x38001940 off 2 tcif False paced False
+[00:00:00.501119730] [WARNING] dma1: TVI1300D en stream 0 False->False dir PeripheralToMemory ndt 64 m0a 0x380019A0 off 2 tcif False paced False
+[00:00:00.501119730] [WARNING] dma1: TVI1300D en stream 0 False->True dir PeripheralToMemory ndt 64 m0a 0x380019A0 off 2 tcif False paced False
+[00:00:00.501160410] [WARNING] dma1: TVI1300D p2m stream 0 m0a 0x380019A0 off 2 dst 0x380019A2 ndt 64
+[00:00:00.501186990] [WARNING] dma1: TVI1300D en stream 0 True->False dir PeripheralToMemory ndt 63 m0a 0x380019A0 off 3 tcif False paced False
+[00:00:00.502145460] [WARNING] dma1: TVI1300D en stream 0 False->False dir PeripheralToMemory ndt 63 m0a 0x380019A0 off 3 tcif False paced False
+[00:00:00.502145460] [WARNING] dma1: TVI1300D en stream 0 False->False dir PeripheralToMemory ndt 64 m0a 0x38001940 off 3 tcif False paced False
+[00:00:00.502145460] [WARNING] dma1: TVI1300D en stream 0 False->True dir PeripheralToMemory ndt 64 m0a 0x38001940 off 3 tcif False paced False
+[00:00:00.502160410] [WARNING] dma1: TVI1300D p2m stream 0 m0a 0x38001940 off 3 dst 0x38001943 ndt 64
+[00:00:00.502186810] [WARNING] dma1: TVI1300D en stream 0 True->False dir PeripheralToMemory ndt 63 m0a 0x38001940 off 4 tcif False paced False
+[00:00:00.503159140] [WARNING] dma1: TVI1300D en stream 0 False->False dir PeripheralToMemory ndt 63 m0a 0x38001940 off 4 tcif False paced False
+[00:00:00.503159140] [WARNING] dma1: TVI1300D en stream 0 False->False dir PeripheralToMemory ndt 64 m0a 0x380019A0 off 4 tcif False paced False
+[00:00:00.503159140] [WARNING] dma1: TVI1300D en stream 0 False->True dir PeripheralToMemory ndt 64 m0a 0x380019A0 off 4 tcif False paced False
+[00:00:00.503160410] [WARNING] dma1: TVI1300D p2m stream 0 m0a 0x380019A0 off 4 dst 0x380019A4 ndt 64
+[00:00:00.503186930] [WARNING] dma1: TVI1300D en stream 0 True->False dir PeripheralToMemory ndt 63 m0a 0x380019A0 off 5 tcif False paced False
+[00:00:00.504174370] [WARNING] dma1: TVI1300D en stream 0 False->False dir PeripheralToMemory ndt 63 m0a 0x380019A0 off 5 tcif False paced False
+[00:00:00.504174370] [WARNING] dma1: TVI1300D en stream 0 False->False dir PeripheralToMemory ndt 64 m0a 0x38001940 off 5 tcif False paced False
+[00:00:00.504174370] [WARNING] dma1: TVI1300D en stream 0 False->True dir PeripheralToMemory ndt 64 m0a 0x38001940 off 5 tcif False paced False
+[00:00:00.504200000] [WARNING] dma1: TVI1300D p2m stream 0 m0a 0x38001940 off 5 dst 0x38001945 ndt 64
+[00:00:00.504286810] [WARNING] dma1: TVI1300D en stream 0 True->False dir PeripheralToMemory ndt 63 m0a 0x38001940 off 6 tcif False paced False
+[00:00:00.505190050] [WARNING] dma1: TVI1300D en stream 0 False->False dir PeripheralToMemory ndt 63 m0a 0x38001940 off 6 tcif False paced False
+[00:00:00.505190050] [WARNING] dma1: TVI1300D en stream 0 False->False dir PeripheralToMemory ndt 64 m0a 0x380019A0 off 6 tcif False paced False
+[00:00:00.505190050] [WARNING] dma1: TVI1300D en stream 0 False->True dir PeripheralToMemory ndt 64 m0a 0x380019A0 off 6 tcif False paced False
+[00:00:00.505200000] [WARNING] dma1: TVI1300D p2m stream 0 m0a 0x380019A0 off 6 dst 0x380019A6 ndt 64
+[00:00:00.505286810] [WARNING] dma1: TVI1300D en stream 0 True->False dir PeripheralToMemory ndt 63 m0a 0x380019A0 off 7 tcif False paced False
+[00:00:00.506204180] [WARNING] dma1: TVI1300D en stream 0 False->False dir PeripheralToMemory ndt 63 m0a 0x380019A0 off 7 tcif False paced False
+[00:00:00.506204180] [WARNING] dma1: TVI1300D en stream 0 False->False dir PeripheralToMemory ndt 64 m0a 0x38001940 off 7 tcif False paced False
+[00:00:00.506204180] [WARNING] dma1: TVI1300D en stream 0 False->True dir PeripheralToMemory ndt 64 m0a 0x38001940 off 7 tcif False paced False

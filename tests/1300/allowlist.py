@@ -226,6 +226,11 @@ FIELDS_OPEN = '        private static readonly Row[] Fields =\n        {\n'
 FIELDS_CLOSE = '        };\n'
 
 SIX = {'SPI1EN', 'SPI2EN', 'I2C1EN', 'I2C2EN', 'USART1EN', 'RNGEN', 'USART2EN', 'USART3EN'}  # F7 (14:35Z): USART2/3 joined
+# TVI-WO-1300d (ruled 2026-12-01T05:16Z Q3): every USART guard's port on the one kernel-clock query, USART16SEL (USART6) and
+# USART234578SEL (UART4, 5, 7, 8) on p417; their TVI-WO-1206 readings ("a peripheral the query does not cover") are superseded.
+QUERY_1300D = {('RCC_APB2ENR', 'USART6EN'), ('RCC_APB1LENR', 'UART4EN'), ('RCC_APB1LENR', 'UART5EN'), ('RCC_APB1LENR', 'UART7EN'),
+               ('RCC_APB1LENR', 'UART8EN')}
+SIX |= {f for _, f in QUERY_1300D}
 # Kernel-clocked enables: the RM bit text names a kernel clock (39), plus Table 60 (p355-356) muxes whose enable text
 # names only a "delay clock" or the pixel clock.
 EXTRA_KERNEL = {'QSPIEN', 'SDMMC1EN', 'SDMMC2EN', 'LTDCEN'}
@@ -241,7 +246,7 @@ MUX_ALLOWED = {
 }
 # The architect's acknowledgements (TVI-WO-1300.rm0433.md §6.1, ruled 14:35Z): field -> (allowed, A-number, behaves as)
 ACKED = {}
-for f in ('MCO1PRE[3:0]', 'MCO2PRE[3:0]', 'RTCPRE[5:0]'):
+for f in ('RTCPRE[5:0]',):   # MCO1PRE and MCO2PRE: TVI-WO-1300d's MCO rows (below)
     ACKED[('RCC_CFGR', f)] = (None, 2, 'no MCO pin and no RTC clock are modeled; with MCOx at reset no pin is driven')
 ACKED[('RCC_CR', 'HSEBYP')] = (None, 3, 'the twin has no oscillator: bypass and crystal behave alike')
 ACKED_RSTR = (None, 4, 'reserved: no flop on either side; written 1 by all-ones resets')
@@ -293,6 +298,25 @@ for n in '123':
 FREQ[('RCC_CR', 'HSEON')] = (None, 'the stock model (stored+callback): stored; write 0 reverted if SW==HSE or PLL1 selected with PLLSRC==HSE; '
     'in recorded mode with no crystal declared, the stock RCC runs on a placeholder 8 MHz so a run can continue past TVI-RCC-HSE; no guard reads it (TVI-WO-1204 (3) P2, ruled 2026-11-26T12:51Z)')
 FREQ[('RCC_PLLCKSELR', 'PLLSRC[1:0]')] = (None, "the guard's copy (the kernel clock query); the PLLs' reference, the HSI, CSI or HSE, 11 none (p399), in " + ONE_RULE)
+
+
+# TVI-WO-1300d (ruled 2026-12-01T05:16Z Q1): the MCO selects and prescalers, kept in the guard's copy and served on read (stock tags
+# drop them). They drive only the MCO pins, PA8 (MCO1) and PC9 (MCO2) in AF0 (p345; DS12117 Rev 10 Table 9 p89, p92), and no clock
+# leaves the chip in the twin: the GPIO guard refuses such a pin (TVI-GPIO-MCO). A select is silent on both sides until then, a
+# stopped source included, as p391 recommends (ChibiOS selects hse_ck before HSEON, hal_lld.c L290, L295-297).
+MCO_PIN = "no clock leaves the chip in the twin: a pin carrying it refuses TVI-GPIO-MCO in the GPIO guard (%s; p345), and the select or " \
+    "prescaler alone changes nothing on either side, a source not yet running included, as p391 recommends (TVI-WO-1300d, ruled " \
+    "2026-12-01T05:16Z Q1)"
+MCO = {
+    'MCO1': ([0, 1, 2, 3, 4], "the guard's copy, served on read: MCO1's source, 000 hsi_ck, 001 lse_ck, 010 hse_ck, 011 pll1_q_ck, "
+             "100 hsi48_ck; 101-111 reserved (p391); " + MCO_PIN % 'PA8 AF0, DS12117 Rev 10 Table 9 p89'),
+    'MCO2': ([0, 1, 2, 3, 4, 5], "the guard's copy, served on read: MCO2's source, 000 sys_ck, 001 pll2_p_ck, 010 hse_ck, 011 "
+             "pll1_p_ck, 100 csi_ck, 101 lsi_ck; 110-111 reserved (p391); " + MCO_PIN % 'PC9 AF0, DS12117 Rev 10 Table 9 p92'),
+    'MCO1PRE': (None, "the guard's copy, served on read: MCO1's prescaler, 0000 'prescaler disabled', 0001-1111 /1-/15 (p392); "
+                + MCO_PIN % 'PA8 AF0, DS12117 Rev 10 Table 9 p89; whatever the prescaler: whether 0000 stops the output is not stated, bench row G3'),
+    'MCO2PRE': (None, "the guard's copy, served on read: MCO2's prescaler, 0000 'prescaler disabled', 0001-1111 /1-/15 (p391); "
+                + MCO_PIN % 'PC9 AF0, DS12117 Rev 10 Table 9 p92; whatever the prescaler: whether 0000 stops the output is not stated, bench row G3'),
+}
 
 
 def tsv(path):
@@ -374,6 +398,8 @@ def build():
                 '(acknowledged by name) (TVI-WO-1300b, ruled 2026-11-25T03:03Z Q4)')
         elif reg == 'RCC_BDCR' and acc not in ('r', '-') and field != 'Reserved':
             cls, allowed, behaves = 'inherited', [rv or 0], 'its reset value only: the RTC\'s kernel clock (RTCSEL) is not modeled; RCC_BDCR is write-protected after a system reset until PWR_CR1.DBP = 1 (p427): with a PWR guard on the platform, a write that changes RCC_BDCR while its DBP = 0 refuses TVI-RCC-DBP, unmodeled (TVI-WO-1308, ruled 2026-11-26T09:31Z Q10); with none, the stock pwr stub reads DBP = 1'
+        if reg == 'RCC_CFGR' and base in MCO:
+            cls, allowed, behaves = 'guard-copy', MCO[base][0], MCO[base][1]
         if (reg, field) in FREQ:
             c, behaves = FREQ[(reg, field)]
             if c:
@@ -417,7 +443,8 @@ def emit_rows(rows, section):
     out = []
     for x in rows:
         a = 'Any' if x['allowed'] is None else ('Zero' if x['allowed'] == [0] else 'new uint[] { ' + ', '.join(str(v) for v in x['allowed']) + ' }')
-        k, b = READ_1206.get((x['reg'], csname(x)), (ledger_class(x), x['behaves']))  # TVI-WO-1206
+        own = (ledger_class(x), x['behaves'])
+        k, b = own if (x['reg'], csname(x)) in QUERY_1300D else READ_1206.get((x['reg'], csname(x)), own)  # TVI-WO-1206; 1300d
         out.append(f"            R({cs(x['reg'])}, 0x{x['off']:03X}, {cs(section[x['reg']])}, {cs(csname(x))}, {x['msb']}, {x['lsb']}, {a}, {cs(k)}, {cs(b)}, {x['page']}),\n")
     return ''.join(out)
 

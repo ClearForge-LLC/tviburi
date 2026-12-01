@@ -542,6 +542,9 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             new Pair(43, "usart2_rx_dma", true, 0x40004424, "USART2_RDR", "Table 124 p698; Table 8 p135 (USART2 0x40004400); §48.8.12 p2098 (USART_RDR 0x24)"),
             new Pair(45, "usart3_rx_dma", true, 0x40004824, "USART3_RDR", "Table 124 p697; Table 8 p135 (USART3 0x40004800); §48.8.12 p2098 (USART_RDR 0x24)"),
             new Pair(46, "usart3_tx_dma", false, 0x40004828, "USART3_TDR", "Table 124 p697; Table 8 p135 (USART3 0x40004800); §48.8.13 p2098 (USART_TDR 0x28)"),
+            // TVI-WO-1300d (ruled 2026-12-01T05:16Z Q2): USART6, Sentinel-03's WIFI MAVLink port.
+            new Pair(71, "usart6_rx_dma", true, 0x40011424, "USART6_RDR", "Table 124 p697; Table 8 p134 (USART6 0x40011400); §48.8.12 p2098 (USART_RDR 0x24)"),
+            new Pair(72, "usart6_tx_dma", false, 0x40011428, "USART6_TDR", "Table 124 p697; Table 8 p134 (USART6 0x40011400); §48.8.13 p2098 (USART_TDR 0x28)"),
             new Pair(77, "cryp_out_dma", true, 0x4802100C, "CRYP_DOUT", "Table 124 p697; Table 8 p134 (CRYPTO 0x48021000); §35.7.4 p1319 (CRYP_DOUT 0x0C)"),
             new Pair(83, "spi4_rx_dma", true, 0x40013430, "SPI4_RXDR", "Table 124 p698; Table 8 p134 (SPI4 0x40013400); §50.11.9 p2228 (SPI_RXDR 0x30)"),
             new Pair(115, "adc3_dma", true, 0x58026040, "ADC3_DR", "Table 124 p697; Table 8 p132 (ADC3 0x58026000); §25.6.15 p1027 (ADC_DR 0x40)"),

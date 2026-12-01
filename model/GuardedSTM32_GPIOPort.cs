@@ -49,7 +49,13 @@
 //                     analog writes pass, so a firmware's whole-port initialisation does (ruled 2026-11-23T17:52Z).
 //                     With no package declared the rule does not run, and the witness says "package": "none", so a
 //                     consumer sees a check that did not run (ruled 17:52Z; the witness field granted 19:08Z).
-// TVI-GPIO-AF and TVI-GPIO-PACKAGE record each pin that enters the faulting state, once, not on every later write.
+//   TVI-GPIO-MCO      (TVI-WO-1300d, ruled 2026-12-01T05:16Z Q1) a write after which PA8 or PC9 is in alternate-function mode
+//                     selecting AF0, MCO1 or MCO2 (DS12117 Rev 10 Table 9 p89, p92): on silicon the pin carries the clock
+//                     RCC_CFGR.MCOx selects, divided by MCOxPRE (RM0433 Rev 9 §8.5.4 p345, §8.7.7 p391-392); the twin drives no
+//                     clock off the chip. unmodeled. Whatever MCOx and MCOxPRE hold: every MCOx value selects a source (the RCC
+//                     guard refuses the reserved ones), and whether MCOxPRE = 0000 ("prescaler disabled") stops the output is not
+//                     stated (bench row G3). The select alone is silent on both sides (the RCC guard's MCO rows).
+// TVI-GPIO-AF, TVI-GPIO-MCO and TVI-GPIO-PACKAGE record each pin that enters the faulting state, once, not on every later write.
 // Enforcing and recorded mode (RUL-19) are model/Refusal.cs's contract.
 // A port whose RCC clock is off is locked by the RCC guard's sync (TVI-WO-1300a), before this guard sees the access;
 // it adds no rule of its own for it (ruled 2026-11-23T17:52Z).
@@ -101,6 +107,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             base.Reset();
             otyper = 0;
             afFaulted = 0;
+            mcoFaulted = 0;
             packageFaulted = 0;
             odr = 0;   // a sender's level is outside the port, so a reset keeps it
             if(config == "")
@@ -241,9 +248,11 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 // Recorded mode (RUL-19) measures every path: each rule is evaluated and records what it finds.
                 RefusedField(offset, b, word, width);
                 RefusedAf(offset, b, word, width);
+                RefusedMco(offset, b, word, width);
                 RefusedPackage(offset, b, word, width);
             }
-            else if(RefusedField(offset, b, word, width) || RefusedAf(offset, b, word, width) || RefusedPackage(offset, b, word, width))
+            else if(RefusedField(offset, b, word, width) || RefusedAf(offset, b, word, width) || RefusedMco(offset, b, word, width)
+                || RefusedPackage(offset, b, word, width))
             {
                 return;
             }
@@ -337,6 +346,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             // A pin leaves a fault's latch when it leaves the faulting state; only a recorded pin enters it.
             var moder = base.ReadDoubleWord(ModerOffset);
             afFaulted &= AfFaults(moder, base.ReadDoubleWord(AfrlOffset), base.ReadDoubleWord(AfrhOffset));
+            mcoFaulted &= McoFaults(moder, base.ReadDoubleWord(AfrlOffset), base.ReadDoubleWord(AfrhOffset));
             packageFaulted &= PackageFaults(moder);
             // A pin whose mode, AF or pull changed is driven again: switching to output drives the latched ODR, entering
             // AF the peripheral's level now, leaving both the level from outside the port or the one held.
@@ -523,6 +533,37 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 State(moder, afrl, afrh), offset, word, width);
         }
 
+        private bool RefusedMco(long offset, long b, uint word, int width)
+        {
+            if(b != ModerOffset && b != AfrlOffset && b != AfrhOffset)
+            {
+                return false;
+            }
+            var moder = b == ModerOffset ? word : base.ReadDoubleWord(ModerOffset);
+            var afrl = b == AfrlOffset ? word : base.ReadDoubleWord(AfrlOffset);
+            var afrh = b == AfrhOffset ? word : base.ReadDoubleWord(AfrhOffset);
+            var entering = McoFaults(moder, afrl, afrh) & ~mcoFaulted;
+            if(entering == 0)
+            {
+                return false;
+            }
+            for(var pin = 0; pin < 16; pin++)
+            {
+                if((entering & (1 << pin)) != 0)
+                {
+                    var cell = CellAt(pin, 0);
+                    records.Refuse("TVI-GPIO-MCO", Unmodeled, Register(b), "P" + port + pin + " AF0 (" + cell.Text + ")",
+                        "pin P" + port + pin + " in alternate-function mode (MODER = 10) selects AF0, " + cell.Text + ": on silicon the pin carries the clock RCC_CFGR."
+                            + cell.Text + " selects, divided by " + cell.Text + "PRE, and the twin drives no clock off the chip",
+                        "DS12117 Rev 10 Table 9 p" + cell.Page + " (P" + port + pin + " AF0: " + cell.Text + "); RM0433 Rev 9 §8.5.4 p345, §8.7.7 p391-392 ("
+                            + cell.Text + ", " + cell.Text + "PRE), §11.4.1 p541 (MODER)",
+                        State(moder, afrl, afrh), offset, word, width);
+                }
+            }
+            mcoFaulted |= entering;
+            return true;
+        }
+
         private bool RefusedPackage(long offset, long b, uint word, int width)
         {
             if(b != ModerOffset || Package == null)
@@ -575,6 +616,20 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 }
                 var cell = CellAt(pin, Af(afrl, afrh, pin));
                 if(cell == null || cell.Text == "-")
+                {
+                    m |= 1 << pin;
+                }
+            }
+            return m;
+        }
+
+        // The pins in AF mode selecting an MCO output (PA8 AF0 MCO1, PC9 AF0 MCO2: the only MCO cells in DS12117's table).
+        private int McoFaults(uint moder, uint afrl, uint afrh)
+        {
+            var m = 0;
+            for(var pin = 0; pin < 16; pin++)
+            {
+                if(((moder >> (2 * pin)) & 3) == 2 && Af(afrl, afrh, pin) == 0 && CellAt(pin, 0)?.Text is string t && t.StartsWith("MCO"))
                 {
                     m |= 1 << pin;
                 }
@@ -780,6 +835,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private char port;
         private uint otyper;
         private int afFaulted;
+        private int mcoFaulted;
         private int packageFaulted;
         private uint odr;                       // ODR as written (p543), latched by the guard
         private uint sender, senderKnown;       // the last level an external sender put on each pin, and which pins have one
@@ -876,8 +932,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             R("GPIOx_LCKR", 0x1C, "§11.4.8", "Res31_17", 31, 17, Zero, "reserved", "reserved: dropped, reads 0", 545),
             R("GPIOx_LCKR", 0x1C, "§11.4.8", "LCKK", 16, 16, Zero, "stock, wrong (the lock key sequence and the lock are not modeled; the stock port reads back the locked pins, not the LCK bits; TVI-WO-1301 A8)", "no lock: LCKK written 0, which starts no sequence", 545),
             R("GPIOx_LCKR", 0x1C, "§11.4.8", "LCK[15:0]", 15, 0, Zero, "stock, wrong (the lock key sequence and the lock are not modeled; the stock port reads back the locked pins, not the LCK bits; TVI-WO-1301 A8)", "no lock: LCK written 0", 545),
-            R("GPIOx_AFRL", 0x20, "§11.4.9", "AFSEL[7:0]", 31, 0, Any, "modeled by the guard", "the stock port's AF selection for pins 0-7; the guard refuses AF mode on a pin whose AF has no function in DS12117 Rev 10 Table 9", 545),
-            R("GPIOx_AFRH", 0x24, "§11.4.10", "AFSEL[15:8]", 31, 0, Any, "modeled by the guard", "the stock port's AF selection for pins 8-15; the guard refuses AF mode on a pin whose AF has no function in DS12117 Rev 10 Table 9", 546),
+            R("GPIOx_AFRL", 0x20, "§11.4.9", "AFSEL[7:0]", 31, 0, Any, "modeled by the guard", "the stock port's AF selection for pins 0-7; the guard refuses AF mode on a pin whose AF has no function in DS12117 Rev 10 Table 9 (TVI-GPIO-AF), and AF0 on PA8 or PC9, which on silicon carries an MCO clock the twin does not drive (TVI-GPIO-MCO; p89, p92; TVI-WO-1300d Q1)", 545),
+            R("GPIOx_AFRH", 0x24, "§11.4.10", "AFSEL[15:8]", 31, 0, Any, "modeled by the guard", "the stock port's AF selection for pins 8-15; the guard refuses AF mode on a pin whose AF has no function in DS12117 Rev 10 Table 9 (TVI-GPIO-AF), and AF0 on PA8 or PC9, which on silicon carries an MCO clock the twin does not drive (TVI-GPIO-MCO; p89, p92; TVI-WO-1300d Q1)", 546),
         };
     }
 }

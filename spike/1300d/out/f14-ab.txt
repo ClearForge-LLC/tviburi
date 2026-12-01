@@ -1,0 +1,9 @@
+release sha256:0b9fff7e499374d5687b98da1546cdd5c563608cc9c1a6f590aaf0e689676003
+null 1 mode=accept wall_s=11.90 peak_tree_vmrss_kib=1048740 vmhwm_kib=1048752 load=10.90 9.60 5.92  end=1 load=10.90
+pipe 1 mode=accept wall_s=11.92 peak_tree_vmrss_kib=587448 vmhwm_kib=588600 load=10.17 9.50 5.95  end=1 load=10.17
+pipe 2 mode=accept wall_s=11.94 peak_tree_vmrss_kib=591192 vmhwm_kib=591192 load=9.99 9.49 5.98  end=1 load=9.99
+null 2 mode=accept wall_s=11.87 peak_tree_vmrss_kib=997004 vmhwm_kib=997004 load=9.36 9.37 5.98  end=1 load=9.36
+null 3 mode=accept wall_s=11.89 peak_tree_vmrss_kib=1076180 vmhwm_kib=1076204 load=8.02 9.08 5.94  end=1 load=8.02
+pipe 3 mode=accept wall_s=11.35 peak_tree_vmrss_kib=584212 vmhwm_kib=587956 load=7.63 8.96 5.93  end=1 load=7.63
+pipe 4 mode=accept wall_s=11.05 peak_tree_vmrss_kib=590848 vmhwm_kib=590848 load=7.15 8.81 5.92  end=1 load=7.15
+null 4 mode=accept wall_s=12.06 peak_tree_vmrss_kib=1078380 vmhwm_kib=1078380 load=6.89 8.67 5.92  end=1 load=6.89

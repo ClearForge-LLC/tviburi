@@ -177,7 +177,7 @@ G17-namesLine	scripts/guards	gpioPortJ gpioPortK timer1	gpioPortJ timer1	modeled
 G18-unlistedPinAf	model/GuardedSTM32_GPIOPort.cs	if(cell == null || cell.Text == "-")	if(cell != null && cell.Text == "-")	gpio-pk8af
 G19-unlistedPinPackage	model/GuardedSTM32_GPIOPort.cs	(!bonding.TryGetValue("P" + port + pin, out var b) || b.Pin == null)	(bonding.TryGetValue("P" + port + pin, out var b) && b.Pin == null)	gpio-pk8out
 G20-staleRefresh	model/GuardedSTM32_GPIOPort.cs	base.ReadDoubleWord(b);\n            }\n            var before = Selection();	}\n            var before = Selection();	gpio-resetwrite
-G21-recordEveryRule	model/GuardedSTM32_GPIOPort.cs	RefusedAf(offset, b, word, width);\n                RefusedPackage(offset, b, word, width);	RefusedAf(offset, b, word, width);	gpio-recordedtwo
+G21-recordEveryRule	model/GuardedSTM32_GPIOPort.cs	RefusedMco(offset, b, word, width);\n                RefusedPackage(offset, b, word, width);	RefusedMco(offset, b, word, width);	gpio-recordedtwo
 G22-witnessPackage	model/GuardedSTM32_GPIOPort.cs	("package", package ?? "none")	("package", "LQFP144")	gpio-nopackage
 G23-registrationCount	model/GuardedSTM32_GPIOPort.cs	if(points.Length != 1)	if(false)	gpio-twoaddr
 G24-latchRecorded	model/GuardedSTM32_GPIOPort.cs	afFaulted |= entering;	;	gpio-recorded
@@ -262,7 +262,7 @@ DM21-generator	model/GuardedSTM32DMA.cs	            if(id <= 8)	            if(f
 DM22-shared	model/GuardedSTM32DMA.cs	var state = OtherState(other);	var state = Off;	dma-shared
 DM23-sharedAcross	model/GuardedSTM32DMA.cs	return other == null ? Off : other.StreamState(c % Streams);	return Off;	dma-sharedx
 DM24-request	model/GuardedSTM32DMA.cs	if(!raised.Contains(id))	if(false)	dma-request
-DM25-txAck	model/GuardedSTM32DMA.cs	private static readonly uint[] RaisedFromMemory = { 38, 40, 42, 46 };	private static readonly uint[] RaisedFromMemory = { 38, 40, 42, 44, 46 };	dma-txother
+DM25-txAck	model/GuardedSTM32DMA.cs	private static readonly uint[] RaisedFromMemory = { 38, 40, 42, 46, 72 };	private static readonly uint[] RaisedFromMemory = { 38, 40, 42, 44, 46, 72 };	dma-txother
 DM26-bench	model/bench-checks.tsv	DMA_S0M0AR = 0x20000400 (DTCM (0x20000000-0x2001FFFF))	DMA_S0M0AR = 0x20000401 (DTCM (0x20000000-0x2001FFFF))	dma-ledger
 DM27-route	model/stm32h7-dmamux-restate.repl	    [0-7] -> tviburiDma1@[0-7]\n	(empty)	dma-registrations
 DM28-irq	model/GuardedSTM32DMA.cs	public IReadOnlyDictionary<int, IGPIO> Connections => connections;	public IReadOnlyDictionary<int, IGPIO> Connections => Enumerable.Range(0, Streams).ToDictionary(i => i, i => (IGPIO)new GPIO());	dma-irq
@@ -348,8 +348,8 @@ US31-bench	model/bench-checks.tsv	Tviburi.GuardedSTM32F7_USART\tU1\t	Tviburi.Gua
 DM43-suspendTcif	model/GuardedSTM32DMA.cs	            ((IFlagRegisterField[])IrqStatusField.GetValue(inner))[s].Value = true;\n	(empty)	dma-offset
 DM44-suspendOffset	model/GuardedSTM32DMA.cs	            OffsetField.SetValue(((Array)StreamsField.GetValue(inner)).GetValue(s), 0ul);\n	(empty)	dma-offset
 DM45-suspendRunning	model/GuardedSTM32DMA.cs	var suspend = r == CrOffset && (word & EnBit) == 0 && Enabled(s) && Items(s) != 0;	var suspend = false;	dma-offset
-DM46-request43	model/GuardedSTM32DMA.cs	{ 9, 37, 39, 41, 43, 45, 77, 83, 115 }	{ 9, 37, 39, 41, 45, 77, 83, 115 }	dma-usart23
-DM47-request46	model/GuardedSTM32DMA.cs	{ 38, 40, 42, 46 }	{ 38, 40, 42 }	dma-usart23
+DM46-request43	model/GuardedSTM32DMA.cs	{ 9, 37, 39, 41, 43, 45, 71, 77, 83, 115 }	{ 9, 37, 39, 41, 45, 71, 77, 83, 115 }	dma-usart23
+DM47-request46	model/GuardedSTM32DMA.cs	{ 38, 40, 42, 46, 72 }	{ 38, 40, 42, 72 }	dma-usart23
 US32-idleRe	model/GuardedSTM32F7_USART.cs	if((before & (UeBit | ReBit)) == (UeBit | ReBit) && (word & (UeBit | ReBit)) != (UeBit | ReBit))	if((before & UeBit) != 0 && (word & UeBit) == 0)	usart-idlere
 DM48-reflectCheck	model/GuardedSTM32DMA.cs	            if(StreamsField == null || IrqStatusField == null || UpdateInterruptsMethod == null || OffsetField == null)	            if(false)	dma-reflect
 US33-rxNoClock	model/GuardedSTM32F7_USART.cs	                if(!Clocked())	                if(false)	usart-rxoff
@@ -536,7 +536,7 @@ HZ10-pll3qUsart	model/GuardedSTM32H7_RCC.cs	if(source == "pll3_q_ck" && (p.Mux =
 HZ11-hclk	model/GuardedSTM32H7_RCC.cs	return clock == "sys_ck" ? sys : sys / Prescaler(d1 >> 8 & 0xF) / Prescaler(d1 & 0xF);	return sys;	flash-prescaler flash-d1cpre
 HZ12-sysCsi	model/GuardedSTM32H7_RCC.cs	sws == 1 ? CsiFrequency : sws == 2	sws == 1 ? (double?)null : sws == 2	usart-hzsyscsi
 HZ13-sysHse	model/GuardedSTM32H7_RCC.cs	sws == 2 ? (double?)HseFrequency : sws == 3	sws == 2 ? null : sws == 3	usart-hzsyshse
-HZ14-copyMask	model/GuardedSTM32H7_RCC.cs	return offset == PllcfgrOffset ? 0x01FF0FFFu : 0xFFFFFFFFu;	return offset == PllcfgrOffset ? 0x01FF0000u : 0xFFFFFFFFu;	usart-hzvcol
+HZ14-copyMask	model/GuardedSTM32H7_RCC.cs	return offset == PllcfgrOffset ? 0x01FF0FFFu : offset == CfgrOffset	return offset == PllcfgrOffset ? 0x01FF0000u : offset == CfgrOffset	usart-hzvcol
 HZ15-csiKer	model/GuardedSTM32H7_RCC.cs	            case "csi_ker_ck":\n                return CsiFrequency;	            case "csi_ker_ck":\n                return null;	usart-hzcsi
 HZ16-usartAsks	model/GuardedSTM32F7_USART.cs	return rcc.KernelHz(name, out why);	return rcc.ReadDoubleWord(0x38) == 0 ? null : rcc.KernelHz(name, out why);	rcc-onehome
 HZ17-usartOneRule	model/GuardedSTM32F7_USART.cs	return rcc.KernelHz(name, out why);	rcc.KernelHz(name, out why); return 64e6;	usart-idlekernel
@@ -684,3 +684,19 @@ G25-fieldsSweep	model/GuardedSTM32_GPIOPort.cs	        private bool RefusedField
 DM72-fieldsSweep	model/GuardedSTM32DMA.cs	        private bool RefusedField(long offset, long r, uint word, int width, int s)\n        {\n	        private bool RefusedField(long offset, long r, uint word, int width, int s)\n        {\n            return false;\n	dma-fields
 I266-fieldsSweep	model/GuardedSTM32F7_I2C.cs	        private bool RefusedField(long offset, uint word, int width)\n        {\n	        private bool RefusedField(long offset, uint word, int width)\n        {\n            return false;\n	i2c-fields
 AD49-fieldsSweep	model/GuardedSTM32H7_ADC.cs	        private bool RefusedField(long b, uint word, int width)\n        {\n	        private bool RefusedField(long b, uint word, int width)\n        {\n            return false;\n	adc-fields
+C37-mcoCopy	model/GuardedSTM32H7_RCC.cs	new[] { CfgrOffset, PllckselrOffset,	new[] { PllckselrOffset,	rcc-mco
+C38-mcoMask	model/GuardedSTM32H7_RCC.cs	offset == CfgrOffset ? 0xFFFC0000u :	offset == CfgrOffset ? 0u :	rcc-mco
+C39-mco1Narrow	model/GuardedSTM32H7_RCC.cs	"MCO1", 24, 22, new uint[] { 0, 1, 2, 3, 4 }	"MCO1", 24, 22, new uint[] { 0, 1, 3, 4 }	rcc-mco
+C40-mco1Reserved	model/GuardedSTM32H7_RCC.cs	"MCO1", 24, 22, new uint[] { 0, 1, 2, 3, 4 }	"MCO1", 24, 22, new uint[] { 0, 1, 2, 3, 4, 5 }	rcc-fields
+C41-mco2Reserved	model/GuardedSTM32H7_RCC.cs	"MCO2", 31, 29, new uint[] { 0, 1, 2, 3, 4, 5 }	"MCO2", 31, 29, new uint[] { 0, 1, 2, 3, 4, 5, 6 }	rcc-fields
+US64-queryUsart6	model/GuardedSTM32H7_RCC.cs	["usart6"] = new ClockedPeripheral(UsartMux, 0x0F0, 5, "RCC_APB2ENR.USART6EN"	//["usart6"] = new ClockedPeripheral(UsartMux, 0x0F0, 5, "RCC_APB2ENR.USART6EN"	usart-kernelports usart-hzport
+US65-queryUart4	model/GuardedSTM32H7_RCC.cs	["uart4"] = new ClockedPeripheral(Usart2Mux, 0x0E8, 19, "RCC_APB1LENR.UART4EN"	//["uart4"] = new ClockedPeripheral(Usart2Mux, 0x0E8, 19, "RCC_APB1LENR.UART4EN"	usart-kernelports
+US66-queryUart5	model/GuardedSTM32H7_RCC.cs	["uart5"] = new ClockedPeripheral(Usart2Mux, 0x0E8, 20, "RCC_APB1LENR.UART5EN"	//["uart5"] = new ClockedPeripheral(Usart2Mux, 0x0E8, 20, "RCC_APB1LENR.UART5EN"	usart-kernelports
+US67-queryUart7	model/GuardedSTM32H7_RCC.cs	["uart7"] = new ClockedPeripheral(Usart2Mux, 0x0E8, 30, "RCC_APB1LENR.UART7EN"	//["uart7"] = new ClockedPeripheral(Usart2Mux, 0x0E8, 30, "RCC_APB1LENR.UART7EN"	usart-kernelports
+US68-queryUart8	model/GuardedSTM32H7_RCC.cs	["uart8"] = new ClockedPeripheral(Usart2Mux, 0x0E8, 31, "RCC_APB1LENR.UART8EN"	//["uart8"] = new ClockedPeripheral(Usart2Mux, 0x0E8, 31, "RCC_APB1LENR.UART8EN"	usart-kernelports
+DM73-request71	model/GuardedSTM32DMA.cs	{ 9, 37, 39, 41, 43, 45, 71, 77, 83, 115 }	{ 9, 37, 39, 41, 43, 45, 77, 83, 115 }	dma-usart6
+DM74-request72	model/GuardedSTM32DMA.cs	{ 38, 40, 42, 46, 72 }	{ 38, 40, 42, 46 }	dma-usart6
+DX35-pair71	model/GuardedSTM32H7_DMAMUX.cs	            new Pair(71, "usart6_rx_dma", true, 0x40011424,	            new Pair(70, "usart6_rx_dma", true, 0x40011424,	dma-usart6 dmamux-pairs
+DX36-pair72	model/GuardedSTM32H7_DMAMUX.cs	            new Pair(72, "usart6_tx_dma", false, 0x40011428,	            new Pair(73, "usart6_tx_dma", false, 0x40011428,	dma-usart6 dmamux-pairs
+G26-mcoEnter	model/GuardedSTM32_GPIOPort.cs	var entering = McoFaults(moder, afrl, afrh) & ~mcoFaulted;	var entering = 0;	gpio-mco1 gpio-mco2
+G27-mcoCell	model/GuardedSTM32_GPIOPort.cs	t.StartsWith("MCO")	t == "MCO1"	gpio-mco2
