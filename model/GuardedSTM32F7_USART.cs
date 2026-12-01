@@ -87,6 +87,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             this.lowPowerMode = lowPowerMode;
             inner = new STM32F7_USART(machine, frequency, lowPowerMode);
             records = new Records(machine, this, nameof(GuardedSTM32F7_USART), mode);
+            // TVI-WO-1300d F11 (ruled Q5): what this guard's rules found around it at the machine's first start, on its end record.
+            records.Live = () => RccItems(host, this, RccName);
             inner.IRQ.AddStateChangedHook(v => { innerIrq = v; UpdateIrq(); });
         }
 
@@ -539,6 +541,17 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 return null;
             }
             return rcc.KernelHz(name, out why);
+        }
+
+        // F11's items for a port the RCC guard watches (this guard and the I2C guard): `rcc=held` when the RCC guard holds it,
+        // `kernel=query` when the query has a rule for its kernel clock (a port with no rule passes Clocked(): F11's quiet rule).
+        internal static string[] RccItems(IMachine host, IPeripheral port, string rccName)
+        {
+            if(!(host.TryGetLocalName(port, out var name) && host.TryGetByName<GuardedSTM32H7_RCC>(rccName, out var rcc)))
+            {
+                return new[] { "rcc=none", "kernel=none" };
+            }
+            return new[] { "rcc=" + (rcc.Holds(name, port) ? "held" : "none"), "kernel=" + (rcc.QueryKernelClock(name).Modeled ? "query" : "none") };
         }
 
         // Whether the port's bus and kernel clocks run now, by the RCC guard's query; true where the query has no rule (a port

@@ -123,6 +123,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             inner = new STM32H7_RCC(machine, systick, HseFrequency ?? (mode == Records.RecordedMode ? RecordedHsePlaceholder : 0UL), csiFrequency);
             host = machine;
             records = new Records(machine, this, nameof(GuardedSTM32H7_RCC), mode);
+            // TVI-WO-1300d F11 (ruled Q5): what this guard's rules found around it at the machine's first start, on its end record.
+            records.Live = () => new[] { "pwr=" + (Pwr() != null ? "guard" : "none") };
             muxes = new[] { PerMux, SpiMux, I2cMux, UsartMux, Usart2Mux, RngMux, AdcMux }.Select(m => new MuxState(m)).ToArray();
             ResetCopies();
         }

@@ -64,6 +64,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             Revision = revision;
             records = new Records(machine, this, nameof(GuardedSTM32H7_PWR), mode,
                 new[] { new KeyValuePair<string, string>("revision", revision ?? "none") });
+            // TVI-WO-1300d F11 (ruled Q5): what this guard's rules found around it at the machine's first start, on its end record.
+            records.Live = () => new[] { "rcc=" + (machine.GetPeripheralsOfType<GuardedSTM32H7_RCC>().Any() ? "guard" : "none"), "revision=" + (Revision ?? "none") };
             config = revision == "V" || revision == "Y" ? null
                 : "no revision declared (`revision: \"V\"` or `\"Y\"`): PWR_CR3's reset value (p307) and the voltage scales' limits (DS12117 Rev 10 p210, p129-130) depend on it"
                     + (revision == null ? "" : ", and \"" + revision + "\" is neither");

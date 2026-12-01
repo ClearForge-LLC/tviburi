@@ -97,6 +97,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 new KeyValuePair<string, string>("external", external ?? "none"),
                 new KeyValuePair<string, string>("package", package ?? "none"),
             });
+            // TVI-WO-1300d F11 (ruled Q5): what this guard's rules found around it at the machine's first start, on its end record.
+            records.Live = () => new[] { "package=" + (Package ?? "none") };
         }
 
         public string Package { get; }

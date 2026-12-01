@@ -97,6 +97,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             host = machine;
             inner = new STM32F7_I2C(machine);
             records = new Records(machine, this, nameof(GuardedSTM32F7_I2C), mode);
+            // TVI-WO-1300d F11 (ruled Q5): what this guard's rules found around it at the machine's first start, on its end record.
+            records.Live = () => GuardedSTM32F7_USART.RccItems(host, this, RccName);
             EventInterrupt = new GPIO();
             inner.EventInterrupt.AddStateChangedHook(v => { innerEvent = v; UpdateEvent(); });
             try
