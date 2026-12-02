@@ -52,6 +52,10 @@
 //                   PLL1 enabled" (p384-386), §8.5.2 adds "and selected to provide the system clock" (p340-342), and the
 //                   stock model follows §8.5.2. Either way the twin cannot say, so it is unmodeled (ruled 14:35Z), judged
 //                   on the RCC_CR value the stock model keeps (it reverts a clear of the system clock's source).
+//   TVI-RCC-PLL-RANGE (TVI-WO-1309 S2; ruled 2026-12-02T11:57Z Q2) a CR write that sets PLLxON (0 to 1) with PLLx outside
+//                   RM0433's ranges: refx_ck 1-16 MHz, the VCO 192-960 MHz (VCOH) or 150-420 MHz (VCOL) (p404, p407, p410),
+//                   PLLxRGE holding refx_ck (pp. 401-402, p347), VCOL at or below 2 MHz (p346-347). unmodeled: the manual says
+//                   nothing of what silicon does outside them, and the stock model locks at once. After TVI-RCC-PLL-REF.
 //   TVI-RCC-SW      a CFGR write that switches SW to a source that is not running: silicon switches "only if the target
 //                   clock source is ready" (p350; SW p393), while the stock model switches at once (and, for PLL1 with
 //                   DIVM1 = 0, divides by zero). unmodeled.
@@ -353,38 +357,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         //     (Figure 47 p346), so neither DIVP1 = 0 (/1) nor an even DIVP1 (Q7).
         private double? PllHz(int n, char output, ref string why)
         {
-            var sel = Copy(PllckselrOffset);
-            var cfg = Copy(PllcfgrOffset);
-            var divm = sel >> DivmShift[n] & 0x3F;
-            var input = (sel & 3) == 0 ? Hsi() : (sel & 3) == 1 ? CsiFrequency : (sel & 3) == 2 ? (double?)HseFrequency : null;
-            var d = divr[Pll1divrOffset + 8 * (n - 1)];
-            var wide = (cfg >> (1 + 4 * (n - 1)) & 1) == 0;
-            var refHz = input == null || divm == 0 ? 0 : input.Value / divm;
-            var vco = refHz * ((d & 0x1FF) + 1);
-            if(refHz < 1e6 || refHz > 16e6 || vco < (wide ? 192e6 : 150e6) || vco > (wide ? 960e6 : 420e6))
+            if(!PllInRange(n, true, ref why, out var vco, out var d))
             {
-                why += ": PLL" + n + " outside the ranges p404 gives, or with no reference (ref " + refHz + " Hz, VCO " + vco + " Hz): no rule for its frequency";
-                return null;
-            }
-            if(cfgUnknown[n])
-            {
-                why += ": PLL" + n + "'s DIVM" + n + ", PLLSRC, PLL" + n + "RGE or PLL" + n + "VCOSEL written while it ran, which silicon does not take (p347, p398-399): no rule for its frequency";
-                return null;
-            }
-            if(divrUnknown[n])
-            {
-                why += ": RCC_PLL" + n + "DIVR written after a write the stock model did not keep, or while PLL" + n + " ran: silicon's value cannot be known (TVI-WO-1300c Q2): no rule for its frequency";
-                return null;
-            }
-            var rge = cfg >> (2 + 4 * (n - 1)) & 3;
-            if(refHz < 1e6 * (1 << (int)rge) || refHz > 2e6 * (1 << (int)rge))
-            {
-                why += ": PLL" + n + "RGE = " + Bin(rge, 2) + " (" + (1 << (int)rge) + " to " + (2 << (int)rge) + " MHz) with ref" + n + "_ck at " + refHz + " Hz: \"must be set according to the reference input frequency\" (p347; pp. 401-402): no rule for its frequency";
-                return null;
-            }
-            if(wide && refHz < 2e6)
-            {
-                why += ": PLL" + n + "VCOSEL = 0 (VCOH, 2 to 16 MHz, p346) with ref" + n + "_ck at " + refHz + " Hz: \"if the frequency of the reference clock is lower or equal to 2 MHz, then VCOL must be selected\" (p347): no rule for its frequency";
                 return null;
             }
             var div = d >> (output == 'p' ? 9 : output == 'q' ? 16 : 24) & 0x7F;
@@ -394,6 +368,51 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 return null;
             }
             return vco / (div + 1);
+        }
+
+        // PllHz's conditions on PLLn itself, in its order and words: the reference and VCO ranges (p404, p407, p410), then, when
+        // `known`, its configuration and RCC_PLLnDIVR as silicon holds them (Q2), then PLLnRGE (pp. 401-402, p347) and the VCO
+        // choice (p346-347). Without `known` it is TVI-RCC-PLL-RANGE's test at PLLnON (TVI-WO-1309 S2): RM0433's ranges only.
+        private bool PllInRange(int n, bool known, ref string why, out double vco, out uint d)
+        {
+            var sel = Copy(PllckselrOffset);
+            var cfg = Copy(PllcfgrOffset);
+            var divm = sel >> DivmShift[n] & 0x3F;
+            var input = (sel & 3) == 0 ? Hsi() : (sel & 3) == 1 ? CsiFrequency : (sel & 3) == 2 ? (double?)HseFrequency : null;
+            d = divr[Pll1divrOffset + 8 * (n - 1)];
+            var wide = (cfg >> (1 + 4 * (n - 1)) & 1) == 0;
+            var refHz = input == null || divm == 0 ? 0 : input.Value / divm;
+            vco = refHz * ((d & 0x1FF) + 1);
+            if(refHz < 1e6 || refHz > 16e6 || vco < (wide ? 192e6 : 150e6) || vco > (wide ? 960e6 : 420e6))
+            {
+                why += ": PLL" + n + " outside the ranges p404 gives, or with no reference (ref " + refHz + " Hz, VCO " + vco + " Hz): no rule for its frequency";
+                return false;
+            }
+            if(known)
+            {
+                if(cfgUnknown[n])
+                {
+                    why += ": PLL" + n + "'s DIVM" + n + ", PLLSRC, PLL" + n + "RGE or PLL" + n + "VCOSEL written while it ran, which silicon does not take (p347, p398-399): no rule for its frequency";
+                    return false;
+                }
+                if(divrUnknown[n])
+                {
+                    why += ": RCC_PLL" + n + "DIVR written after a write the stock model did not keep, or while PLL" + n + " ran: silicon's value cannot be known (TVI-WO-1300c Q2): no rule for its frequency";
+                    return false;
+                }
+            }
+            var rge = cfg >> (2 + 4 * (n - 1)) & 3;
+            if(refHz < 1e6 * (1 << (int)rge) || refHz > 2e6 * (1 << (int)rge))
+            {
+                why += ": PLL" + n + "RGE = " + Bin(rge, 2) + " (" + (1 << (int)rge) + " to " + (2 << (int)rge) + " MHz) with ref" + n + "_ck at " + refHz + " Hz: \"must be set according to the reference input frequency\" (p347; pp. 401-402): no rule for its frequency";
+                return false;
+            }
+            if(wide && refHz < 2e6)
+            {
+                why += ": PLL" + n + "VCOSEL = 0 (VCOH, 2 to 16 MHz, p346) with ref" + n + "_ck at " + refHz + " Hz: \"if the frequency of the reference clock is lower or equal to 2 MHz, then VCOL must be selected\" (p347): no rule for its frequency";
+                return false;
+            }
+            return true;
         }
 
         // TVI-WO-1308 (ruled 2026-11-26T09:31Z Q9): the bus clocks now, in Hz, for the PWR guard's VOS rule: CPU (rcc_c_ck = sys_ck /
@@ -662,6 +681,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             var fired = RefusedHse(b, value);
             fired |= records.Evaluates(fired) && RefusedPll(b, value);
             fired |= records.Evaluates(fired) && RefusedPllReference(b, value);
+            fired |= records.Evaluates(fired) && RefusedPllRange(b, value);
             fired |= records.Evaluates(fired) && RefusedSwitch(b, value);
             fired |= records.Evaluates(fired) && RefusedField(offset, b, value);
             fired |= records.Evaluates(fired) && RefusedDbp(offset, b, value, 32);
@@ -819,6 +839,48 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                             + Bin(Copy(PllckselrOffset) & 0x3, 2) + ", DIVM" + n + " = " + ((Copy(PllckselrOffset) >> DivmShift[n]) & 0x3F)
                             + "): the stock model reports PLL" + n + "RDY = PLL" + n + "ON, while silicon has nothing to lock to; the twin cannot say what silicon does",
                         "RM0433 Rev 9 §8.7.2 p383-386 (PLLxON, PLLxRDY; the sources' clear rules, which §8.5.2 p340-342 words differently for PLL1); §8.7.11 p398-399 (PLLSRC, DIVMx); §8.5.5 p347-349",
+                        State(), b, value, 32);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // TVI-RCC-PLL-RANGE (TVI-WO-1309 S2; ruled 2026-12-02T11:57Z Q2): PLLnON set (0 to 1) with PLLn outside RM0433's ranges, by
+        // PllInRange as RCC_CR would be after the write (its HSIDIV). Only at the edge: while PLLn is on, TVI-RCC-PLL refuses a change
+        // to PLLSRC, DIVMn, PLLnRGE, PLLnVCOSEL or RCC_PLLnDIVR, and the stock model reverts HSIDIV under a PLL on the HSI (p385).
+        private bool RefusedPllRange(long b, uint value)
+        {
+            if(b != CrOffset)
+            {
+                return false;
+            }
+            var old = inner.ReadDoubleWord(CrOffset);
+            var cr = KeptCr(value);
+            for(var n = 1; n <= 3; n++)
+            {
+                var on = 1u << (24 + 2 * (n - 1));
+                if((cr & on) == 0 || (old & on) != 0)
+                {
+                    continue;
+                }
+                var why = "PLL" + n + "ON set";
+                var saved = crAfter;
+                crAfter = cr;
+                bool inRange;
+                try
+                {
+                    inRange = PllInRange(n, false, ref why, out var _, out var _);
+                }
+                finally
+                {
+                    crAfter = saved;
+                }
+                if(!inRange)
+                {
+                    records.Refuse("TVI-RCC-PLL-RANGE", Unmodeled, "RCC_CR", "PLL" + n + "ON (bit " + (24 + 2 * (n - 1)) + ") = 1",
+                        why.Replace(": no rule for its frequency", "") + ": RM0433 gives the PLL's operating ranges and says nothing of what silicon does outside them; the stock model locks at once",
+                        "RM0433 Rev 9 " + (n == 1 ? "§8.7.13 p403-404" : n == 2 ? "§8.7.15 p406-407" : "§8.7.17 p409-410") + " (DIVN" + n + ", the VCO ranges); §8.7.12 p401-402 (PLL" + n + "RGE, PLL" + n + "VCOSEL); §8.5.5 p346-347; §8.7.11 p398-399 (DIVM" + n + ")",
                         State(), b, value, 32);
                     return true;
                 }
