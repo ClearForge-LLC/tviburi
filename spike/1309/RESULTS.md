@@ -176,3 +176,107 @@ There's no wiring and no external device. **None can run on Furnace now:** no Nu
 
 **Lean:** each "unaffected" row becomes the predicate of its wrong path, in the guard that sees it. The excuse stays in the row's text as the reason the path's record is non-failing.
 
+
+## 8. F4: PWR on the board (`suite.sh probe-pwr`, `probe-pwr-vos1`)
+
+**Why nearly every case refuses with `pwr` on the board** (the `probe-pwr` run; the first ten cases each refuse at the same write):
+- The refusal is `TVI-RCC-VOS`, predicted-fault, at the first `RCC_APB2ENR` (or other APB) enable: "APB2 (rcc_pclk2) at 64000000 Hz, above 50 MHz at VOS3 (revision V)". Its PC is `0x08000020` (in `modf`), a few instructions into `reset`, at virtual time 0.
+- The page is DS12117 Rev 10 Table 111, p210: fPCLK at VOS3 is at most 50 MHz, and footnote 6 reads "Maximum APB clock frequency when at least one peripheral is enabled". The guard reads it so (`GuardedSTM32H7_PWR.cs:146-181`; ruled 2026-11-26T09:31Z Q9).
+- Reset clocks are HSI 64 MHz with every prescaler at 1, and VOS is at Scale 3 (p280). So any planted firmware that enables an APB peripheral before raising VOS breaches p210.
+- The chip's own reset state is already above that cell (RTCAPBEN is set from reset, p471, and APB4 runs at 64 MHz). The guard judges only at a write, so the reset itself passes.
+
+**The kind depends on the input** (this reconciles §1's `f4pwr` with these cases):
+- `f4pwr` changes sys_ck while `ACTVOSRDY` = 0. That's the `unmodeled` branch, "sys_ck before the supply configuration" (`GuardedSTM32H7_RCC.cs:947`, p308, p262).
+- These cases never change sys_ck. They enable an APB bus above the current scale's limit, which is the `predicted-fault` branch (`:959`, p310, p210). The supply configuration plays no part in it.
+
+**Real ArduPilot isn't the problem.** Both Sentinel boots run with the PWR guard present and enforcing (two `GuardedSTM32H7_PWR` witnesses in `ap2/*/2-accept.console.txt`), and `TVI-RCC-VOS` never fires. So ArduPilot raises the scale before it clocks any APB bus above VOS3's limit. I didn't extract the PCs' order, because a disassembly needs the image and only one container runs at a time. The rule's silence on an enforcing boot is the evidence.
+
+**What the fix costs on the board as committed:** S3a can be green alone. The stock `pwr` (Renode 1.17.0 `stm32h7.repl` L728) serves `CSR1` = 0x6000 (`ACTVOSRDY`) and `D3CR` = 0x2000 (`VOSRDY`) on every read. So a firmware prelude that waits on both flags ends at once there.
+
+(The two runs' verdict counts are filled below when they finish.)
+
+## 9. The predictions, marked
+
+| # | Mark | Measured |
+|---|---|---|
+| P1, P2 | ✔ | §1 |
+| P3 | ✘ as written, ✔ for F3 | The audit's input is refused by `TVI-SPI-KERNEL`; `f3mux` passes with an 8 MHz VCO |
+| P4 | ✔ | §1 |
+| P5 | partly | The input refuses, but by the supply clause (`unmodeled`). With CR3 written first, by p210 (`f4vos3`) |
+| P6 | ✘ | Not 10–40 cases: nearly all, through the APB enable at reset clocks (§8), which I didn't foresee |
+| P7 | ✔ at SPE | 129 logs. At CSTART, the SPI share falls to the cases that transfer. The control run's key had no moment, so that count isn't measured |
+| P8 | ✘ | 2 hits per boot, spi1 and spi2 SCK, at SPE (§5.1). 0 at CSTART (§5.2) |
+| P9 | ✔ for ArduPilot, ✘ for the suite | 0 ArduPilot hits; 8–10 suite cases, not 1–5 |
+| P10 | not measured | It's a design choice (§10, Q1) |
+| P11 | ✘ | 505 and 700 per boot, not about 250 |
+| P12 | not measured | The record's memory cost is measured in S5 |
+| P13 | ✘ | 82 rows move, not about 200; 3 are "every value", not 10–30; 231 have no "read for" evidence, not about 150 |
+| P14 | ✘ | 28 of the 69 rest on the guard's own registers, and 8 more have a wrong path the guard can see (`MINC`) |
+| P15, P16, P17, P18 | ✔ | §3, §6. P17 holds by construction; I didn't run its mutants |
+
+## 10. The stop: the table, the staging, my leans
+
+### 10.1 The table
+
+| Finding | Reproduced | What a rule costs | Stop or question |
+|---|---|---|---|
+| F2 pins | ✔ `f2spi`, `f2usart`, `f2i2c` (§1) | At SPE: 129 suite logs, and **both ArduPilot boots** (§5.1). At CSTART: ArduPilot clean (§5.2); USART at UE and I²C at PE clean on ArduPilot | **WO stop** (PC and page in §5.1). Q1 |
+| F3 PLL ranges | ✔ `f3mux` (the audit's own input is refused by `TVI-SPI-KERNEL`) | 0 on ArduPilot; 8–10 suite cases change verdict or rule (§4) | **Stop:** cases change verdict. Q2 |
+| F4 PWR | ✔ `f4`, `f4pwr`, `f4vos3` | Nearly the whole suite without a firmware fix (§8); the residual after the fix is in §8 | Q6 |
+| F5–F7 record kind | measured | 505 / 700 per ArduPilot boot on any write; 326 / 461 on a non-zero value (§5) | Q3 |
+| F5–F7 narrowing | 82 rows move (§2, §7) | As written it refuses Sentinel-03 (group A, §5) and modelled RCC paths | **Stop**, because real ArduPilot would refuse. Q4 |
+| F5–F7 predicates | 69 rows sorted (§7) | Not run | Lean in §7 |
+| F9 bench | 6 rules and 2 branches have no row; no Nucleo (§3, §6) | — | Q5 |
+| F12, F23 | not measured (not in stage (1)'s list) | — | Staged as S8 |
+| F13 | ✔ unreached; its mutants survive by construction (§6) | — | S2 |
+| P18 by-name | ✔ all four guards abort (§6) | — | S1 |
+
+### 10.2 The staging
+
+Each stage is green alone, and each line count is an estimate. A stage whose verdict changes go past what a ruling names stops.
+
+| Stage | What | Lines | Verdicts that change |
+|---|---|---|---|
+| **S1** | `Records.Named` at the 12 runtime sites; a stock-rcc case per guard (`spike/1309/stock-rcc.repl` as a fixture) with a mutant each; `scripts/renode-held`'s trap kills the writer and removes the fifo directory | ~150 | none |
+| **S2** | PLL range at `PLLxON` (`unmodeled`, p404, p407, p410) and `Running` using the same range; `f3mux` planted; F13: a case per `PLLCKSELR` branch, plus a `machine Reset` case for I²C and ADC, each with a mutant | ~350 | The 8–10 of §4, re-planted per Q2 |
+| **S3a** | The board's firmware: supply, then VOS1, before any APB enable; `flash.rs`'s p210 breach fixed | ~200, plus any armed-replay baselines that move with code shape | none on the board as committed (§8). `probe-pwr-vos1` measures the code-shape risk |
+| **S3b** | `pwr` restated on the board and named in `scripts/guards`; the residual cases per §8 | ~150 | per §8 |
+| **S4a** | The firmware routes each started bus's pins (DS12117 Table 9) | ~250, plus baselines | none expected. Microsecond margins in the I²C and ADC timing cases are at risk (memory: timing mutants need margin) |
+| **S4b** | The pin query at CSTART with SPE (SPI), UE with TE or RE (USART) and PE (I²C); a planted transfer for `f2spi`; mutants | ~400 | per Q1 |
+| **S5** | The record kind: the guards' common path (`Refusal.cs`), `cls` kept at run time, `tviburi-check` counting it, `--expect` and CI's enforcing boot naming it | ~500 | none; the kind never fails |
+| **S6a** | Ledger data: a `computed` state for group A; the release check "no `Any` row wider than read"; group B handled by judging only a changed field | ~400 | Group E's cases, listed |
+| **S6b** | Predicates: `MINC` first, then the 28 own-register rows | ~400 | none expected |
+| **S7** | Bench: a result format, a release check refusing a predicted-fault rule with no row, and the 8 rows | ~250 | none |
+| **S8** | F12 (reclass the stored-only rows, or add their rule) and F23 (an address-space field) | ~300 | to be measured |
+| **Release** | v0.3.0 by `RUL-09` (e) and (f) | — | — |
+
+**The order:**
+- S1 first. It's a crash fix, and the later stages' stock-rcc cases need it.
+- S3a before S3b, and S4a before S4b, so each rule lands on firmware that already obeys it.
+- S5 before S6, so a narrowed row's path still emits the record.
+- S7 can go anywhere.
+
+### 10.3 The questions, with my leans
+
+- **Q1, the pin moment (the stop):**
+  - **Lean:** SPI at CSTART with SPE (p2172, p2176), USART at UE for the enabled directions, I²C at PE. The kind follows the WO: `unmodeled` where the manual is silent.
+  - The audit's `f2spi` reaches only SPE, so its planted input gets a transfer. That's the audit's word, "transfers".
+  - P10 (which fires first when a start has two faults) is a design choice: I'd lean clock before pins, so one record per start stays true.
+- **Q2, PLL:**
+  - **Lean:** `unmodeled` at `PLLxON`.
+  - The 8–10 cases that plant an out-of-range PLL on purpose, to reach a later rule, are re-planted in range where their subject is elsewhere. The ones whose subject is the range become the new rule's cases.
+  - Each is a verdict change, so each is listed for your ruling, not changed silently.
+- **Q3, the record kind, and what "path taken" means:**
+  - **Lean:** once per (instance, field), at the first write whose value differs from the field's reset value. That gives 326 and 461 per boot, against 505 and 700 counted on any write.
+  - The name, per the WO: `acknowledged`.
+- **Q4, narrowing (the stop for Sentinel-03):**
+  - **Lean:** group A becomes `computed`. Its value is judged by the formula rule, never narrowed.
+  - Only a changed field is judged (group B).
+  - Groups C and E narrow. Group D refuses `unmodeled` when an unaudited block is turned on, which is the audit's point.
+- **Q5, bench:**
+  - **Lean:** each guard declares its predicted-fault rules in its own table. A text search can't find them, because the kind is often a variable. The release check compares that table with `model/bench-checks.tsv`.
+  - The result format: rule, board, date, firmware sha256, read-back, and verdict.
+  - B1–B4 need only a bare Nucleo with SWD, and none is attached: that's for Scotty.
+- **Q6, PWR on the board, or a witness field:**
+  - **Lean:** on the board, with the firmware fixed (S3a, S3b), as the WO's "fix the firmware, don't leave the guard off" says.
+  - `pwr: guarded|none` stays as a consumer-side demand only if §8's residual is large.
