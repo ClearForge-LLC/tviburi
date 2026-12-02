@@ -193,7 +193,22 @@ There's no wiring and no external device. **None can run on Furnace now:** no Nu
 
 **What the fix costs on the board as committed:** S3a can be green alone. The stock `pwr` (Renode 1.17.0 `stm32h7.repl` L728) serves `CSR1` = 0x6000 (`ACTVOSRDY`) and `D3CR` = 0x2000 (`VOSRDY`) on every read. So a firmware prelude that waits on both flags ends at once there.
 
-(The two runs' verdict counts are filled below when they finish.)
+**`probe-pwr`, the board with `pwr` and the firmware as committed** (`~/.cache/tvi-1309/suite-probe-pwr`; diffed by case against `probe`, and by Renode log on the first refusal):
+- **262 of 527 cases newly fail; none newly passes** but `adc-query`, which was the probe artefact of §4. 252 of 507 logs have a different first refusal:
+
+| Logs | First refusal now | What it is | Where it's fixed |
+|---|---|---|---|
+| 147 + 51 + 1 | `TVI-RCC-VOS` predicted-fault at `RCC_APB2ENR`, `RCC_APB1LENR` or `RCC_C1_APB2ENR`: an APB at 64 MHz at VOS3 | The planted firmware enables an APB peripheral at reset clocks (above) | S3a's prelude |
+| 16 | `TVI-PWR-VOS` unmodeled at `PWR_D3CR` (VOS = 11 or 10): `flash/wrhlow`, `clockfirst`, `wrhpg`, `edge`, `divp1odd`, `d1cpre`, `prescaler`, `order`, `alias`, `ap`, `lowerfast`, `wrhrcc`, `divp1zero`, `worse`, `vos2`, `gen` | `flash.rs` writes VOS with no supply configuration first (`ACTVOSRDY` = 0, p262). **This is `flash.rs`'s p210 breach the WO names** | S3a: CR3 before VOS in `flash.rs` |
+| 12 | `TVI-RCC-VOS` unmodeled, "sys_ck before the supply configuration": `flash/vos3`, `vosunknown`, `vosunknownlow`, `over225`; `usart/hzsyshse`, `hzsyscsi`, `hzvcoh`; `rcc/ardupilot`, `pll1src`, `gen-hc16`; `pwr/nopwr`, `notjudged` | Firmware or monitor plants that change sys_ck with no CR3 written (p308) | S3a for the firmware ones. `pwr/nopwr` and `notjudged` are cases whose subject is having no PWR, and they lose meaning on a PWR board |
+| 2 | `TVI-RCC-DBP` unmodeled at `RCC_BDCR`: `rcc/rtcen`, `rtcen-reset` | `rcc.rs` writes BDCR without `PWR_CR1.DBP` | S3a: DBP first in `rcc.rs` |
+| 1 | `TVI-FLASH-WAIT` predicted-fault, `LATENCY` = 0: `flash/fields` | The flash guard judging at the real scale (VOS3), not at VOS1 | S3a's prelude raises the scale |
+| 22 (74 boots) | none: Renode stops at `E02: Variable 'tviburiPwr' was already declared` | **My variant's artefact:** `tests/1308/pwr.sh` appends the restatement to a board that now has it. The whole pwr suite is unmeasured here | Fixed for `probe-pwr-vos1` (`suite.sh` `95ce756`); S3b does the same to `pwr.sh` |
+
+- First refusals hide what comes after them. `probe-pwr-vos1` (the firmware given the supply and VOS1 first, `prelude.py`; `pwr.rs` and `flash.rs` left as they are) measures what's left.
+- It moves every firmware's code, so armed-replay stamps and microsecond margins shift. A case that fails there only for that reason is S3a's code-shape cost, not F4's.
+
+(`probe-pwr-vos1`'s counts are filled below when it finishes.)
 
 ## 9. The predictions, marked
 
