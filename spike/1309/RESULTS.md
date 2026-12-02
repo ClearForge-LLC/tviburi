@@ -98,14 +98,24 @@ ArduPilot's `SPIBus::start_peripheral` (`libraries/AP_HAL_ChibiOS/SPIDevice.cpp:
 
 `stop_peripheral` (`:353-372`) sets SCK as a GPIO output, push-pull, at its idle level, each time the bus stops. So at SPE, SCK is a GPIO output. The SPE write is `spi_lld_start`'s `CR1 |= SPE`:
 - **PC `0x08100ebc`** in Sentinel-02's `arducopter.elf`, with `spi_lld_start` at `0x08100dbc`, called from `ChibiOS::SPIBus::start_peripheral()` at `0x080f87e4`;
-- in Sentinel-03's ELF, `spi_lld_start` is at `0x081053c8` (the same function; I didn't disassemble it);
+- **PC `0x081054c8`** in Sentinel-03's ELF, with `spi_lld_start` at `0x081053c8` (disassembled: the same `IFCR = 0xFFFFFFFF`, then `CR1 |= SPE`);
 - the guard sees `CR1` = 0x101 (SPE, MASRX), at 161 ms virtual, on SPI1 and on SPI2.
 
 The page is DS12117 Rev 10 Table 9: PA5 AF5 `SPI1_SCK/I2S1_CK` p89, and PB13 AF5 `SPI2_SCK/I2S2_CK` p91 (`model/ds12117-rev10-table9.tsv`). Sentinel-02's hwdef routes PA5 and PB13 so (`tests/1301/fixtures/aet-1c32c8ea-ardupilot/boards/sentinel-02.hwdef.dat:28,31`).
 
-**A rule judged at SPE refuses both fixture boots.** SPE with SCK off its pin drives nothing: a master starts a transfer at CSTART (RM0433 Rev 9 §50.11.1 p2216 (CSTART), p2217 (SPE), the pages the SPI guard already cites; "no clock leaves the pin before CSTART" is my reading of them, to be checked in the rule). So the rule belongs at the transfer.
+**A rule judged at SPE refuses both fixture boots.** SPE with SCK off its pin drives nothing: RM0433 Rev 9 p2172: "The master at full duplex (or in any transmit-only mode) starts to communicate when the SPI is enabled, the CSTART bit is set and the TxFIFO is not empty, or with the next write to TxFIFO. In any master receive only mode, the master starts to communicate and the clock starts running after the SPI is enabled and the CSTART bit is set." p2176 says the same, and p2216 (CSTART) says "communication starts or continues only if any data is available in the transmission FIFO". So the rule belongs at the transfer: CSTART with SPE.
 
-(5.2, the SPE/CSTART split, is filled from the second boot.)
+### 5.2 The same boots, the pin judged at each moment
+
+A second boot (the probed tarball rebuilt with each pin probe keyed by its moment; `~/.cache/tvi-1309/ap2/enforcing.OO0UeS`, `ENFORCING PASS`, release `sha256:bf7dc698…`) logs, per guard and moment, either `PINS <guard>@<moment>:<missing>` or `PINSOK <guard>@<moment>`. A key is logged once per boot:
+
+| boot | `PINS` (a signal on no pin) | `PINSOK` (every signal on a pin) |
+|---|---|---|
+| hsi | spi1@SPE:SPI1_SCK, spi2@SPE:SPI2_SCK | spi1@SPE, spi1@CSTART, spi2@SPE, spi2@CSTART, i2c1@PE, usart1@UE |
+| hse | spi1@SPE:SPI1_SCK, spi2@SPE:SPI2_SCK | spi1@SPE, spi1@CSTART, spi2@SPE, spi2@CSTART, i2c1@PE, i2c2@PE, usart1/2/3/6@UE |
+| plant | the same as hsi | the same as hsi |
+
+So SCK is off its pin at some SPE rises and on it at others. That is the save/restore of `SPIDevice.cpp:353-392`: the first start comes before any stop, and the later ones follow a `stop_peripheral` (hsi console lines 1634 `PINSOK spi1@SPE`, 1648 `PINSOK spi1@CSTART`, 1692 `PINS spi1@SPE:SPI1_SCK`, in that order). At CSTART, SCK is on its pin in all three boots, and no `PINS …@CSTART` key appears. That matches p2172: the clock runs only after CSTART. A pin rule judged at the transfer (CSTART with SPE) passes real ArduPilot. Judged at SPE, it refuses it (5.1). USART at UE and I²C at PE are clean in every boot.
 
 
 ## 6. F13, P18 and the bench
@@ -136,4 +146,33 @@ The page is DS12117 Rev 10 Table 9: PA5 AF5 `SPI1_SCK/I2S1_CK` p89, and PB13 AF5
 - an SWD read-back of SPI1's registers.
 
 There's no wiring and no external device. **None can run on Furnace now:** no Nucleo is attached (`lsusb`; no `/dev/ttyACM*`). All four can run the day one is.
+
+## 7. The rows, sorted (F5–F7)
+
+**The 82 moving rows** (§2), by what narrowing them would do:
+
+| Group | Rows | What they are | Narrowing |
+|---|---|---|---|
+| A | 23 | Fields the RCC guard computes by p404's formula, plus a guarded peripheral's enable: `DIVNn/DIVPn/DIVQn/DIVRn` (12), `HPRE`, `D1CPRE`, `D1PPRE`, `D2PPRE1/2`, `D3PPRE`, `CFGR.SW`, `CR.HSIDIV`, `HSION`, `CSION` and `TIM8EN` | **Wrong.** These are modelled paths. Narrowing refuses Sentinel-03's own PLLs (§5) and the RCC suite's 400 MHz case. They need a row distinction ("computed", not "acknowledged") |
+| B | 7 | Read sets without the reset value 0: `SRAM1EN`, `GPIOAEN`, `SYSCFGEN` and `RMVF` (each read for 1), `USART_ICR.TCBGTCF`, `SPI_IFCR.EOTC` and `TIMx_EGR.UG` | **A judging rule, not a row property.** Judging only a field whose value changes clears every hit seen (§4, §5) |
+| C | 4 | Reserved bits of a clear register (`I2C_ICR.Res2_1`, `USART_ICR.Res16_14/19_18/31_21`), written as a whole-register clear | Narrowing is possible, but the read sets come from whole-register writes |
+| D | 28 | Enables, resets and oscillators of blocks no guard covers: TIM3/4/6/7/12–17, HRTIM, ETH, USB ULPI, CRYPT, HASH, DCMI, DAC, CRC, HSEM, BKPRAM, COMP12, VREF, `FMCRST`, `SYSCFGRST` and `LSION` | **The audit's point** (an unaudited block turned on). It refuses any firmware that uses one. The fixtures don't |
+| E | 20 | Values of guarded fields: DMA `MSIZE`, `PSIZE` and `PINC`; `I2C_CR1.STOPIE`, `CR2.NBYTES`; `USART_CR1.PS/TCIE/TXFNFIE`, `CR2.STOP`; `SPI_CR2.TSIZE`, `IER.EOTIE/RXPIE/TXPIE`; `TIMx_DIER.*IE` (6) and `TIMx_PSC` | The genuine candidates. In the suite they change the logs of the DMA, timer, USART and SPI cases that use them |
+
+**The 69 stock-wrong rows that rest on "unaffected: …"**, by what their predicate would watch:
+
+| Kind | Rows | Examples |
+|---|---|---|
+| The guard's own registers | 28 | "no firmware reads TIMx_SR" (CC1–4IE, UIE, UG, URS); "the flag is read once after the enable and found set" (HSEON, HSI48ON, PLL1–3ON); "CSTART is already 0 at every IFCR write" (EOTC); ARPE, PSC, SW, D3PPRE, RMVF, LSION, SRAM1–3EN, CSUSP, PEIE, PS, STOP, RXFNEIE, RXIE |
+| Another block's accesses | 33 | 28 reset windows ("no run accesses a block while its reset bit is 1", `spike/1206/data/main-8e15435/reset-windows.tsv`); "no firmware accesses usb1/usb2/crypto" (3); BKPRAMEN; DMAT (the DMA guard's streams) |
+| An off-chip excuse (the path may still be in the guard's registers), or not a predicate | 8 | `MINC` (the device on the bus); `I2C ERRIE` (no line faults); `OSPEEDR` (logic levels only); `AUTOEND` (the firmware's polling); TXDATA, BRR, TDR and TXDR ("the bytes are those silicon sends") |
+
+- The first kind is a guard predicate inside one guard.
+- The second needs either a watch on blocks no guard covers, or a guard on them. The 28 reset windows are one predicate shape in the RCC guard, over every access to the block's range.
+- The third kind's "unaffected" claim can't be checked in the simulator. **But the wrong path itself often can.** `MINC`, which the WO starts with, is the example:
+  - The stock model goes wrong only on a memory-to-peripheral stream with `MINC = 0` and `NDT > 1`, where it sends the item once, then zeros (p663). That's a condition on the DMA guard's own registers (`DIR`, `MINC`, `NDTR`) at `EN`.
+  - Only the excuse, "U4 ignores MOSI while it reads", is off-chip.
+  - So the predicate to write is the path's condition, not the excuse. The guard records, or refuses, exactly when that path is taken, and every other `MINC` value passes as modelled.
+
+**Lean:** each "unaffected" row becomes the predicate of its wrong path, in the guard that sees it. The excuse stays in the row's text as the reason the path's record is non-failing.
 
