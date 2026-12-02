@@ -233,7 +233,7 @@ There's no wiring and no external device. **None can run on Furnace now:** no Nu
 
 - **So F4's cost after the fix is our own firmware and plants, not ArduPilot.** Every residual is a planted firmware or monitor plant breaking DS12117 p210 or RM0433 p262, or a case whose subject is VOS3, an unknown VOS or no PWR.
 - **Unmeasured:** what sits behind the 48 monitor plants' first refusals, and whether S3a's APB /2 in `flash.rs` reaches any further rule.
-- **S3a** (prelude in each firmware, CR3 first in `flash.rs`, DBP in `rcc.rs`) changes no verdict on the board as committed. The stock `pwr` serves both ready flags. **S3b** adds `pwr` to the board and the harness preludes, and its verdict changes, as far as first refusals show, are the seven of Q6.
+- **S3a** (a prelude in each firmware; in `flash.rs`, CR3 first and APB at /2; DBP in `rcc.rs`) is expected to change no verdict on the board as committed, because the stock `pwr` serves both ready flags. That's inferred, not run; S3a's own gate proves it. **S3b** adds `pwr` to the board and the harness preludes, and its verdict changes, as far as first refusals show, are the seven of Q6.
 
 ## 9. The predictions, marked
 
