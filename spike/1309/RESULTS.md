@@ -214,14 +214,14 @@ There's no wiring and no external device. **None can run on Furnace now:** no Nu
 
 | Cases | Cause | Fix, and its stage |
 |---|---|---|
-| 48 | **Monitor plants** (`pc: none`) that enable an APB peripheral at reset clocks: `conditions`, `fields`, `load`, `recorded`; rcc `reset`, `resetfwd`, `spi1rst`, `tim2`, `kernelq`, `spi1off`, `lost-alias`, `cstart`; all six timer cases; 17 usart and 11 i2c cases; `flash-fields`. In Recorded mode it's a would-refuse `TVI-RCC-VOS`. In enforcing mode the RCC guard refuses the enable, so a later SPI access records `TVI-SPI-ENABLE` (`recorded-monitor`) | Each harness writes the supply and VOS1 before its plant: one shared monitor prelude per suite (S3b) |
+| 48 | **Monitor plants** (`pc: none`) that enable an APB peripheral at reset clocks: `conditions`, `fields`, `load`, `recorded`; rcc `reset`, `resetfwd`, `spi1rst`, `tim2`, `kernelq`, `spi1off`, `lost-alias`, `cstart`; all six timer cases; 18 usart cases (with `rxoff`) and 11 i2c cases; `flash-fields`. In Recorded mode it's a would-refuse `TVI-RCC-VOS`. In enforcing mode the RCC guard refuses the enable, so a later SPI access records `TVI-SPI-ENABLE` (`recorded-monitor`) | Each harness writes the supply and VOS1 before its plant: one shared monitor prelude per suite (S3b) |
 | 16 | `flash.rs` writes `PWR_D3CR` with no CR3 first: `TVI-PWR-VOS` unmodeled (p262) | `flash.rs`: CR3, then VOS (S3a) |
 | 5 | sys_ck changed before the supply: `flash` `vos3`, `vosunknown`, `vosunknownlow`, `over225`; `rcc-pll1src` | CR3 first in `flash.rs` and in `rcc-pll1src`'s plant (S3a, S3b) |
 | 2 | `rcc-rtcen`, `rtcen-reset`: BDCR written with `DBP` = 0 (`TVI-RCC-DBP`) | `rcc.rs`: DBP first (S3a) |
 | 2 | `dmamux-f11full`, `f11dma`: their `--expect` file names `pwr=none` for rcc and flash | The expectation follows the board (S3b) |
 | 3 | `pwr-nopwr`, `pwr-notjudged`, `pwr-addr`: their subject is a board without PWR, or a PWR at another address | **Each changes verdict: listed for a ruling (Q6).** My lean: keep them on a `NOPWR`/other platform of their own, so the subject still holds |
 
-- **So F4's cost after the fix is bookkeeping and plants, not ArduPilot.** Every residual is our own planted firmware or monitor plant breaking p208–p210 or p262, or a case whose subject is the absence of PWR.
+- **So F4's cost after the fix is bookkeeping and plants, not ArduPilot.** Every residual is our own planted firmware or monitor plant breaking DS12117 p210 or RM0433 p262, or a case whose subject is the absence of PWR.
 - **S3a** (prelude in each firmware, CR3 first in `flash.rs`, DBP in `rcc.rs`) changes no verdict on the board as committed. The stock `pwr` serves both ready flags. **S3b** adds `pwr` to the board and the harness preludes, and its only verdict changes are the three cases above.
 
 ## 9. The predictions, marked
