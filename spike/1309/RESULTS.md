@@ -220,7 +220,7 @@ There's no wiring and no external device. **None can run on Furnace now:** no Nu
 
 | Finding | Reproduced | What a rule costs | Stop or question |
 |---|---|---|---|
-| F2 pins | ✔ `f2spi`, `f2usart`, `f2i2c` (§1) | At SPE: 129 suite logs, and **both ArduPilot boots** (§5.1). At CSTART: ArduPilot clean (§5.2); USART at UE and I²C at PE clean on ArduPilot | **WO stop** (PC and page in §5.1). Q1 |
+| F2 pins | ✔ `f2spi`, `f2usart`, `f2i2c` (§1) | At SPE: 129 suite logs, and **both ArduPilot boots** (§5.1). At CSTART: ArduPilot clean (§5.2); USART at UE and I²C at PE clean on ArduPilot | **Ruled (02 Dec, early; architect 08:02Z):** judge at the transfer, CSTART with SPE (RM0433 Rev 9 p2172; DS12117 Rev 10 p89, p91). SPE with no pin routed says nothing, and a test holds it. `f2spixfer` is the planted transfer |
 | F3 PLL ranges | ✔ `f3mux` (the audit's own input is refused by `TVI-SPI-KERNEL`) | 0 on ArduPilot; 8–10 suite cases change verdict or rule (§4) | **Stop:** cases change verdict. Q2 |
 | F4 PWR | ✔ `f4`, `f4pwr`, `f4vos3` | Nearly the whole suite without a firmware fix (§8); the residual after the fix is in §8 | Q6 |
 | F5–F7 record kind | measured | 505 / 700 per ArduPilot boot on any write; 326 / 461 on a non-zero value (§5) | Q3 |
@@ -241,7 +241,7 @@ Each stage is green alone, and each line count is an estimate. A stage whose ver
 | **S2** | PLL range at `PLLxON` (`unmodeled`, p404, p407, p410) and `Running` using the same range; `f3mux` planted; F13: a case per `PLLCKSELR` branch, plus a `machine Reset` case for I²C and ADC, each with a mutant | ~350 | The 8–10 of §4, re-planted per Q2 |
 | **S3a** | The board's firmware: supply, then VOS1, before any APB enable; `flash.rs`'s p210 breach fixed | ~200, plus any armed-replay baselines that move with code shape | none on the board as committed (§8). `probe-pwr-vos1` measures the code-shape risk |
 | **S3b** | `pwr` restated on the board and named in `scripts/guards`; the residual cases per §8 | ~150 | per §8 |
-| **S4a** | The firmware routes each started bus's pins (DS12117 Table 9) | ~250, plus baselines | none expected. Microsecond margins in the I²C and ADC timing cases are at risk (memory: timing mutants need margin) |
+| **S4a** | The firmware routes each started bus's pins (DS12117 Table 9) | ~250, plus baselines | none expected. The I²C and ADC timing cases run on microsecond margins in virtual time, and moved code can cross one |
 | **S4b** | The pin query at CSTART with SPE (SPI), UE with TE or RE (USART) and PE (I²C); a planted transfer for `f2spi`; mutants | ~400 | per Q1 |
 | **S5** | The record kind: the guards' common path (`Refusal.cs`), `cls` kept at run time, `tviburi-check` counting it, `--expect` and CI's enforcing boot naming it | ~500 | none; the kind never fails |
 | **S6a** | Ledger data: a `computed` state for group A; the release check "no `Any` row wider than read"; group B handled by judging only a changed field | ~400 | Group E's cases, listed |
@@ -258,10 +258,11 @@ Each stage is green alone, and each line count is an estimate. A stage whose ver
 
 ### 10.3 The questions, with my leans
 
-- **Q1, the pin moment (the stop):**
-  - **Lean:** SPI at CSTART with SPE (p2172, p2176), USART at UE for the enabled directions, I²C at PE. The kind follows the WO: `unmodeled` where the manual is silent.
-  - The audit's `f2spi` reaches only SPE, so its planted input gets a transfer. That's the audit's word, "transfers".
-  - P10 (which fires first when a start has two faults) is a design choice: I'd lean clock before pins, so one record per start stays true.
+- **Q1, the pin moment: ruled 02 Dec, early (architect, 08:02Z).**
+  - SPI is judged at the transfer, when CSTART is set with SPE, never at SPE alone (RM0433 Rev 9 p2172; DS12117 Rev 10 Table 9 p89, p91).
+  - SPE with no pin routed says nothing. A test holds that, so the rule can't move back: `f2spi` is that case, `CHECK PASS`.
+  - **`f2spixfer`** (`repro.sh`) is the planted transfer, derived from `f2spi`: the same firmware path, then one byte into TXDR and CR1 = 0x1201 (SSI, CSTART, SPE). It's the case S4b's rule must fail by name.
+  - **Still my lean, not yet ruled:** USART at UE for the enabled directions, and I²C at PE. P10 (clock before pins, so one record per start) and the kind (`unmodeled` where the manual is silent, per the WO) wait for the full table.
 - **Q2, PLL:**
   - **Lean:** `unmodeled` at `PLLxON`.
   - The 8–10 cases that plant an out-of-range PLL on purpose, to reach a later rule, are re-planted in range where their subject is elsewhere. The ones whose subject is the range become the new rule's cases.
