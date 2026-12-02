@@ -18,6 +18,7 @@ The TVI-WO-1309 builder, 2026-12-02, on `main` `8be4b0f5`, with `PREDICTIONS.md`
 | Case | Input | Result | Prediction |
 |---|---|---|---|
 | `f2spi` | `rcc.rs` `clocked`: SPI1 started on `pll1_q_ck`, pins never routed | `CHECK PASS`, 0 records. Kernel query: running. The GPIO guard's `WhichSignal` puts no SPI1 signal on any pin: only PA13–15, PB3 and PB4 are off analog, on their debug AF0 | P1 ✔ |
+| `f2spixfer` (ruled 08:02Z) | `f2spi`, then one byte into TXDR (`WriteByte`; a 32-bit write is refused by `TVI-SPI-WIDTH`) and CR1 = 0x1201 (SSI, CSTART, SPE) | `CHECK PASS`, 0 records. The probe fires at CSTART: `PINS spi1@CSTART:SPI1_SCK,SPI1_MISO,SPI1_MOSI`. This is the input S4b's rule fails by name; `f2spi` stays the case where SPE says nothing | — |
 | `f2usart` | `usart.rs` `config` | `CHECK PASS`, 0 records. usart1 running on `rcc_pclk2`, and no USART signal on any pin | P2 ✔ |
 | `f2i2c` | `i2c.rs` `anfoff` (`config` needs a device this board lacks) | `CHECK PASS`, 0 records, no I²C signal on any pin | P2 ✔ |
 | `f3` | **The audit's input as written:** `DIVN2` = 3, `PLL2ON`, `SPI123SEL` = 001, SPI1's start | **Refused, but not for F3:** `TVI-SPI-KERNEL` (predicted-fault). SPI1's mux can't leave `pll1_q_ck` while PLL1 is off (p371-372), so the start has no clock | P3 ✘ (see below) |
@@ -208,7 +209,20 @@ There's no wiring and no external device. **None can run on Furnace now:** no Nu
 - First refusals hide what comes after them. `probe-pwr-vos1` (the firmware given the supply and VOS1 first, `prelude.py`; `pwr.rs` and `flash.rs` left as they are) measures what's left.
 - It moves every firmware's code, so armed-replay stamps and microsecond margins shift. A case that fails there only for that reason is S3a's code-shape cost, not F4's.
 
-(`probe-pwr-vos1`'s counts are filled below when it finishes.)
+**`probe-pwr-vos1`, the same board with the firmware's supply and VOS1 written first** (`~/.cache/tvi-1309/suite-probe-pwr-vos1`; `pwr.sh` taking the board as it is):
+- **76 of 527 cases newly fail, against 262.** None fails for code shape alone: each one has a new refusal or would-refuse record, or an expectation that names the board. Every one is accounted for:
+
+| Cases | Cause | Fix, and its stage |
+|---|---|---|
+| 48 | **Monitor plants** (`pc: none`) that enable an APB peripheral at reset clocks: `conditions`, `fields`, `load`, `recorded`; rcc `reset`, `resetfwd`, `spi1rst`, `tim2`, `kernelq`, `spi1off`, `lost-alias`, `cstart`; all six timer cases; 17 usart and 11 i2c cases; `flash-fields`. In Recorded mode it's a would-refuse `TVI-RCC-VOS`. In enforcing mode the RCC guard refuses the enable, so a later SPI access records `TVI-SPI-ENABLE` (`recorded-monitor`) | Each harness writes the supply and VOS1 before its plant: one shared monitor prelude per suite (S3b) |
+| 16 | `flash.rs` writes `PWR_D3CR` with no CR3 first: `TVI-PWR-VOS` unmodeled (p262) | `flash.rs`: CR3, then VOS (S3a) |
+| 5 | sys_ck changed before the supply: `flash` `vos3`, `vosunknown`, `vosunknownlow`, `over225`; `rcc-pll1src` | CR3 first in `flash.rs` and in `rcc-pll1src`'s plant (S3a, S3b) |
+| 2 | `rcc-rtcen`, `rtcen-reset`: BDCR written with `DBP` = 0 (`TVI-RCC-DBP`) | `rcc.rs`: DBP first (S3a) |
+| 2 | `dmamux-f11full`, `f11dma`: their `--expect` file names `pwr=none` for rcc and flash | The expectation follows the board (S3b) |
+| 3 | `pwr-nopwr`, `pwr-notjudged`, `pwr-addr`: their subject is a board without PWR, or a PWR at another address | **Each changes verdict: listed for a ruling (Q6).** My lean: keep them on a `NOPWR`/other platform of their own, so the subject still holds |
+
+- **So F4's cost after the fix is bookkeeping and plants, not ArduPilot.** Every residual is our own planted firmware or monitor plant breaking p208–p210 or p262, or a case whose subject is the absence of PWR.
+- **S3a** (prelude in each firmware, CR3 first in `flash.rs`, DBP in `rcc.rs`) changes no verdict on the board as committed. The stock `pwr` serves both ready flags. **S3b** adds `pwr` to the board and the harness preludes, and its only verdict changes are the three cases above.
 
 ## 9. The predictions, marked
 
@@ -218,7 +232,7 @@ There's no wiring and no external device. **None can run on Furnace now:** no Nu
 | P3 | ✘ as written, ✔ for F3 | The audit's input is refused by `TVI-SPI-KERNEL`; `f3mux` passes with an 8 MHz VCO |
 | P4 | ✔ | §1 |
 | P5 | partly | The input refuses, but by the supply clause (`unmodeled`). With CR3 written first, by p210 (`f4vos3`) |
-| P6 | ✘ | Not 10–40 cases: nearly all, through the APB enable at reset clocks (§8), which I didn't foresee |
+| P6 | ✘ | Not 10–40 cases: 262, through the APB enable at reset clocks (§8), which I didn't foresee. After the firmware fix, 76, of which 48 are monitor plants |
 | P7 | ✔ at SPE | 129 logs. At CSTART, the SPI share falls to the cases that transfer. The control run's key had no moment, so that count isn't measured |
 | P8 | ✘ | 2 hits per boot, spi1 and spi2 SCK, at SPE (§5.1). 0 at CSTART (§5.2) |
 | P9 | ✔ for ArduPilot, ✘ for the suite | 0 ArduPilot hits; 8–10 suite cases, not 1–5 |
@@ -237,7 +251,7 @@ There's no wiring and no external device. **None can run on Furnace now:** no Nu
 |---|---|---|---|
 | F2 pins | ✔ `f2spi`, `f2usart`, `f2i2c` (§1) | At SPE: 129 suite logs, and **both ArduPilot boots** (§5.1). At CSTART: ArduPilot clean (§5.2); USART at UE and I²C at PE clean on ArduPilot | **Ruled (02 Dec, early; architect 08:02Z):** judge at the transfer, CSTART with SPE (RM0433 Rev 9 p2172; DS12117 Rev 10 p89, p91). SPE with no pin routed says nothing, and a test holds it. `f2spixfer` is the planted transfer |
 | F3 PLL ranges | ✔ `f3mux` (the audit's own input is refused by `TVI-SPI-KERNEL`) | 0 on ArduPilot; 8–10 suite cases change verdict or rule (§4) | **Stop:** cases change verdict. Q2 |
-| F4 PWR | ✔ `f4`, `f4pwr`, `f4vos3` | Nearly the whole suite without a firmware fix (§8); the residual after the fix is in §8 | Q6 |
+| F4 PWR | ✔ `f4`, `f4pwr`, `f4vos3` | 262 cases with the firmware as committed; 76 with a firmware prelude. All 76 are our own plants or bookkeeping; ArduPilot is unaffected (§8) | **Stop:** 3 pwr cases change verdict. Q6 |
 | F5–F7 record kind | measured | 505 / 700 per ArduPilot boot on any write; 326 / 461 on a non-zero value (§5) | Q3 |
 | F5–F7 narrowing | 82 rows move (§2, §7) | As written it refuses Sentinel-03 (group A, §5) and modelled RCC paths | **Stop**, because real ArduPilot would refuse. Q4 |
 | F5–F7 predicates | 69 rows sorted (§7) | Not run | Lean in §7 |
@@ -254,8 +268,8 @@ Each stage is green alone, and each line count is an estimate. A stage whose ver
 |---|---|---|---|
 | **S1** | `Records.Named` at the 12 runtime sites; a stock-rcc case per guard (`spike/1309/stock-rcc.repl` as a fixture) with a mutant each; `scripts/renode-held`'s trap kills the writer and removes the fifo directory | ~150 | none |
 | **S2** | PLL range at `PLLxON` (`unmodeled`, p404, p407, p410) and `Running` using the same range; `f3mux` planted; F13: a case per `PLLCKSELR` branch, plus a `machine Reset` case for I²C and ADC, each with a mutant | ~350 | The 8–10 of §4, re-planted per Q2 |
-| **S3a** | The board's firmware: supply, then VOS1, before any APB enable; `flash.rs`'s p210 breach fixed | ~200, plus any armed-replay baselines that move with code shape | none on the board as committed (§8). `probe-pwr-vos1` measures the code-shape risk |
-| **S3b** | `pwr` restated on the board and named in `scripts/guards`; the residual cases per §8 | ~150 | per §8 |
+| **S3a** | The board's firmware: supply, then VOS1, before anything (9 files); CR3 before VOS in `flash.rs` (16 + 4 cases); DBP before BDCR in `rcc.rs` | ~150 | none on the board as committed (§8). `probe-pwr-vos1` found no code-shape failure |
+| **S3b** | `pwr` restated on the board and named in `scripts/guards`; a supply-and-VOS1 monitor prelude in each harness that plants (48 cases); the `f11` expectations; `pwr.sh` taking the board as it is | ~200 | `pwr-nopwr`, `notjudged`, `addr` (Q6) |
 | **S4a** | The firmware routes each started bus's pins (DS12117 Table 9) | ~250, plus baselines | none expected. The I²C and ADC timing cases run on microsecond margins in virtual time, and moved code can cross one |
 | **S4b** | The pin query at CSTART with SPE (SPI), UE with TE or RE (USART) and PE (I²C); a planted transfer for `f2spi`; mutants | ~400 | per Q1 |
 | **S5** | The record kind: the guards' common path (`Refusal.cs`), `cls` kept at run time, `tviburi-check` counting it, `--expect` and CI's enforcing boot naming it | ~500 | none; the kind never fails |
@@ -295,4 +309,5 @@ Each stage is green alone, and each line count is an estimate. A stage whose ver
   - B1–B4 need only a bare Nucleo with SWD, and none is attached: that's for Scotty.
 - **Q6, PWR on the board, or a witness field:**
   - **Lean:** on the board, with the firmware fixed (S3a, S3b), as the WO's "fix the firmware, don't leave the guard off" says.
-  - `pwr: guarded|none` stays as a consumer-side demand only if §8's residual is large.
+  - §8's residual is small, and none of it is ArduPilot. So I lean against a `pwr: guarded|none` witness field as the fix. A consumer already reads `pwr=guard` in each end record's `live` (F11).
+  - The three pwr cases whose subject is having no PWR (`nopwr`, `notjudged`, `addr`) keep their own platforms. Each is listed for your ruling, because each changes verdict on the new board.
