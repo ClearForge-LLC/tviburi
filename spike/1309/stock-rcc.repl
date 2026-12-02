@@ -1,0 +1,23 @@
+// TVI-WO-1309 stage (1), P18: the runtime by-name lookups (TryGetByName<GuardedSTM32H7_RCC>) with the rcc stock. Built from
+// tests/1308/f11-stock-rcc.repl (whose case touches no guarded register), with spi1 and i2c1 guarded too: each guard is
+// registered on no RCC guard (none exists), so any access asks its RCC by name at run time.
+using "platforms/boards/nucleo_h753zi.repl"
+
+spi1: Tviburi.GuardedSTM32H7_SPI @ sysbus 0x40013000
+    mode: "enforcing"
+
+usart1: @none
+
+tviburiUsart1: Tviburi.GuardedSTM32F7_USART @ sysbus 0x40011000 as "usart1"
+    frequency: 200000000
+
+i2c1: @none
+
+tviburiI2c1: Tviburi.GuardedSTM32F7_I2C @ sysbus 0x40005400 as "i2c1"
+
+adc3: @none
+
+tviburiAdc3: Tviburi.GuardedSTM32H7_ADC @ sysbus 0x58026000 as "adc3"
+    referenceVoltage: 3.3
+    externalEventFrequency: 1000
+    revision: "V"
