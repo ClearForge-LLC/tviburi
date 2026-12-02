@@ -235,7 +235,7 @@ There's no wiring and no external device. **None can run on Furnace now:** no Nu
 | P6 | ✘ | Not 10–40 cases: 262, through the APB enable at reset clocks (§8), which I didn't foresee. After the firmware fix, 76, of which 48 are monitor plants |
 | P7 | ✔ at SPE | 129 logs. At CSTART, the SPI share falls to the cases that transfer. The control run's key had no moment, so that count isn't measured |
 | P8 | ✘ | 2 hits per boot, spi1 and spi2 SCK, at SPE (§5.1). 0 at CSTART (§5.2) |
-| P9 | ✔ for ArduPilot, ✘ for the suite | 0 ArduPilot hits; 8–10 suite cases, not 1–5 |
+| P9 | ✔ for ArduPilot, ✘ for the suite | 0 ArduPilot hits; 7 suite cases out of range, not 1–5 (Q2) |
 | P10 | not measured | It's a design choice (§10, Q1) |
 | P11 | ✘ | 505 and 700 per boot, not about 250 |
 | P12 | not measured | The record's memory cost is measured in S5 |
@@ -250,7 +250,7 @@ There's no wiring and no external device. **None can run on Furnace now:** no Nu
 | Finding | Reproduced | What a rule costs | Stop or question |
 |---|---|---|---|
 | F2 pins | ✔ `f2spi`, `f2usart`, `f2i2c` (§1) | At SPE: 129 suite logs, and **both ArduPilot boots** (§5.1). At CSTART: ArduPilot clean (§5.2); USART at UE and I²C at PE clean on ArduPilot | **Ruled (02 Dec, early; architect 08:02Z):** judge at the transfer, CSTART with SPE (RM0433 Rev 9 p2172; DS12117 Rev 10 p89, p91). SPE with no pin routed says nothing, and a test holds it. `f2spixfer` is the planted transfer |
-| F3 PLL ranges | ✔ `f3mux` (the audit's own input is refused by `TVI-SPI-KERNEL`) | 0 on ArduPilot; 8–10 suite cases change verdict or rule (§4) | **Stop:** cases change verdict. Q2 |
+| F3 PLL ranges | ✔ `f3mux` (the audit's own input is refused by `TVI-SPI-KERNEL`) | 0 on ArduPilot; 7 suite cases change their rule (Q2's table) | **Stop:** cases change verdict. Q2 |
 | F4 PWR | ✔ `f4`, `f4pwr`, `f4vos3` | 262 cases with the firmware as committed; 76 with a firmware prelude. All 76 are our own plants or bookkeeping; ArduPilot is unaffected (§8) | **Stop:** 3 pwr cases change verdict. Q6 |
 | F5–F7 record kind | measured | 505 / 700 per ArduPilot boot on any write; 326 / 461 on a non-zero value (§5) | Q3 |
 | F5–F7 narrowing | 82 rows move (§2, §7) | As written it refuses Sentinel-03 (group A, §5) and modelled RCC paths | **Stop**, because real ArduPilot would refuse. Q4 |
@@ -267,13 +267,13 @@ Each stage is green alone, and each line count is an estimate. A stage whose ver
 | Stage | What | Lines | Verdicts that change |
 |---|---|---|---|
 | **S1** | `Records.Named` at the 12 runtime sites; a stock-rcc case per guard (`spike/1309/stock-rcc.repl` as a fixture) with a mutant each; `scripts/renode-held`'s trap kills the writer and removes the fifo directory | ~150 | none |
-| **S2** | PLL range at `PLLxON` (`unmodeled`, p404, p407, p410) and `Running` using the same range; `f3mux` planted; F13: a case per `PLLCKSELR` branch, plus a `machine Reset` case for I²C and ADC, each with a mutant | ~350 | The 8–10 of §4, re-planted per Q2 |
-| **S3a** | The board's firmware: supply, then VOS1, before anything (9 files); CR3 before VOS in `flash.rs` (16 + 4 cases); DBP before BDCR in `rcc.rs` | ~150 | none on the board as committed (§8). `probe-pwr-vos1` found no code-shape failure |
-| **S3b** | `pwr` restated on the board and named in `scripts/guards`; a supply-and-VOS1 monitor prelude in each harness that plants (48 cases); the `f11` expectations; `pwr.sh` taking the board as it is | ~200 | `pwr-nopwr`, `notjudged`, `addr` (Q6) |
-| **S4a** | The firmware routes each started bus's pins (DS12117 Table 9) | ~250, plus baselines | none expected. The I²C and ADC timing cases run on microsecond margins in virtual time, and moved code can cross one |
-| **S4b** | The pin query at CSTART with SPE (SPI), UE with TE or RE (USART) and PE (I²C); a planted transfer for `f2spi`; mutants | ~400 | per Q1 |
+| **S2** | PLL range at `PLLxON` (`unmodeled`, p404, p407, p410) and `Running` using the same range; `f3mux` planted; F13: a case per `PLLCKSELR` branch, plus a `machine Reset` case for I²C and ADC, each with a mutant | ~350 | The 7 of Q2's table, re-planted per its ruling |
+| **S3a** | The board's firmware: supply, then VOS1, before anything (9 files); CR3 before VOS in `flash.rs` (16 + 4 cases); DBP before BDCR in `rcc.rs` | ~150 | none on the board as committed. **That's inferred:** no run had the prelude on the committed board, though the stock `pwr` serves both flags (§8). S3a's own gate proves it. `probe-pwr-vos1` found no code-shape failure |
+| **S3b** | `pwr` restated on the board and named in `scripts/guards`; a supply-and-VOS1 monitor prelude in each harness that plants (48 cases); the `f11` expectations; `pwr.sh` taking the board as it is | ~200 | `pwr-nopwr`, `notjudged`, `addr` (Q6). **Five Phase 1 gate cases are among the 48 plants** that need the harness prelude: `fields`, `flash-fields`, `timer-fields`, `usart-fields` (clause 6) and `load` (clause 7). They stay green only through the prelude, and nothing in them is weakened |
+| **S4a** | The firmware routes each started bus's pins (DS12117 Table 9), and so do the harnesses' monitor plants. Of the control's 129 pin logs, 103 load an ELF and 26 are monitor plants (`conditions`, `recorded-write`, rcc `cstart`, `lost-alias`, 15 usart and 7 i2c cases), which firmware routing doesn't reach | ~300 | none expected; nothing has measured it. The I²C and ADC timing cases run on microsecond margins in virtual time, and moved code can cross one |
+| **S4b** | The pin query at CSTART with SPE (SPI; ruled), UE with TE or RE (USART) and PE (I²C); `f2spixfer` planted; a test that SPE alone says nothing; mutants | ~400 | Without S4a: by moment, in `probe-pwr-vos1` (a lower bound, because plants refused earlier there), 3 logs at CSTART (`ardupilot`, `generated`, `rcc/cstart`: the planted firmware's, not real ArduPilot's), 37 at UE and 30 at PE. With S4a: none expected |
 | **S5** | The record kind: the guards' common path (`Refusal.cs`), `cls` kept at run time, `tviburi-check` counting it, `--expect` and CI's enforcing boot naming it | ~500 | none; the kind never fails |
-| **S6a** | Ledger data: a `computed` state for group A; the release check "no `Any` row wider than read"; group B handled by judging only a changed field | ~400 | Group E's cases, listed |
+| **S6a** | Ledger data: a `computed` state for group A; the release check "no `Any` row wider than read"; group B handled by judging only a changed field | ~400 | Group E's narrowing hits 29 control logs: `conditions`, `fields`; adc `oneshot`, `oneshotcirc`; dma `axi`, `below`, `circm2m`, `fields`, `irq`, `msize16`, `ndt0`, `reload`, `reloadtcm`, `sizes`, `tcm`, `unmapped`, `wrap`; dmamux `pinc`, `pinc1`; `i2c nackirq`; rcc `dma`, `reset`; timer `cce0`, `fields`; usart `disable`, `fields`, `idle`, `psoff`, `same`. Each is a stop until ruled |
 | **S6b** | Predicates: `MINC` first, then the 28 own-register rows | ~400 | none expected |
 | **S7** | Bench: a result format, a release check refusing a predicted-fault rule with no row, and the 8 rows | ~250 | none |
 | **S8** | F12 (reclass the stored-only rows, or add their rule) and F23 (an address-space field) | ~300 | to be measured |
@@ -294,10 +294,22 @@ Each stage is green alone, and each line count is an estimate. A stage whose ver
   - **Still my lean, not yet ruled:** USART at UE for the enabled directions, and I²C at PE. P10 (clock before pins, so one record per start) and the kind (`unmodeled` where the manual is silent, per the WO) wait for the full table.
 - **Q2, PLL:**
   - **Lean:** `unmodeled` at `PLLxON`.
-  - The 8–10 cases that plant an out-of-range PLL on purpose, to reach a later rule, are re-planted in range where their subject is elsewhere. The ones whose subject is the range become the new rule's cases.
+  - **The cases, with their records today** (control run) and what a rule at `PLLxON` does. Each today is `REFUSED` by the rule its check asserts. Under the new rule each is refused earlier, at `PLLxON`, by the PLL rule, so the check's rule changes:
+
+| Case | Today's records | The PLL at PLLxON | Subject of the case | My lean |
+|---|---|---|---|---|
+| `i2c nackclock` | `TVI-I2C-NACK` unmodeled | PLL3: ref 2 MHz, VCO 20 MHz (p404) | a START whose kernel clock has no frequency (ruled Q2) | re-plant: no frequency by an unknowable value |
+| `rcc gen-hc16` | `TVI-FLASH-WAIT` unmodeled | PLL1: VCO 128 MHz | hse-crystal-16's generated sequence on this board's 8 MHz HSE. Its own board runs 256 MHz, in range (`rcc.sh:217-220`, 1300c Q9) | becomes the PLL rule's case: the planted board mismatch is out of range. Not a finding about real firmware |
+| `rcc oscclear` | `TVI-RCC-PLL-REF` unmodeled | PLL2: ref 250 kHz, VCO 32 MHz, already at PLL2ON | a running PLL whose oscillator is cleared (p384, p399) | re-plant PLL2 in range, so the case still reaches its subject |
+| `usart hzrge` | `TVI-USART-IDLE` unmodeled | PLL2RGE = 00 with ref 8 MHz (p347) | a kernel clock with no rule for its frequency | re-plant by an unknowable value (`hzdivr`'s path) |
+| `usart hzvcoh` | `TVI-USART-IDLE` unmodeled | PLL2VCOSEL = 0 with ref 1 MHz (p346) | the same | the same |
+| `usart idlenorule` | `TVI-USART-IDLE` unmodeled | PLL2: VCO 6 MHz | the same | the same |
+| `usart idlenone` | `TVI-FLASH-WAIT` ×2, `TVI-USART-IDLE` ×4, unmodeled | PLL1 (ref 2 MHz, VCO 500 MHz) and PLL2 (ref 125 kHz) | the same | the same |
+
+  - **`hzdivr`** (among `PLLON`'s 8 logs), **`hzcfgon` and `hzpllon`** (among `PLLRUN`'s 9) have a reason that isn't a range. It's a value written while the PLL ran, or after a write the stock model didn't keep, which `Running` already reports. A range rule at `PLLxON` leaves them as they are. **So 7 cases change, not 8–10.**
   - Each is a verdict change, so each is listed for your ruling, not changed silently.
 - **Q3, the record kind, and what "path taken" means:**
-  - **Lean:** once per (instance, field), at the first write whose value differs from the field's reset value. That gives 326 and 461 per boot, against 505 and 700 counted on any write.
+  - **Lean:** once per (instance, field), at the first write whose value differs from the field's reset value. **That definition is unmeasured.** The nearest measured one is "a non-zero value": 326 and 461 per boot, against 505 and 700 counted on any write (§5).
   - The name, per the WO: `acknowledged`.
 - **Q4, narrowing (the stop for Sentinel-03):**
   - **Lean:** group A becomes `computed`. Its value is judged by the formula rule, never narrowed.
