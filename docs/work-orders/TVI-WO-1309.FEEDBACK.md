@@ -32,5 +32,10 @@ Builder: the TVI-WO-1309 builder, 2026-12-02. This file grows with each stage's 
 
 ### Reduction pass
 
-- **Proposed, not done:** `tests/1308/f11-stock-rcc.repl` is `tests/1309/stock-rcc.repl` without spi1 and i2c1. `f11stock` could move to the new fixture, if `--expect` accepts the two extra guards. That changes a ruled case's platform, so it waits for a ruling.
+- **Done, ruled 15:52Z:** `tests/1308/f11-stock-rcc.repl` was `tests/1309/stock-rcc.repl` without spi1 and i2c1 (and its header). It's removed, and `f11stock` runs on S1's fixture. Its check lines are unchanged: `CHECK_GUARDS` still holds usart1 and adc3, so `--expect` judges those two as before. On the new platform `f11stock` passes, and `LV06-namedTyped` is still killed by it.
 - **Kept:** the six unreachable conversions (one form for every lookup; a revert would bring back the throw on any future path that reaches them).
+
+### After review (15:52Z): `route`
+
+- **CI's `route` failed on `7697d6f`.** `spike/1309/RESULTS.md` and `spike/1309/prelude.py` name `docs/` and `roadmap.md`, and the inventory lists neither. Both only cite `docs/roadmap.md:170`, one in prose and one in a docstring. Neither opens it. The four rows are now in `tests/ci/citations.tsv`.
+- **My gate missed it** because `tests/spike.sh` doesn't run `tests/ci/route.sh`. From now on, `route.sh` runs locally before every push.

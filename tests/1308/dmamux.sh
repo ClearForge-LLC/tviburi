@@ -306,9 +306,10 @@ sys.exit(0 if ok else 1)
       "[ \$rc = 0 ] && cmp -s '$work/regen/restate.repl' '$src/model/stm32h7-dmamux-restate.repl'" ;;
   f11stock)
     # The architect's review of #81: a stock rcc with a guarded usart1 and adc3. The machine starts, and each guard's end reports
-    # rcc=none (and the USART kernel=none) rather than its snapshot throwing (Records.Named, by IPeripheral).
+    # rcc=none (and the USART kernel=none) rather than its snapshot throwing (Records.Named, by IPeripheral). Its platform is
+    # S1's (TVI-WO-1309, ruled 2026-12-02T15:52Z), which also guards spi1 and i2c1; the check holds usart1 and adc3, as before.
     mkdir -p "$work/f11stock"; printf 'usart1 rcc=none kernel=none\nadc3 rcc=none\n' > "$work/f11stock/expect.txt"
-    CHECK_GUARDS="usart1 adc3" PLATFORM=/repo/tests/1308/f11-stock-rcc.repl run_case f11stock - 'emulation RunFor "0.0001"'
+    CHECK_GUARDS="usart1 adc3" PLATFORM=/repo/tests/1309/stock-rcc.repl run_case f11stock - 'emulation RunFor "0.0001"'
     check "f11stock: with the rcc stock, the guarded usart1 and adc3 start, and their ends report rcc=none (usart1 also kernel=none): the run passes --expect" \
       "[ \$rc = 0 ] && grep -qx 'CHECK PASS' '$work/f11stock.stdout'" ;;
   stockspi|stockusart|stocki2c|stockadc)
