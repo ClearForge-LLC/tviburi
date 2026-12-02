@@ -210,7 +210,7 @@ There's no wiring and no external device. **None can run on Furnace now:** no Nu
 - It moves every firmware's code, so armed-replay stamps and microsecond margins shift. A case that fails there only for that reason is S3a's code-shape cost, not F4's.
 
 **`probe-pwr-vos1`, the same board with the firmware's supply and VOS1 written first** (`~/.cache/tvi-1309/suite-probe-pwr-vos1`; `pwr.sh` taking the board as it is):
-- **76 of 527 cases newly fail, against 262.** None fails for code shape alone: each one has a new refusal or would-refuse record, or an expectation that names the board. Every one is accounted for:
+- **76 of 527 cases newly fail, against 262.** None fails for code shape alone: each one has a new refusal or would-refuse record, or an expectation that names the board. Every one is accounted for by its first refusal:
 
 | Cases | Cause | Fix, and its stage |
 |---|---|---|
@@ -233,7 +233,7 @@ There's no wiring and no external device. **None can run on Furnace now:** no Nu
 
 - **So F4's cost after the fix is our own firmware and plants, not ArduPilot.** Every residual is a planted firmware or monitor plant breaking DS12117 p210 or RM0433 p262, or a case whose subject is VOS3, an unknown VOS or no PWR.
 - **Unmeasured:** what sits behind the 48 monitor plants' first refusals, and whether S3a's APB /2 in `flash.rs` reaches any further rule.
-- **S3a** (prelude in each firmware, CR3 first in `flash.rs`, DBP in `rcc.rs`) changes no verdict on the board as committed. The stock `pwr` serves both ready flags. **S3b** adds `pwr` to the board and the harness preludes, and its only verdict changes are the three cases above.
+- **S3a** (prelude in each firmware, CR3 first in `flash.rs`, DBP in `rcc.rs`) changes no verdict on the board as committed. The stock `pwr` serves both ready flags. **S3b** adds `pwr` to the board and the harness preludes, and its verdict changes, as far as first refusals show, are the seven of Q6.
 
 ## 9. The predictions, marked
 
