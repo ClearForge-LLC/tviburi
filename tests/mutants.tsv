@@ -491,7 +491,7 @@ AD31-revision	model/GuardedSTM32H7_ADC.cs	config = revision == "V" || revision =
 AD32-atLoad	model/GuardedSTM32H7_ADC.cs	if(config != null && config.StartsWith("no revision", StringComparison.Ordinal))	if(false)	adc-norevision
 AD33-levelValue	model/GuardedSTM32H7_ADC.cs	levels[ch] = (ulong)Math.Round(volts * 1000000m);	levels[ch] = 0;	adc-start
 AD34-levelsParse	model/GuardedSTM32H7_ADC.cs	config = config ?? ParseLevels(levels);	ParseLevels(levels);	adc-badlevels
-AD35-held	model/GuardedSTM32H7_ADC.cs	if(!(host.TryGetByName<GuardedSTM32H7_RCC>(RccName, out var rcc) && rcc.Holds(Alias, this)))	if(false)	adc-unheld
+AD35-held	model/GuardedSTM32H7_ADC.cs	if(!((Records.Named<GuardedSTM32H7_RCC>(host, RccName) is GuardedSTM32H7_RCC rcc) && rcc.Holds(Alias, this)))	if(false)	adc-unheld
 AD36-watched	model/GuardedSTM32H7_ADC.cs	public bool IsRunning => (cr & AdstartBit) != 0 && Ckmode == 0;	public bool IsRunning => false;	adc-clocklost
 AD37-reset	model/GuardedSTM32H7_ADC.cs	                ResetCopies();\n                IRQ.Set(false);	                IRQ.Set(false);	adc-rccreset
 AD38-eocRead	model/GuardedSTM32H7_ADC.cs	isr &= ~EocBit;   // "cleared ... by reading the ADC_DR register" (p1000)	isr = isr;	adc-start

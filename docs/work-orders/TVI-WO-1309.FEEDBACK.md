@@ -32,10 +32,25 @@ Builder: the TVI-WO-1309 builder, 2026-12-02. This file grows with each stage's 
 
 ### Reduction pass
 
-- **Done, ruled 15:52Z:** `tests/1308/f11-stock-rcc.repl` was `tests/1309/stock-rcc.repl` without spi1 and i2c1 (and its header). It's removed, and `f11stock` runs on S1's fixture. Its check lines are unchanged: `CHECK_GUARDS` still holds usart1 and adc3, so `--expect` judges those two as before. On the new platform `f11stock` passes, and `LV06-namedTyped` is still killed by it.
+- **Withdrawn (ruled 15:52Z, withdrawn 16:42Z):** moving `f11stock` to `tests/1309/stock-rcc.repl`. S1's platform also guards spi1 and i2c1, so the case would boot something else, and `--expect` with `CHECK_GUARDS="usart1 adc3"` refuses their records ("a record from a source not named on the command line"). `tests/1308/f11-stock-rcc.repl` and the f11stock block are as on main.
 - **Kept:** the six unreachable conversions (one form for every lookup; a revert would bring back the throw on any future path that reaches them).
 
-### After review (15:52Z): `route`
+### After review: CI on `7697d6f` and `a807e60`
 
-- **CI's `route` failed on `7697d6f`.** `spike/1309/RESULTS.md` and `spike/1309/prelude.py` name `docs/` and `roadmap.md`, and the inventory lists neither. Both only cite `docs/roadmap.md:170`, one in prose and one in a docstring. Neither opens it. The four rows are now in `tests/ci/citations.tsv`.
-- **My gate missed it** because `tests/spike.sh` doesn't run `tests/ci/route.sh`. From now on, `route.sh` runs locally before every push.
+- **`route` (on `7697d6f`).** `spike/1309/RESULTS.md` and `spike/1309/prelude.py` name `docs/` and `roadmap.md`, and the inventory lists neither. Both only cite `docs/roadmap.md:170`, one in prose and one in a docstring. Neither opens it. The four rows are now in `tests/ci/citations.tsv`.
+- **`f11stock` (shard 9, `a807e60`): why my local run passed and CI's failed.**
+  - `tests/spike.sh` tests a `git archive HEAD` export, not the working tree. I ran the case before committing the move, so it ran the old platform.
+  - `LV06-namedTyped`'s "killed" ran on the old tree the same way.
+  - On the committed `a807e60` it fails locally too, as in CI: `PROBLEM line 2: spi1: a record from a source not named on the command line` (and i2c1's).
+  - No build or cache differed. **The rule now:** commit, then run.
+- **`AD35-held` (shard 10, `a807e60`): its text no longer matched.** AD35's old text was the ADC hold check, which S1 rewrote to `Records.Named`, so `mutants.sh` stopped at "mutant text not found exactly once".
+  - The row now has the new text, and the mutant is the same: the hold check becomes `if(false)`, killed by `adc-unheld`.
+  - Every other row in `tests/mutants.tsv` matches exactly once. I checked that by script with the harness's own unescape.
+- **`budget-tests` (`a807e60`): `planted-64-MiB` refused `budget spread`.** That test boots main's tree against main's tree with `Planted64MiB.cs`; no S1 file is in either tree.
+  - Its harness files (`tests/1201`, `tests/1301`, `tools/tviburi-budget`, the IMAGE line of `tests/spike.sh`) are identical to main's.
+  - The plant's boots peaked at 741884, 740744, 739604, 704028 and 742972 KiB. Boot 4 is 36 MiB below the other four.
+  - The same run's `budget` job measured S1 against main at −416 KiB (medians 674836 / 674420).
+- **My gate didn't run what CI runs.** It ran `tests/spike.sh`'s cases only: not `route`, not the mutants, not `budget-tests`. Before every push I now run, under `flock -o` and in this order:
+  1. `tests/ci/route.sh origin/main`;
+  2. `tests/ci/shard.sh 1 1` (every case, then every mutant);
+  3. `tests/1201/test-budget.sh origin/main`.
