@@ -4,6 +4,8 @@
 #              record. Each case's probe lines are what each new rule would have said there.
 #   probe-pwr  the same, with the PWR guard on Tviburi's own board (model/stm32h7-pwr-restate.repl added to the board, `tviburiPwr`
 #              enforcing at revision V, `pwr` added to scripts/guards): every verdict that changes is F4's cost.
+#   probe-pwr-vos1  probe-pwr, with every firmware but pwr.rs and flash.rs given the supply and VOS1 first (prelude.py): the cost
+#              left once the firmware is fixed.
 # Under Furnace's full-suite lock (~/.cache/aet-architect/full-suite.lock). Output: $TVIBURI_SCRATCH/suite-VARIANT.txt and the
 # suite's own per-case directories under $TVIBURI_SCRATCH/suite-VARIANT/.
 set -euo pipefail
@@ -14,13 +16,14 @@ out=$scratch/suite-$v; mkdir -p "$out"
 src=$(mktemp -d "$scratch/src-$v.XXXXXX")
 git -C "$here" archive HEAD | tar -x -C "$src"
 python3 -I "$here/spike/1309/probe/patch.py" "$src" > "$out/patch.txt"
-if [ "$v" = probe-pwr ]; then
+if [ "$v" = probe-pwr ] || [ "$v" = probe-pwr-vos1 ]; then
   b=$src/model/tviburi-nucleo-h753zi.repl
   sed -i 's#^using "\./stm32h7-adc-restate.repl"$#&\nusing "./stm32h7-pwr-restate.repl"#' "$b"
   printf '\n// TVI-WO-1309 stage (1) measurement: the PWR guard on the board (F4).\ntviburiPwr:\n    mode: "enforcing"\n    revision: "V"\n' >> "$b"
   sed -i 's/ dmamux1"$/ dmamux1 pwr"/' "$src/scripts/guards"
   grep -q 'stm32h7-pwr-restate' "$b" && grep -q ' pwr"$' "$src/scripts/guards"
 fi
+[ "$v" = probe-pwr-vos1 ] && python3 -I "$here/spike/1309/prelude.py" "$src" >> "$out/patch.txt"
 echo "src $src" > "$out/run.txt"
 TVIBURI_TESTS=all TVIBURI_SCRATCH=$out flock "$HOME/.cache/aet-architect/full-suite.lock" "$here/tests/spike.sh" "$src" >> "$out/run.txt" 2>&1 || echo "suite exit $?" >> "$out/run.txt"
 echo "suite done" >> "$out/run.txt"
