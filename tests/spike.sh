@@ -724,6 +724,19 @@ t_held() { # TVI-WO-1300d F14: every line in scripts/ and tests/ that starts Ren
   starts() { grep -rnE --exclude='*.tsv' '(^|[ ;(/])renode +(--[a-z]|"\$\{args)' "$src/scripts" "$src/tests" 2>/dev/null | grep -vE '^[^:]*:[0-9]+:\s*#|renode --version' ; }
   check "held: every Renode started by a harness or the runner reads a held pipe carrying quit (scripts/renode-held, or its --fifo, or the replays' own), none /dev/null ($(starts | wc -l) sites)" \
     '[ "$(starts | wc -l)" -ge 20 ] && ! starts | grep -q "/dev/null" && ! starts | grep -vqE "renode-held|<\"\\\$held\"|< \"\\\$held\""'
+  # TVI-WO-1309 S1 (ruled 2026-12-02T02:02Z): the run mode leaves no writer and no pipe directory behind, whether its command
+  # ends, times out, or renode-held itself is sent TERM. On the host: no container, no Renode.
+  local h=$work/heldtrap r=0
+  mkdir -p "$h"
+  holders() { for q in /proc/[0-9]*; do ls -l "$q/fd" 2>/dev/null | grep -qF "$h/held." && echo "${q#/proc/}"; done; true; }
+  TMPDIR=$h "$src/scripts/renode-held" 5 sh -c 'read l; [ "$l" = quit ]' || r=$?; echo "ended-rc=$r" >"$h.out"
+  r=0; TMPDIR=$h "$src/scripts/renode-held" 1 sleep 5 || r=$?; echo "timeout-rc=$r" >>"$h.out"
+  TMPDIR=$h "$src/scripts/renode-held" 30 sleep 2 & local p=$!
+  sleep 0.5; kill -TERM "$p"; r=0; wait "$p" || r=$?; echo "term-rc=$r" >>"$h.out"
+  echo "left=$(ls -A "$h" | wc -l) holders=$(holders | wc -l)" >>"$h.out"
+  holders | xargs -r kill 2>/dev/null || true
+  check "held: the run mode kills its writer and removes the pipe's directory on exit, for a command that ends, one timed out, and renode-held sent TERM (TVI-WO-1309 S1; $(tr '\n' ' ' <"$h.out"))" \
+    "grep -qx ended-rc=0 '$h.out' && grep -qx timeout-rc=124 '$h.out' && grep -qx term-rc=143 '$h.out' && grep -qx 'left=0 holders=0' '$h.out'"
 }
 
 t_witnessed() {

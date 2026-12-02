@@ -8,21 +8,30 @@
 # MiB on the pipe). Renode runs its script to the end first and reads `quit` after (measured: a script with no `quit` of its
 # own ends there). Every harness that starts Renode starts it this way. POSIX sh, a thin harness (RUL-14).
 set -eu
-held() { # held DIR: the pipe's path; its writer holds it open, carrying `quit\n`, until the container ends
+held() { # held DIR: makes the pipe, $d/stdin, and its writer, $w, which holds it open carrying `quit\n`
   d=$(mktemp -d "$1/held.XXXXXX")
   mkfifo "$d/stdin"
-  # The writer lets go of this function's stdout first, then opens the pipe read-write, which never blocks on Linux (a
-  # write-only open blocks until a reader comes). Otherwise it would hold a caller's $(...) open while it waits, and that
-  # caller would never start the reader (measured: the suite hung at its first runner case).
+  # The writer lets go of the caller's stdout first, then opens the pipe read-write, which never blocks on Linux (a write-only
+  # open blocks until a reader comes). Otherwise it would hold a --fifo caller's $(...) open while it waits, and that caller
+  # would never start the reader (measured: the suite hung at its first runner case).
   ( exec </dev/null >/dev/null 2>&1 3<>"$d/stdin"; printf 'quit\n' >&3; exec sleep 100000 ) &
-  echo "$d/stdin"
+  w=$!
 }
 if [ "$1" = --fifo ]; then
+  # The caller's Renode reads the pipe after this script ends, so the writer outlives it, until the container ends.
   held "$2"
+  echo "$d/stdin"
   exit 0
 fi
 s=$1; shift
-f=$(held "${TMPDIR:-/tmp}")
+held "${TMPDIR:-/tmp}"
+# TVI-WO-1309 S1 (ruled 2026-12-02T02:02Z): on any exit, the writer is killed and the pipe's directory removed, so a run
+# outside a container (or a container kept alive) leaves neither behind. sh runs no EXIT trap on a signal, so each one exits;
+# sh takes a trapped signal once the running command returns, so the command's own lifetime is what it was before.
+trap 'kill "$w" 2>/dev/null; rm -rf "$d"' EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 rc=0
-timeout "$s" "$@" <"$f" || rc=$?
+timeout "$s" "$@" <"$d/stdin" || rc=$?
 exit "$rc"
