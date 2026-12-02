@@ -200,7 +200,7 @@ There's no wiring and no external device. **None can run on Furnace now:** no Nu
 | Logs | First refusal now | What it is | Where it's fixed |
 |---|---|---|---|
 | 147 + 51 + 1 | `TVI-RCC-VOS` predicted-fault at `RCC_APB2ENR`, `RCC_APB1LENR` or `RCC_C1_APB2ENR`: an APB at 64 MHz at VOS3 | The planted firmware enables an APB peripheral at reset clocks (above) | S3a's prelude |
-| 16 | `TVI-PWR-VOS` unmodeled at `PWR_D3CR` (VOS = 11 or 10): `flash/wrhlow`, `clockfirst`, `wrhpg`, `edge`, `divp1odd`, `d1cpre`, `prescaler`, `order`, `alias`, `ap`, `lowerfast`, `wrhrcc`, `divp1zero`, `worse`, `vos2`, `gen` | `flash.rs` writes VOS with no supply configuration first (`ACTVOSRDY` = 0, p262). **This is `flash.rs`'s p210 breach the WO names** | S3a: CR3 before VOS in `flash.rs` |
+| 16 | `TVI-PWR-VOS` unmodeled at `PWR_D3CR` (VOS = 11 or 10): `flash/wrhlow`, `clockfirst`, `wrhpg`, `edge`, `divp1odd`, `d1cpre`, `prescaler`, `order`, `alias`, `ap`, `lowerfast`, `wrhrcc`, `divp1zero`, `worse`, `vos2`, `gen` | `flash.rs` writes VOS with no supply configuration first (`ACTVOSRDY` = 0, p262). It's the first refusal, and it masks the p210 breach that `docs/roadmap.md:170` names (see `flash-cr3` below) | S3a: CR3 before VOS in `flash.rs` |
 | 12 | `TVI-RCC-VOS` unmodeled, "sys_ck before the supply configuration": `flash/vos3`, `vosunknown`, `vosunknownlow`, `over225`; `usart/hzsyshse`, `hzsyscsi`, `hzvcoh`; `rcc/ardupilot`, `pll1src`, `gen-hc16`; `pwr/nopwr`, `notjudged` | Firmware or monitor plants that change sys_ck with no CR3 written (p308) | S3a for the firmware ones. `pwr/nopwr` and `notjudged` are cases whose subject is having no PWR, and they lose meaning on a PWR board |
 | 2 | `TVI-RCC-DBP` unmodeled at `RCC_BDCR`: `rcc/rtcen`, `rtcen-reset` | `rcc.rs` writes BDCR without `PWR_CR1.DBP` | S3a: DBP first in `rcc.rs` |
 | 1 | `TVI-FLASH-WAIT` predicted-fault, `LATENCY` = 0: `flash/fields` | The flash guard judging at the real scale (VOS3), not at VOS1 | S3a's prelude raises the scale |
@@ -221,7 +221,18 @@ There's no wiring and no external device. **None can run on Furnace now:** no Nu
 | 2 | `dmamux-f11full`, `f11dma`: their `--expect` file names `pwr=none` for rcc and flash | The expectation follows the board (S3b) |
 | 3 | `pwr-nopwr`, `pwr-notjudged`, `pwr-addr`: their subject is a board without PWR, or a PWR at another address | **Each changes verdict: listed for a ruling (Q6).** My lean: keep them on a `NOPWR`/other platform of their own, so the subject still holds |
 
-- **So F4's cost after the fix is bookkeeping and plants, not ArduPilot.** Every residual is our own planted firmware or monitor plant breaking DS12117 p210 or RM0433 p262, or a case whose subject is the absence of PWR.
+- **These are first refusals.** What sits behind a monitor plant's first refusal is unmeasured. For `flash.rs`, it's measured next.
+
+**`flash-cr3`, the flash tests alone, with `flash.rs` given the supply configuration only** (CR3 = 0x02, then `ACTVOSRDY`; each path still writes its own VOS; `~/.cache/tvi-1309/suite-flash-cr3`). 17 of 39 fail:
+
+| Cases | First refusal now | What it is |
+|---|---|---|
+| 12: `order`, `clockfirst`, `lowerfast`, `prescaler`, `alias`, `edge`, `d1cpre`, `wrhrcc`, `wrhlow`, `wrhpg`, `worse`, `vos2` | `TVI-RCC-VOS` predicted-fault at `RCC_CFGR` or `D1CFGR`: "APB1 (rcc_pclk1) at 200000000 Hz, above 100 MHz at VOS1" (`edge` 140 MHz; `vos2` 120 MHz, above 75 MHz at VOS2) | **The p210 breach `docs/roadmap.md:170` names:** `flash.rs` raises the AXI clock with every APB prescaler left at /1 (DS12117 Rev 10 Table 111 p210). Fix: the APB prescalers at /2 before the raise, in each path (S3a) |
+| 4: `vos3`, `over225`, `vosunknown`, `vosunknownlow` | `TVI-RCC-VOS` predicted-fault: "CPU (rcc_c_ck) at 400000000 Hz, above 200 MHz at VOS3" | These cases plant VOS3, or a VOS the stock `pwr` can't report, to test the flash guard's scale handling. On a PWR board the RCC guard refuses the CPU first. `vos3` and `over225` can be re-planted with the CPU within VOS3's 200 MHz. `vosunknown` and `vosunknownlow` are about the stock `pwr`, so they keep a stock-`pwr` platform. **Each changes its rule: Q6** |
+| 1: `fields` (gate clause 6) | `TVI-FLASH-WAIT` predicted-fault, LATENCY 0 at 64 MHz at VOS3 (`pc: none`) | A monitor plant: the harness prelude (S3b) |
+
+- **So F4's cost after the fix is our own firmware and plants, not ArduPilot.** Every residual is a planted firmware or monitor plant breaking DS12117 p210 or RM0433 p262, or a case whose subject is VOS3, an unknown VOS or no PWR.
+- **Unmeasured:** what sits behind the 48 monitor plants' first refusals, and whether S3a's APB /2 in `flash.rs` reaches any further rule.
 - **S3a** (prelude in each firmware, CR3 first in `flash.rs`, DBP in `rcc.rs`) changes no verdict on the board as committed. The stock `pwr` serves both ready flags. **S3b** adds `pwr` to the board and the harness preludes, and its only verdict changes are the three cases above.
 
 ## 9. The predictions, marked
@@ -251,7 +262,7 @@ There's no wiring and no external device. **None can run on Furnace now:** no Nu
 |---|---|---|---|
 | F2 pins | ✔ `f2spi`, `f2usart`, `f2i2c` (§1) | At SPE: 129 suite logs, and **both ArduPilot boots** (§5.1). At CSTART: ArduPilot clean (§5.2); USART at UE and I²C at PE clean on ArduPilot | **Ruled (02 Dec, early; architect 08:02Z):** judge at the transfer, CSTART with SPE (RM0433 Rev 9 p2172; DS12117 Rev 10 p89, p91). SPE with no pin routed says nothing, and a test holds it. `f2spixfer` is the planted transfer |
 | F3 PLL ranges | ✔ `f3mux` (the audit's own input is refused by `TVI-SPI-KERNEL`) | 0 on ArduPilot; 7 suite cases change their rule (Q2's table) | **Stop:** cases change verdict. Q2 |
-| F4 PWR | ✔ `f4`, `f4pwr`, `f4vos3` | 262 cases with the firmware as committed; 76 with a firmware prelude. All 76 are our own plants or bookkeeping; ArduPilot is unaffected (§8) | **Stop:** 3 pwr cases change verdict. Q6 |
+| F4 PWR | ✔ `f4`, `f4pwr`, `f4vos3` | 262 cases with the firmware as committed, 76 with a firmware prelude. `flash.rs`'s p210 breach is confirmed behind its supply clause (12 cases). ArduPilot is unaffected (§8) | **Stop:** 7 cases change verdict or rule. Q6 |
 | F5–F7 record kind | measured | 505 / 700 per ArduPilot boot on any write; 326 / 461 on a non-zero value (§5) | Q3 |
 | F5–F7 narrowing | 82 rows move (§2, §7) | As written it refuses Sentinel-03 (group A, §5) and modelled RCC paths | **Stop**, because real ArduPilot would refuse. Q4 |
 | F5–F7 predicates | 69 rows sorted (§7) | Not run | Lean in §7 |
@@ -268,8 +279,8 @@ Each stage is green alone, and each line count is an estimate. A stage whose ver
 |---|---|---|---|
 | **S1** | `Records.Named` at the 12 runtime sites; a stock-rcc case per guard (`spike/1309/stock-rcc.repl` as a fixture) with a mutant each; `scripts/renode-held`'s trap kills the writer and removes the fifo directory | ~150 | none |
 | **S2** | PLL range at `PLLxON` (`unmodeled`, p404, p407, p410) and `Running` using the same range; `f3mux` planted; F13: a case per `PLLCKSELR` branch, plus a `machine Reset` case for I²C and ADC, each with a mutant | ~350 | The 7 of Q2's table, re-planted per its ruling |
-| **S3a** | The board's firmware: supply, then VOS1, before anything (9 files); CR3 before VOS in `flash.rs` (16 + 4 cases); DBP before BDCR in `rcc.rs` | ~150 | none on the board as committed. **That's inferred:** no run had the prelude on the committed board, though the stock `pwr` serves both flags (§8). S3a's own gate proves it. `probe-pwr-vos1` found no code-shape failure |
-| **S3b** | `pwr` restated on the board and named in `scripts/guards`; a supply-and-VOS1 monitor prelude in each harness that plants (48 cases); the `f11` expectations; `pwr.sh` taking the board as it is | ~200 | `pwr-nopwr`, `notjudged`, `addr` (Q6). **Five Phase 1 gate cases are among the 48 plants** that need the harness prelude: `fields`, `flash-fields`, `timer-fields`, `usart-fields` (clause 6) and `load` (clause 7). They stay green only through the prelude, and nothing in them is weakened |
+| **S3a** | The board's firmware: supply, then VOS1, before anything (9 files); in `flash.rs`, CR3 before VOS and the APB prescalers at /2 before each raise (the 12 cases of `flash-cr3`, p210); DBP before BDCR in `rcc.rs` | ~200 | none on the board as committed. **That's inferred:** no run had the prelude on the committed board, though the stock `pwr` serves both flags (§8). S3a's own gate proves it. `probe-pwr-vos1` found no code-shape failure |
+| **S3b** | `pwr` restated on the board and named in `scripts/guards`; a supply-and-VOS1 monitor prelude in each harness that plants (48 cases); the `f11` expectations; `pwr.sh` taking the board as it is | ~200 | `pwr-nopwr`, `notjudged`, `addr` and flash `vos3`, `over225`, `vosunknown`, `vosunknownlow` (Q6). **Five Phase 1 gate cases are among the 48 plants** that need the harness prelude: `fields`, `flash-fields`, `timer-fields`, `usart-fields` (clause 6) and `load` (clause 7). They stay green only through the prelude, and nothing in them is weakened |
 | **S4a** | The firmware routes each started bus's pins (DS12117 Table 9), and so do the harnesses' monitor plants. Of the control's 129 pin logs, 103 load an ELF and 26 are monitor plants (`conditions`, `recorded-write`, rcc `cstart`, `lost-alias`, 15 usart and 7 i2c cases), which firmware routing doesn't reach | ~300 | none expected; nothing has measured it. The I²C and ADC timing cases run on microsecond margins in virtual time, and moved code can cross one |
 | **S4b** | The pin query at CSTART with SPE (SPI; ruled), UE with TE or RE (USART) and PE (I²C); `f2spixfer` planted; a test that SPE alone says nothing; mutants | ~400 | Without S4a: by moment, in `probe-pwr-vos1` (a lower bound, because plants refused earlier there), 3 logs at CSTART (`ardupilot`, `generated`, `rcc/cstart`: the planted firmware's, not real ArduPilot's), 37 at UE and 30 at PE. With S4a: none expected |
 | **S5** | The record kind: the guards' common path (`Refusal.cs`), `cls` kept at run time, `tviburi-check` counting it, `--expect` and CI's enforcing boot naming it | ~500 | none; the kind never fails |
@@ -322,4 +333,7 @@ Each stage is green alone, and each line count is an estimate. A stage whose ver
 - **Q6, PWR on the board, or a witness field:**
   - **Lean:** on the board, with the firmware fixed (S3a, S3b), as the WO's "fix the firmware, don't leave the guard off" says.
   - §8's residual is small, and none of it is ArduPilot. So I lean against a `pwr: guarded|none` witness field as the fix. A consumer already reads `pwr=guard` in each end record's `live` (F11).
-  - The three pwr cases whose subject is having no PWR (`nopwr`, `notjudged`, `addr`) keep their own platforms. Each is listed for your ruling, because each changes verdict on the new board.
+  - **Seven cases change verdict or rule on the new board. Each is listed for your ruling:**
+    - the three pwr cases whose subject is having no PWR, or a PWR elsewhere (`nopwr`, `notjudged`, `addr`): my lean is to keep each on its own platform;
+    - flash `vosunknown` and `vosunknownlow` (the stock `pwr`): the same lean;
+    - flash `vos3` and `over225`: re-plant with the CPU within VOS3's 200 MHz, so the flash rule is still what they test.
