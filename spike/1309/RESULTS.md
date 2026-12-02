@@ -66,7 +66,7 @@ The TVI-WO-1309 builder, 2026-12-02, on `main` `8be4b0f5`, with `PREDICTIONS.md`
 |---|---|---|---|
 | `PINS` (F2) | 129 | 11 | Refuse every case that starts SPI1 (42 logs), USART1 (41), I2C1 (38) or another USART (8). No planted firmware routes a pin |
 | `PLLON` (F3, at PLLxON) | 8 | 3 | Refuse 8 cases: `i2c nackclock`, `rcc gen-hc16`, `rcc oscclear`, `usart hzrge`, `hzvcoh`, `hzdivr`, `idlenorule` and `idlenone`. Each turns on a PLL outside p404's ranges, and most do it on purpose, to reach the frequency rule's refusal at use |
-| `PLLRUN` (F3, in `Running`) | 9 | 3 | The same cases, plus `usart hzcfgon` and `hzpllon`. Today they refuse later, at the kernel-clock query, and with the rule at PLLxON they would refuse earlier and by another name. **Each is a case whose verdict or rule changes: a stop, listed for a ruling** |
+| `PLLRUN` (F3, in `Running`) | 9 | 3 | The same cases, plus `usart hzcfgon` and `hzpllon`. Today they refuse later, at the kernel-clock query, and with the rule at PLLxON they would refuse earlier and by another name. **Each is a case whose verdict or rule changes: a stop, listed for a ruling.** Q2 (§10.3) narrows them to 7: three of these have a reason that isn't a range |
 | `NARROW` | 167 | 70 | Narrowing as written changes 167 logs. The hits fall into three groups (below) |
 | `EVERY` | 19 | 13 | `I2C_TXDR` (15), `SPI_TXDR` (1), `OSPEEDR` (every port) |
 | `ACK`, `STOCKWRONG`, `INHERITED` | 439 / 413 / 13 | 330 / 238 / 81 | The record kind's reach: almost every case takes an acknowledged or stock-wrong path |
