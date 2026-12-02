@@ -22,6 +22,16 @@ if [ "$v" = probe-pwr ] || [ "$v" = probe-pwr-vos1 ]; then
   printf '\n// TVI-WO-1309 stage (1) measurement: the PWR guard on the board (F4).\ntviburiPwr:\n    mode: "enforcing"\n    revision: "V"\n' >> "$b"
   sed -i 's/ dmamux1"$/ dmamux1 pwr"/' "$src/scripts/guards"
   grep -q 'stm32h7-pwr-restate' "$b" && grep -q ' pwr"$' "$src/scripts/guards"
+  # tests/1308/pwr.sh appends the restatement and tviburiPwr to the board, which now has both (E02 in every pwr case of the first
+  # probe-pwr run): it takes the board as it is. Its nopwr and addr cases lose their meaning here (the board has PWR; the
+  # declaration line is in the using'd file, out of PLATFORM_SED's reach).
+  python3 -I - "$src/tests/1308/pwr.sh" <<'PY'
+import sys
+p = sys.argv[1]; s = open(p).read()
+old = '        echo; cat "$src/model/stm32h7-pwr-restate.repl"; printf \'\\ntviburiPwr:\\n    mode: "enforcing"\\n    revision: "V"\\n\'\n'
+assert s.count(old) == 1, 'pwr.sh append line not found'
+open(p, 'w').write(s.replace(old, '        :\n'))
+PY
 fi
 [ "$v" = probe-pwr-vos1 ] && python3 -I "$here/spike/1309/prelude.py" "$src" >> "$out/patch.txt"
 echo "src $src" > "$out/run.txt"
