@@ -46,11 +46,19 @@ Builder: the TVI-WO-1309 builder, 2026-12-02. This file grows with each stage's 
 - **`AD35-held` (shard 10, `a807e60`): its text no longer matched.** AD35's old text was the ADC hold check, which S1 rewrote to `Records.Named`, so `mutants.sh` stopped at "mutant text not found exactly once".
   - The row now has the new text, and the mutant is the same: the hold check becomes `if(false)`, killed by `adc-unheld`.
   - Every other row in `tests/mutants.tsv` matches exactly once. I checked that by script with the harness's own unescape.
-- **`budget-tests` (`a807e60`): `planted-64-MiB` refused `budget spread`.** That test boots main's tree against main's tree with `Planted64MiB.cs`; no S1 file is in either tree.
-  - Its harness files (`tests/1201`, `tests/1301`, `tools/tviburi-budget`, the IMAGE line of `tests/spike.sh`) are identical to main's.
-  - The plant's boots peaked at 741884, 740744, 739604, 704028 and 742972 KiB. Boot 4 is 36 MiB below the other four.
-  - The same run's `budget` job measured S1 against main at −416 KiB (medians 674836 / 674420).
+- **Finding: `planted-64-MiB` is a flaky test (ruled 17:31Z; for the Tviburi backlog; not changed in S1).** On `a807e60` it refused `budget spread` where `budget` was wanted.
+  - **The test doesn't run S1's code.** It boots main's tree against main's tree with `Planted64MiB.cs`; no S1 file is in either. Its harness files (`tests/1201`, `tests/1301`, `tools/tviburi-budget`, the IMAGE line of `tests/spike.sh`) are identical to main's.
+  - **The plant's five boots on CI:** 741884, 740744, 739604, **704028** and 742972 KiB. One boot came in 36 MiB low, a spread of 38,944 KiB against the 32,768 KiB the judge allows. The median difference, 65,212 KiB, was in its window.
+  - **Main's run on `8be4b0f`:** 733356–736216 KiB, a spread of 2.9 MiB.
+  - **The same run's `budget` job** measured S1 against main at −416 KiB (medians 674836 / 674420).
+  - **Locally on Furnace (`3942eb5`'s harness, then main's), both passed:** the plant's boots spanned 649144–656216 and 652792–660324 KiB, medians +64,648 and +69,324 KiB.
+  - **For the backlog:** the spread judge is sensitive to a single outlier boot on a shared runner.
 - **My gate didn't run what CI runs.** It ran `tests/spike.sh`'s cases only: not `route`, not the mutants, not `budget-tests`. Before every push I now run, under `flock -o` and in this order:
   1. `tests/ci/route.sh origin/main`;
   2. `tests/ci/shard.sh 1 1` (every case, then every mutant);
   3. `tests/1201/test-budget.sh origin/main`.
+- **That gate on `3942eb5`** (under `flock -o`, 16:58Z–18:47Z, Furnace's Core Ultra 7 265K):
+  - route: exit 0;
+  - budget-tests on this tree and on main: ALL PASS;
+  - `shard.sh 1 1`: 531 cases, ALL PASS (602 checks, 0 failed); 706 mutants, ALL MUTANTS KILLED; recorded 1237 of 1237 planned.
+  - The commit after it adds only this FEEDBACK.
