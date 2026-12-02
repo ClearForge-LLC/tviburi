@@ -68,10 +68,10 @@ for t in ${*:-f2spi f2usart f2i2c f3 f3mux f4 f4pwr f4vos3}; do
   # F2: SPI1 started correctly ("clocked", tests/1300/rcc.sh), its pins never routed.
   f2spi) run_case f2spi board rcc.rs clocked "$run" "$pins" "$(q spi1)" ;;
   # f2spixfer (ruled 2026-12-02T08:02Z): f2spi, then a transfer. clocked leaves SPI1_CR1 = SSI | SPE (0x1001) and CFG2 = MASTER | SSM
-  # (full duplex); one byte into TXDR, then CR1 = SSI | CSTART | SPE (0x1201): "The master at full duplex ... starts to communicate
+  # (full duplex); one byte into TXDR (an 8-bit write: a 32-bit one is TVI-SPI-WIDTH), then CR1 = SSI | CSTART | SPE (0x1201): "The master at full duplex ... starts to communicate
   # when the SPI is enabled, the CSTART bit is set and the TxFIFO is not empty" (RM0433 Rev 9 p2172). f2spi stays the case where
   # SPE alone, with no pin routed, says nothing.
-  f2spixfer) run_case f2spixfer board rcc.rs clocked "$run" "$(W 0x40013020 0x000000A5)" "$(W 0x40013000 0x00001201)" "$run" "$pins" "$(q spi1)" ;;
+  f2spixfer) run_case f2spixfer board rcc.rs clocked "$run" "sysbus WriteByte 0x40013020 0xA5" "$(W 0x40013000 0x00001201)" "$run" "$pins" "$(q spi1)" ;;
   # F2: a USART and an I2C started as their suites' passing paths ("config"; "anfoff", which needs no device), pins never routed.
   f2usart) run_case f2usart board usart.rs config "$run" "$pins" "$(q usart1)" "$(q usart2)" "$(q usart3)" ;;
   f2i2c) run_case f2i2c board i2c.rs anfoff "$run" "$pins" "$(q i2c1)" "$(q i2c2)" ;;
