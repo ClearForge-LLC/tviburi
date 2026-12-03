@@ -89,6 +89,13 @@ recs = [json.loads(l.split("usart1: ", 1)[1]) for l in open(sys.argv[1]) if "usa
 sys.exit(0 if eval("(" + sys.argv[2] + ")") else 1)
 ' "$work/$1/renode-log.txt" "$2"
 }
+pllrange() { # pllrange <name> <n> <text>: TVI-WO-1309 S2 (ruled 2026-12-02T19:27Z), the RCC recorded: <n> would-refuses, TVI-RCC-PLL-RANGE, unmodeled, at PLLxON, the first naming <text>
+  python3 -I -c '
+import json, sys
+recs = [json.loads(l[l.index("{\"tviburi\""):]) for l in open(sys.argv[1]) if "rcc: {\"tviburi\":\"would-refuse\"" in l and "\"rule\":\"TVI-RCC-PLL-RANGE\"" in l]
+sys.exit(0 if len(recs) == int(sys.argv[2]) and all(r["kind"] == "unmodeled" and r["register"] == "RCC_CR" for r in recs) and sys.argv[3] in recs[0]["condition"] else 1)
+' "$work/$1/renode-log.txt" "$2" "$3"
+}
 idleat() { bit "$(readout "$1" "$2"20)" 4 0 && bit "$(readout "$1" "$2"40)" 4 1; }   # IDLE clear 20 us after a byte, set at 40 (31.25 us)
 kernels() { # kernels <log>: TVI-WO-1300d Q3, one TVI-USART-KERNEL would-refuse per port (then its IDLE), its selector and enable page
   python3 -I - "$1" <<'PY'
@@ -112,10 +119,13 @@ marks=('echo "TVIBURI-MARK-AFTER"' 'sysbus ReadDoubleWord 0x20000104' 'echo "R-R
 clk='sysbus WriteDoubleWord 0x580244F0 0x10'   # USART1EN (p470): an unclocked port is locked on the bus (TVI-WO-1300a)
 rx='/^tviburiUsart1:$/a\    ReceiveDmaRequest -> tviburiDmamux1@41'   # the consumer's request line (Aethelgard AET-WO-4400i), on the guard; onto DMAMUX1's guard (TVI-WO-1308 Q1)
 
+rccrec='/^tviburiRcc:$/,/mode:/s/enforcing/recorded/'
 for t in ${TVIBURI_TESTS:-$CASES}; do
   case " $MONITOR " in *" $t "*) mon=1 ;; *) mon=0 ;; esac
   if [ $mon = 0 ]; then
-    run_case "$t" "$t" 'emulation RunFor "0.001"' "${marks[@]}"
+    # TVI-WO-1309 S2 (ruled 2026-12-02T19:27Z): hzrge, hzvcoh and idlenorule turn PLL2 on outside RM0433's ranges to reach a kernel clock
+    # with no rule; the RCC recorded (hzpllon's sed) records TVI-RCC-PLL-RANGE at PLL2ON and lets the PLL on, so each keeps its subject.
+    PLATFORM_SED=$(case $t in (hzrge|hzvcoh|idlenorule) echo "$rccrec" ;; esac) run_case "$t" "$t" 'emulation RunFor "0.001"' "${marks[@]}"
   fi
   case $t in
   config) check "config: the generated firmware's sequence (BRR, CR2 = 0, CR1 = FIFOEN|TE|RE, then with UE) passes, its kernel clock running; CR1 reads 0x2000000D (FIFOEN served from the guard's copy; the stock model drops it)" \
@@ -369,7 +379,7 @@ sys.exit(0 if ok else 1)
     check "idlekernel: IDLE one frame after a byte at the kernel clock's baud, not the stock frequency's: from rcc_pclk2 through D1CPRE, HPRE and D2PPRE2, from hsi_ker_ck through HSIDIV (each clear at 20 us, set at 40 us), from ArduPilot's own PLL2 at exactly 72 MHz after a USART1RST pulse (clear at 85 us, set at 89 us at BRR 0x271), and on usart2 from rcc_pclk1 through D2PPRE1 (TVI-WO-1305a (3))" \
       "passed idlekernel && idleat idlekernel P && idleat idlekernel H && bit \"\$(readout idlekernel A85)\" 4 0 && bit \"\$(readout idlekernel A89)\" 4 1 && idleat idlekernel U" ;;
   idlenorule) check "idlenorule: USART1 started on pll2_q_ck, running, with PLL2's VCO at 6 MHz (outside p407's 192-960 MHz), refuses TVI-USART-IDLE, unmodeled, at the CR1 write: the RCC guard's KernelHz has no rule for its frequency and the guard uses no default (TVI-WO-1305a (3); invariant 1; re-planted from csi_ker_ck, which the union now times, by TVI-WO-1300c Q6)" \
-    "refuses idlenorule TVI-USART-IDLE unmodeled 'r[\"access\"][\"value\"] == \"0x2000000D\" and \"USART16SEL = 001 (pll2_q_ck): PLL2 outside the ranges p404 gives\" in r[\"bit\"] and \"p2034\" in r[\"citation\"]'" ;;
+    "refuses idlenorule TVI-USART-IDLE unmodeled 'r[\"access\"][\"value\"] == \"0x2000000D\" and \"USART16SEL = 001 (pll2_q_ck): PLL2 outside the ranges p404 gives\" in r[\"bit\"] and \"p2034\" in r[\"citation\"]' && pllrange idlenorule 1 'PLL2ON set: PLL2 outside the ranges p404 gives, or with no reference (ref 2000000 Hz, VCO 6000000 Hz)'" ;;
   hzcsi|hzsyscsi|hzsyshse|hzvcol|hzwide|hzcsiref)
     # TVI-WO-1300c: the one answer, read as IDLE one frame after a byte at BRR 0x22C (p2034): csi_ker_ck or rcc_pclk2 from the CSI,
     # 4 MHz: 1,390.048 us; rcc_pclk2 from the HSE (hseFrequency 8 MHz): 695.025 us; pll2_q_ck at 72 MHz: 77.223 us; pll2_q_ck from
@@ -391,7 +401,7 @@ sys.exit(0 if ok else 1)
       hzcfgon) w='PLL2RGE or PLL2VCOSEL written while it ran, which silicon does not take (p347' ;;
     esac
     check "$t: the RCC guard's KernelHz has no rule ($w), so USART1's start refuses TVI-USART-IDLE, unmodeled (TVI-WO-1300c Q1, Q2, Q3, Q10)$([ $t = hzpllon ] && echo '; the RCC, recorded, records TVI-RCC-PLL for the change')" \
-      "$([ $t = hzpllon ] && echo "grep -q '\"tviburi\":\"would-refuse\".*TVI-RCC-PLL' '$work/hzpllon/renode-log.txt' && [ \$rc = 1 -o \$rc = 3 ] && logged hzpllon" || echo "refuses $t") $([ $t = hzpllon ] && echo "'len(recs) >= 1 and recs[0][\"rule\"] == \"TVI-USART-IDLE\" and \"$w\" in recs[0][\"bit\"]'" || echo "TVI-USART-IDLE unmodeled '\"$w\" in r[\"bit\"]'")" ;;
+      "$([ $t = hzpllon ] && echo "grep -q '\"tviburi\":\"would-refuse\".*TVI-RCC-PLL' '$work/hzpllon/renode-log.txt' && [ \$rc = 1 -o \$rc = 3 ] && logged hzpllon" || echo "refuses $t") $([ $t = hzpllon ] && echo "'len(recs) >= 1 and recs[0][\"rule\"] == \"TVI-USART-IDLE\" and \"$w\" in recs[0][\"bit\"]'" || echo "TVI-USART-IDLE unmodeled '\"$w\" in r[\"bit\"]'")$(case $t in (hzrge|hzvcoh) echo " && pllrange $t 1 'PLL2ON set: $w'" ;; esac)" ;;
   hzbyte)
     # TVI-WO-1300c: a byte with no rule for its frame (FrameTime's TVI-USART-IDLE, at the byte; once idlenone's csi_ker_ck, which the
     # union now times): usart1 started on rcc_pclk2, then PLL3 on and USART16SEL = 010 under the running port (a clock on both inputs,
@@ -430,7 +440,9 @@ sys.exit(0 if ok else 1)
     # MHz: the union), and so has (4) (one PLL2DIVR write the stock model narrowed is silicon's value, Q2). (7) is "no rule" by
     # (3)'s DIVP1 rule (p404, Figure 47). The flash guard, which asks the same rule for the AXI clock, refuses at (6) and (7)
     # (enforcing): the twin cannot compute sys_ck there (Q9).
-    PLATFORM_SED='/^tviburiUsart1:$/{n;s/enforcing/recorded/}' run_case idlenone - 'cpu IsHalted true' "$clk" 'emulation RunFor "0.0001"' \
+    # TVI-WO-1309 S2 (ruled 2026-12-02T19:27Z): the RCC recorded too (hzpllon's sed): (6) and (5) turn PLL1 and PLL2 on outside RM0433's
+    # ranges, and the RCC records TVI-RCC-PLL-RANGE at each PLLxON and lets the PLL on, so each scenario keeps its subject.
+    PLATFORM_SED="/^tviburiUsart1:$/{n;s/enforcing/recorded/}; $rccrec" run_case idlenone - 'cpu IsHalted true' "$clk" 'emulation RunFor "0.0001"' \
       'sysbus WriteDoubleWord 0x4001100C 0xC8' 'sysbus WriteDoubleWord 0x40011000 0x2000000D' 'sysbus WriteDoubleWord 0x58024400 0x81' \
       'sysbus WriteDoubleWord 0x58024454 0x20' 'sysbus.usart1 WriteChar 0x41' \
       'machine Reset' 'cpu IsHalted true' "$clk" 'sysbus WriteDoubleWord 0x58024400 0x81' 'sysbus WriteDoubleWord 0x58024410 0x1' \
@@ -451,7 +463,7 @@ sys.exit(0 if ok else 1)
         and \"(rcc_pclk2): DIVP1 = 2 (/3)\" in recs[1][\"bit\"] and \"Figure 47 p346\" in recs[1][\"bit\"]
         and \"(pll2_q_ck): PLL2 outside the ranges p404 gives, or with no reference (ref 125000 Hz\" in recs[2][\"bit\"]
         and \"(pll2_q_ck): PLL2 outside the ranges p404 gives, or with no reference (ref 2000000 Hz, VCO 6000000 Hz)\" in recs[3][\"bit\"]' \
-       && [ \$(grep -c 'flashController: {\"tviburi\":\"refusal\".*\"rule\":\"TVI-FLASH-WAIT\",\"kind\":\"unmodeled\".*cannot be computed' '$work/idlenone/renode-log.txt') = 2 ]" ;;
+       && [ \$(grep -c 'flashController: {\"tviburi\":\"refusal\".*\"rule\":\"TVI-FLASH-WAIT\",\"kind\":\"unmodeled\".*cannot be computed' '$work/idlenone/renode-log.txt') = 2 ] && pllrange idlenone 3 'PLL1ON set: PLL1 outside the ranges p404 gives'" ;;
   idlehse)
     # (3), ruled 2026-11-25T01:12Z: rcc_pclk2 from sys_ck = PLL1's P output on the HSE, as hse-crystal-16's generated firmware
     # sets it up (HSEON, HSECSSON, PLLCKSELR 0x52: PLLSRC HSE, DIVM1 5; PLLCFGR 0x30004; PLL1DIVR 0x0103064F: x80, /4; PLL1ON;

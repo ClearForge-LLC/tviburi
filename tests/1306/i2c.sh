@@ -12,8 +12,8 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
 IMAGE=$(sed -n 's/^IMAGE=//p' "$here/tests/spike.sh")
-CASES="config timingrpe timingrsame timingroff dnfpe anfoff clearfield ap absentnext absent icrres field width read kernel reset resetok startoff txdroff empty midstart midcr2 txdrread stopidle startstop stalestop blindclear softreset clock registrations recorded rccreset unheld clocklost absentname fields ledger regen nack nacktime nackpll nackirq nackstop nackpe nacktransfer nacktxdr nackclock isrmonwrite recnack"
-MONITOR="clock registrations recorded rccreset unheld clocklost absentname fields ledger regen nacktime nackpll isrmonwrite recnack"
+CASES="config timingrpe timingrsame timingroff dnfpe anfoff clearfield ap absentnext absent icrres field width read kernel reset resetok startoff txdroff empty midstart midcr2 txdrread stopidle startstop stalestop blindclear softreset clock registrations recorded rccreset unheld clocklost absentname fields ledger regen nack nacktime nackpll nackirq nackstop nackpe nacktransfer nacktxdr nackclock isrmonwrite recnack mreset"
+MONITOR="clock registrations recorded rccreset unheld clocklost absentname fields ledger regen nacktime nackpll isrmonwrite recnack mreset"
 CUSTOM="nackirq"   # a firmware case whose monitor lines are its own (TVI-WO-1306a)
 PATHS=$(for c in $CASES; do case " $MONITOR " in *" $c "*) ;; *) printf '"%s",' "$c" ;; esac; done | sed 's/,$//')
 scratch=${TVIBURI_SCRATCH:-$HOME/.cache/tviburi}
@@ -87,6 +87,13 @@ after() { console "$1" | grep -A1 -x 'TVIBURI-MARK-AFTER' | tail -n1 | grep -qx 
 readout() { console "$1" | grep -A1 -x "R-$2" | tail -n1; }
 passed() { [ "$rc" = 0 ] && grep -qx 'CHECK PASS' "$work/$1.stdout"; }
 passes() { passed "$1" && after "$1"; }
+pllrange() { # pllrange <name> <n> <text>: TVI-WO-1309 S2 (ruled 2026-12-02T19:27Z), the RCC recorded: <n> would-refuses, TVI-RCC-PLL-RANGE, unmodeled, at PLLxON, the first naming <text>
+  python3 -I -c '
+import json, sys
+recs = [json.loads(l[l.index("{\"tviburi\""):]) for l in open(sys.argv[1]) if "rcc: {\"tviburi\":\"would-refuse\"" in l and "\"rule\":\"TVI-RCC-PLL-RANGE\"" in l]
+sys.exit(0 if len(recs) == int(sys.argv[2]) and all(r["kind"] == "unmodeled" and r["register"] == "RCC_CR" for r in recs) and sys.argv[3] in recs[0]["condition"] else 1)
+' "$work/$1/renode-log.txt" "$2" "$3"
+}
 refuses() { [ "$rc" = 3 ] && first "$1" "r[\"rule\"] == \"$2\" and r[\"kind\"] == \"$3\" and r[\"peripheral\"] == \"sysbus.i2c1\" and r[\"access\"][\"pc\"] != \"none\" and $4"; }
 nackat() { # nackat <name> <address phase, us> <SCL period, us> <setup monitor lines...>: TVI-WO-1306a's timing, monitor-driven (a RunFor
   # is exact; the log's stamps are not). After the setup's last line, a write START to an absent address, ISR is read 0.5 us either
@@ -116,7 +123,9 @@ rec='/^tviburiI2c1:$/{n;s/enforcing/recorded/}'
 for t in ${TVIBURI_TESTS:-$CASES}; do
   case " $MONITOR $CUSTOM " in *" $t "*) mon=1 ;; *) mon=0 ;; esac
   if [ $mon = 0 ]; then
-    run_case "$t" "$t" 'emulation RunFor "0.001"' "${marks[@]}"
+    # TVI-WO-1309 S2 (ruled 2026-12-02T19:27Z): nackclock turns PLL3 on outside RM0433's ranges to reach a START with no kernel clock
+    # frequency; the RCC recorded (usart.sh hzpllon's sed) records TVI-RCC-PLL-RANGE at PLL3ON and lets the PLL on.
+    PLATFORM_SED=$([ $t = nackclock ] && echo '/^tviburiRcc:$/,/mode:/s/enforcing/recorded/') run_case "$t" "$t" 'emulation RunFor "0.001"' "${marks[@]}"
   fi
   case $t in
   config) check "config: the generated firmware's sequence (CR1 = 0, TIMINGR, CR1 = PE) passes, its kernel clock running, and the BME280 answers its chip id (0x60) twice, the second START after STOPF was cleared (the first transfer ended, not open); TIMINGR reads 0x10C7123C from the guard's copy (the stock model reads 0, measure.md §2.3 I2)" \
@@ -198,6 +207,13 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
       'echo "R-ISR"' 'sysbus ReadDoubleWord 0x40005418'
     check "rccreset: TIMINGR and CR1 served from the copies before; an I2C1RST pulse in the middle of a write transfer (TXIS set, ISR 0x3) resets them (both read 0) and ISR to 0x1 (p2009; the stock Reset alone leaves TXIS: adversarial F5), as silicon's registers reset" \
       "passed rccreset && [ \"\$(readout rccreset BEFORE)\" = 0x10C7123C ] && [ \"\$(readout rccreset ISR0)\" = 0x00000003 ] && [ \"\$(readout rccreset AFTER)\" = 0x00000000 ] && [ \"\$(readout rccreset CR1)\" = 0x00000000 ] && [ \"\$(readout rccreset ISR)\" = 0x00000001 ]" ;;
+  mreset)
+    # TVI-WO-1309 S2 (F13): rccreset's transfer, then machine Reset instead of I2C1RST: the guard's Reset runs from the machine too.
+    run_case mreset - "$clk" 'sysbus WriteDoubleWord 0x40005400 0x1F00' 'sysbus WriteDoubleWord 0x40005410 0x10C7123C' 'sysbus WriteDoubleWord 0x40005400 0x1F01' \
+      'sysbus WriteDoubleWord 0x40005404 0x000220EC' 'sysbus WriteDoubleWord 0x40005428 0xD0' 'echo "R-BEFORE"' 'sysbus ReadDoubleWord 0x40005410' 'echo "R-ISR0"' 'sysbus ReadDoubleWord 0x40005418' \
+      'machine Reset' 'cpu IsHalted true' "$clk" 'echo "R-AFTER"' 'sysbus ReadDoubleWord 0x40005410' 'echo "R-CR1"' 'sysbus ReadDoubleWord 0x40005400' 'echo "R-ISR"' 'sysbus ReadDoubleWord 0x40005418'
+    check "mreset: TIMINGR and CR1 served from the copies before; machine Reset in the middle of a write transfer (TXIS set, ISR 0x3) resets them (both read 0) and ISR to 0x1 (p2009), as an I2C1RST pulse does (TVI-WO-1309 F13)" \
+      "passed mreset && [ \"\$(readout mreset BEFORE)\" = 0x10C7123C ] && [ \"\$(readout mreset ISR0)\" = 0x00000003 ] && [ \"\$(readout mreset AFTER)\" = 0x00000000 ] && [ \"\$(readout mreset CR1)\" = 0x00000000 ] && [ \"\$(readout mreset ISR)\" = 0x00000001 ]" ;;
   unheld)
     PLATFORM=/repo/tests/1306/unheld.repl run_case unheld - "$clk" 'sysbus WriteDoubleWord 0x40005410 0x10C7123C'
     check "unheld (ruled Q4): an I2C guard not registered on the RCC guard refuses its access, TVI-I2C-CONFIG, unmodeled: unwatched, it cannot pass" \
@@ -310,7 +326,7 @@ sys.exit(0 if ok else 1)
   nacktxdr) check "nacktxdr: a TXDR write after a NACKed START, before its STOPF, refuses TVI-I2C-TRANSFER, unmodeled: no data phase follows a NACK (p1975, p2014); the stock model would send the byte" \
     "refuses nacktxdr TVI-I2C-TRANSFER unmodeled 'r[\"access\"][\"offset\"] == \"0x28\" and \"outside a write transfer\" in r[\"condition\"]'" ;;
   nackclock) check "nackclock: a write START to 0x31 with I2C123SEL = 01 and PLL3's VCO at 20 MHz (outside p404's ranges: KernelHz has no frequency) refuses TVI-I2C-NACK, unmodeled (ruled Q2)" \
-    "refuses nackclock TVI-I2C-NACK unmodeled 'r[\"access\"][\"offset\"] == \"0x4\" and \"cannot time it\" in r[\"condition\"] and \"outside the ranges p404 gives\" in r[\"condition\"]'" ;;
+    "refuses nackclock TVI-I2C-NACK unmodeled 'r[\"access\"][\"offset\"] == \"0x4\" and \"cannot time it\" in r[\"condition\"] and \"outside the ranges p404 gives\" in r[\"condition\"]' && pllrange nackclock 1 'PLL3ON set: PLL3 outside the ranges p404 gives, or with no reference (ref 2000000 Hz, VCO 20000000 Hz)'" ;;
   *) echo "unknown case: $t" >&2; exit 2 ;;
   esac
 done
