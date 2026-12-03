@@ -54,7 +54,8 @@
 //                   on the RCC_CR value the stock model keeps (it reverts a clear of the system clock's source).
 //   TVI-RCC-PLL-RANGE (TVI-WO-1309 S2; ruled 2026-12-02T11:57Z Q2) a CR write that sets PLLxON (0 to 1) with PLLx outside
 //                   RM0433's ranges: refx_ck 1-16 MHz, the VCO 192-960 MHz (VCOH) or 150-420 MHz (VCOL) (p404, p407, p410),
-//                   PLLxRGE holding refx_ck (pp. 401-402, p347), VCOL at or below 2 MHz (p346-347). unmodeled: the manual says
+//                   PLLxRGE holding refx_ck (pp. 401-402, p347), VCOH not below 2 MHz (p346; p347 asks VCOL at 2 MHz too, and
+//                   the guard takes p346's "2 to 16 MHz" there, as PllHz always has). unmodeled: the manual says
 //                   nothing of what silicon does outside them, and the stock model locks at once. After TVI-RCC-PLL-REF.
 //   TVI-RCC-SW      a CFGR write that switches SW to a source that is not running: silicon switches "only if the target
 //                   clock source is ready" (p350; SW p393), while the stock model switches at once (and, for PLL1 with

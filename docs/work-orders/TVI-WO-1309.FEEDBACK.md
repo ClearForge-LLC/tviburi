@@ -78,13 +78,13 @@ Builder: the TVI-WO-1309 builder, 2026-12-02. This file grows with each stage's 
 | **F13** | rcc.sh `pllsrcon`, `divmon`; i2c.sh and adc.sh `mreset` | PLLSRC and DIVM2 changed with their PLL on: TVI-RCC-PLL, predicted-fault (p398-399). `machine Reset` resets the I²C and ADC guards' copies, as their RCC reset pulses do |
 | **Mutants** | `tests/mutants.tsv` S2-01 … S2-08 | All eight killed: rcc-f3mux, rcc-rangeonce, usart-hzdivr, rcc-f3, rcc-pllsrcon, rcc-divmon, i2c-mreset, adc-mreset |
 | **The re-planted cases' killers** | — | All killed again: HZ01-rge by hzrge, HZ02-vcoh by hzvcoh, I259-kernelHzVcoRange and I255 by nackclock, US50 by idlenorule, US62 by idlenone, C22 by oscclear, C09 by pllref |
-| **Size** | — | 8 files, +214/−40. That's under §10.2's ~350, because Running is dropped |
+| **Size** | — | Code and tests: 8 files, about +215/−40, not counting this FEEDBACK. That's under §10.2's ~350, because Running is dropped |
 
 ### RESULTS §10.2, S2's row amended (the staging doc is the architect's, so the amendment lives here)
 
 | Stage | Scope | Size | Cases changed |
 |---|---|---|---|
-| **S2** | PLL range at `PLLxON`, at the 0→1 edge only, after TVI-RCC-PLL-REF (`unmodeled`; p404, p407, p410). ~~`Running` using the same range~~ is dropped (ruled 19:27Z). `f3` and `f3mux` planted. F13: `pllsrcon`, `divmon`, and a `machine Reset` case for I²C and ADC, each with a mutant | +214/−40 | The 7 of Q2's table: gen-hc16 becomes the rule's own case; oscclear gets DIVM2 = 4; five recorded-mode re-plants (ruled 19:27Z) |
+| **S2** | PLL range at `PLLxON`, at the 0→1 edge only, after TVI-RCC-PLL-REF (`unmodeled`; p404, p407, p410). ~~`Running` using the same range~~ is dropped (ruled 19:27Z). `f3` and `f3mux` planted. F13: `pllsrcon`, `divmon`, and a `machine Reset` case for I²C and ADC, each with a mutant | about +215/−40 | The 7 of Q2's table: gen-hc16 becomes the rule's own case; oscclear gets DIVM2 = 4; five recorded-mode re-plants (ruled 19:27Z) |
 
 ### Findings
 
@@ -116,8 +116,8 @@ Builder: the TVI-WO-1309 builder, 2026-12-02. This file grows with each stage's 
 ### Adversarial pass
 
 - **A PLL already on that leaves its range:** it can't. TVI-RCC-PLL refuses changes to PLLSRC, DIVMx, PLLxRGE, PLLxVCOSEL and PLLxDIVR while the PLL is on, and the stock model reverts HSIDIV under a PLL on the HSI (p385). `rangeonce` writes HSEON after an out-of-range PLL2ON and gets no second record. S2-02-rangeEdge, which drops the edge test, is killed by it.
-- **Two PLLs set on in one write:** each is tested in order, and the first out of range is refused; a refused write is dropped whole.
-- **A PLLxON with no reference, in recorded mode:** TVI-RCC-PLL-REF and TVI-RCC-PLL-RANGE both record, because recorded mode evaluates every rule per access. PLL-RANGE's text says "or with no reference", so the two agree. In enforcing mode only PLL-REF fires, since it's evaluated first.
+- **Two PLLs set on in one write (by reading the code; no case):** each is tested in order, and the first out of range is refused; a refused write is dropped whole.
+- **A PLLxON with no reference, in recorded mode (by reading the code; no case):** TVI-RCC-PLL-REF and TVI-RCC-PLL-RANGE both record, because recorded mode evaluates every rule per access. PLL-RANGE's text says "or with no reference", so the two agree. In enforcing mode only PLL-REF fires, since it's evaluated first.
 - **The trial value of RCC_CR:** `crAfter` is swapped in for `PllInRange` and restored in a `finally`. A throw can't leave the trial value behind.
 - **The would-refuse text:** each re-plant's `pllrange` check counts the RCC's TVI-RCC-PLL-RANGE would-refuses, requires unmodeled and RCC_CR on all of them, and the range text on the first. idlenone's count is 3, as ruled 02:07Z.
 - **Recorded mode hiding another RCC refusal in the re-plants:** compared before and after, each re-plant gained only its PLL-RANGE rows (the PR's table). No other RCC record appeared.
