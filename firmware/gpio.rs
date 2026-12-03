@@ -1120,8 +1120,11 @@ static SEQ_S03: [(usize, u8, u32); 88] = [
     (0x58020418, 32, 0x1000),
 ];
 
+include!("supply.rs");
+
 #[no_mangle]
 pub unsafe extern "C" fn reset() -> ! {
+    supply_vos1(); // TVI-WO-1309 S3a: the supply, then Scale 1, before anything (firmware/supply.rs)
     write_volatile(RCC_AHB4ENR, 0x7FF);
     #[cfg(path = "valid")]
     {

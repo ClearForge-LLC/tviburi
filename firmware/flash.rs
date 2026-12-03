@@ -3,6 +3,10 @@
 //! pages in tests/1304/flash.sh. `pll400(hpre)` starts PLL1 from HSI (DIVM1 4, DIVN1 50, DIVP1 2: 400 MHz) and writes
 //! D1CFGR's HPRE: 0x8 gives an AXI clock of 200 MHz, 0x9 100 MHz, 0 400 MHz; `switch(3)` moves sys_ck to PLL1. `vos1()`
 //! writes PWR_D3CR = Scale 1, which only the tests' VOS-storing pwr keeps (ruled 2026-11-24T15:50Z Q7).
+//! TVI-WO-1309 S3a (F4, ruled Q6): every path writes the supply configuration first (firmware/supply.rs: PWR_CR3, then
+//! ACTVOSRDY, p262, p307-308) and sets its own VOS after it; and `pll_p` puts every APB prescaler at /2 before the raise, with
+//! the values ArduPilot writes (D1CFGR D1PPRE, D2CFGR 0x440, D3CFGR 0x40: path="ap"'s SEQ below), so no APB exceeds DS12117
+//! Rev 10 Table 111 p210 at the scale the path sets (at 200 MHz on the AXI, 100 MHz on each APB).
 //!   path="order"        - VOS1, LATENCY 2 first, then the clock to 200 MHz, then the clock down to HSI and LATENCY 0:
 //!                         both orders as p160-161 give them; passes. MARK_READ = ACR (0).
 //!   path="clockfirst"   - VOS1, LATENCY 0, then the clock to 200 MHz: TVI-FLASH-WAIT, predicted-fault, at CFGR.
@@ -94,14 +98,17 @@ unsafe fn pll(divn: u32, d1cfgr: u32) {
 }
 
 // The same with DIVP1 = divp: pll1_p_ck = vco1_ck / (divp + 1) (p404). PLL1RGE = 11 for its 16 MHz reference (pp. 401-402):
-// the RCC guard has no frequency for a range left at reset (TVI-WO-1300c, ruled 2026-11-26T04:03Z Q3, Q9).
+// the RCC guard has no frequency for a range left at reset (TVI-WO-1300c, ruled 2026-11-26T04:03Z Q3, Q9). Then every APB
+// prescaler at /2, before D1CFGR's write and the switch (TVI-WO-1309 S3a; the header).
 unsafe fn pll_p(divn: u32, divp: u32, d1cfgr: u32) {
     w(RCC + 0x28, (r(RCC + 0x28) & !0x3F3) | (4 << 4));   // PLLCKSELR: PLLSRC = HSI, DIVM1 = 4 (p398-399)
     w(RCC + 0x2C, 0x01FF_000C);                           // PLLCFGR: its reset value with PLL1RGE = 11, 8-16 MHz (p400-402)
     w(RCC + 0x30, 0x0101_0000 | (divp << 9) | (divn - 1)); // PLL1DIVR: DIVP1, DIVN1 (p403-404)
     w(RCC, r(RCC) | 1 << 24);                             // PLL1ON (p385)
     while r(RCC) >> 25 & 1 == 0 {}
-    w(RCC + 0x18, d1cfgr);                                // D1CFGR: D1CPRE, HPRE (p394-395)
+    w(RCC + 0x1C, 0x440);                                 // D2CFGR: D2PPRE1, D2PPRE2 = /2 (p396)
+    w(RCC + 0x20, 0x40);                                  // D3CFGR: D3PPRE = /2 (p397)
+    w(RCC + 0x18, d1cfgr | 0x40);                         // D1CFGR: D1CPRE, D1PPRE = /2, HPRE (p394-395)
 }
 
 unsafe fn switch(sw: u32) {
@@ -136,8 +143,11 @@ static SEQ: [(u32, u32); 9] = [
     (0x030, 0x0103064F), (0x000, 0x01090001), (0xFFF, 0x00000011), (0x010, 0x00000003),
 ];
 
+include!("supply.rs");
+
 #[no_mangle]
 pub unsafe extern "C" fn reset() -> ! {
+    supply(); // TVI-WO-1309 S3a: the supply configuration first (each path sets its own VOS) (firmware/supply.rs)
     #[cfg(any(path = "ap", path = "gen"))]
     {
         #[cfg(path = "ap")]
@@ -230,7 +240,7 @@ pub unsafe extern "C" fn reset() -> ! {
         w(ACR, 0x11);
         pll400(0x9);
         switch(3);
-        w(RCC + 0x18, 0x8);
+        w(RCC + 0x18, 0x48); // HPRE /2, D1PPRE kept at /2 (S3a)
     }
     #[cfg(any(path = "vosunknown", path = "vos3"))]
     {
@@ -325,7 +335,7 @@ pub unsafe extern "C" fn reset() -> ! {
         w(ACR, 0x01);
         pll400(0x808);   // D1CPRE /2, HPRE /2: 100 MHz
         switch(3);
-        w(RCC + 0x18, 0x8);
+        w(RCC + 0x18, 0x48); // HPRE /2, D1PPRE kept at /2 (S3a)
     }
     #[cfg(path = "wrhrcc")]
     {

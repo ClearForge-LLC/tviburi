@@ -59,6 +59,8 @@
 //!   path="rtcen"       - RCC_BDCR read (0 at construction, p427), then ArduPilot's set_rtc_backup: BDCR written 0 (its
 //!                        `|= STM32_RTCSEL`), an RTC backup register written and read back (rtc unlocked: RTCAPBEN = 1,
 //!                        p471), BDCR written 0x8000 (RTCEN), BDCR read; the reads go to DTCM 0x20000108-0x20000110; passes.
+//!                        TVI-WO-1309 S3a: PWR_CR1.DBP set first (bit 8, p305), after the first read: "After a system reset, the
+//!                        RCC_BDCR register is write-protected" (p427).
 //! Bits: RM0433 Rev 9 §8.7 (RCC_CR p383-386, PLLCFGR p400-401, PLL1DIVR p403-404, D2CCIP1R p414, APB2ENR p469).
 #![no_std]
 #![no_main]
@@ -83,6 +85,7 @@ const USART2_CR1: *mut u32 = 0x4000_4400 as *mut u32;
 const USART1: usize = 0x4001_1000;
 const USART3: usize = 0x4000_4800;
 const RCC_BDCR: *mut u32 = (RCC + 0x070) as *mut u32;
+const PWR_CR1: *mut u32 = 0x5802_4800 as *mut u32;
 const RTC_BKP1R: *mut u32 = 0x5800_4054 as *mut u32;
 /// TVI-WO-1300b's read-backs, read by the test.
 const READ0: *mut u32 = 0x2000_0108 as *mut u32;
@@ -181,8 +184,11 @@ static SEQ: [(u32, u32); 16] = [
     (0x0F0, 0x00001001), (0x0E8, 0x00204001), (0x0E8, 0x00224001), (0x0E8, 0x00264001),
 ];
 
+include!("supply.rs");
+
 #[no_mangle]
 pub unsafe extern "C" fn reset() -> ! {
+    supply_vos1(); // TVI-WO-1309 S3a: the supply, then Scale 1, before anything (firmware/supply.rs)
     #[cfg(any(path = "ardupilot", path = "gen-s03", path = "gen-hc16"))]
     {
         for &(off, v) in SEQ.iter() {
@@ -240,6 +246,7 @@ pub unsafe extern "C" fn reset() -> ! {
     #[cfg(path = "rtcen")]
     {
         write_volatile(READ0, read_volatile(RCC_BDCR));
+        write_volatile(PWR_CR1, read_volatile(PWR_CR1) | (1 << 8)); // DBP (p305): BDCR writable (p427)
         write_volatile(RCC_BDCR, read_volatile(RCC_BDCR)); // set_rtc_backup's `RCC->BDCR |= STM32_RTCSEL` (NOCLK: 0)
         write_volatile(RTC_BKP1R, 0xA5A5_0001);
         write_volatile(READ1, read_volatile(RTC_BKP1R));

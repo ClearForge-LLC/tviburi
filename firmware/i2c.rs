@@ -137,8 +137,11 @@ unsafe fn chip_id() -> u32 {
     v
 }
 
+include!("supply.rs");
+
 #[no_mangle]
 pub unsafe extern "C" fn reset() -> ! {
+    supply_vos1(); // TVI-WO-1309 S3a: the supply, then Scale 1, before anything (firmware/supply.rs)
     #[cfg(path = "kernel")]
     write_volatile(RCC_D2CCIP2R, 1 << 12);
     write_volatile(RCC_APB1LENR, 1 << 21);
