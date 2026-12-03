@@ -185,10 +185,21 @@ static SEQ: [(u32, u32); 16] = [
 ];
 
 include!("supply.rs");
+include!("pins.rs");
 
 #[no_mangle]
 pub unsafe extern "C" fn reset() -> ! {
-    supply_vos1(); // TVI-WO-1309 S3a: the supply, then Scale 1, before anything (firmware/supply.rs)
+    // TVI-WO-1309 S4a: first the pins of the bus the path starts (firmware/pins.rs): SPI1's in the paths that start it (the list
+    // below, at the start), USART1's TX or USART3's TX in theirs (TE only).
+    #[cfg(not(any(path = "ardupilot", path = "pllref", path = "divm0", path = "sw", path = "width", path = "read", path = "usart2",
+        path = "unenabled", path = "sel5", path = "divr", path = "usart-lost", path = "usart-stopped", path = "usart-lost-en",
+        path = "usart-othersel", path = "hse-on", path = "adc", path = "rtcen")))]
+    pins_spi1();
+    #[cfg(any(path = "usart-lost", path = "usart-stopped", path = "usart-othersel"))]
+    pins_usart1_tx();
+    #[cfg(path = "usart-lost-en")]
+    pins_usart3_tx();
+    supply_vos1(); // TVI-WO-1309 S3a: the supply, then Scale 1, before anything but the pins (firmware/supply.rs)
     #[cfg(any(path = "ardupilot", path = "gen-s03", path = "gen-hc16"))]
     {
         for &(off, v) in SEQ.iter() {

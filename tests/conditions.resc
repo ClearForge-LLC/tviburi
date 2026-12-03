@@ -6,11 +6,13 @@
 include @/repo/scripts/prelude.resc
 # TVI-WO-1309 S3b: the supply, Scale 1 and DBP first, and the scale and DBP after each machine Reset (tests/1309/supply.resc).
 include @/repo/tests/1309/supply.resc
+# TVI-WO-1309 S4a: SPI1's pins routed (tests/1309/pins-spi1.resc) before the first SPE of each section, as the planted firmware does.
 # TVI-WO-1300a: from reset every bus clock is off and no kernel clock runs (p373, p371-372). PLL1 from HSI (PLL1ON) and
 # SPI1EN, here and after each machine Reset, so that the cases below meet the SPI1 rules they are written for.
 sysbus WriteDoubleWord 0x58024400 0x01000001
 sysbus WriteDoubleWord 0x580244F0 0x00001000
 # 1. slave (CFG2 at reset): SPE refuses
+include @/repo/tests/1309/pins-spi1.resc
 sysbus WriteDoubleWord 0x40013000 0x1001
 machine Reset
 include @/repo/tests/1309/scale1.resc
@@ -19,6 +21,7 @@ sysbus WriteDoubleWord 0x580244F0 0x00001000
 # 2. master, TI mode (SP=001): SPE refuses
 sysbus WriteDoubleWord 0x40013000 0x1000
 sysbus WriteDoubleWord 0x4001300C 0x04480000
+include @/repo/tests/1309/pins-spi1.resc
 sysbus WriteDoubleWord 0x40013000 0x1001
 machine Reset
 include @/repo/tests/1309/scale1.resc
@@ -26,6 +29,7 @@ sysbus WriteDoubleWord 0x58024400 0x01000001
 sysbus WriteDoubleWord 0x580244F0 0x00001000
 # 3. master, hardware SS input (SSM=0, SSOE=0): SPE refuses
 sysbus WriteDoubleWord 0x4001300C 0x00400000
+include @/repo/tests/1309/pins-spi1.resc
 sysbus WriteDoubleWord 0x40013000 0x1001
 machine Reset
 include @/repo/tests/1309/scale1.resc
@@ -34,6 +38,7 @@ sysbus WriteDoubleWord 0x580244F0 0x00001000
 # pass: master, hardware NSS output (SSM=0, SSOE=1): the NSS input is forced inactive (p2221, p2166;
 # TVI-WO-0100b (1)), so SPE passes, and the CFG2 read that follows is served (no history)
 sysbus WriteDoubleWord 0x4001300C 0x20400000
+include @/repo/tests/1309/pins-spi1.resc
 sysbus WriteDoubleWord 0x40013000 0x1001
 sysbus ReadDoubleWord 0x4001300C
 machine Reset
@@ -43,6 +48,7 @@ sysbus WriteDoubleWord 0x580244F0 0x00001000
 # 5. master, SSM=1, SSIOP=1: SPE refuses
 sysbus WriteDoubleWord 0x40013000 0x1000
 sysbus WriteDoubleWord 0x4001300C 0x14400000
+include @/repo/tests/1309/pins-spi1.resc
 sysbus WriteDoubleWord 0x40013000 0x1001
 machine Reset
 include @/repo/tests/1309/scale1.resc
@@ -50,6 +56,7 @@ sysbus WriteDoubleWord 0x58024400 0x01000001
 sysbus WriteDoubleWord 0x580244F0 0x00001000
 # 6. master, SSM=1, SSIOP=0, SSI=0: mode fault, SPE refuses
 sysbus WriteDoubleWord 0x4001300C 0x04400000
+include @/repo/tests/1309/pins-spi1.resc
 sysbus WriteDoubleWord 0x40013000 0x00000001
 machine Reset
 include @/repo/tests/1309/scale1.resc
@@ -60,6 +67,7 @@ sysbus WriteDoubleWord 0x580244F0 0x00001000
 sysbus WriteDoubleWord 0x4001300C 0x04400000
 sysbus WriteDoubleWord 0x40013000 0x1000
 sysbus ReadDoubleWord 0x4001300C
+include @/repo/tests/1309/pins-spi1.resc
 sysbus WriteDoubleWord 0x40013000 0x1001
 machine Reset
 include @/repo/tests/1309/scale1.resc
@@ -68,6 +76,7 @@ sysbus WriteDoubleWord 0x580244F0 0x00001000
 # pass: SSI=1 before CFG2, then SPE
 sysbus WriteDoubleWord 0x40013000 0x1000
 sysbus WriteDoubleWord 0x4001300C 0x04400000
+include @/repo/tests/1309/pins-spi1.resc
 sysbus WriteDoubleWord 0x40013000 0x1001
 # 8. CFG2 changed while SPE=1: refuses
 sysbus WriteDoubleWord 0x4001300C 0x24400000
@@ -86,6 +95,7 @@ sysbus WriteDoubleWord 0x580244F0 0x00001000
 # pass: reset cleared the IOLOCK latch and the history: the passing sequence passes again
 sysbus WriteDoubleWord 0x40013000 0x1000
 sysbus WriteDoubleWord 0x4001300C 0x04400000
+include @/repo/tests/1309/pins-spi1.resc
 sysbus WriteDoubleWord 0x40013000 0x1001
 # 10. I2SCFGR with I2SMOD=1: refuses; pass: I2SCFGR with I2SMOD=0
 sysbus WriteDoubleWord 0x40013050 0x1
@@ -105,6 +115,7 @@ include @/repo/tests/1309/scale1.resc
 sysbus WriteDoubleWord 0x58024400 0x01000001
 sysbus WriteDoubleWord 0x580244F0 0x00001000
 # 14. reset cleared the CFG2 copy: SPE refuses as slave; then reset cleared the CR1 copy (SPE=0): CFG2 passes
+include @/repo/tests/1309/pins-spi1.resc
 sysbus WriteDoubleWord 0x40013000 0x1001
 sysbus WriteDoubleWord 0x4001300C 0x04400000
 machine Reset
@@ -121,6 +132,7 @@ sysbus ReadDoubleWord 0x4001300C
 # 15. an RCC reset of SPI1 (RCC_APB2RSTR at 0x098, SPI1RST bit 12: RM0433 Rev 9 §8.7.35 p442-443) resets the guard's
 # copies with the model: after enabling, SPI1RST, then SPE refuses as slave
 sysbus WriteDoubleWord 0x4001300C 0x04400000
+include @/repo/tests/1309/pins-spi1.resc
 sysbus WriteDoubleWord 0x40013000 0x1001
 sysbus WriteDoubleWord 0x58024498 0x1000
 sysbus WriteDoubleWord 0x58024498 0x0
@@ -144,6 +156,7 @@ sysbus WriteDoubleWord 0x580244F0 0x00001000
 sysbus WriteDoubleWord 0x40013000 0x1000
 sysbus WriteDoubleWord 0x4001300C 0x04400000
 sysbus WriteDoubleWord 0x40013000 0x11000
+include @/repo/tests/1309/pins-spi1.resc
 sysbus WriteDoubleWord 0x40013000 0x11001
 sysbus WriteDoubleWord 0x40013000 0x11000
 sysbus WriteDoubleWord 0x4001300C 0x04400000
@@ -154,6 +167,7 @@ sysbus WriteDoubleWord 0x580244F0 0x00001000
 # 18 (L3). IOLOCK in the write that enables (uncertain), disable, CFG2: refuses, unmodeled
 sysbus WriteDoubleWord 0x40013000 0x1000
 sysbus WriteDoubleWord 0x4001300C 0x04400000
+include @/repo/tests/1309/pins-spi1.resc
 sysbus WriteDoubleWord 0x40013000 0x11001
 sysbus WriteDoubleWord 0x40013000 0x1000
 sysbus WriteDoubleWord 0x4001300C 0x04400000
@@ -165,6 +179,7 @@ sysbus WriteDoubleWord 0x580244F0 0x00001000
 # evaluated first, unmodeled
 sysbus WriteDoubleWord 0x40013000 0x1000
 sysbus WriteDoubleWord 0x4001300C 0x04400000
+include @/repo/tests/1309/pins-spi1.resc
 sysbus WriteDoubleWord 0x40013000 0x11001
 sysbus WriteDoubleWord 0x4001300C 0x04400000
 machine Reset
@@ -194,6 +209,7 @@ sysbus WriteDoubleWord 0x580244F0 0x00001000
 sysbus WriteDoubleWord 0x40013000 0x1000
 sysbus WriteDoubleWord 0x4001300C 0x04400000
 sysbus WriteDoubleWord 0x40013018 0xFFFFFFFF
+include @/repo/tests/1309/pins-spi1.resc
 sysbus WriteDoubleWord 0x40013000 0x1001
 sysbus ReadDoubleWord 0x4001300C
 machine Reset
@@ -205,6 +221,7 @@ sysbus WriteDoubleWord 0x4001300C 0x04400000
 sysbus WriteDoubleWord 0x40013018 0x200
 sysbus WriteDoubleWord 0x40013000 0x1000
 sysbus ReadDoubleWord 0x4001300C
+include @/repo/tests/1309/pins-spi1.resc
 sysbus WriteDoubleWord 0x40013000 0x1001
 machine Reset
 include @/repo/tests/1309/scale1.resc
@@ -215,6 +232,7 @@ sysbus WriteDoubleWord 0x4001300C 0x04400000
 sysbus WriteDoubleWord 0x40013018 0x200
 sysbus WriteDoubleWord 0x40013000 0x1000
 sysbus WriteDoubleWord 0x4001300C 0x04400000
+include @/repo/tests/1309/pins-spi1.resc
 sysbus WriteDoubleWord 0x40013000 0x1001
 machine Reset
 include @/repo/tests/1309/scale1.resc
@@ -225,6 +243,7 @@ sysbus WriteDoubleWord 0x40013000 0x1000
 sysbus WriteDoubleWord 0x4001300C 0x04400000
 sysbus WriteDoubleWord 0x40013000 0x0
 sysbus WriteDoubleWord 0x40013000 0x1000
+include @/repo/tests/1309/pins-spi1.resc
 sysbus WriteDoubleWord 0x40013000 0x1001
 machine Reset
 include @/repo/tests/1309/scale1.resc
@@ -234,6 +253,7 @@ sysbus WriteDoubleWord 0x580244F0 0x00001000
 # changed refuses predicted-fault
 sysbus WriteDoubleWord 0x40013000 0x1000
 sysbus WriteDoubleWord 0x4001300C 0x04400000
+include @/repo/tests/1309/pins-spi1.resc
 sysbus WriteDoubleWord 0x40013000 0x1001
 sysbus WriteDoubleWord 0x40013008 0x00070007
 sysbus WriteDoubleWord 0x40013008 0x0007C007
@@ -246,6 +266,7 @@ sysbus WriteDoubleWord 0x580244F0 0x00001000
 sysbus WriteDoubleWord 0x40013008 0x00000000
 sysbus WriteDoubleWord 0x40013000 0x1000
 sysbus WriteDoubleWord 0x4001300C 0x04400000
+include @/repo/tests/1309/pins-spi1.resc
 sysbus WriteDoubleWord 0x40013000 0x1001
 machine Reset
 include @/repo/tests/1309/scale1.resc
@@ -255,6 +276,7 @@ sysbus WriteDoubleWord 0x580244F0 0x00001000
 # write and a 16-bit RXDR read refuse; a 16-bit CR2 write refuses (every register is 32-bit)
 sysbus WriteDoubleWord 0x40013000 0x1000
 sysbus WriteDoubleWord 0x4001300C 0x04400000
+include @/repo/tests/1309/pins-spi1.resc
 sysbus WriteDoubleWord 0x40013000 0x1001
 sysbus WriteDoubleWord 0x40013000 0x1201
 sysbus WriteByte 0x40013020 0x55
@@ -305,6 +327,7 @@ sysbus WriteByte 0x40013020 0x55
 sysbus WriteDoubleWord 0x40013000 0x1000
 sysbus WriteDoubleWord 0x4001300C 0x04400000
 sysbus WriteDoubleWord 0x40013000 0x1200
+include @/repo/tests/1309/pins-spi1.resc
 sysbus WriteDoubleWord 0x40013000 0x1201
 sysbus WriteDoubleWord 0x40013000 0x1001
 sysbus WriteDoubleWord 0x40013004 0x4
@@ -315,6 +338,7 @@ sysbus WriteDoubleWord 0x580244F0 0x00001000
 # 29. MASTER unknown comes before the truth table: history, MODFC, then SPE with SSI=0 refuses unmodeled
 sysbus WriteDoubleWord 0x4001300C 0x04400000
 sysbus WriteDoubleWord 0x40013018 0x200
+include @/repo/tests/1309/pins-spi1.resc
 sysbus WriteDoubleWord 0x40013000 0x1
 machine Reset
 include @/repo/tests/1309/scale1.resc
@@ -326,6 +350,7 @@ sysbus ReadDoubleWord 0x40013018
 sysbus ReadByte 0x40013020
 sysbus WriteDoubleWord 0x40013000 0x1000
 sysbus WriteDoubleWord 0x4001300C 0x04400000
+include @/repo/tests/1309/pins-spi1.resc
 sysbus WriteDoubleWord 0x40013000 0x1001
 sysbus ReadByte 0x40013030
 machine Reset
@@ -335,6 +360,7 @@ sysbus WriteDoubleWord 0x580244F0 0x00001000
 # 31. CSUSP: an SR read after the suspend refuses until EOTC; CSUSP with SPE=0 refuses; a reset clears it
 sysbus WriteDoubleWord 0x40013000 0x1000
 sysbus WriteDoubleWord 0x4001300C 0x04400000
+include @/repo/tests/1309/pins-spi1.resc
 sysbus WriteDoubleWord 0x40013000 0x1001
 sysbus WriteDoubleWord 0x40013000 0x1201
 sysbus WriteByte 0x40013020 0xAA
@@ -354,6 +380,7 @@ sysbus WriteDoubleWord 0x58024400 0x01000001
 sysbus WriteDoubleWord 0x580244F0 0x00001000
 sysbus WriteDoubleWord 0x40013000 0x1000
 sysbus WriteDoubleWord 0x4001300C 0x04400000
+include @/repo/tests/1309/pins-spi1.resc
 sysbus WriteDoubleWord 0x40013000 0x1001
 sysbus WriteDoubleWord 0x40013000 0x1201
 sysbus WriteDoubleWord 0x40013000 0x1601
@@ -373,6 +400,7 @@ sysbus ReadDoubleWord 0x4001300C
 sysbus WriteDoubleWord 0x580244F0 0x00001000
 sysbus WriteDoubleWord 0x40013000 0x1000
 sysbus WriteDoubleWord 0x4001300C 0x04400000
+include @/repo/tests/1309/pins-spi1.resc
 sysbus WriteDoubleWord 0x40013000 0x1001
 machine Reset
 include @/repo/tests/1309/scale1.resc
@@ -382,6 +410,7 @@ sysbus WriteDoubleWord 0x58024450 0x00004000
 sysbus WriteDoubleWord 0x580244F0 0x00001000
 sysbus WriteDoubleWord 0x40013000 0x1000
 sysbus WriteDoubleWord 0x4001300C 0x04400000
+include @/repo/tests/1309/pins-spi1.resc
 sysbus WriteDoubleWord 0x40013000 0x1001
 echo "TVIBURI-END"
 quit

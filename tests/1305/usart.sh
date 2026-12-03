@@ -36,6 +36,7 @@ fi
 GUARDS=$("$src/scripts/guards")   # the one guard list (scripts/guards; TVI-WO-1204 (6))
 
 . "$src/tests/1309/supply.sh"   # plant_lines (TVI-WO-1309 S3b)
+. "$src/tests/1309/pins.sh"   # pin_lines (TVI-WO-1309 S4a): a plant that starts a bus routes its pins first
 fails=0
 check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails + 1)); fi; }
 
@@ -118,6 +119,8 @@ PY
 bit() { python3 -I -c 'import sys; sys.exit(0 if int(sys.argv[1], 16) >> int(sys.argv[2]) & 1 == int(sys.argv[3]) else 1)' "$@"; }   # bit <hex> <n> <0|1>
 marks=('echo "TVIBURI-MARK-AFTER"' 'sysbus ReadDoubleWord 0x20000104' 'echo "R-READ"' 'sysbus ReadDoubleWord 0x20000108' 'echo "R-READ2"' 'sysbus ReadDoubleWord 0x2000010C')
 clk='sysbus WriteDoubleWord 0x580244F0 0x10'   # USART1EN (p470): an unclocked port is locked on the bus (TVI-WO-1300a)
+mapfile -t pins_usart1 < <(pin_lines usart1); mapfile -t pins_usart2 < <(pin_lines usart2); mapfile -t pins_usart6 < <(pin_lines usart6)
+clkp=("$clk" "${pins_usart1[@]}")   # TVI-WO-1309 S4a: USART1EN, then USART1's pins (tests/1309/pins.sh), for a plant that sets UE; again after a machine Reset
 rx='/^tviburiUsart1:$/a\    ReceiveDmaRequest -> tviburiDmamux1@41'   # the consumer's request line (Aethelgard AET-WO-4400i), on the guard; onto DMAMUX1's guard (TVI-WO-1308 Q1)
 
 rccrec='/^tviburiRcc:$/,/mode:/s/enforcing/recorded/'
@@ -169,7 +172,7 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
       "passed clock && grep -q 'Tried to write a locked peripheral: machine-0.usart1. Address 0x40011000' '$work/clock/renode.out' && [ \"\$(readout clock CR1)\" = 0x00000000 ]" ;;
   idle)
     # IDLE (p2090, p2021; ruled Q5) at 320,000 baud (the kernel clock 64 MHz over BRR 0xC8): a frame of 10 bits is 31.25 us.
-    run_case idle - 'cpu IsHalted true' "$clk" 'sysbus WriteDoubleWord 0x4001100C 0xC8' 'sysbus WriteDoubleWord 0x40011000 0x2000001D' \
+    run_case idle - 'cpu IsHalted true' "${clkp[@]}" 'sysbus WriteDoubleWord 0x4001100C 0xC8' 'sysbus WriteDoubleWord 0x40011000 0x2000001D' \
       'emulation RunFor "0.001"' 'echo "R-START"' 'sysbus ReadDoubleWord 0x4001101C' \
       'sysbus.usart1 WriteChar 0x41' 'emulation RunFor "0.00002"' 'echo "R-EARLY"' 'sysbus ReadDoubleWord 0x4001101C' \
       'sysbus.usart1 WriteChar 0x42' 'emulation RunFor "0.00002"' 'echo "R-RESTART"' 'sysbus ReadDoubleWord 0x4001101C' \
@@ -187,14 +190,14 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
     # RXFNE, no IDLE, no request. The guard asks the RCC guard's query; the stock model would take the byte. TVI-WO-1300b (2):
     # clearing USART1EN under UE = 1 is now the RCC guard's TVI-RCC-CLOCK, so the RCC runs recorded here (the write passes on,
     # as a would-refuse) and the reception rule behind it is still shown.
-    PLATFORM_SED='/^tviburiRcc:$/,/mode:/s/enforcing/recorded/' run_case rxoff - 'cpu IsHalted true' "$clk" 'sysbus WriteDoubleWord 0x4001100C 0x271' 'sysbus WriteDoubleWord 0x40011000 0x2000001D' \
+    PLATFORM_SED='/^tviburiRcc:$/,/mode:/s/enforcing/recorded/' run_case rxoff - 'cpu IsHalted true' "${clkp[@]}" 'sysbus WriteDoubleWord 0x4001100C 0x271' 'sysbus WriteDoubleWord 0x40011000 0x2000001D' \
       'sysbus WriteDoubleWord 0x580244F0 0x0' 'sysbus.usart1 WriteChar 0x41' 'emulation RunFor "0.0001"' "$clk" 'echo "R-ISR"' 'sysbus ReadDoubleWord 0x4001101C'
     check "rxoff: a byte arriving with USART1EN cleared under a running port is not received: no RXFNE and no IDLE once the clock is back (adversarial B3); the clear itself is the RCC's TVI-RCC-CLOCK (TVI-WO-1300b (2)), its only record" \
       "[ \$rc = 1 ] && [ \"\$(grep -o '\"tviburi\":\"would-refuse\",\"seq\":[0-9]*,\"rule\":\"[A-Z-]*\"' '$work/rxoff/renode-log.txt' | sed 's/.*rule\":\"//; s/\"//')\" = TVI-RCC-CLOCK ] && bit \"\$(readout rxoff ISR)\" 5 0 && bit \"\$(readout rxoff ISR)\" 4 0" ;;
   idleframe)
     # Adversarial T2: the idle frame by M and STOP (p2068-2069, p2076): M0 = PCE = 1 (9 bits with parity) and STOP = 10 (2):
     # 1 + 9 + 2 = 12 bits at 320,000 baud, 37.5 us, where 8N1 would be 31.25 and either term alone 34.375.
-    run_case idleframe - 'cpu IsHalted true' "$clk" 'sysbus WriteDoubleWord 0x4001100C 0xC8' 'sysbus WriteDoubleWord 0x40011004 0x2000' \
+    run_case idleframe - 'cpu IsHalted true' "${clkp[@]}" 'sysbus WriteDoubleWord 0x4001100C 0xC8' 'sysbus WriteDoubleWord 0x40011004 0x2000' \
       'sysbus WriteDoubleWord 0x40011000 0x2000141D' 'sysbus.usart1 WriteChar 0x41' 'emulation RunFor "0.000036"' 'echo "R-36"' 'sysbus ReadDoubleWord 0x4001101C' \
       'emulation RunFor "0.000003"' 'echo "R-39"' 'sysbus ReadDoubleWord 0x4001101C'
     check "idleframe: with M0 = PCE = 1 and two stop bits the idle frame is 12 bits (37.5 us): no IDLE at 36 us, IDLE at 39 us" \
@@ -202,7 +205,7 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
   idlere)
     # WO §5: a frame that ends without IDLE. RE cleared before the idle frame elapses: the receiver is off, so no idle line is
     # detected (p2070 RE; p2090), and the guard's timer must not set IDLE.
-    run_case idlere - 'cpu IsHalted true' "$clk" 'sysbus WriteDoubleWord 0x4001100C 0xC8' 'sysbus WriteDoubleWord 0x40011000 0x2000001D' \
+    run_case idlere - 'cpu IsHalted true' "${clkp[@]}" 'sysbus WriteDoubleWord 0x4001100C 0xC8' 'sysbus WriteDoubleWord 0x40011000 0x2000001D' \
       'sysbus.usart1 WriteChar 0x41' 'emulation RunFor "0.00001"' 'sysbus WriteDoubleWord 0x40011000 0x20000019' \
       'emulation RunFor "0.00001"' 'sysbus WriteDoubleWord 0x40011000 0x2000001D' 'emulation RunFor "0.0001"' 'echo "R-ISR"' 'sysbus ReadDoubleWord 0x4001101C'
     check "idlere: RE cleared 10 us after a byte and set again 10 us later, inside its idle frame (31.25 us): the receiver stopped, so that frame's IDLE never comes (WO §5; adversarial G5)" \
@@ -211,7 +214,7 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
     # The receive request (p2048, p2070; ruled Q6), with the platform's request line: DMA1 stream 0 peripheral-to-memory on
     # request 41 into AXI SRAM. (1) armed first, three bytes; (2) a byte while the stream is disabled, then re-armed (the stock
     # model never moved it, measure.md U11); (3) DMAR set after a byte waits (U12).
-    PLATFORM_SED="$rx" run_case dmarx - 'cpu IsHalted true' "$clk" 'sysbus WriteDoubleWord 0x580244D8 0x1' 'sysbus WriteDoubleWord 0x4001100C 0xC8' \
+    PLATFORM_SED="$rx" run_case dmarx - 'cpu IsHalted true' "${clkp[@]}" 'sysbus WriteDoubleWord 0x580244D8 0x1' 'sysbus WriteDoubleWord 0x4001100C 0xC8' \
       'sysbus WriteDoubleWord 0x24000000 0xFFFFFFFF' 'sysbus WriteDoubleWord 0x24000100 0xFFFFFFFF' \
       'sysbus WriteDoubleWord 0x40020800 0x29' 'sysbus WriteDoubleWord 0x40020018 0x40011024' 'sysbus WriteDoubleWord 0x4002001C 0x24000000' \
       'sysbus WriteDoubleWord 0x40020014 0x8' 'sysbus WriteDoubleWord 0x40020010 0x400' 'sysbus WriteDoubleWord 0x40020010 0x401' \
@@ -302,7 +305,7 @@ sys.exit(0 if ok else 1)
        && grep -q 'lpuart1 (STM32F7_USART)' '$work/registrations/renode.out' && [ \$(grep -c '(GuardedSTM32F7_USART)' '$work/registrations/renode.out') = 8 ] \
        && grep -q 'usart1: WriteUInt32 to 0xC (BaudRate), value 0x271' '$work/registrations/renode-log.txt' && grep -q 'usart1: ReadUInt32 from 0x0 (ControlRegister1), returned 0x0' '$work/registrations/renode-log.txt'" ;;
   recorded)
-    PLATFORM_SED='/^tviburiUsart1:$/{n;s/enforcing/recorded/}' run_case recorded - "$clk" 'sysbus WriteDoubleWord 0x40011000 0x2000000D' \
+    PLATFORM_SED='/^tviburiUsart1:$/{n;s/enforcing/recorded/}' run_case recorded - "${clkp[@]}" 'sysbus WriteDoubleWord 0x40011000 0x2000000D' \
       'sysbus WriteDoubleWord 0x40011000 0x3000000D' 'echo "R-CR1"' 'sysbus ReadDoubleWord 0x40011000'
     check "recorded: usart1 recorded: CR1.M1 set with UE = 1 records two would-refuses (TVI-USART-UE and TVI-USART-FIELD) and passes on (RUL-19); CR1 reads 0x3000000D; never a pass at the check" \
       "[ \$rc = 1 ] && [ \$(grep -c '\"tviburi\":\"would-refuse\".*TVI-USART-' '$work/recorded/renode-log.txt') = 2 ] && [ \"\$(readout recorded CR1)\" = 0x3000000D ]" ;;
@@ -327,7 +330,7 @@ sys.exit(0 if ok else 1)
     # Recorded (RUL-19), so that one run shows each way out of the acknowledged start: a start with BRR = 0 and DMAT (not the
     # measured pattern); then the held start, and in it the same BRR again (RUL-18), a TDR write, an RDR read, DMAR set, a byte
     # received, BRR rewritten to 5; then BRR 0xC8 ends it, and a TDR write and an RDR read pass.
-    PLATFORM_SED='/^tviburiUsart1:$/{n;s/enforcing/recorded/}' run_case brrheld - 'cpu IsHalted true' "$clk" 'emulation RunFor "0.0001"' \
+    PLATFORM_SED='/^tviburiUsart1:$/{n;s/enforcing/recorded/}' run_case brrheld - 'cpu IsHalted true' "${clkp[@]}" 'emulation RunFor "0.0001"' \
       'sysbus WriteDoubleWord 0x40011008 0x80' 'sysbus WriteDoubleWord 0x4001100C 0x0' 'sysbus WriteDoubleWord 0x40011000 0x2000000D' \
       'sysbus WriteDoubleWord 0x40011000 0x0' 'sysbus WriteDoubleWord 0x40011008 0x0' 'sysbus WriteDoubleWord 0x40011000 0x2000000D' \
       'sysbus WriteDoubleWord 0x4001100C 0x0' 'sysbus WriteDoubleWord 0x40011028 0x41' 'sysbus ReadDoubleWord 0x40011024' \
@@ -342,7 +345,7 @@ sys.exit(0 if ok else 1)
         and recs[5][\"condition\"].startswith(\"BRR rewritten to 0x5 on a running port:\")' && [ \"\$(readout brrheld RDR)\" = 0x00000042 ]" ;;
   overrun)
     # (2): FIFO mode first (two bytes unread, both kept: acknowledged, ruled Q8), then the same traffic with FIFOEN = 0.
-    run_case overrun - 'cpu IsHalted true' "$clk" 'sysbus WriteDoubleWord 0x4001100C 0xC8' 'sysbus WriteDoubleWord 0x40011000 0x2000000D' \
+    run_case overrun - 'cpu IsHalted true' "${clkp[@]}" 'sysbus WriteDoubleWord 0x4001100C 0xC8' 'sysbus WriteDoubleWord 0x40011000 0x2000000D' \
       'sysbus.usart1 WriteChar 0x41' 'sysbus.usart1 WriteChar 0x42' 'echo "R-A"' 'sysbus ReadDoubleWord 0x40011024' 'echo "R-B"' 'sysbus ReadDoubleWord 0x40011024' \
       'sysbus WriteDoubleWord 0x40011000 0x0' 'sysbus WriteDoubleWord 0x40011000 0xD' 'sysbus.usart1 WriteChar 0x51' 'sysbus.usart1 WriteChar 0x52' \
       'echo "R-C"' 'sysbus ReadDoubleWord 0x40011024'
@@ -364,17 +367,17 @@ sys.exit(0 if ok else 1)
     # row for the RCC guard in this work order's feedback.)
     # U: usart2 on rcc_pclk1 = 64 MHz / D2PPRE1 4 = 16 MHz (USART16SEL = 011 beside it, D2PPRE2 2), BRR 50.
     byte=('sysbus WriteDoubleWord 0x40011000 0x2000001D' 'sysbus.usart1 WriteChar 0x41' 'emulation RunFor "0.00002"')
-    run_case idlekernel - 'cpu IsHalted true' "$clk" 'emulation RunFor "0.0001"' \
+    run_case idlekernel - 'cpu IsHalted true' "${clkp[@]}" 'emulation RunFor "0.0001"' \
       'sysbus WriteDoubleWord 0x58024418 0x808' 'sysbus WriteDoubleWord 0x5802441C 0x450' 'sysbus WriteDoubleWord 0x4001100C 0x19' "${byte[@]}" \
       'echo "R-P20"' 'sysbus ReadDoubleWord 0x4001101C' 'emulation RunFor "0.00002"' 'echo "R-P40"' 'sysbus ReadDoubleWord 0x4001101C' \
-      'machine Reset' 'cpu IsHalted true' "$clk" \
+      'machine Reset' 'cpu IsHalted true' "${clkp[@]}" \
       'sysbus WriteDoubleWord 0x58024400 0x9' 'sysbus WriteDoubleWord 0x5802441C 0x400' 'sysbus WriteDoubleWord 0x58024454 0x18' 'sysbus WriteDoubleWord 0x4001100C 0x64' "${byte[@]}" \
       'echo "R-H20"' 'sysbus ReadDoubleWord 0x4001101C' 'emulation RunFor "0.00002"' 'echo "R-H40"' 'sysbus ReadDoubleWord 0x4001101C' \
-      'sysbus WriteDoubleWord 0x58024438 0x01090367' 'machine Reset' 'cpu IsHalted true' "$clk" \
+      'sysbus WriteDoubleWord 0x58024438 0x01090367' 'machine Reset' 'cpu IsHalted true' "${clkp[@]}" \
       'sysbus WriteDoubleWord 0x58024428 0x00408040' 'sysbus WriteDoubleWord 0x5802442C 0x01FF00C0' 'sysbus WriteDoubleWord 0x58024438 0x0704022C' 'sysbus WriteDoubleWord 0x58024400 0x04000001' \
       'sysbus WriteDoubleWord 0x58024454 0x8' 'sysbus WriteDoubleWord 0x58024498 0x10' 'sysbus WriteDoubleWord 0x58024498 0x0' 'sysbus WriteDoubleWord 0x4001100C 0x271' 'sysbus WriteDoubleWord 0x40011000 0x2000001D' 'sysbus.usart1 WriteChar 0x41' \
       'emulation RunFor "0.000085"' 'echo "R-A85"' 'sysbus ReadDoubleWord 0x4001101C' 'emulation RunFor "0.000004"' 'echo "R-A89"' 'sysbus ReadDoubleWord 0x4001101C' \
-      'machine Reset' 'cpu IsHalted true' 'sysbus WriteDoubleWord 0x580244E8 0x20000' \
+      'machine Reset' 'cpu IsHalted true' 'sysbus WriteDoubleWord 0x580244E8 0x20000' "${pins_usart2[@]}" \
       'sysbus WriteDoubleWord 0x58024454 0x18' 'sysbus WriteDoubleWord 0x5802441C 0x450' 'sysbus WriteDoubleWord 0x4000440C 0x32' 'sysbus WriteDoubleWord 0x40004400 0x2000001D' \
       'sysbus.usart2 WriteChar 0x41' 'emulation RunFor "0.00002"' 'echo "R-U20"' 'sysbus ReadDoubleWord 0x4000441C' 'emulation RunFor "0.00002"' 'echo "R-U40"' 'sysbus ReadDoubleWord 0x4000441C'
     check "idlekernel: IDLE one frame after a byte at the kernel clock's baud, not the stock frequency's: from rcc_pclk2 through D1CPRE, HPRE and D2PPRE2, from hsi_ker_ck through HSIDIV (each clear at 20 us, set at 40 us), from ArduPilot's own PLL2 at exactly 72 MHz after a USART1RST pulse (clear at 85 us, set at 89 us at BRR 0x271), and on usart2 from rcc_pclk1 through D2PPRE1 (TVI-WO-1305a (3))" \
@@ -407,7 +410,7 @@ sys.exit(0 if ok else 1)
     # TVI-WO-1300c: a byte with no rule for its frame (FrameTime's TVI-USART-IDLE, at the byte; once idlenone's csi_ker_ck, which the
     # union now times): usart1 started on rcc_pclk2, then PLL3 on and USART16SEL = 010 under the running port (a clock on both inputs,
     # so the mux switches, p371, and TVI-RCC-CLOCK has nothing lost), then a byte: pll3_q_ck has no rule on a USART (Q10). Recorded.
-    PLATFORM_SED='/^tviburiUsart1:$/{n;s/enforcing/recorded/}' run_case hzbyte - 'cpu IsHalted true' "$clk" \
+    PLATFORM_SED='/^tviburiUsart1:$/{n;s/enforcing/recorded/}' run_case hzbyte - 'cpu IsHalted true' "${clkp[@]}" \
       'sysbus WriteDoubleWord 0x4001100C 0xC8' 'sysbus WriteDoubleWord 0x40011000 0x2000000D' 'sysbus WriteDoubleWord 0x58024400 0x10000001' \
       'sysbus WriteDoubleWord 0x58024454 0x10' 'sysbus.usart1 WriteChar 0x41' 'emulation RunFor "0.0001"'
     check "hzbyte: a byte after the source moved to pll3_q_ck under the running port: TVI-USART-IDLE, unmodeled, at the byte (RDR, its value), no rule on a USART (TVI-WO-1300c Q10), and nothing else" \
@@ -416,7 +419,7 @@ sys.exit(0 if ok else 1)
     # TVI-WO-1300d (ruled 2026-12-01T05:16Z Q3; was TVI-WO-1300c Q6's port outside the query): usart6, now on the query
     # (USART16SEL, p417; USART6EN, p469), started with RE on rcc_pclk2: its enable is the guard's own row and its IDLE has a
     # frame time, so nothing records.
-    run_case hzport - 'cpu IsHalted true' 'sysbus WriteDoubleWord 0x580244F0 0x20' 'sysbus WriteDoubleWord 0x4001140C 0x22C' \
+    run_case hzport - 'cpu IsHalted true' 'sysbus WriteDoubleWord 0x580244F0 0x20' "${pins_usart6[@]}" 'sysbus WriteDoubleWord 0x4001140C 0x22C' \
       'sysbus WriteDoubleWord 0x40011400 0x2000000D' 'echo "R-EN"' 'sysbus ReadDoubleWord 0x580244F0'
     check "hzport: usart6 on the RCC guard's query, clocked (USART6EN, served from the guard's copy) and started with RE on rcc_pclk2, passes with no record (TVI-WO-1300d Q3)" \
       "passed hzport && [ \"\$(readout hzport EN)\" = 0x00000020 ]" ;;
@@ -443,20 +446,20 @@ sys.exit(0 if ok else 1)
     # (enforcing): the twin cannot compute sys_ck there (Q9).
     # TVI-WO-1309 S2 (ruled 2026-12-02T19:27Z): the RCC recorded too (hzpllon's sed): (6) and (5) turn PLL1 and PLL2 on outside RM0433's
     # ranges, and the RCC records TVI-RCC-PLL-RANGE at each PLLxON and lets the PLL on, so each scenario keeps its subject.
-    PLATFORM_SED="/^tviburiUsart1:$/{n;s/enforcing/recorded/}; $rccrec" run_case idlenone - 'cpu IsHalted true' "$clk" 'emulation RunFor "0.0001"' \
+    PLATFORM_SED="/^tviburiUsart1:$/{n;s/enforcing/recorded/}; $rccrec" run_case idlenone - 'cpu IsHalted true' "${clkp[@]}" 'emulation RunFor "0.0001"' \
       'sysbus WriteDoubleWord 0x4001100C 0xC8' 'sysbus WriteDoubleWord 0x40011000 0x2000000D' 'sysbus WriteDoubleWord 0x58024400 0x81' \
       'sysbus WriteDoubleWord 0x58024454 0x20' 'sysbus.usart1 WriteChar 0x41' \
-      'machine Reset' 'cpu IsHalted true' "$clk" 'sysbus WriteDoubleWord 0x58024400 0x81' 'sysbus WriteDoubleWord 0x58024410 0x1' \
+      'machine Reset' 'cpu IsHalted true' "${clkp[@]}" 'sysbus WriteDoubleWord 0x58024400 0x81' 'sysbus WriteDoubleWord 0x58024410 0x1' \
       'sysbus WriteDoubleWord 0x4001100C 0xC8' 'sysbus WriteDoubleWord 0x40011000 0x2000000D' \
-      'machine Reset' 'cpu IsHalted true' "$clk" 'sysbus WriteDoubleWord 0x5802442C 0x01FF0002' 'sysbus WriteDoubleWord 0x58024430 0x010106F9' \
+      'machine Reset' 'cpu IsHalted true' "${clkp[@]}" 'sysbus WriteDoubleWord 0x5802442C 0x01FF0002' 'sysbus WriteDoubleWord 0x58024430 0x010106F9' \
       'sysbus WriteDoubleWord 0x58024400 0x01000001' 'sysbus WriteDoubleWord 0x58024410 0x3' 'sysbus WriteDoubleWord 0x4001100C 0xC8' 'sysbus WriteDoubleWord 0x40011000 0x2000000D' \
-      'machine Reset' 'cpu IsHalted true' "$clk" 'sysbus WriteDoubleWord 0x58024430 0x01010480' \
+      'machine Reset' 'cpu IsHalted true' "${clkp[@]}" 'sysbus WriteDoubleWord 0x58024430 0x01010480' \
       'sysbus WriteDoubleWord 0x58024400 0x01000001' 'sysbus WriteDoubleWord 0x58024410 0x3' 'sysbus WriteDoubleWord 0x4001100C 0xC8' 'sysbus WriteDoubleWord 0x40011000 0x2000000D' \
-      'machine Reset' 'cpu IsHalted true' "$clk" 'sysbus WriteDoubleWord 0x58024400 0x81' 'sysbus WriteDoubleWord 0x58024428 0x02020201' \
+      'machine Reset' 'cpu IsHalted true' "${clkp[@]}" 'sysbus WriteDoubleWord 0x58024400 0x81' 'sysbus WriteDoubleWord 0x58024428 0x02020201' \
       'sysbus WriteDoubleWord 0x58024400 0x04000081' 'sysbus WriteDoubleWord 0x58024454 0x8' 'sysbus WriteDoubleWord 0x4001100C 0xC8' 'sysbus WriteDoubleWord 0x40011000 0x2000000D' \
-      'machine Reset' 'cpu IsHalted true' "$clk" 'sysbus WriteDoubleWord 0x58024438 0x01090367' 'sysbus WriteDoubleWord 0x58024400 0x04000001' \
+      'machine Reset' 'cpu IsHalted true' "${clkp[@]}" 'sysbus WriteDoubleWord 0x58024438 0x01090367' 'sysbus WriteDoubleWord 0x58024400 0x04000001' \
       'sysbus WriteDoubleWord 0x58024454 0x8' 'sysbus WriteDoubleWord 0x58024498 0x10' 'sysbus WriteDoubleWord 0x58024498 0x0' 'sysbus WriteDoubleWord 0x4001100C 0xE1' 'sysbus WriteDoubleWord 0x40011000 0x2000000D' \
-      'machine Reset' 'cpu IsHalted true' "$clk" 'sysbus WriteDoubleWord 0x58024438 0x01010002' 'sysbus WriteDoubleWord 0x58024400 0x04000001' \
+      'machine Reset' 'cpu IsHalted true' "${clkp[@]}" 'sysbus WriteDoubleWord 0x58024438 0x01010002' 'sysbus WriteDoubleWord 0x58024400 0x04000001' \
       'sysbus WriteDoubleWord 0x58024454 0x8' 'sysbus WriteDoubleWord 0x4001100C 0x10' 'sysbus WriteDoubleWord 0x40011000 0x2000000D'
     check "idlenone: recorded: four TVI-USART-IDLE would-refuses, unmodeled, each the RCC guard's reason: receiver starts on PLL1 with a VCO outside the medium range its VCOSEL chose, on PLL1 after a DIVP1 the stock model ignored (/3: p404, Figure 47), on pll2_q_ck from a CSI reference, and with a VCO outside p407's range; the CSI paths and the one wide PLL2DIVR write have a frequency (TVI-WO-1300c Q2, Q6); and the flash guard's two TVI-FLASH-WAIT, unmodeled, at the two PLL1 paths (Q9); never a pass" \
       "[ \$rc = 3 ] && logged idlenone 'len(recs) == 4 and all(r[\"rule\"] == \"TVI-USART-IDLE\" and r[\"kind\"] == \"unmodeled\" for r in recs)
@@ -471,7 +474,7 @@ sys.exit(0 if ok else 1)
     # SW = PLL1), BRR 0xC8. D: the board declares hseFrequency 16 MHz (the generated board's): 3.2 MHz * 80 / 4 = 64 MHz, 320,000
     # baud, IDLE 31.25 us after a byte. N: the board declares no crystal: the first record is the RCC guard's TVI-RCC-HSE,
     # unmodeled, at the write that starts the HSE, and no frequency is taken (TVI-WO-1300b (4)).
-    hse=('cpu IsHalted true' "$clk" 'sysbus WriteDoubleWord 0x58024400 0x00010001' 'sysbus WriteDoubleWord 0x58024400 0x00090001'
+    hse=('cpu IsHalted true' "${clkp[@]}" 'sysbus WriteDoubleWord 0x58024400 0x00010001' 'sysbus WriteDoubleWord 0x58024400 0x00090001'
       'sysbus WriteDoubleWord 0x58024428 0x52' 'sysbus WriteDoubleWord 0x5802442C 0x30004' 'sysbus WriteDoubleWord 0x58024430 0x0103064F'
       'sysbus WriteDoubleWord 0x58024400 0x01090001' 'sysbus WriteDoubleWord 0x58024410 0x3' 'sysbus WriteDoubleWord 0x4001100C 0xC8'
       'sysbus WriteDoubleWord 0x40011000 0x2000001D' 'sysbus.usart1 WriteChar 0x41')

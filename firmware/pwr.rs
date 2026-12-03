@@ -154,8 +154,12 @@ static SEQ: [(u32, u32); 8] = [
     (0x030, 0x0103064F), (0x000, 0x01090001), (0xFFF, 0x00000011), (0x010, 0x00000003),
 ];
 
+include!("pins.rs");
+
 #[no_mangle]
 pub unsafe extern "C" fn reset() -> ! {
+    #[cfg(path = "bothrec")]
+    pins_usart3_tx(); // TVI-WO-1309 S4a: USART3's TX pin first (firmware/pins.rs)
     #[cfg(path = "second")]
     {
         supply(0x02);

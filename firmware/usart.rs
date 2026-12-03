@@ -128,10 +128,14 @@ unsafe fn init0() {
 }
 
 include!("supply.rs");
+include!("pins.rs");
 
 #[no_mangle]
 pub unsafe extern "C" fn reset() -> ! {
-    supply_vos1(); // TVI-WO-1309 S3a: the supply, then Scale 1, before anything (firmware/supply.rs)
+    pins_usart1(); // TVI-WO-1309 S4a: first USART1's pins, and in `kernelports` the other five ports' (firmware/pins.rs)
+    #[cfg(path = "kernelports")]
+    pins_kernelports();
+    supply_vos1(); // TVI-WO-1309 S3a: the supply, then Scale 1, before anything but the pins (firmware/supply.rs)
     #[cfg(path = "kernel")]
     write_volatile(RCC_D2CCIP2R, 2 << 3);
     #[cfg(any(path = "hzcsi", path = "hzsyscsi", path = "hzcsiref"))]
