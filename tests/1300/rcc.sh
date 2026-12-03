@@ -13,7 +13,7 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
 IMAGE=$(sed -n 's/^IMAGE=//p' "$here/tests/spike.sh")
-CASES="scar switch stuck clocked switched alias field pll divq pllref divm0 sw width read usart2 uncovered fields reset resetfwd spi1rst alias17c registrations hse16 recorded recordedfield recordedtwo hsesw ardupilot gen-s03 gen-hc16 oscclear oscsys rsrbyte misaligned ledger unenabled tim2 lost-pll lost-sel lost-en lost-osc lost-ckper stopped ckper-live blocked cfg2same sel5 divr pll1src kernelq spi1off cstart dma lost-alias adc3 unheld relost-sel relost-pll divr2rmw usart-lost usart-stopped usart-lost-en usart-othersel usart-unheld hse-none hse-declared adc rtcen rtcen-reset hse-zero onehome mco"
+CASES="scar switch stuck clocked switched alias field pll divq pllref divm0 sw width read usart2 uncovered fields reset resetfwd spi1rst alias17c registrations hse16 recorded recordedfield recordedtwo hsesw ardupilot gen-s03 gen-hc16 oscclear oscsys rsrbyte misaligned ledger unenabled tim2 lost-pll lost-sel lost-en lost-osc lost-ckper stopped ckper-live blocked cfg2same sel5 divr pll1src kernelq spi1off cstart dma lost-alias adc3 unheld relost-sel relost-pll divr2rmw usart-lost usart-stopped usart-lost-en usart-othersel usart-unheld hse-none hse-declared adc rtcen rtcen-reset hse-zero onehome mco pllsrcon divmon f3 f3mux rangeonce"
 scratch=${TVIBURI_SCRATCH:-$HOME/.cache/tviburi}
 mkdir -p "$scratch"
 work=$(mktemp -d "$scratch/rcc.XXXXXX")
@@ -214,12 +214,13 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
       check "gen-s03: sentinel-03's RCC sequence (Aethelgard 75da8053), then SPI1's start as generated: refused at SPI1, TVI-SPI-KERNEL, predicted-fault, naming SPI123SEL = 100 and p414, p371-372 (the per_ck scar; ruled 17:16Z)" \
         "[ \$rc = 3 ] && records $t 'len(recs) == 1 and recs[0][\"rule\"] == \"TVI-SPI-KERNEL\" and recs[0][\"kind\"] == \"predicted-fault\" and recs[0][\"bit\"] == \"RCC_D2CCIP1R.SPI123SEL = 100\" and \"p414\" in recs[0][\"citation\"] and \"p371-372\" in recs[0][\"citation\"]'"
     elif [ $t = gen-hc16 ]; then
-      # TVI-WO-1300c (ruled 2026-11-26T04:03Z Q9): hse-crystal-16's sequence is written for its 16 MHz crystal (PLLCKSELR 0x52, PLL1DIVR
-      # 0x0103064F: HSE / 5 x 80), and this board declares hseFrequency 8 MHz, so PLL1's VCO is 128 MHz, below p404's 192 MHz. The
-      # flash guard, which asks the RCC guard's one frequency rule, cannot compute the AXI clock at the switch to PLL1: its record is
-      # the right answer for this planted case (the board itself, at 16 MHz, runs PLL1 at 256 MHz: TVI-WO-1300c.measure.md §2.2).
-      check "gen-hc16: hse-crystal-16's RCC sequence on this board's 8 MHz HSE (a 128 MHz VCO, below p404's range): at the switch to PLL1 the flash guard refuses TVI-FLASH-WAIT, unmodeled: the AXI clock cannot be computed (TVI-WO-1300c Q9); nothing else refuses, and SPI1 still starts after it" \
-        "[ \$rc = 3 ] && records $t 'len(recs) == 1 and recs[0][\"rule\"] == \"TVI-FLASH-WAIT\" and recs[0][\"kind\"] == \"unmodeled\" and recs[0][\"access\"][\"offset\"] == \"0x58024410\" and \"cannot be computed\" in recs[0][\"condition\"] and \"VCO 128000000 Hz\" in recs[0][\"condition\"]' && console $t | grep -A1 -x 'TVIBURI-MARK-AFTER' | tail -n1 | grep -qx '0xAF7E0002'"
+      # A planted board mismatch (TVI-WO-1309 S2, ruled 2026-12-02T19:27Z; was TVI-WO-1300c Q9's flash case): hse-crystal-16's
+      # sequence is written for its 16 MHz crystal (PLLCKSELR 0x52, PLL1DIVR 0x0103064F: HSE / 5 x 80), and this board declares
+      # hseFrequency 8 MHz, so PLL1's reference is 1.6 MHz and its VCO 128 MHz, below p404's 192 MHz. TVI-RCC-PLL-RANGE refuses at
+      # PLL1ON, before the switch, and the firmware stops there: SPI1 is never enabled (the board itself, at 16 MHz, runs PLL1 at
+      # 256 MHz: TVI-WO-1300c.measure.md §2.2).
+      check "gen-hc16: hse-crystal-16's RCC sequence on this board's 8 MHz HSE (a planted board mismatch: ref 1.6 MHz, a 128 MHz VCO, below p404's range) is refused at PLL1ON, TVI-RCC-PLL-RANGE, unmodeled; nothing else refuses, and the firmware stops before its marker" \
+        "[ \$rc = 3 ] && records $t 'len(recs) == 1 and recs[0][\"rule\"] == \"TVI-RCC-PLL-RANGE\" and recs[0][\"kind\"] == \"unmodeled\" and recs[0][\"bit\"] == \"PLL1ON (bit 24) = 1\" and recs[0][\"access\"][\"value\"] == \"0x1090001\" and \"ref 1600000 Hz, VCO 128000000 Hz\" in recs[0][\"condition\"] and \"p403-404\" in recs[0][\"citation\"]' && ! console $t | grep -A1 -x 'TVIBURI-MARK-AFTER' | tail -n1 | grep -qx '0xAF7E0002'"
     else
       check "$t: the measured RCC sequence, after the consumer's cold writes (pc none), passes enforcing (WO §2)" \
         "[ \$rc = 0 ] && grep -qx 'CHECK PASS' '$work/$t.stdout' && console $t | grep -A1 -x 'TVIBURI-MARK-AFTER' | tail -n1 | grep -qx '0xAF7E0002'"
@@ -227,10 +228,12 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
     case $t in
       ardupilot) check "ardupilot: the query finds spi1, spi2, i2c1, usart1 and rng running (§5)" "[ \$(grep -c '^Q [a-z0-9]*: running' '$work/$t/renode.out') = 5 ]" ;;
       gen-s03) check "gen-s03: SPI1's mux has not left pll1_q_ck for per_ck: no kernel clock (§5, p371-372; not an RCC refusal)" "grep -q '^Q spi1: NOT running; the mux has not switched from pll1_q_ck' '$work/$t/renode.out'" ;;
-      gen-hc16) check "gen-hc16: SPI1 runs on pll1_q_ck (§5)" "grep -q '^Q spi1: running; pll1_q_ck' '$work/$t/renode.out'" ;;
+      gen-hc16) check "gen-hc16: SPI1 never started: the firmware stopped at PLL1ON, before SPI1EN (§5)" "grep -q '^Q spi1: NOT running; RCC_APB2ENR.SPI1EN = 0' '$work/$t/renode.out'" ;;
     esac ;;
   oscclear)
-    run_case oscclear - 'sysbus WriteDoubleWord 0x58024428 0x02020202' 'sysbus WriteDoubleWord 0x58024400 0x00010001' \
+    # TVI-WO-1309 S2 (ruled 2026-12-02T11:57Z Q2): DIVM2 = 4 (was 32), so PLL2 is in range when it starts (the HSE / 4 = 2 MHz, x129 =
+    # 258 MHz) and TVI-RCC-PLL-RANGE has nothing to say: the case reaches its subject, the source cleared under a running PLL.
+    run_case oscclear - 'sysbus WriteDoubleWord 0x58024428 0x02004202' 'sysbus WriteDoubleWord 0x58024400 0x00010001' \
       'sysbus WriteDoubleWord 0x58024400 0x04010001' 'sysbus WriteDoubleWord 0x58024400 0x04000001'
     check "oscclear: PLL2 running on the HSE, then HSEON cleared with PLL2ON kept: PLL2 has no reference, TVI-RCC-PLL-REF, unmodeled (p384; p399)" \
       "[ \$rc = 3 ] && records oscclear 'len(recs) == 1 and recs[0][\"rule\"] == \"TVI-RCC-PLL-REF\" and recs[0][\"kind\"] == \"unmodeled\" and \"PLL2ON\" in recs[0][\"bit\"]'" ;;
@@ -322,6 +325,30 @@ sys.exit(0 if len(f) == 677 and a and all(r[\"reason\"].startswith((\"TVI-WO-130
     run_case divr divr "$run"
     check "divr: RCC_PLL1DIVR changed while PLL1 is on refuses, TVI-RCC-PLL, predicted-fault (p403-404: silicon ignores it)" \
       "[ \$rc = 3 ] && records divr 'len(recs) == 1 and recs[0][\"rule\"] == \"TVI-RCC-PLL\" and recs[0][\"kind\"] == \"predicted-fault\" and recs[0][\"bit\"] == \"DIVN1/DIVP1/DIVQ1/DIVR1\" and \"p403-404\" in recs[0][\"citation\"]'" ;;
+  pllsrcon|divmon)
+    # TVI-WO-1309 S2 (F13): RefusedPll's two RCC_PLLCKSELR branches, which no case reached. From reset, PLL1 (pllsrcon) or PLL2
+    # (divmon) on, in range (the HSI / 32 = 2 MHz, x129 = 258 MHz), then PLLSRC (00 to 01) or DIVM2 (32 to 16) changed.
+    if [ $t = pllsrcon ]; then on=0x01000001; sel=0x02020201; f=PLLSRC; pg=p399; else on=0x04000001; sel=0x02010200; f=DIVM2; pg=p398-399; fi
+    run_case $t - "sysbus WriteDoubleWord 0x58024400 $on" "sysbus WriteDoubleWord 0x58024428 $sel" 'echo "R-SEL"' 'sysbus ReadDoubleWord 0x58024428'
+    check "$t: RCC_PLLCKSELR.$f changed while $([ $t = pllsrcon ] && echo 'PLL1 is on' || echo 'PLL2 is on') refuses, TVI-RCC-PLL, predicted-fault ($pg: silicon ignores it), and PLLCKSELR still reads its reset value (TVI-WO-1309 F13)" \
+      "[ \$rc = 3 ] && records $t 'len(recs) == 1 and recs[0][\"rule\"] == \"TVI-RCC-PLL\" and recs[0][\"kind\"] == \"predicted-fault\" and recs[0][\"bit\"] == \"$f\" and \"$pg\" in recs[0][\"citation\"]' && console $t | grep -A1 -x 'R-SEL' | tail -n1 | grep -qx '0x02020200'" ;;
+  f3|f3mux)
+    # TVI-WO-1309 S2 (F3; ruled 2026-12-02T11:57Z Q2): the audit's planted input (f3): HSI, DIVM2 = 32 (a 2 MHz reference), DIVN2 = 3
+    # (an 8 MHz VCO, below p407's 192 MHz), PLL2ON with DIVP2EN, SPI123SEL = 001, then SPI1's start. f3mux: PLL1 on in range first
+    # (x200 = 400 MHz), so SPI123SEL's mux could leave pll1_q_ck (p371-372): the start that passed with no record before this rule.
+    pre=(); [ $t = f3mux ] && pre=('sysbus WriteDoubleWord 0x58024430 0x010100C7' 'sysbus WriteDoubleWord 0x58024400 0x01000001')
+    run_case $t - "${pre[@]}" 'sysbus WriteDoubleWord 0x58024438 0x01010203' "sysbus WriteDoubleWord 0x58024400 $([ $t = f3mux ] && echo 0x05000001 || echo 0x04000001)" \
+      'sysbus WriteDoubleWord 0x58024450 0x1000' 'sysbus WriteDoubleWord 0x580244F0 0x1000' 'sysbus WriteDoubleWord 0x40013000 0x1000' 'sysbus WriteDoubleWord 0x40013008 0x00070007' \
+      'sysbus WriteDoubleWord 0x4001300C 0x04400000' 'sysbus WriteDoubleWord 0x40013000 0x1001' 'sysbus WriteDoubleWord 0x40013000 0x1201' 'sysbus WriteByte 0x40013020 0xA5'
+    check "$t: PLL2ON with PLL2's VCO at 8 MHz (outside p407's 192-960 MHz) refuses at the write, TVI-RCC-PLL-RANGE, unmodeled, before SPI1 starts (the audit's F3$([ $t = f3mux ] && echo ', PLL1 running'))" \
+      "[ \$rc = 3 ] && records $t 'recs[0][\"rule\"] == \"TVI-RCC-PLL-RANGE\" and recs[0][\"kind\"] == \"unmodeled\" and recs[0][\"bit\"] == \"PLL2ON (bit 26) = 1\" and \"VCO 8000000 Hz\" in recs[0][\"condition\"] and \"p406-407\" in recs[0][\"citation\"]'" ;;
+  rangeonce)
+    # TVI-WO-1309 S2: the RCC recorded (hzpllon's sed): PLL2 on outside its range records once, at the PLL2ON edge; a later RCC_CR write
+    # (HSEON) that leaves PLL2 on records nothing more.
+    PLATFORM_SED='/^tviburiRcc:$/,/mode:/s/enforcing/recorded/' run_case rangeonce - 'sysbus WriteDoubleWord 0x58024438 0x01010203' \
+      'sysbus WriteDoubleWord 0x58024400 0x04000001' 'sysbus WriteDoubleWord 0x58024400 0x04010001'
+    check "rangeonce: recorded, PLL2ON with an 8 MHz VCO records TVI-RCC-PLL-RANGE once, at the edge; HSEON written after it with PLL2 still on records nothing (TVI-WO-1309 S2)" \
+      "[ \$rc = 1 ] && [ \$(grep -c 'rcc: {\"tviburi\":\"would-refuse\".*\"rule\":\"TVI-RCC-PLL-RANGE\"' '$work/rangeonce/renode-log.txt') = 1 ] && [ \$(grep -c '\"tviburi\":\"\\(refusal\\|would-refuse\\)\"' '$work/rangeonce/renode-log.txt') = 1 ]" ;;
   pll1src)
     run_case pll1src - 'sysbus WriteDoubleWord 0x58024400 0x00010001' 'sysbus WriteDoubleWord 0x58024410 0x2' 'sysbus WriteDoubleWord 0x58024400 0x01010001' \
       'sysbus WriteDoubleWord 0x58024400 0x01010000'

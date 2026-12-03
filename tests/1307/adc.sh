@@ -11,8 +11,8 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
 IMAGE=$(sed -n 's/^IMAGE=//p' "$here/tests/spike.sh")
-CASES="start res12 kernel clocklost ckmode deeppwd vreg calen cfgr undeclared early res boost boostack pcsel field width half read dfsdm oneshotnone oneshot oneshotcirc internal internalok ccrack ccrother rate rate2 sar rccchange rccboost revy overrun overwrite setvoltage norevision badlevels registrations recorded rccreset unheld query fields ledger regen fieldsmonwrite"
-MONITOR="rate rate2 sar rccchange rccboost revy overrun overwrite setvoltage norevision badlevels registrations recorded rccreset unheld query fields ledger regen fieldsmonwrite"
+CASES="start res12 kernel clocklost ckmode deeppwd vreg calen cfgr undeclared early res boost boostack pcsel field width half read dfsdm oneshotnone oneshot oneshotcirc internal internalok ccrack ccrother rate rate2 sar rccchange rccboost revy overrun overwrite setvoltage norevision badlevels registrations recorded rccreset unheld query fields ledger regen fieldsmonwrite mreset"
+MONITOR="rate rate2 sar rccchange rccboost revy overrun overwrite setvoltage norevision badlevels registrations recorded rccreset unheld query fields ledger regen fieldsmonwrite mreset"
 PATHS=$(for c in $CASES; do case " $MONITOR " in *" $c "*) ;; *) printf '"%s",' "$c" ;; esac; done | sed 's/,$//')
 scratch=${TVIBURI_SCRATCH:-$HOME/.cache/tviburi}
 mkdir -p "$scratch"
@@ -259,6 +259,12 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
       'sysbus WriteDoubleWord 0x58024480 0x20' 'sysbus WriteDoubleWord 0x58024480 0x0' 'echo "R-CCR"' 'sysbus ReadDoubleWord 0x40022308' 'echo "R-CR"' 'sysbus ReadDoubleWord 0x40022008'
     check "rccreset: CCR read 0x30000 from the copy; an ADC12RST pulse resets it to 0 and CR to 0x20000000 (DEEPPWD = 1, p1003), as silicon's registers reset" \
       "passed rccreset && [ \"\$(readout rccreset BEFORE)\" = 0x00030000 ] && [ \"\$(readout rccreset CCR)\" = 0x00000000 ] && [ \"\$(readout rccreset CR)\" = 0x20000000 ]" ;;
+  mreset)
+    # TVI-WO-1309 S2 (F13): rccreset's CCR, then machine Reset instead of ADC12RST: the guard's Reset runs from the machine too.
+    run_case mreset - "$clk" "$(w 0x308 0x30000)" "$(w 0x08 0)" 'echo "R-BEFORE"' 'sysbus ReadDoubleWord 0x40022308' \
+      'machine Reset' 'cpu IsHalted true' "$clk" 'echo "R-CCR"' 'sysbus ReadDoubleWord 0x40022308' 'echo "R-CR"' 'sysbus ReadDoubleWord 0x40022008'
+    check "mreset: CCR read 0x30000 from the copy; machine Reset resets it to 0 and CR to 0x20000000 (DEEPPWD = 1, p1003), as an ADC12RST pulse does (TVI-WO-1309 F13)" \
+      "passed mreset && [ \"\$(readout mreset BEFORE)\" = 0x00030000 ] && [ \"\$(readout mreset CCR)\" = 0x00000000 ] && [ \"\$(readout mreset CR)\" = 0x20000000 ]" ;;
   unheld)
     PLATFORM=/repo/tests/1307/unheld.repl run_case unheld - "$clk" "$(w 0x308 0x30000)"
     check "unheld: an ADC guard not registered on the RCC guard refuses its access, TVI-ADC-CONFIG, unmodeled: unwatched, it cannot pass" \
