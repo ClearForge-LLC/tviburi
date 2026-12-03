@@ -561,7 +561,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 return "the name " + (Name == null ? "(none)" : Quote(Name)) + ", where this guard models adcM1S2 (ADC1, with ADC2 behind it) and adc3";
             }
-            if(!(host.TryGetByName<GuardedSTM32H7_RCC>(RccName, out var rcc) && rcc.Holds(Alias, this)))
+            if(!((Records.Named<GuardedSTM32H7_RCC>(host, RccName) is GuardedSTM32H7_RCC rcc) && rcc.Holds(Alias, this)))
             {
                 return Name + " is not registered on an RCC guard at " + RccName + " under " + Alias + ", so its enable and its kernel clock are not watched (TVI-WO-1300b (2))";
             }
@@ -744,7 +744,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             var cmd = (commands & AdstartBit) != 0 ? "ADSTART" : (commands & AdenBit) != 0 ? "ADEN" : "ADCAL";
             if(Ckmode == 0)
             {
-                var k = host.TryGetByName<GuardedSTM32H7_RCC>(RccName, out var rcc) ? rcc.QueryKernelClock(Alias) : null;
+                var k = (Records.Named<GuardedSTM32H7_RCC>(host, RccName) is GuardedSTM32H7_RCC rcc) ? rcc.QueryKernelClock(Alias) : null;
                 if(k == null || !k.Modeled)
                 {
                     records.Refuse("TVI-ADC-KERNEL", Unmodeled, "ADC_CR", cmd + " = 1",
@@ -851,7 +851,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private double? AdcHz(out string why)
         {
             why = null;
-            if(!host.TryGetByName<GuardedSTM32H7_RCC>(RccName, out var rcc))
+            if(!(Records.Named<GuardedSTM32H7_RCC>(host, RccName) is GuardedSTM32H7_RCC rcc))
             {
                 why = "no RCC guard at " + RccName;
                 return null;

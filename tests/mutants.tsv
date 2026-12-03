@@ -491,7 +491,7 @@ AD31-revision	model/GuardedSTM32H7_ADC.cs	config = revision == "V" || revision =
 AD32-atLoad	model/GuardedSTM32H7_ADC.cs	if(config != null && config.StartsWith("no revision", StringComparison.Ordinal))	if(false)	adc-norevision
 AD33-levelValue	model/GuardedSTM32H7_ADC.cs	levels[ch] = (ulong)Math.Round(volts * 1000000m);	levels[ch] = 0;	adc-start
 AD34-levelsParse	model/GuardedSTM32H7_ADC.cs	config = config ?? ParseLevels(levels);	ParseLevels(levels);	adc-badlevels
-AD35-held	model/GuardedSTM32H7_ADC.cs	if(!(host.TryGetByName<GuardedSTM32H7_RCC>(RccName, out var rcc) && rcc.Holds(Alias, this)))	if(false)	adc-unheld
+AD35-held	model/GuardedSTM32H7_ADC.cs	if(!((Records.Named<GuardedSTM32H7_RCC>(host, RccName) is GuardedSTM32H7_RCC rcc) && rcc.Holds(Alias, this)))	if(false)	adc-unheld
 AD36-watched	model/GuardedSTM32H7_ADC.cs	public bool IsRunning => (cr & AdstartBit) != 0 && Ckmode == 0;	public bool IsRunning => false;	adc-clocklost
 AD37-reset	model/GuardedSTM32H7_ADC.cs	                ResetCopies();\n                IRQ.Set(false);	                IRQ.Set(false);	adc-rccreset
 AD38-eocRead	model/GuardedSTM32H7_ADC.cs	isr &= ~EocBit;   // "cleared ... by reading the ADC_DR register" (p1000)	isr = isr;	adc-start
@@ -713,3 +713,9 @@ LV05-checkItem	tools/tviburi-check/src/main.rs	if !have.contains(&item.as_str())
 HD01-runnerNull	scripts/tviburi-spike	"$root/scripts/renode-held" 120 renode --disable-gui --console --plain "$out/run.resc" >	timeout 120 renode --disable-gui --console --plain "$out/run.resc" </dev/null >	held
 WT01-subsetIgnored	tests/1301/witnessed.sh	  want=$sub\n	(empty)	witnessed
 LV06-namedTyped	model/Refusal.cs	return machine.TryGetByName<IPeripheral>(name, out var p) ? p as T : null;	return machine.TryGetByName<T>(name, out var p) ? p : null;	dmamux-f11stock
+S1-01-spiNamed	model/GuardedSTM32H7_SPI.cs	(Records.Named<GuardedSTM32H7_RCC>(host, RccName) is GuardedSTM32H7_RCC rcc) && rcc.Holds(name, this) ? rcc : null	host.TryGetByName<GuardedSTM32H7_RCC>(RccName, out var rcc) && rcc.Holds(name, this) ? rcc : null	dmamux-stockspi
+S1-02-usartNamed	model/GuardedSTM32F7_USART.cs	(Records.Named<GuardedSTM32H7_RCC>(host, RccName) is GuardedSTM32H7_RCC rcc) && rcc.Holds(name, this)))	host.TryGetByName<GuardedSTM32H7_RCC>(RccName, out var rcc) && rcc.Holds(name, this)))	dmamux-stockusart
+S1-03-i2cNamed	model/GuardedSTM32F7_I2C.cs	(Records.Named<GuardedSTM32H7_RCC>(host, RccName) is GuardedSTM32H7_RCC rcc) && rcc.Holds(name	host.TryGetByName<GuardedSTM32H7_RCC>(RccName, out var rcc) && rcc.Holds(name	dmamux-stocki2c
+S1-04-adcNamed	model/GuardedSTM32H7_ADC.cs	if(!((Records.Named<GuardedSTM32H7_RCC>(host, RccName) is GuardedSTM32H7_RCC rcc) && rcc.Holds(Alias, this)))	if(!(host.TryGetByName<GuardedSTM32H7_RCC>(RccName, out var rcc) && rcc.Holds(Alias, this)))	dmamux-stockadc
+S1-05-heldTrap	scripts/renode-held	trap 'kill "$w" 2>/dev/null; rm -rf "$d"' EXIT	:	held
+S1-06-usartClockedNamed	model/GuardedSTM32F7_USART.cs	var k = host.TryGetLocalName(this, out var name) && (rcc = Records.Named<GuardedSTM32H7_RCC>(host, RccName)) != null ? rcc.QueryKernelClock(name) : null;\n            return k == null	var k = host.TryGetLocalName(this, out var name) && host.TryGetByName<GuardedSTM32H7_RCC>(RccName, out rcc) ? rcc.QueryKernelClock(name) : null;\n            return k == null	dmamux-stockusart

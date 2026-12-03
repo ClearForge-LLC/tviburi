@@ -11,8 +11,8 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
 IMAGE=$(sed -n 's/^IMAGE=//p' "$here/tests/spike.sh")
-CASES="pair pairrec pairtx pinc pinc1 parmem routes fixture live livedone livesame reserved se ge byte misaligned read clock clockone rst rstroute reset recorded norcc addr registrations fields pairs ledger regen f11full f11dma f11stock"
-MONITOR="misaligned read clock clockone rst rstroute reset recorded norcc addr registrations fields pairs ledger regen f11full f11dma f11stock"
+CASES="pair pairrec pairtx pinc pinc1 parmem routes fixture live livedone livesame reserved se ge byte misaligned read clock clockone rst rstroute reset recorded norcc addr registrations fields pairs ledger regen f11full f11dma f11stock stockspi stockusart stocki2c stockadc"
+MONITOR="misaligned read clock clockone rst rstroute reset recorded norcc addr registrations fields pairs ledger regen f11full f11dma f11stock stockspi stockusart stocki2c stockadc"
 PATHS=$(for c in $CASES; do case " $MONITOR " in *" $c "*) ;; *) printf '"%s",' "$c" ;; esac; done | sed 's/,$//')
 scratch=${TVIBURI_SCRATCH:-$HOME/.cache/tviburi}
 mkdir -p "$scratch"
@@ -311,6 +311,21 @@ sys.exit(0 if ok else 1)
     CHECK_GUARDS="usart1 adc3" PLATFORM=/repo/tests/1308/f11-stock-rcc.repl run_case f11stock - 'emulation RunFor "0.0001"'
     check "f11stock: with the rcc stock, the guarded usart1 and adc3 start, and their ends report rcc=none (usart1 also kernel=none): the run passes --expect" \
       "[ \$rc = 0 ] && grep -qx 'CHECK PASS' '$work/f11stock.stdout'" ;;
+  stockspi|stockusart|stocki2c|stockadc)
+    # TVI-WO-1309 S1 (ruled 2026-12-02T02:02Z): each guard's runtime lookup of its RCC by name, with the rcc stock. Renode's
+    # TryGetByName<T> threw InvalidCastException there and Renode aborted (renode-exit=134, no end record; spike/1309 P18).
+    # Records.Named<T> gives null, so the guard takes its own no-RCC path: a read and a write of its first register each refuse
+    # by that guard's rule, unmodeled, and every guard ends.
+    case $t in
+      stockspi) a=0x40013000 g=spi1 r=TVI-SPI-ENABLE ;;
+      stockusart) a=0x40011000 g=usart1 r=TVI-USART-CONFIG ;; # and a byte on its line: WriteChar asks Clocked(), no access
+      stocki2c) a=0x40005400 g=i2c1 r=TVI-I2C-CONFIG ;;
+      stockadc) a=0x58026000 g=adc3 r=TVI-ADC-CONFIG ;;
+    esac
+    more=(); [ $t = stockusart ] && more=('sysbus.usart1 WriteChar 0x41')
+    CHECK_GUARDS="spi1 usart1 i2c1 adc3" PLATFORM=/repo/tests/1309/stock-rcc.repl run_case $t - "sysbus ReadDoubleWord $a" "sysbus WriteDoubleWord $a 0x1" "${more[@]}" 'emulation RunFor "0.0001"'
+    check "$t: with the rcc stock, $g's lookup of its RCC by name throws nothing (stockusart: also for a byte on its line): Renode exits 0 with no monitor error, the read and the write each refuse $r, unmodeled, naming no RCC guard, and all four guards end" \
+      "[ \$rc = 3 ] && grep -qx 'renode-exit=0' '$work/$t.stdout' && ! grep -qE 'InvalidCastException|There was an error' '$work/$t/renode.out' && [ \$(grep -ac '\"tviburi\":\"end\"' '$work/$t/renode-log.txt') = 4 ] && records $t 'len(recs) == 2 and all(r[\"rule\"] == \"$r\" and r[\"kind\"] == \"unmodeled\" and r[\"peripheral\"] == \"sysbus.$g\" and \"RCC guard\" in r[\"condition\"] for r in recs)'" ;;
   f11full|f11dma)
     # TVI-WO-1300d F11 (ruled 2026-12-01T05:16Z Q5): each guard's end record carries what its rules found when the machine first
     # started, and tviburi-check --expect holds a run to the set its consumer restated. The board's full set: the RCC and flash

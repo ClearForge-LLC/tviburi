@@ -422,7 +422,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private double? SclPeriod(out string why)
         {
             why = null;
-            var hz = host.TryGetLocalName(this, out var name) && host.TryGetByName<GuardedSTM32H7_RCC>(RccName, out var rcc)
+            var hz = host.TryGetLocalName(this, out var name) && (Records.Named<GuardedSTM32H7_RCC>(host, RccName) is GuardedSTM32H7_RCC rcc)
                 ? rcc.KernelHz(name, out why) : null;
             if(hz == null)
             {
@@ -453,7 +453,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             }
             // TVI-WO-1300b (2), ruled for this guard 2026-11-25T05:06Z Q4: only a guard the RCC guard holds is watched for a
             // kernel clock lost under it (TVI-RCC-CLOCK), and locked by its enable. One it does not hold refuses.
-            if(!(host.TryGetLocalName(this, out var name) && host.TryGetByName<GuardedSTM32H7_RCC>(RccName, out var rcc) && rcc.Holds(name, this)))
+            if(!(host.TryGetLocalName(this, out var name) && (Records.Named<GuardedSTM32H7_RCC>(host, RccName) is GuardedSTM32H7_RCC rcc) && rcc.Holds(name, this)))
             {
                 records.Refuse("TVI-I2C-CONFIG", Unmodeled, RegisterAt(offset), "none",
                     "the platform gives this I2C guard what it cannot model: " + (name ?? "an I2C port") + " is not registered on an RCC guard at "
@@ -532,7 +532,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         {
             string name = null;
             GuardedSTM32H7_RCC rcc = null;
-            var k = host.TryGetLocalName(this, out name) && host.TryGetByName<GuardedSTM32H7_RCC>(RccName, out rcc) ? rcc.QueryKernelClock(name) : null;
+            var k = host.TryGetLocalName(this, out name) && (rcc = Records.Named<GuardedSTM32H7_RCC>(host, RccName)) != null ? rcc.QueryKernelClock(name) : null;
             if(k != null && k.Modeled && k.Running)
             {
                 return false;

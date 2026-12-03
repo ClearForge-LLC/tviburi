@@ -1,0 +1,24 @@
+// TVI-WO-1309 S1 (ruled 2026-12-02T02:02Z; the 1300d backlog's runtime by-name lookups): the rcc stock, and spi1, usart1, i2c1
+// and adc3 guarded, each registered on no RCC guard (none exists). Each guard asks its RCC by name at run time; Renode's
+// TryGetByName<T> throws InvalidCastException on the stock instance, and Renode aborted (spike/1309/RESULTS.md §6, P18).
+// Records.Named<T> returns null instead, and each guard takes its own no-RCC path. tests/1308/dmamux.sh's stock* cases.
+using "platforms/boards/nucleo_h753zi.repl"
+
+spi1: Tviburi.GuardedSTM32H7_SPI @ sysbus 0x40013000
+    mode: "enforcing"
+
+usart1: @none
+
+tviburiUsart1: Tviburi.GuardedSTM32F7_USART @ sysbus 0x40011000 as "usart1"
+    frequency: 200000000
+
+i2c1: @none
+
+tviburiI2c1: Tviburi.GuardedSTM32F7_I2C @ sysbus 0x40005400 as "i2c1"
+
+adc3: @none
+
+tviburiAdc3: Tviburi.GuardedSTM32H7_ADC @ sysbus 0x58026000 as "adc3"
+    referenceVoltage: 3.3
+    externalEventFrequency: 1000
+    revision: "V"

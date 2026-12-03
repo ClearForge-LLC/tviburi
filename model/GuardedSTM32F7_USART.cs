@@ -286,7 +286,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             }
             // TVI-WO-1300b (2) (ruled 2026-11-25T03:03Z Q2; TVI-WO-1305 adversarial G6): only a guard the RCC guard holds is
             // watched for a kernel clock lost under it (TVI-RCC-CLOCK), and locked by its enable. One it does not hold refuses.
-            if(!(host.TryGetLocalName(this, out var name) && host.TryGetByName<GuardedSTM32H7_RCC>(RccName, out var rcc) && rcc.Holds(name, this)))
+            if(!(host.TryGetLocalName(this, out var name) && (Records.Named<GuardedSTM32H7_RCC>(host, RccName) is GuardedSTM32H7_RCC rcc) && rcc.Holds(name, this)))
             {
                 records.Refuse("TVI-USART-CONFIG", Unmodeled, RegisterAt(offset), "none",
                     "the platform gives this USART guard what it cannot model: " + (name ?? "a USART") + " is not registered on an RCC guard at "
@@ -447,7 +447,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         {
             string name = null;
             GuardedSTM32H7_RCC rcc = null;
-            var k = host.TryGetLocalName(this, out name) && host.TryGetByName<GuardedSTM32H7_RCC>(RccName, out rcc) ? rcc.QueryKernelClock(name) : null;
+            var k = host.TryGetLocalName(this, out name) && (rcc = Records.Named<GuardedSTM32H7_RCC>(host, RccName)) != null ? rcc.QueryKernelClock(name) : null;
             if(k != null && k.Modeled && k.Running)
             {
                 return false;
@@ -535,7 +535,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         // TVI-USART-KERNEL, and Clocked() for a byte), and at the receiver's start in recorded mode after TVI-USART-KERNEL.
         private double? KernelHz(out string why)
         {
-            if(!(host.TryGetLocalName(this, out var name) && host.TryGetByName<GuardedSTM32H7_RCC>(RccName, out var rcc)))
+            if(!(host.TryGetLocalName(this, out var name) && (Records.Named<GuardedSTM32H7_RCC>(host, RccName) is GuardedSTM32H7_RCC rcc)))
             {
                 why = "no RCC guard on this platform";
                 return null;
@@ -560,7 +560,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private bool Clocked()
         {
             GuardedSTM32H7_RCC rcc = null;
-            var k = host.TryGetLocalName(this, out var name) && host.TryGetByName<GuardedSTM32H7_RCC>(RccName, out rcc) ? rcc.QueryKernelClock(name) : null;
+            var k = host.TryGetLocalName(this, out var name) && (rcc = Records.Named<GuardedSTM32H7_RCC>(host, RccName)) != null ? rcc.QueryKernelClock(name) : null;
             return k == null || !k.Modeled || k.Running;
         }
 

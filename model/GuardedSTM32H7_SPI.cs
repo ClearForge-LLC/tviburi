@@ -495,7 +495,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 name = null;
             }
-            return name != null && host.TryGetByName<GuardedSTM32H7_RCC>(RccName, out var rcc) && rcc.Holds(name, this) ? rcc : null;
+            return name != null && (Records.Named<GuardedSTM32H7_RCC>(host, RccName) is GuardedSTM32H7_RCC rcc) && rcc.Holds(name, this) ? rcc : null;
         }
 
         // TVI-SPI-FIELD: the first field, in the table's order, whose written value is not allowed.
