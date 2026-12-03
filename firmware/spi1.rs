@@ -162,8 +162,11 @@ fn spray() {
     }
 }
 
+include!("supply.rs");
+
 #[no_mangle]
 pub extern "C" fn reset() -> ! {
+    unsafe { supply_vos1() }; // TVI-WO-1309 S3a: the supply, then Scale 1, before anything (firmware/supply.rs)
     unsafe {
         // SPI1's kernel clock at reset is pll1_q_ck (SPI123SEL = 000, RM0433 Rev 9 p414): PLL1 from HSI, which runs from reset
         // (PLLSRC = 00, DIVM1 = 32, DIVQ1EN = 1 at reset, p398-401); then its bus clock (TVI-WO-1300a (1), (2)).

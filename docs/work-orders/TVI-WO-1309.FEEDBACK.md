@@ -127,3 +127,46 @@ Builder: the TVI-WO-1309 builder, 2026-12-02. This file grows with each stage's 
 - **Removed:** `PllHz`'s range code. It now calls `PllInRange` (one copy of the range test, its order and its words), so the rule and the frequency can't drift apart.
 - **Kept:** `spike/1309/caserecords.py`, which made the before/after table, and `spike/1309/mutants-once.py`, which checks that every row's text matches exactly once. Both are stage records under `spike/1309`; neither is run by CI.
 - **Considered, not done:** dropping PLL-RANGE's record when PLL-REF also fires in recorded mode. It would add a branch to save a duplicate that only recorded mode shows.
+
+## S3a — the planted firmware's supply, its scale and its APB prescalers (F4's firmware half)
+
+### What was built
+
+| Item | Where | Evidence |
+|---|---|---|
+| **The supply, then Scale 1, first in every planted `reset`** (ruled Q6; stage (1) `prelude.py`, made a shared file) | `firmware/supply.rs`, `include!`d by adc, dma, dmamux, gpio, i2c, rcc, spi1, timer and usart `.rs` | `supply_vos1()`: PWR_CR3 = 0x02, wait for ACTVOSRDY (p262, p305-308), PWR_D3CR.VOS = 11, wait for VOSRDY (p310). `pwr.rs` is untouched (PWR is its subject) |
+| **`flash.rs`: the supply configuration only**, then each path's own VOS | `firmware/flash.rs` `reset` | `supply()`; the 16 paths stage (1) saw refused TVI-PWR-VOS (`ACTVOSRDY` = 0) pass with PWR on the board (below) |
+| **`flash.rs`: every APB prescaler at /2 before the raise** (`docs/roadmap.md:170`'s p210 breach) | `pll_p`: D2CFGR 0x440, D3CFGR 0x40, D1PPRE OR'd into D1CFGR; `prescaler` and `d1cpre`'s later D1CFGR write 0x8 → 0x48 | The values in `path="ap"`'s own SEQ (ArduPilot's). The 12 paths `flash-cr3` saw refused TVI-RCC-VOS at an APB above p210 pass with PWR on the board |
+| **`rcc.rs` `rtcen`: PWR_CR1.DBP set before the first BDCR write** (p305, p427) | `firmware/rcc.rs` | `rcc-rtcen` passes with PWR on the board |
+| **Mutants: none** | — | No guard, rule or test changed: the diff is firmware only. Mutation is sized to the guards a WO adds or changes, and S3a has none. No mutant row targets `firmware/` (the one firmware fixture, `nomark`, edits spi1.rs's MARK_AFTER line, unchanged) |
+| **Size** | — | 11 files, about +64/−5 with `supply.rs`. Under §10.2's estimate |
+
+### The stop condition (before the full gate; 06:02Z–08:44Z, under `~/.cache/tvi-architect/suite.lock`, load 7.72, 36 GiB available)
+
+1. **Every acceptance case on S3a (`3ba9e0f`): 574 ok, 0 FAIL.** The same on main (`1758a25`): 574 ok.
+2. **CI's enforcing job (build-release, `ci-enforcing.sh`): ENFORCING PASS**, ArduPilot hsi and hse.
+3. **Records, case by case, S3a against main: identical in 506 of 506 logs but two values.** `flash-prescaler` and `flash-d1cpre` keep their one TVI-FLASH-WAIT (predicted-fault, LATENCY = 1, at D1CFGR); the access's value is 0x48 where it was 0x8, the D1PPRE bit S3a adds. **No verdict changed**, so §10.2's inferred "none" holds on the board as committed: the stock pwr serves both ready flags at once (Renode 1.17.0 `stm32h7.repl` L728), so every wait ends on its first read.
+4. **The adversarial group** (12 tests, not in `acceptance`): 35 ok, 0 FAIL on S3a and on main (08:46Z–08:49Z). Records identical but their PCs: `adv-hook` and `adv-loglevel-modf`'s SPI1 refusals sit 0x1E later (0x08000030 → 0x0800004E, 0x08000034 → 0x08000052), the length of the prelude. No case pins a PC.
+5. **PWR on the board (S3b's edit applied to a HEAD archive, `TVIBURI_TESTS=all`): 63 FAIL lines in 59 tests, against stage (1)'s 80 lines in `probe-pwr-vos1`.** 62 of the lines are in stage (1)'s list. Gone: the 16 `flash.rs` paths and `rcc-rtcen` (S3a), and `usart-idlenone` (its check rewritten in S2). Every new record whose PC is the firmware's is a Q6 subject (`flash` `vos3`, `over225`, `vosunknown`, `vosunknownlow`; `pwr` `nopwr`, `notjudged`). Every other new record is a monitor plant's (`pc: none`). So nothing behind the 12 `flash-cr3` first refusals reaches a further rule.
+
+### Findings
+
+- **RESULTS §8 put `rcc-rtcen-reset` under S3a's `rcc.rs` fix. It is a monitor plant** (`run_case rtcen-reset -`, no firmware): its BDCR write of 0x8000 is the monitor's, `pc: none`, refused TVI-RCC-DBP. S3b's monitor prelude must set PWR_CR1.DBP for it as well as the supply and VOS1, or that case moves to a DBP-setting plant of its own.
+- **`i2c-mreset` (S2's F13) is a 49th monitor plant** (TVI-RCC-VOS at RCC_APB1LENR, `pc: none`): written after stage (1) counted 48. With `rtcen-reset`, S3b's harness prelude reaches 50 cases.
+- **S3b's measured residual, then, 59 tests:** 50 monitor plants (stage (1)'s 48 less `usart-idlenone`, plus `i2c-mreset`, `rcc-rtcen-reset` and `rcc-pll1src`'s sys_ck plant); Q6's seven (`pwr-addr` loses its TVI-PWR-CONFIG refusal, since the board now has a PWR at 0x58024800); and `dmamux-f11full`, `f11dma`'s expectations.
+
+### Adversarial pass
+
+- **A wait that never ends:** on a platform whose pwr never sets ACTVOSRDY or VOSRDY, a firmware would spin to the case's time limit. Every platform in the suite was run: the stock pwr (L728) and `tests/1304/pwr-vos.repl` both serve the flags, and the PWR guard serves them after the write (the pwr-on-board run). No case timed out in either run.
+- **A second CR3 write** (TVI-PWR-SUPPLY, p307-308): `supply()` is called once per `reset`, and only `pwr.rs` (untouched) writes CR3 itself. With PWR on the board, TVI-PWR-SUPPLY is recorded only by pwr's own five cases that plant it (`invalid`, `locked`, `recorded`, `reset`, `second`), with the same records as without.
+- **`flash.rs` writing VOS after `supply_vos1`:** it doesn't call it; it calls `supply()`, so each path's own VOS (VOS3, VOS2, unknown) is still its subject.
+- **D1PPRE kept across the later D1CFGR writes:** `prescaler` and `d1cpre` rewrite D1CFGR after the switch; both now write 0x48, so D1PPRE stays /2. The other paths write D1CFGR only in `pll_p`.
+- **`edge` at 140 MHz:** APB 70 MHz, under VOS1's 100 (p210); it passes with PWR on the board.
+- **DBP set by a read-modify-write:** PWR_CR1's other bits keep their reset value; with PWR on the board, `rcc-rtcen` records nothing.
+- **The header's source for 0x440 and 0x40:** first written as "firmware/rcc.rs's sequence". It is there (the 71-pair `ardupilot` SEQ), but `flash.rs`'s own `ap` SEQ holds the same pairs, so the header now points there.
+
+### Reduction pass
+
+- **Removed:** `pll_p`'s three-line restatement of the prescaler pages; the header already holds it, and the comment points there.
+- **Kept:** `supply()` and `supply_vos1()` as two functions; `flash.rs` needs the first alone. `#[allow(dead_code)]` on both, because each file is built alone and `flash.rs` never calls `supply_vos1`.
+- **Considered, not done:** moving `pwr.rs` onto `supply.rs`. Its paths write CR3 and VOS in the orders they test, so a shared prelude would change its subject.

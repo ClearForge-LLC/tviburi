@@ -141,8 +141,11 @@ unsafe fn pll2_off() {
     w(RCC_CR, r(RCC_CR) & !(1 << 26));
 }
 
+include!("supply.rs");
+
 #[no_mangle]
 pub unsafe extern "C" fn reset() -> ! {
+    supply_vos1(); // TVI-WO-1309 S3a: the supply, then Scale 1, before anything (firmware/supply.rs)
     w(RCC_AHB1ENR, 0x23); // DMA1EN, DMA2EN, ADC12EN (p455)
     w(RCC_AHB4ENR, 1 << 24); // ADC3EN (p458)
     #[cfg(path = "start")]

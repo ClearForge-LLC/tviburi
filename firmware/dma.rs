@@ -175,8 +175,11 @@ unsafe fn adc(cr: u32) -> ! {
     }
 }
 
+include!("supply.rs");
+
 #[no_mangle]
 pub unsafe extern "C" fn reset() -> ! {
+    supply_vos1(); // TVI-WO-1309 S3a: the supply, then Scale 1, before anything (firmware/supply.rs)
     write_volatile(RCC_AHB1ENR, 0x3);
     w(AXI, 0x1111_1111);
     w(AXI + 4, 0x2222_2222);
