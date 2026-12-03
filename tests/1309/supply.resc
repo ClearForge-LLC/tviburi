@@ -1,0 +1,5 @@
+# TVI-WO-1309 S3b (F4; ruled 2026-12-02T11:57Z Q6): a monitor plant's supply, first, as the board's firmware writes it
+# (firmware/supply.rs). PWR_CR3 = 0x02 (LDOEN; RM0433 Rev 9 p308): the PWR guard raises ACTVOSRDY at the write (ruled Q5).
+# Written once: only a POR resets CR3 (p307), and a second write is TVI-PWR-SUPPLY. Then the scale and DBP (scale1.resc).
+sysbus WriteDoubleWord 0x5802480C 0x00000002
+include @/repo/tests/1309/scale1.resc

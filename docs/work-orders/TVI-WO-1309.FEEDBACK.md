@@ -170,3 +170,56 @@ Builder: the TVI-WO-1309 builder, 2026-12-02. This file grows with each stage's 
 - **Removed:** `pll_p`'s three-line restatement of the prescaler pages; the header already holds it, and the comment points there.
 - **Kept:** `supply()` and `supply_vos1()` as two functions; `flash.rs` needs the first alone. `#[allow(dead_code)]` on both, because each file is built alone and `flash.rs` never calls `supply_vos1`.
 - **Considered, not done:** moving `pwr.rs` onto `supply.rs`. Its paths write CR3 and VOS in the orders they test, so a shared prelude would change its subject.
+
+## S3b — PWR on the board; the monitor plants' supply prelude; Q6's platforms; f11 expects pwr=guard
+
+### What was built
+
+| Item | Where | Evidence |
+|---|---|---|
+| **PWR on the board** (ruled Q6) | `model/tviburi-nucleo-h753zi.repl`: `using "./stm32h7-pwr-restate.repl"` and `tviburiPwr` (enforcing, revision V), last in the file; `scripts/guards` names `pwr` | Every case on the board runs with TVI-RCC-VOS, TVI-RCC-DBP and the flash guard's real scale |
+| **The monitor plants' prelude** | `tests/1309/supply.resc` (PWR_CR3 = 0x02, p308), `scale1.resc` (D3CR VOS = 11, p310; CR1 = 0xF000C100, DBP p305), `supply.sh` (`plant_lines`) | A case with no firmware gets supply.resc first and scale1.resc after each `machine Reset`, which puts VOS at Scale 3 and CR1 at reset and leaves CR3 written (p307, `GuardedSTM32H7_PWR.cs` `Reset`). Used by rcc, timer, flash, usart and i2c's `run_case`, spike.sh's `fields` and two `recorded` scripts, and `tests/conditions.resc` (`conditions`, `load`). A case with firmware gets none: its firmware writes its own (S3a), and a second CR3 write is TVI-PWR-SUPPLY. DBP is in it because with no PWR guard the RCC guard read DBP as 1; that keeps `rcc-rtcen-reset` (both BDCR writes, before and after its reset) and every other plant where main had it |
+| **Q6: a platform without the PWR guard** | `pwr.sh` and `flash.sh`: `NOPWR=1` takes the restatement's `using` line and `tviburiPwr` off the board and `pwr` off the guard list; `pwr.sh` `PWRAT=<address>` puts the restatement back at another address | `pwr-nopwr`, `notjudged`, `addr`; `flash-vosunknown`, `vosunknownlow`, `over225` (ruled 12:10Z (a)): check lines byte-identical |
+| **`flash-vos3` re-planted** (ruled Q6) and on the consumer's VOS-storing pwr (ruled 12:10Z) | `firmware/flash.rs` `vos3`: ACR 0x21, D1CPRE /2, HPRE /2: CPU 200 MHz, AXI 100 MHz, both within Scale 3 (DS12117 Table 111 p210); `NOPWR=1 PWR=1` | "Table 17 needs 2" (the guard's `Latencies17[3]`: 45, 90, 135 MHz). **FL11-vosRead** (`Flash.cs:531`, the read of a pwr *script's* D3CR) had vos3 as its only killer; on the PWR board the guard's `Scale` answers, and FL11 lived (`~/.cache/tvi-1309/s3b-mut/run.txt`: 1 ALIVE). On the consumer's script it's killed (`s3b-mut2/run.txt`). The guard's path at VOS3 is `pwr-flashvos3`'s, word for word |
+| **`PWR=1` dropped from the board's flash cases** (ruled 12:10Z) | `flash.sh`: 15 cases (13 paths, `worse`, `gen`; `vos3` keeps it) | On the board it bound to the restatement's cancelled `pwr: @none` and did nothing. For each case, PWR_D3CR read last, main's script against S3b's guard (`~/.cache/tvi-1309/s3b-vos/result.txt`): 0xE000 (Scale 1) for 13, 0xA000 (Scale 2) for `vos2` and `gen`, equal on both |
+| **`flash-ap`'s words** (ruled 12:10Z) | `flash.sh` | "PWR_D3CR (Scale 1, held by the board's PWR guard)", not "dropped by the stock pwr". The assertion is unchanged. D3CR read: 0x2000 on main (VOS 00), 0xE000 on S3b |
+| **The DMAMUX pair's expectations** | `tests/1301/live-items.sh` | `rcc pwr=guard`, `flashController pwr=guard` |
+| **Mutants: none added** | — | No guard changed. FL11 is the one row whose killer moved (above); `spike/1309/mutants-once.py`: 0 rows not exactly once |
+
+### The 59-test residual, one at a time (S3a's PWR-board run)
+
+| Tests | First new record | What fixed it |
+|---|---|---|
+| **50 monitor plants:** `conditions`, `fields`, `load`, `recorded` (spike); `flash-fields`; i2c `absentname`, `clock`, `clocklost`, `fields`, `isrmonwrite`, `mreset`, `nackpll`, `nacktime`, `rccreset`, `recnack`, `recorded`, `registrations`; rcc `cstart`, `kernelq`, `lost-alias`, `pll1src`, `reset`, `resetfwd`, `rtcen-reset`, `spi1off`, `spi1rst`, `tim2`; timer `config`, `fields`, `rccreset`, `recorded`, `registrations`, `reset`; usart `brrheld`, `clock`, `config2`, `dmarx`, `fields`, `hzbyte`, `hzport`, `idle`, `idleframe`, `idlehse`, `idlekernel`, `idlere`, `overrun`, `recorded`, `registrations`, `reset`, `rxoff` | TVI-RCC-VOS at an APB enable at 64 MHz (VOS3), `pc: none`; `flash-fields` TVI-FLASH-WAIT at VOS3; `pll1src` TVI-RCC-VOS unmodeled (sys_ck before the supply); `rtcen-reset` TVI-RCC-DBP | The prelude |
+| **Q6's seven:** flash `vos3`, `over225`, `vosunknown`, `vosunknownlow`; pwr `nopwr`, `notjudged`, `addr` | TVI-RCC-VOS at the firmware's CFGR (PC 0x08000068–74); `addr` lost its TVI-PWR-CONFIG | Their platforms (above); `vos3` re-planted |
+| **The DMAMUX pair:** `f11full`, `f11dma` | none: their expectation said `pwr=none` | `live_items` |
+
+### The stop condition (before the full gate)
+
+Every case (`all`) on S3b `e59f251` 12:01Z–12:57Z, CI's enforcing job, then every case on main `51bcccb` (main's own `spike.sh`; HEAD's sources `tests/1309/supply.sh`, which main lacks) 13:02Z–13:54Z, under `~/.cache/tvi-architect/suite.lock`; load 14.19 at the start, 37 GiB available.
+- **Cases:** 609 ok, 0 FAIL on each side. **Enforcing:** ENFORCING PASS.
+- **Records, case by case (518 logs each; rule, kind, register, value, condition, PC):** identical but for `flash-vos3`, the ruled re-plant: "LATENCY 2 … 200000000 Hz at VOS3: Table 17 needs 4" became "LATENCY 1 … 100000000 Hz at VOS3: Table 17 needs 2", same rule, kind, register, value and PC. **No other verdict or record changed.**
+- **The five Phase 1 gate cases** (`fields`, `flash-fields`, `timer-fields`, `usart-fields`, `load`): their check lines are byte-identical to main's; only their monitor scripts gain the prelude.
+
+### Findings
+
+- **`flash-over225` can't be re-planted with the CPU within 200 MHz, and no enforcing PWR board reaches it.** The AXI clock is the CPU's divided by HPRE (rcc_hclk = sys_d1cpre_ck / HPRE, RM0433 Rev 9 p394-395), so AXI ≤ CPU. And on rev V the AHB limit is 200 MHz at VOS1 and 240 at VOS0 (DS12117 Rev 10 Table 111 p210), so TVI-RCC-VOS refuses first. An AXI clock above 225 MHz is a subject only where VOS can't be read: the stock-pwr platform (ruled 12:10Z (a)).
+- **`spike.sh` run on another tree sources that tree's `tests/1309/supply.sh`:** an older tree must run its own `spike.sh`. My first "main" run used HEAD's script and stopped at once (no case ran); re-run with main's own.
+- **C34-trialRestoresCr was masked on the PWR board** (the first full gate on 0ec1c4e: 1 ALIVE, `~/.cache/tvi-1309/s3b-gate/shard.txt`; killed in S2's gate). The PWR guard's `Clocks()` `finally` (`GuardedSTM32H7_RCC.cs:472`) wipes `crAfter` before `RefusedClockLoss` on a VOS-offset write (`RefusedVos`, :689, runs before it, :690; RCC_APB2ENR is a VOS offset, :1459), so `relost-pll`'s second write no longer saw the leak. A leak would still show through the guard's own queries (`Cr()`, :1212-1215: `PllOn`, the HSI divider, the kernel-clock query) and on non-VOS writes. It would not show in a bus read of RCC_CR, which `Served` (:653-665) takes from the stock model. Ruled (a)+(a′) at 17:56Z: `relost-pll` now reads RCC_CR back (PLL1ON = 1) and asks the guard's `RequireKernelClock("spi1", …)`, which must record nothing; measured on 0ec1c4e plus the change: both cases pass unmutated, and C34 is killed (by the TVI-RCC-KERNEL record the leak adds); the RCC_CR read alone left it alive (`~/.cache/tvi-1309/c34/result.txt`). C34's tests column is unchanged.
+- **My wrong premise on C34:** I first told the architect an RCC_CR read returns `crAfter ?? inner` (:1214). That is the private `Cr()`; the bus read is `Served`. Measured before committing, and corrected.
+- **sed's `/` delimiter:** my first NOPWR address (`/^using "/repo/…`) ended the regex at `/repo`, and sed read the rest as its `r` command, silently, so nothing was taken off. The smoke run caught it (six Q6 cases failed); it uses `\#…#` now.
+
+### Adversarial pass
+
+- **The prelude on a firmware case:** `plant_lines` passes a firmware case's lines through untouched; a monitor CR3 before the firmware's would be TVI-PWR-SUPPLY. TVI-PWR-SUPPLY is recorded only in pwr.sh's own cases (`fields`, `invalid`, `locked`, `recorded`, `reset`, `second`), as on main.
+- **A `machine Reset` written otherwise:** every reset in the five harnesses and `conditions.resc` is the literal line `machine Reset` (grepped); each gets scale1.resc after it.
+- **The planted platforms:** `tests/1300/hse16.repl` and `recorded.repl` include the board, so they carry the guard and their plants get the prelude as the board's do. `unregistered.repl`, `usart-unheld.repl` and `tests/1306/unheld.repl` don't, so the prelude's writes reach the stock stub, which drops them. Every case on each has main's records.
+- **The timing cases** (i2c `nacktime`, usart `idle`, `idleframe`): the prelude's monitor writes come before the first `RunFor`, so they take no virtual time; the cases pass on their microsecond margins, with main's records.
+- **DBP in every prelude:** main had no PWR guard, and the RCC guard read DBP as 1 (`GuardedSTM32H7_RCC.cs:979`), so DBP = 1 is main's state. `pwr.sh`'s DBP cases (`cr2dbp`, `bdcr`, `bdcrbyte`) get no prelude and keep DBP = 0.
+- **`revy200`, `norev` and `rec`'s seds** run from `tviburiPwr:` to the end of the file; `tviburiPwr` is the board's last block, so they reach only it.
+
+### Reduction pass
+
+- **Removed:** `live_items`' PWR argument: both callers (CI's enforcing boot, the f11 pair) pass `guard`, so it's fixed in the function. `flash.sh`'s `PWR=1` on 15 board cases (13 paths, `worse`, `gen`).
+- **Kept:** `tests/1304/pwr-vos.repl`, the consumer's VOS-storing script: `vos3` (FL11's killer) runs on it.
+- **Considered, not done:** the prelude in gpio, dma, adc and dmamux's harnesses. Their plants passed on the PWR board with records equal to main's, so it would add lines that change nothing.

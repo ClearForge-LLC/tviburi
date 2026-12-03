@@ -36,6 +36,7 @@ else
 fi
 GUARDS=$("$src/scripts/guards")   # the one guard list (scripts/guards; TVI-WO-1204 (6))
 
+. "$src/tests/1309/supply.sh"   # plant_lines (TVI-WO-1309 S3b)
 fails=0
 check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails + 1)); fi; }
 
@@ -54,7 +55,7 @@ run_case() { # run_case <name> <firmware path or -> <monitor lines...>
   {
     sed "s#^machine LoadPlatformDescription .*#machine LoadPlatformDescription @/out/platform.repl#" "$src/scripts/prelude.resc"
     [ "$fw" = - ] || { echo "sysbus LoadELF @/out/fw.elf"; echo "cpu VectorTableOffset 0x08000000"; }
-    printf '%s\n' "$@"
+    plant_lines "$fw" "$@"   # tests/1309/supply.sh: a monitor plant writes the supply, Scale 1 and DBP first (S3b)
     echo 'echo "TVIBURI-END"'
     echo "quit"
   } > "$work/$name/run.resc"

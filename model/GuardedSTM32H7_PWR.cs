@@ -5,7 +5,7 @@
 // Insertion point (ruled Q13): the stock `pwr` is a Python.PythonPeripheral script (stm32h7.repl L728-746) that answers "ready"
 // to everything and drops every write, so there is no stock model to subclass or wrap: this guard is a Tviburi-authored model.
 // The stock entry is cancelled and this guard declared at 0x58024800 `as "pwr"` (model/stm32h7-pwr-restate.repl). The board
-// keeps the stock stub (ruled Q17 (a)); a platform that wants the guard appends the restatement and sets `revision`.
+// carries it (TVI-WO-1309 S3b, ruled 2026-12-02T11:57Z Q6; before it, the stock stub, Q17 (a)); a platform sets `revision`.
 //
 // What it models:
 //   The supply configuration (PWR_CR3's lower byte: BYPASS, LDOEN, SCUEN): "written once after POR" (p308). The first write of

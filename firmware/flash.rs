@@ -2,7 +2,7 @@
 //! chosen at build time with `--cfg path="..."`. Registers: RM0433 Rev 9 §4.9 (FLASH), §8.7 (RCC), §6.8.6 (PWR_D3CR);
 //! pages in tests/1304/flash.sh. `pll400(hpre)` starts PLL1 from HSI (DIVM1 4, DIVN1 50, DIVP1 2: 400 MHz) and writes
 //! D1CFGR's HPRE: 0x8 gives an AXI clock of 200 MHz, 0x9 100 MHz, 0 400 MHz; `switch(3)` moves sys_ck to PLL1. `vos1()`
-//! writes PWR_D3CR = Scale 1, which only the tests' VOS-storing pwr keeps (ruled 2026-11-24T15:50Z Q7).
+//! writes PWR_D3CR = Scale 1, which the board's PWR guard holds (TVI-WO-1309 S3b; before it, the tests' VOS-storing pwr, Q7).
 //! TVI-WO-1309 S3a (F4, ruled Q6): every path writes the supply configuration first (firmware/supply.rs: PWR_CR3, then
 //! ACTVOSRDY, p262, p307-308) and sets its own VOS after it; and `pll_p` puts every APB prescaler at /2 before the raise, with
 //! the values ArduPilot writes (D1CFGR D1PPRE, D2CFGR 0x440, D3CFGR 0x40: path="ap"'s SEQ below), so no APB exceeds DS12117
@@ -16,7 +16,8 @@
 //!   path="alias"        - as lowerfast, the ACR write through its bank 2 alias 0x100: TVI-FLASH-WAIT there.
 //!   path="vosunknown"   - (the stock pwr) LATENCY 2, the clock to 200 MHz: decided at VOS1, passes. MARK_READ = ACR.
 //!   path="vosunknownlow"- (the stock pwr) LATENCY 1, the clock to 200 MHz: short even at VOS1: TVI-FLASH-WAIT.
-//!   path="vos3"         - (the VOS-storing pwr, left at Scale 3) LATENCY 2, the clock to 200 MHz: Table 17 needs 4.
+//!   path="vos3"         - (the VOS-storing pwr, left at Scale 3) LATENCY 1, the CPU to 200 MHz and the AXI clock to 100 MHz, within
+//!                         Scale 3's limits (DS12117 Rev 10 Table 111 p210): Table 17 needs 2 (TVI-WO-1309 S3b, ruled Q6).
 //!   path="over225"      - LATENCY 7, the clock to 400 MHz: above 225 MHz, TVI-FLASH-WAIT, unmodeled.
 //!   path="lockedcr"     - FLASH_CR2.PG2 written while LOCK2 = 1: TVI-FLASH-LOCK, predicted-fault (p182, p229).
 //!   path="lockedsame"   - FLASH_CR2 written with the value it holds while locked: passes. MARK_READ = CR2 (0x31).
@@ -242,12 +243,18 @@ pub unsafe extern "C" fn reset() -> ! {
         switch(3);
         w(RCC + 0x18, 0x48); // HPRE /2, D1PPRE kept at /2 (S3a)
     }
-    #[cfg(any(path = "vosunknown", path = "vos3"))]
+    #[cfg(path = "vosunknown")]
     {
         w(ACR, 0x22);
         pll400(0x8);
         switch(3);
         write_volatile(MARK_READ, r(ACR));
+    }
+    #[cfg(path = "vos3")]
+    {
+        w(ACR, 0x21);
+        pll400(0x808);   // D1CPRE /2, HPRE /2: the CPU at 200 MHz, the AXI clock at 100 MHz (VOS3: 200 and 100, p210)
+        switch(3);
     }
     #[cfg(path = "vosunknownlow")]
     {

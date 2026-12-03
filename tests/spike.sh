@@ -72,6 +72,7 @@ else
   git -C "$here" archive HEAD | tar -x -C "$src"
 fi
 
+. "$src/tests/1309/supply.sh"   # plant_lines (TVI-WO-1309 S3b)
 fails=0
 check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails + 1)); fi; }
 
@@ -439,7 +440,8 @@ t_fields() {
   need_check
   pod fields-cases "$src" -- sh -c '/repo/scripts/build-release >/dev/null &&
     /out/release.target/debug/tviburi-release cases /out/release/LEDGER.jsonl Tviburi.GuardedSTM32H7_SPI 0x40013000 0x400 0x580244F0 0x1000 >/out/cases.txt'
-  { echo "include @/repo/scripts/prelude.resc"; cat "$work/fields-cases/cases.txt"; echo 'echo "TVIBURI-END"'; echo quit; } >"$work/fields.resc"
+  local cases; mapfile -t cases <"$work/fields-cases/cases.txt"
+  { echo "include @/repo/scripts/prelude.resc"; plant_lines - "${cases[@]}"; echo 'echo "TVIBURI-END"'; echo quit; } >"$work/fields.resc"
   renode_in fields "$src" /cases/fields.resc -v "$work/fields.resc:/cases/fields.resc:ro,Z"
   check "every ledger row: the disallowed value refuses by name, unmodeled; allowed values pass; no-register offsets refuse (gate clause 6)" \
     "python3 -I - '$work/fields.resc' '$work/fields.stdout' <<'EOF' &&
@@ -795,9 +797,9 @@ t_recorded() {
           and recs[1][\"rule\"] == \"TVI-SPI-MODF\" and recs[1][\"kind\"] == \"predicted-fault\" and recs[-1][\"tviburi\"] == \"end\"
           and not any(r[\"tviburi\"] == \"refusal\" for r in recs))'"
   need_check
-  printf '%s\n' 'include @/repo/scripts/prelude.resc' 'sysbus WriteDoubleWord 0x580244F0 0x1000' 'sysbus WriteDoubleWord 0x4001300C 0x02000000' 'echo "READ-CFG2"' \
+  { echo 'include @/repo/scripts/prelude.resc'; plant_lines - 'sysbus WriteDoubleWord 0x580244F0 0x1000' 'sysbus WriteDoubleWord 0x4001300C 0x02000000' 'echo "READ-CFG2"' \
     'sysbus ReadDoubleWord 0x4001300C' 'sysbus WriteDoubleWord 0x40013020 0x41' 'sysbus WriteDoubleWord 0x40013000 0x400' \
-    'echo "READ-SR"' 'sysbus ReadDoubleWord 0x40013014' 'echo "TVIBURI-END"' 'quit' >"$work/recorded-monitor.resc"
+    'echo "READ-SR"' 'sysbus ReadDoubleWord 0x40013014' 'echo "TVIBURI-END"' 'quit'; } >"$work/recorded-monitor.resc"
   renode_in recorded-monitor "$work/recorded.tree" /cases/r.resc -v "$work/recorded-monitor.resc:/cases/r.resc:ro,Z"
   local console; console=$("$src/scripts/monitor-output" "$work/recorded-monitor/renode.out")
   # SR: CSUSP with SPE = 0 (TVI-SPI-ORDER) goes on, so EOT is the suspend's, and the SR read refuses (TVI-SPI-READ);
@@ -809,7 +811,7 @@ t_recorded() {
      && spi1_records recorded-monitor '[(r[\"tviburi\"], r.get(\"rule\"), r.get(\"access\", {}).get(\"offset\")) for r in recs] == [(\"witness\", None, None), (\"would-refuse\", \"TVI-SPI-FIELD\", \"0xC\"), (\"would-refuse\", \"TVI-SPI-WIDTH\", \"0x20\"), (\"would-refuse\", \"TVI-SPI-ORDER\", \"0x20\"), (\"would-refuse\", \"TVI-SPI-ORDER\", \"0x0\"), (\"would-refuse\", \"TVI-SPI-READ\", \"0x14\"), (\"end\", None, None)]'"
   # Every rule inside the write chain too (model/Refusal.cs; TVI-WO-1204 adversarial pass): SPE set on the reset SPI, a slave with
   # SPI123SEL on pll1_q_ck and PLL1 off, breaks the enable's truth table (TVI-SPI-MODF) and has no kernel clock (TVI-SPI-KERNEL).
-  printf '%s\n' 'include @/repo/scripts/prelude.resc' 'sysbus WriteDoubleWord 0x580244F0 0x1000' 'sysbus WriteDoubleWord 0x40013000 0x1' 'echo "TVIBURI-END"' 'quit' \
+  { echo 'include @/repo/scripts/prelude.resc'; plant_lines - 'sysbus WriteDoubleWord 0x580244F0 0x1000' 'sysbus WriteDoubleWord 0x40013000 0x1' 'echo "TVIBURI-END"' 'quit'; } \
     >"$work/recorded-write.resc"
   renode_in recorded-write "$work/recorded.tree" /cases/r.resc -v "$work/recorded-write.resc:/cases/r.resc:ro,Z"
   check "recorded: SPE set on the reset SPI (a slave; no kernel clock) records TVI-SPI-MODF and TVI-SPI-KERNEL, both at that CR1 write" \

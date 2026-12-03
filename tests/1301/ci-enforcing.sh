@@ -57,7 +57,7 @@ boot() { # boot NAME FIXTURE BOARD ELF_SHA [env...]: build the ELF, replay the c
   local inst=""; while read -r kind cls i; do
     if [ "$kind" = retype ] && ! grep -q "^$i: Tviburi\." "$o/2-accept.platform-booted.repl"; then continue; fi
     inst="$inst $i"; done < <(awk '$1 == "restate" || $1 == "retype" {print $1, $2, $3}' "$work/release/MANIFEST")
-  live_items guard $inst >"$o/expect.txt"
+  live_items $inst >"$o/expect.txt"
   container -v "$work/tree:/repo:ro" -v "$o:/out" "$IMAGE" sh -c 'export PATH=/opt/cargo/bin:$PATH RUSTUP_HOME=/opt/rustup CARGO_HOME=/out/cargo-home
     cargo build --quiet --offline --locked --manifest-path /repo/tools/tviburi-check/Cargo.toml --target-dir /out/target &&
     /out/target/debug/tviburi-check --expect /out/expect.txt "$1" /out/2-accept.console.txt $2' _ "$hash" "$inst" >"$o/check.txt" 2>&1 || true

@@ -33,21 +33,26 @@ else
 fi
 GUARDS=$("$src/scripts/guards")   # the one guard list (scripts/guards; TVI-WO-1204 (6))
 
+. "$src/tests/1309/supply.sh"   # plant_lines (TVI-WO-1309 S3b)
 fails=0
 check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails + 1)); fi; }
 
 # One container: build the check and (for a firmware case) the planted firmware, run Renode on the case's monitor
 # script, then the check on the log, naming every guarded source. Outputs in $work/<name>. PLATFORM_SED: a sed script
-# applied to the board; PWR=1 appends the consumer's VOS-storing pwr (tests/1304/pwr-vos.repl; ruled Q7).
+# applied to the board, whose PWR guard holds the scale (TVI-WO-1309 S3b); NOPWR=1 takes the guard off (its restatement and
+# `tviburiPwr`, and pwr off the guard list), leaving the stock pwr stub, for the cases about a platform with no PWR guard (ruled
+# 2026-12-02T11:57Z Q6); PWR=1 then appends the consumer's VOS-storing pwr script (tests/1304/pwr-vos.repl; ruled Q7).
 run_case() { # run_case <name> <firmware path or -> <monitor lines...>
-  local name=$1 fw=$2; shift 2
+  local name=$1 fw=$2 guards=$GUARDS; shift 2
   mkdir -p "$work/$name"
-  sed -e 's#^using "\./#using "/repo/model/#' -e "${PLATFORM_SED:-}" "$src/model/tviburi-nucleo-h753zi.repl" > "$work/$name/platform.repl"
+  sed -e 's#^using "\./#using "/repo/model/#' -e "${NOPWR:+\\#^using \"/repo/model/stm32h7-pwr-restate.repl\"\$#d; /^tviburiPwr:\$/,/^    revision:/d}" \
+    -e "${PLATFORM_SED:-}" "$src/model/tviburi-nucleo-h753zi.repl" > "$work/$name/platform.repl"
   [ -z "${PWR:-}" ] || cat "$src/tests/1304/pwr-vos.repl" >> "$work/$name/platform.repl"
+  [ -z "${NOPWR:-}" ] || guards=$(echo $GUARDS | tr ' ' '\n' | grep -vx pwr | tr '\n' ' ')
   {
     sed "s#^machine LoadPlatformDescription .*#machine LoadPlatformDescription @/out/platform.repl#" "$src/scripts/prelude.resc"
     [ "$fw" = - ] || { echo "sysbus LoadELF @/out/fw.elf"; echo "cpu VectorTableOffset 0x08000000"; }
-    printf '%s\n' "$@"
+    plant_lines "$fw" "$@"   # tests/1309/supply.sh: a monitor plant writes the supply, Scale 1 and DBP first (S3b)
     echo 'echo "TVIBURI-END"'
     echo "quit"
   } > "$work/$name/run.resc"
@@ -63,7 +68,7 @@ run_case() { # run_case <name> <firmware path or -> <monitor lines...>
     /repo/scripts/renode-held 120 renode --disable-gui --console --plain /out/run.resc >/out/renode.out 2>&1
     echo "renode-exit=$?"
     /out/target/debug/tviburi-check "$v" /out/renode-log.txt $2
-  ' _ "$fw" "$GUARDS" "$PATHS" </dev/null >"$work/$name.stdout" 2>&1 || rc=$?
+  ' _ "$fw" "$guards" "$PATHS" </dev/null >"$work/$name.stdout" 2>&1 || rc=$?
   echo "--- $name ($fw): exit $rc"; grep -E '^(CHECK|PROBLEM)' "$work/$name.stdout" || true
 }
 
@@ -87,7 +92,10 @@ hse16='s/^    hseFrequency: 8000000$/    hseFrequency: 16000000/'
 for t in ${TVIBURI_TESTS:-$CASES}; do
   case $t in
   order|clockfirst|lowerfast|prescaler|alias|vos3|wrhlow|wrhpg|edge|vos2|d1cpre|wrhrcc|divp1zero|divp1odd)
-    PWR=1 run_case "$t" "$t" 'emulation RunFor "0.001"' "${marks[@]}"
+    # vos3: the flash guard reading a pwr script's VOS, as on a consumer's platform with no PWR guard (Q6, Q7); the board's PWR
+    # guard at VOS3 is tests/1308/pwr.sh flashvos3's.
+    case $t in vos3) cons=1 ;; *) cons= ;; esac
+    NOPWR=$cons PWR=$cons run_case "$t" "$t" 'emulation RunFor "0.001"' "${marks[@]}"
     case $t in
     order) check "order: VOS1, LATENCY raised before the clock to 200 MHz, the clock lowered before LATENCY (p160-161): passes; ACR reads 0" \
       "passes order && [ \"\$(readout order READ)\" = 0x00000000 ]" ;;
@@ -99,8 +107,8 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
       "refuses prescaler TVI-FLASH-WAIT predicted-fault 'r[\"access\"][\"offset\"] == \"0x58024418\" and \"HPRE = 1000\" in r[\"condition\"]'" ;;
     alias) check "alias: LATENCY lowered through ACR's bank 2 alias 0x100 (p201) refuses TVI-FLASH-WAIT there" \
       "refuses alias TVI-FLASH-WAIT predicted-fault 'r[\"access\"][\"offset\"] == \"0x100\" and r[\"bit\"] == \"LATENCY = 1\"'" ;;
-    vos3) check "vos3: VOS left at Scale 3, LATENCY 2 at 200 MHz refuses TVI-FLASH-WAIT: Table 17 needs 4 at VOS3" \
-      "refuses vos3 TVI-FLASH-WAIT predicted-fault '\"at VOS3: Table 17 needs 4\" in r[\"condition\"]'" ;;
+    vos3) check "vos3: VOS left at Scale 3 in the consumer's pwr script, the CPU at 200 MHz and LATENCY 1 at an AXI clock of 100 MHz (both within Scale 3, p210) refuses TVI-FLASH-WAIT: Table 17 needs 2 at VOS3 (TVI-WO-1309 S3b, ruled Q6)" \
+      "refuses vos3 TVI-FLASH-WAIT predicted-fault '\"at VOS3: Table 17 needs 2\" in r[\"condition\"]'" ;;
     wrhlow) check "wrhlow: a sector erase started at 200 MHz with WRHIGHFREQ 01 refuses TVI-FLASH-PROG, predicted-fault, at the START2 write (p164, Table 17 p160)" \
       "refuses wrhlow TVI-FLASH-PROG predicted-fault 'r[\"access\"][\"offset\"] == \"0x10C\" and r[\"access\"][\"value\"] == \"0x7A4\" and r[\"bit\"] == \"WRHIGHFREQ = 01\" and \"p164\" in r[\"citation\"]'" ;;
     wrhpg) check "wrhpg: PG2 set at 200 MHz with WRHIGHFREQ 01 refuses TVI-FLASH-PROG at the PG2 write" \
@@ -117,7 +125,8 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
       "refuses wrhrcc TVI-FLASH-PROG predicted-fault 'r[\"access\"][\"offset\"] == \"0x58024410\" and \"while PG is set\" in r[\"condition\"]'" ;;
     esac ;;
   vosunknown|vosunknownlow|over225|lockedcr|lockedsame|locking|badkey|keytwice|keymid|keyhalf|optsr|optwrite|bank1|readreg)
-    run_case "$t" "$t" 'emulation RunFor "0.001"' "${marks[@]}"
+    case $t in vosunknown|vosunknownlow|over225) nopwr=1 ;; *) nopwr= ;; esac   # Q6: the stock pwr's VOS unknown is their subject
+    NOPWR=$nopwr run_case "$t" "$t" 'emulation RunFor "0.001"' "${marks[@]}"
     case $t in
     vosunknown) check "vosunknown: with the stock pwr (VOS reads 00), LATENCY 2 at 200 MHz is decided at VOS1 and passes (ruled Q1); ACR reads 0x22" \
       "passes vosunknown && [ \"\$(readout vosunknown READ)\" = 0x00000022 ]" ;;
@@ -149,7 +158,7 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
       "refuses readreg TVI-FLASH-READ unmodeled 'r[\"bit\"] == \"read of FLASH_PRAR_CUR1\"'" ;;
     esac ;;
   worse)
-    PWR=1 PLATFORM_SED='/^tviburiFlash:$/{n;s/enforcing/recorded/}' run_case worse worse 'emulation RunFor "0.001"' "${marks[@]}"
+    PLATFORM_SED='/^tviburiFlash:$/{n;s/enforcing/recorded/}' run_case worse worse 'emulation RunFor "0.001"' "${marks[@]}"
     check "worse: (recorded) LATENCY 1 at 200 MHz, then LATENCY 0: each is a would-refuse, TVI-FLASH-WAIT, the second a new mismatch (RUL-19); ACR reads 0x10" \
       "[ \$rc = 1 ] && [ \$(grep -c '\"tviburi\":\"would-refuse\".*TVI-FLASH-WAIT' '$work/worse/renode-log.txt') = 2 ] && [ \"\$(readout worse READ)\" = 0x00000010 ]" ;;
   optsrnone)
@@ -158,10 +167,10 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
       "refuses optsrnone TVI-FLASH-OPTSR unmodeled 'r[\"access\"][\"offset\"] == \"0x1C\"'" ;;
   ap)
     run_case ap ap 'emulation RunFor "0.002"' "${marks[@]}" 'echo "R-WORD"' 'sysbus ReadDoubleWord 0x081E0000' 'echo "R-SECTOR"' 'sysbus ReadDoubleWord 0x081E0020'
-    check "ap: unmodified ArduPilot's RCC sequence, PWR_D3CR (dropped by the stock pwr: VOS unknown, decided at VOS1), FLASH_ACR = 0x32 (WRHIGHFREQ 11, ruled Q2) and its bank 2 erase and program pass, enforcing; CR2 reads PSIZE2 as written (0x724, p228); SR2 is not set by its write (0, p230); the word programmed, the rest erased" \
+    check "ap: unmodified ArduPilot's RCC sequence, PWR_D3CR (Scale 1, held by the board's PWR guard: TVI-WO-1309 S3b), FLASH_ACR = 0x32 (WRHIGHFREQ 11, ruled Q2) and its bank 2 erase and program pass, enforcing; CR2 reads PSIZE2 as written (0x724, p228); SR2 is not set by its write (0, p230); the word programmed, the rest erased" \
       "passes ap && [ \"\$(readout ap READ)\" = 0x00000724 ] && [ \"\$(readout ap READ2)\" = 0x00000000 ] && [ \"\$(readout ap WORD)\" = 0x625B6851 ] && [ \"\$(readout ap SECTOR)\" = 0xFFFFFFFF ]" ;;
   gen)
-    PWR=1 PLATFORM_SED="$hse16;"'s/^    optionBytes: 0x1BC6AAF0$/    optionBytes: 0x0406AAFC/' run_case gen gen 'emulation RunFor "0.001"' "${marks[@]}"
+    PLATFORM_SED="$hse16;"'s/^    optionBytes: 0x1BC6AAF0$/    optionBytes: 0x0406AAFC/' run_case gen gen 'emulation RunFor "0.001"' "${marks[@]}"
     check "gen: the generated hse-crystal-16's PWR, RCC and FLASH_ACR writes (VOS2, LATENCY 1 raised before the switch to 64 MHz) pass, enforcing, and its OPTSR_CUR read returns the declared word (the consumer's 0x0406AAFC)" \
       "passes gen && [ \"\$(readout gen READ)\" = 0x0406AAFC ]" ;;
   fields)

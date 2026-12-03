@@ -33,6 +33,7 @@ else
   git -C "$here" archive HEAD | tar -x -C "$src"
 fi
 
+. "$src/tests/1309/supply.sh"   # plant_lines (TVI-WO-1309 S3b)
 fails=0
 check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails + 1)); fi; }
 
@@ -51,7 +52,7 @@ run_case() { # run_case <name> <firmware path or -> <monitor lines...>
       echo "include @/repo/scripts/prelude.resc"
     fi
     [ "$fw" = - ] || { echo "sysbus LoadELF @/out/fw.elf"; echo "cpu VectorTableOffset 0x08000000"; }
-    printf '%s\n' "$@"
+    plant_lines "$fw" "$@"   # tests/1309/supply.sh: a monitor plant writes the supply, Scale 1 and DBP first (S3b)
     echo 'echo "TVIBURI-END"'
     echo "quit"
   } > "$work/$name/run.resc"
@@ -393,12 +394,19 @@ sys.exit(0 if [(r[\"rule\"], r[\"bit\"]) for r in recs] == [(\"TVI-RCC-CLOCK\", 
       "[ \$rc = 3 ] && records unheld 'len(recs) == 1 and recs[0][\"rule\"] == \"TVI-SPI-ENABLE\" and recs[0][\"kind\"] == \"unmodeled\" and \"holds it registered\" in recs[0][\"condition\"]'" ;;
   relost-sel|relost-pll)
     case $t in
-      relost-sel) fw=lost-sel; more='sysbus WriteDoubleWord 0x58024400 0x00000001'; first='RCC_D2CCIP1R.SPI123SEL (14:12) = 001'; second='RCC_CR.PLL1ON (bit 24) = 0' ;;
-      relost-pll) fw=lost-pll; more='sysbus WriteDoubleWord 0x580244F0 0x00000000'; first='RCC_CR.PLL1ON (bit 24) = 0'; second='RCC_APB2ENR.SPI1EN (bit 12) = 0' ;;
+      relost-sel) fw=lost-sel; more='sysbus WriteDoubleWord 0x58024400 0x00000001'; first='RCC_D2CCIP1R.SPI123SEL (14:12) = 001'; second='RCC_CR.PLL1ON (bit 24) = 0'
+        extra=(); crok=true; also= ;;
+      # TVI-WO-1309 S3b (C34, ruled 2026-12-03T17:56Z): after the refused PLL1ON = 0, RCC_CR still reads PLL1ON = 1, and the guard's
+      # own kernel-clock query for spi1 (as kernelq asks it) records nothing: its view is the pre-write view. On the board's PWR
+      # guard the second write's VOS check runs Clocks(), whose finally clears a leaked trial RCC_CR before the second loss trial.
+      relost-pll) fw=lost-pll; more='sysbus WriteDoubleWord 0x580244F0 0x00000000'; first='RCC_CR.PLL1ON (bit 24) = 0'; second='RCC_APB2ENR.SPI1EN (bit 12) = 0'
+        extra=('echo "R-CR"' 'sysbus ReadDoubleWord 0x58024400' 'python "self.Machine[\"sysbus.rcc\"].RequireKernelClock(\"spi1\", \"CR1.SPE\")"')
+        crok='[ $(( $(console $t | grep -A1 -x R-CR | tail -n1) >> 24 & 1 )) = 1 ]'
+        also='; RCC_CR still reads PLL1ON = 1, and the guard'"'"'s own kernel-clock query for spi1 records nothing (TVI-WO-1309 S3b, C34)' ;;
     esac
-    run_case "$t" "$fw" "$run" 'echo "R-SEL"' 'sysbus ReadDoubleWord 0x58024450' "$more"
-    check "$t (adversarial): after a refused loss the guard's state is the pre-write state (D2CCIP1R reads 0), so a second, different loss refuses too" \
-      '[ $rc = 3 ] && console $t | grep -A1 -x R-SEL | tail -n1 | grep -qx 0x00000000 && [ "$(rule_bits $t)" = "$(printf "TVI-RCC-CLOCK %s\nTVI-RCC-CLOCK %s" "$first" "$second")" ]' ;;
+    run_case "$t" "$fw" "$run" 'echo "R-SEL"' 'sysbus ReadDoubleWord 0x58024450' "${extra[@]}" "$more"
+    check "$t (adversarial): after a refused loss the guard's state is the pre-write state (D2CCIP1R reads 0)$also, so a second, different loss refuses too" \
+      '[ $rc = 3 ] && console $t | grep -A1 -x R-SEL | tail -n1 | grep -qx 0x00000000 && eval "$crok" && [ "$(rule_bits $t)" = "$(printf "TVI-RCC-CLOCK %s\nTVI-RCC-CLOCK %s" "$first" "$second")" ]' ;;
   divr2rmw)
     run_case divr2rmw - 'sysbus WriteDoubleWord 0x58024438 0x0101018F' 'sysbus WriteDoubleWord 0x58024400 0x04000001' 'echo "R-DIVR2"' 'sysbus ReadDoubleWord 0x58024438' \
       'sysbus WriteDoubleWord 0x58024438 0x0101008F' 'sysbus WriteDoubleWord 0x58024438 0x0101008E'
