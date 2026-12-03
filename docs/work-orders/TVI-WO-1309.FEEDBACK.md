@@ -62,3 +62,68 @@ Builder: the TVI-WO-1309 builder, 2026-12-02. This file grows with each stage's 
   - budget-tests on this tree and on main: ALL PASS;
   - `shard.sh 1 1`: 531 cases, ALL PASS (602 checks, 0 failed); 706 mutants, ALL MUTANTS KILLED; recorded 1237 of 1237 planned.
   - The commit after it adds only this FEEDBACK.
+
+## S2 — TVI-RCC-PLL-RANGE at PLLxON; the Q2 cases re-planted; F13
+
+### What was built
+
+| Item | Where | Evidence |
+|---|---|---|
+| **TVI-RCC-PLL-RANGE** (ruled Q2), unmodeled. It fires on a CR write that sets PLLxON from 0 to 1 with PLLx outside RM0433's ranges: refx_ck 1–16 MHz; VCO 192–960 MHz (VCOH) or 150–420 MHz (VCOL); PLLxRGE holding refx_ck; VCOH not below 2 MHz. It's evaluated after TVI-RCC-PLL-REF, on RCC_CR as it would be after the write (HSIDIV) | `model/GuardedSTM32H7_RCC.cs`: `RefusedPllRange`, and `PllInRange`, split out of `PllHz` with its order and words | `f3`, `f3mux` (the audit's F3); `gen-hc16`; `rangeonce` (recorded: one record at the edge, none for a later CR write with the PLL on) |
+| **`Running` unchanged** (ruled 19:27Z) | — | Making an out-of-range PLL "not running" would claim silicon stops (`RUL-18`). A PLL already on can't leave its range: TVI-RCC-PLL refuses changes under it, the stock model reverts HSIDIV under a PLL on the HSI (p385), and HSE and CSI are fixed |
+| **Q2's 7 cases** | `tests/1300/rcc.sh`, `tests/1305/usart.sh`, `tests/1306/i2c.sh` | With the rule committed alone (a85f11a), exactly these 7 failed, and ArduPilot's hsi and hse each passed CHECK PASS with 0 problems (02:07Z–02:52Z) |
+| — `gen-hc16` | rcc.sh | Now the rule's own case, a planted board mismatch: on this board's 8 MHz HSE, PLL1's ref is 1.6 MHz and its VCO 128 MHz. It's refused at PLL1ON (0x1090001) and nothing else refuses. SPI1 is never enabled, because the firmware stops at the refusal |
+| — `oscclear` | rcc.sh | DIVM2 changes from 32 to 4, so PLL2 is in range (2 MHz ref, 258 MHz VCO). It's still refused by TVI-RCC-PLL-REF at the HSE clear |
+| — `hzrge`, `hzvcoh`, `idlenorule`, `idlenone`, `nackclock` | usart.sh, i2c.sh | The RCC is recorded through hzpllon's sed (`/^tviburiRcc:$/,/mode:/s/enforcing/recorded/`), test-only. Each keeps its assertion word for word, and adds TVI-RCC-PLL-RANGE would-refuses with their range text: one each, and three for idlenone (PLL1, then PLL2 from the CSI and from the HSI) |
+| **F13** | rcc.sh `pllsrcon`, `divmon`; i2c.sh and adc.sh `mreset` | PLLSRC and DIVM2 changed with their PLL on: TVI-RCC-PLL, predicted-fault (p398-399). `machine Reset` resets the I²C and ADC guards' copies, as their RCC reset pulses do |
+| **Mutants** | `tests/mutants.tsv` S2-01 … S2-08 | All eight killed: rcc-f3mux, rcc-rangeonce, usart-hzdivr, rcc-f3, rcc-pllsrcon, rcc-divmon, i2c-mreset, adc-mreset |
+| **The re-planted cases' killers** | — | All killed again: HZ01-rge by hzrge, HZ02-vcoh by hzvcoh, I259-kernelHzVcoRange and I255 by nackclock, US50 by idlenorule, US62 by idlenone, C22 by oscclear, C09 by pllref |
+| **Size** | — | 8 files, +214/−40. That's under §10.2's ~350, because Running is dropped |
+
+### RESULTS §10.2, S2's row amended (the staging doc is the architect's, so the amendment lives here)
+
+| Stage | Scope | Size | Cases changed |
+|---|---|---|---|
+| **S2** | PLL range at `PLLxON`, at the 0→1 edge only, after TVI-RCC-PLL-REF (`unmodeled`; p404, p407, p410). ~~`Running` using the same range~~ is dropped (ruled 19:27Z). `f3` and `f3mux` planted. F13: `pllsrcon`, `divmon`, and a `machine Reset` case for I²C and ADC, each with a mutant | +214/−40 | The 7 of Q2's table: gen-hc16 becomes the rule's own case; oscclear gets DIVM2 = 4; five recorded-mode re-plants (ruled 19:27Z) |
+
+### Findings
+
+- **The memory budget's own test was flaky, and its plant has been replaced** (#87, ruled 20:22Z and 20:27Z; the judge is untouched). `planted-64-MiB` failed three ways on #86's three CI runs:
+  1. **`a807e60`, EPYC 7763:** one outlier boot made the branch's spread 38.9 MiB (in S1's findings above).
+  2. **`ac5f3c2` attempt 1, Xeon 8573:** the plant was absorbed. The branch median was 735,980 KiB against main's 733,132 (+2,848 KiB), with the plant run in 5 of 5 boots and no refusal. A 64 MiB managed array lands on the large-object heap and triggers a full GC, which frees about as much garbage as it adds.
+  3. **`ac5f3c2` attempt 2, Xeon 8370:** main itself was bimodal, with peaks 684,324 / 617,508 / 682,056 / 614,192 / 684,252 KiB. The branch median was 654,856 KiB, −27,200 KiB.
+  - The test's plant is now 256 MiB unmanaged (`Marshal.AllocHGlobal`, every page written, held). It expects the refusal `{budget}` or `{budget, spread}`, with the difference over 128 MiB and at most 512 MiB.
+  - **Ceiling:** the worst post-F14 main boot (799,508 KiB) + 262,144 = 1,061,652 KiB; the worst recorded boot (1,172,624) + 262,144 = 1,434,768 KiB. Both are under 1,572,864.
+- **Finding for the backlog: the judge's `spread` rule (32 MiB) can refuse an unchanged branch on a bimodal runner.** The noise is all RssAnon, the .NET heap; RssFile spreads 0.2–5.5 MiB in every job.
+  - **Main's spread by CPU since F14:**
+
+    | CPU | Main's spread |
+    |---|---|
+    | EPYC 9V45 / 9V74 / 7763 | 1.0–2.8 MiB |
+    | Xeon 6975P-C | 1.0–13.2 MiB, then 52.8 MiB (below) |
+    | Xeon 8573 | 9.8 MiB |
+    | Xeon 8370 | 70.1 MiB |
+    | Furnace | 6.9–7.3 MiB |
+
+  - **The `{budget, spread}` allowance fired on its first CI run after #87.** #86 at `308e530`, run 47013454896, `budget-tests` on a Xeon 6975P-C (L3 480 MiB):
+    - main's peaks: 699,728 / 699,272 / 649,760 / 645,704 / 645,648 KiB, a spread of 54,080 KiB, bimodal;
+    - the planted branch's spread: 53,724 KiB;
+    - the medians: +258,532 KiB.
+
+    Under "budget alone" it would have failed. On that runner the real `budget` job would refuse `spread` with no change at all. The judge's rule is out of TVI-WO-1309's fence.
+- **At exactly 2 MHz, PLL range checking allows VCOH.** It's pre-existing in `PllHz`, and PLL-RANGE inherits it. p346 gives VCOH "2 to 16 MHz", and p347 says "lower or equal to 2 MHz, then VCOL must be selected". The manual disagrees with itself at 2 MHz, and the guard takes p346. Not changed.
+
+### Adversarial pass
+
+- **A PLL already on that leaves its range:** it can't. TVI-RCC-PLL refuses changes to PLLSRC, DIVMx, PLLxRGE, PLLxVCOSEL and PLLxDIVR while the PLL is on, and the stock model reverts HSIDIV under a PLL on the HSI (p385). `rangeonce` writes HSEON after an out-of-range PLL2ON and gets no second record. S2-02-rangeEdge, which drops the edge test, is killed by it.
+- **Two PLLs set on in one write:** each is tested in order, and the first out of range is refused; a refused write is dropped whole.
+- **A PLLxON with no reference, in recorded mode:** TVI-RCC-PLL-REF and TVI-RCC-PLL-RANGE both record, because recorded mode evaluates every rule per access. PLL-RANGE's text says "or with no reference", so the two agree. In enforcing mode only PLL-REF fires, since it's evaluated first.
+- **The trial value of RCC_CR:** `crAfter` is swapped in for `PllInRange` and restored in a `finally`. A throw can't leave the trial value behind.
+- **The would-refuse text:** each re-plant's `pllrange` check counts the RCC's TVI-RCC-PLL-RANGE would-refuses, requires unmodeled and RCC_CR on all of them, and the range text on the first. idlenone's count is 3, as ruled 02:07Z.
+- **Recorded mode hiding another RCC refusal in the re-plants:** compared before and after, each re-plant gained only its PLL-RANGE rows (the PR's table). No other RCC record appeared.
+
+### Reduction pass
+
+- **Removed:** `PllHz`'s range code. It now calls `PllInRange` (one copy of the range test, its order and its words), so the rule and the frequency can't drift apart.
+- **Kept:** `spike/1309/caserecords.py`, which made the before/after table, and `spike/1309/mutants-once.py`, which checks that every row's text matches exactly once. Both are stage records under `spike/1309`; neither is run by CI.
+- **Considered, not done:** dropping PLL-RANGE's record when PLL-REF also fires in recorded mode. It would add a branch to save a duplicate that only recorded mode shows.
