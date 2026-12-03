@@ -214,12 +214,13 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
       check "gen-s03: sentinel-03's RCC sequence (Aethelgard 75da8053), then SPI1's start as generated: refused at SPI1, TVI-SPI-KERNEL, predicted-fault, naming SPI123SEL = 100 and p414, p371-372 (the per_ck scar; ruled 17:16Z)" \
         "[ \$rc = 3 ] && records $t 'len(recs) == 1 and recs[0][\"rule\"] == \"TVI-SPI-KERNEL\" and recs[0][\"kind\"] == \"predicted-fault\" and recs[0][\"bit\"] == \"RCC_D2CCIP1R.SPI123SEL = 100\" and \"p414\" in recs[0][\"citation\"] and \"p371-372\" in recs[0][\"citation\"]'"
     elif [ $t = gen-hc16 ]; then
-      # TVI-WO-1300c (ruled 2026-11-26T04:03Z Q9): hse-crystal-16's sequence is written for its 16 MHz crystal (PLLCKSELR 0x52, PLL1DIVR
-      # 0x0103064F: HSE / 5 x 80), and this board declares hseFrequency 8 MHz, so PLL1's VCO is 128 MHz, below p404's 192 MHz. The
-      # flash guard, which asks the RCC guard's one frequency rule, cannot compute the AXI clock at the switch to PLL1: its record is
-      # the right answer for this planted case (the board itself, at 16 MHz, runs PLL1 at 256 MHz: TVI-WO-1300c.measure.md §2.2).
-      check "gen-hc16: hse-crystal-16's RCC sequence on this board's 8 MHz HSE (a 128 MHz VCO, below p404's range): at the switch to PLL1 the flash guard refuses TVI-FLASH-WAIT, unmodeled: the AXI clock cannot be computed (TVI-WO-1300c Q9); nothing else refuses, and SPI1 still starts after it" \
-        "[ \$rc = 3 ] && records $t 'len(recs) == 1 and recs[0][\"rule\"] == \"TVI-FLASH-WAIT\" and recs[0][\"kind\"] == \"unmodeled\" and recs[0][\"access\"][\"offset\"] == \"0x58024410\" and \"cannot be computed\" in recs[0][\"condition\"] and \"VCO 128000000 Hz\" in recs[0][\"condition\"]' && console $t | grep -A1 -x 'TVIBURI-MARK-AFTER' | tail -n1 | grep -qx '0xAF7E0002'"
+      # A planted board mismatch (TVI-WO-1309 S2, ruled 2026-12-02T19:27Z; was TVI-WO-1300c Q9's flash case): hse-crystal-16's
+      # sequence is written for its 16 MHz crystal (PLLCKSELR 0x52, PLL1DIVR 0x0103064F: HSE / 5 x 80), and this board declares
+      # hseFrequency 8 MHz, so PLL1's reference is 1.6 MHz and its VCO 128 MHz, below p404's 192 MHz. TVI-RCC-PLL-RANGE refuses at
+      # PLL1ON, before the switch, and the firmware stops there: SPI1 is never enabled (the board itself, at 16 MHz, runs PLL1 at
+      # 256 MHz: TVI-WO-1300c.measure.md §2.2).
+      check "gen-hc16: hse-crystal-16's RCC sequence on this board's 8 MHz HSE (a planted board mismatch: ref 1.6 MHz, a 128 MHz VCO, below p404's range) is refused at PLL1ON, TVI-RCC-PLL-RANGE, unmodeled; nothing else refuses, and the firmware stops before its marker" \
+        "[ \$rc = 3 ] && records $t 'len(recs) == 1 and recs[0][\"rule\"] == \"TVI-RCC-PLL-RANGE\" and recs[0][\"kind\"] == \"unmodeled\" and recs[0][\"bit\"] == \"PLL1ON (bit 24) = 1\" and recs[0][\"access\"][\"value\"] == \"0x1090001\" and \"ref 1600000 Hz, VCO 128000000 Hz\" in recs[0][\"condition\"] and \"p403-404\" in recs[0][\"citation\"]' && ! console $t | grep -A1 -x 'TVIBURI-MARK-AFTER' | tail -n1 | grep -qx '0xAF7E0002'"
     else
       check "$t: the measured RCC sequence, after the consumer's cold writes (pc none), passes enforcing (WO §2)" \
         "[ \$rc = 0 ] && grep -qx 'CHECK PASS' '$work/$t.stdout' && console $t | grep -A1 -x 'TVIBURI-MARK-AFTER' | tail -n1 | grep -qx '0xAF7E0002'"
@@ -227,7 +228,7 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
     case $t in
       ardupilot) check "ardupilot: the query finds spi1, spi2, i2c1, usart1 and rng running (§5)" "[ \$(grep -c '^Q [a-z0-9]*: running' '$work/$t/renode.out') = 5 ]" ;;
       gen-s03) check "gen-s03: SPI1's mux has not left pll1_q_ck for per_ck: no kernel clock (§5, p371-372; not an RCC refusal)" "grep -q '^Q spi1: NOT running; the mux has not switched from pll1_q_ck' '$work/$t/renode.out'" ;;
-      gen-hc16) check "gen-hc16: SPI1 runs on pll1_q_ck (§5)" "grep -q '^Q spi1: running; pll1_q_ck' '$work/$t/renode.out'" ;;
+      gen-hc16) check "gen-hc16: SPI1 never started: the firmware stopped at PLL1ON, before SPI1EN (§5)" "grep -q '^Q spi1: NOT running; RCC_APB2ENR.SPI1EN = 0' '$work/$t/renode.out'" ;;
     esac ;;
   oscclear)
     # TVI-WO-1309 S2 (ruled 2026-12-02T11:57Z Q2): DIVM2 = 4 (was 32), so PLL2 is in range when it starts (the HSE / 4 = 2 MHz, x129 =
