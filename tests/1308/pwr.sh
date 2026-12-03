@@ -4,9 +4,9 @@
 # HEAD` export. tests/spike.sh runs each case as pwr-<case> in its acceptance group.
 #   TVIBURI_TESTS="second ap ..."  run only these cases.
 #   TVIBURI_CI=1                   plain `podman run`, for a disposable CI runner only; elsewhere ~/bin/capped-run.
-# Exit 0 only if every selected case passed. The board keeps the stock pwr stub (ruled 2026-11-26T10:08Z Q17 (a)): each case's
-# platform is the board with model/stm32h7-pwr-restate.repl appended and `tviburiPwr` given its mode and revision "V", as the
-# replay declares it; NOPWR=1 leaves the board as it is. Pages: RM0433 Rev 9 §6.8 (PWR, pp. 304-313), §8.7.26 p427 (RCC_BDCR),
+# Exit 0 only if every selected case passed. Each case's platform is the board as it is, with its PWR guard (TVI-WO-1309 S3b, ruled
+# 2026-12-02T11:57Z Q6; before it the board kept the stock stub, Q17 (a)); NOPWR=1 takes the guard off, for the cases whose subject
+# is a platform without one (Q6). Pages: RM0433 Rev 9 §6.8 (PWR, pp. 304-313), §8.7.26 p427 (RCC_BDCR),
 # Table 17 p160; DS12117 Rev 10 Table 111 p210; the rulings of 2026-11-26T09:31Z (Q5-Q13), 10:08Z (Q17) and 11:06Z (Q19-Q21).
 set -euo pipefail
 
@@ -33,29 +33,32 @@ else
   mkdir "$src"
   git -C "$here" archive HEAD | tar -x -C "$src"
 fi
-BOARD_GUARDS=$("$src/scripts/guards")   # the one guard list (scripts/guards; TVI-WO-1204 (6))   # the board has no PWR guard (Q17 (a)): run_case adds pwr
+BOARD_GUARDS=$("$src/scripts/guards")   # the one guard list (scripts/guards; TVI-WO-1204 (6)), pwr among them
 
 fails=0
 check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails + 1)); fi; }
 
 # One container: build the check and (for a firmware case) the planted firmware, run Renode on the case's monitor script, then the
-# check on the log, naming every guarded source. Outputs in $work/<name>. The platform: the board, PLATFORM_SED applied to it, then
-# (unless NOPWR=1) the PWR restatement and `tviburiPwr` (enforcing, revision "V"); PLATFORM, another platform file instead, whose
-# guards are PLATFORM_GUARDS.
+# check on the log, naming every guarded source. Outputs in $work/<name>. The platform: the board (with NOPWR=1, its PWR restatement
+# and `tviburiPwr` taken off, and pwr off the guard list; with PWRAT=<address> too, the restatement put back declaring the guard at
+# that address), then PLATFORM_SED applied; PLATFORM, another platform file instead, whose guards are PLATFORM_GUARDS.
 run_case() { # run_case <name> <firmware path or -> <monitor lines...>
-  local name=$1 fw=$2 guards="$BOARD_GUARDS pwr"; shift 2
+  local name=$1 fw=$2 guards=$BOARD_GUARDS; shift 2
   mkdir -p "$work/$name"
   if [ -n "${PLATFORM:-}" ]; then
     sed 's#^using "\./#using "/repo/model/#' "$src/${PLATFORM#/repo/}" > "$work/$name/platform.repl"
     guards=$PLATFORM_GUARDS
   else
     {
-      sed -e 's#^using "\./#using "/repo/model/#' "$src/model/tviburi-nucleo-h753zi.repl"
-      if [ -z "${NOPWR:-}" ]; then
-        echo; cat "$src/model/stm32h7-pwr-restate.repl"; printf '\ntviburiPwr:\n    mode: "enforcing"\n    revision: "V"\n'
+      sed -e 's#^using "\./#using "/repo/model/#' -e "${NOPWR:+\\#^using \"/repo/model/stm32h7-pwr-restate.repl\"\$#d; /^tviburiPwr:\$/,/^    revision:/d}" \
+        "$src/model/tviburi-nucleo-h753zi.repl"
+      if [ -n "${PWRAT:-}" ]; then
+        echo; sed "s#^\(tviburiPwr: Tviburi.GuardedSTM32H7_PWR @ sysbus\) 0x58024800 #\1 $PWRAT #" "$src/model/stm32h7-pwr-restate.repl"
+        printf '\ntviburiPwr:\n    mode: "enforcing"\n    revision: "V"\n'
       fi
     } | sed -e "${PLATFORM_SED:-}" > "$work/$name/platform.repl"
-    [ -z "${NOPWR:-}" ] || guards=$BOARD_GUARDS
+    [ -z "${NOPWR:-}" ] || guards=$(echo $BOARD_GUARDS | tr ' ' '\n' | grep -vx pwr | tr '\n' ' ')
+    [ -z "${PWRAT:-}" ] || guards="$guards pwr"
   fi
   {
     sed "s#^machine LoadPlatformDescription .*#machine LoadPlatformDescription @/out/platform.repl#" "$src/scripts/prelude.resc"
@@ -225,7 +228,7 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
     check "read: a read of 0x14 (Reserved, Table 49 p313) refuses TVI-PWR-READ, unmodeled" \
       "[ \$rc = 3 ] && records read 'len(recs) == 1 and recs[0][\"rule\"] == \"TVI-PWR-READ\" and recs[0][\"access\"][\"offset\"] == \"0x14\"'" ;;
   addr)
-    PLATFORM_SED='s/^tviburiPwr: Tviburi.GuardedSTM32H7_PWR @ sysbus 0x58024800 /tviburiPwr: Tviburi.GuardedSTM32H7_PWR @ sysbus 0x58025800 /' run_case addr - 'sysbus ReadDoubleWord 0x58025804'
+    NOPWR=1 PWRAT=0x58025800 run_case addr - 'sysbus ReadDoubleWord 0x58025804'
     check "addr: a PWR guard declared at 0x58025800, not PWR's 0x58024800 (Table 8 p132), refuses its access, TVI-PWR-CONFIG, unmodeled" \
       "[ \$rc = 3 ] && records addr 'len(recs) == 1 and recs[0][\"rule\"] == \"TVI-PWR-CONFIG\" and \"bus address 0x58025800\" in recs[0][\"condition\"]'" ;;
   norcc)

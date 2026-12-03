@@ -1,0 +1,7 @@
+# TVI-WO-1309 S3b: Scale 1 and DBP, after the supply (supply.resc) and again after each `machine Reset`, which puts PWR_D3CR at
+# Scale 3 and PWR_CR1 at its reset value (p280, p304, p310) and leaves CR3 written.
+#   PWR_D3CR.VOS = 11 (Scale 1, p310): VOSRDY reads 1 at once (ruled Q5); every planted clock fits it (DS12117 Rev 10 Table 111 p210).
+#   PWR_CR1 = 0xF000C100: its reset value (p304) with DBP (bit 8, p305), so RCC_BDCR is writable (p427), as it was on a board with
+#   no PWR guard, whose stock stub reads DBP = 1.
+sysbus WriteDoubleWord 0x58024818 0x0000C000
+sysbus WriteDoubleWord 0x58024800 0xF000C100

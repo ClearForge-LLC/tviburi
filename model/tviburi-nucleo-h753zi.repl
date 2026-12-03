@@ -14,6 +14,7 @@ using "./stm32h7-flash-restate.repl"
 using "./stm32h7-usart-restate.repl"
 using "./stm32h7-i2c-restate.repl"
 using "./stm32h7-adc-restate.repl"
+using "./stm32h7-pwr-restate.repl"
 
 // The guard's mode (RUL-19), and the stock board's `rcc: hseFrequency: 8_000_000` restated on the guard: that update
 // lands on the cancelled stock entry (TVI-WO-1300.rm0433.md §6.4).
@@ -157,3 +158,11 @@ tviburiAdc3:
 // its routes onto their guards: TVI-WO-1300d Q4). Its mode (RUL-19).
 tviburiDmamux1:
     mode: "enforcing"
+
+// TVI-WO-1309 S3b (F4; ruled 2026-12-02T11:57Z Q6): PWR is guarded (stm32h7-pwr-restate.repl cancels the stock `pwr` and declares
+// the guard as "pwr"), so TVI-RCC-VOS and TVI-RCC-DBP run and the flash guard judges at the scale PWR_D3CR holds, not at VOS1.
+// The board's planted firmware writes the supply, then Scale 1, first (firmware/supply.rs, S3a), and the harnesses' monitor plants
+// do the same (tests/1309/supply.sh). Its mode (RUL-19), and its revision, "V", declared as the ADCs' is (above).
+tviburiPwr:
+    mode: "enforcing"
+    revision: "V"

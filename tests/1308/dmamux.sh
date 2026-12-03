@@ -329,8 +329,8 @@ sys.exit(0 if ok else 1)
   f11full|f11dma)
     # TVI-WO-1300d F11 (ruled 2026-12-01T05:16Z Q5): each guard's end record carries what its rules found when the machine first
     # started, and tviburi-check --expect holds a run to the set its consumer restated. The board's full set: the RCC and flash
-    # guards find no PWR guard (the board has none: TVI-WO-1309), and the query has no rule for i2c3's kernel clock.
-    . "$src/tests/1301/live-items.sh"; live_items none $GUARDS > "$work/f11.expect"
+    # guards find the PWR guard (on the board since TVI-WO-1309 S3b), and the query has no rule for i2c3's kernel clock.
+    . "$src/tests/1301/live-items.sh"; live_items $GUARDS > "$work/f11.expect"
     mkdir -p "$work/$t"
     if [ $t = f11full ]; then
       cp "$work/f11.expect" "$work/$t/expect.txt"
