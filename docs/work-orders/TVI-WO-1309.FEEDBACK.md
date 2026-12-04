@@ -223,3 +223,59 @@ Every case (`all`) on S3b `e59f251` 12:01Z–12:57Z, CI's enforcing job, then ev
 - **Removed:** `live_items`' PWR argument: both callers (CI's enforcing boot, the f11 pair) pass `guard`, so it's fixed in the function. `flash.sh`'s `PWR=1` on 15 board cases (13 paths, `worse`, `gen`).
 - **Kept:** `tests/1304/pwr-vos.repl`, the consumer's VOS-storing script: `vos3` (FL11's killer) runs on it.
 - **Considered, not done:** the prelude in gpio, dma, adc and dmamux's harnesses. Their plants passed on the PWR board with records equal to main's, so it would add lines that change nothing.
+
+## S4a — the planted firmware and the monitor plants route each started bus's pins
+
+### What was built
+
+| Item | Where | Evidence |
+|---|---|---|
+| **The firmware's routing** | `firmware/pins.rs`, included by `spi1.rs`, `rcc.rs`, `i2c.rs`, `usart.rs` and `pwr.rs` | `route()`: RCC_AHB4ENR.GPIOxEN by read-modify-write and read back (p461, p372 b)), then per pin its AFSEL (AFRL/AFRH, p545-546) and MODER = 10 (p541), each by read-modify-write, so that no pin sits in AF mode on another AF. One `#[inline(never)]` call first in `reset()`, before the supply (ruled 2026-12-03T22:46Z; ChibiOS's `__early_init` runs `stm32_gpio_init` before `stm32_clock_init`). `rcc.rs` routes SPI1 in the paths that start it, and USART1's or USART3's TX in its three `usart-*` paths and `usart-lost-en` (TE only); `spi1.rs` routes SPI1, plus USART3's TX in `forge`; `i2c.rs` routes I2C1; `usart.rs` routes USART1, plus the other five ports in `kernelports`; `pwr.rs` routes USART3's TX in `bothrec` |
+| **The pins** (DS12117 Rev 10 Table 9, all bonded on LQFP144) | `firmware/pins.rs`; `tests/1309/pins.sh` | Sentinel-02's hwdef where it has the bus (`sentinel-02.hwdef.dat:19-30`): SPI1 PA5-PA7 AF5, USART1 PA9/PA10 AF7, I2C1 PB6/PB7 AF4 (p89-90). Otherwise the first cell on a pin that is not a debug pin, not an LED and not used by another route: USART2 PA2/PA3 AF7, USART3_TX PB10 AF7, USART6 PC6/PC7 AF7, UART4 PA0/PA1 AF8, UART5 PB13/PB5 AF14, UART7 PE8 AF7 / PA8 AF11. **UART8_TX is on PE1 AF8** (ruled 21:46Z): PJ8 (p99) isn't bonded on LQFP144. PE1 is the board's `YellowLED`, and no case reads it (grepped) |
+| **The monitor plants' routing** | `tests/1309/pins.sh` (`pin_lines`: the same steps as monitor-side Python read-modify-writes, so that two buses on one port both keep their pins), `tests/1309/pins-spi1.resc` (`pin_lines spi1`'s lines, for `tests/conditions.resc`) | Each plant that starts SPI1, USART1, USART2, USART6 or I2C1 routes its pins before the start, and again after each `machine Reset`: `conditions` (before the first SPE of each of its 28 sections), `recorded-write`; rcc `cstart`, `lost-alias`, `f3`, `f3mux`; i2c `recorded`, `rccreset`, `mreset`, `nacktime`, `nackpll`, `fields`, `clocklost`, `absentname`, `recnack`; usart `idle`, `rxoff`, `idleframe`, `idlere`, `dmarx`, `recorded`, `brrheld`, `overrun`, `idlekernel` (USART1, then USART2 after its last reset), `hzbyte`, `idlenone`, `idlehse` (both runs), `hzport` (USART6). Nothing in `supply.resc` or `plant_lines`: those reach every plant, and `rcc adc3` reads AHB4ENR exactly |
+| **S3a's comment** (a decision inside the 22:46Z ruling) | `spi1.rs`, `rcc.rs`, `i2c.rs`, `usart.rs` | "the supply, then Scale 1, before anything" now reads "before anything but the pins": the pins' call precedes the supply |
+| **Mutants: none added** | — | No guard or rule changes; S4b adds the pin query |
+
+### The stop condition (before the full gate)
+
+Under `~/.cache/tvi-architect/suite.lock`. Main `c062135`'s `all` (on a `git archive`, with its own `spike.sh`): 20:57Z–21:54Z, load 9.01, 609 ok. S4a `b176eac`: the 18 mutant rows whose killers are the timing cases, then `all`, then `all` with `spike/1309/probe/patch.py` applied, 22:07Z–23:50Z, load 12.21, 37 GiB available.
+- **The timing mutants:** all 18 killed (I246-I248, I257, I258 by i2c `nacktime` and `nackpll`; US16-US21, US32, US34, US35, US51, US62, HZ08 and HZ17 by usart `idle`, `idlere`, `idleframe`, `hzbyte`, `idlenone`, `hzwide` and `idlekernel`).
+- **Cases:** 609 ok, 0 FAIL, unprobed and probed. Every check line is byte-identical to main's (`diff` of the sorted `ok` lines: empty), the five Phase 1 gate cases included.
+- **Records, case by case** (518 logs a side, on rule, kind, register, value and condition, ruled 21:46Z): **0 differ.** So the early GPIOxEN write draws no PWR or RCC record (the 22:46Z condition).
+- **PCs** (their own table, ruled 21:46Z). Each of the 100 shifted records is the same instruction in both ELFs, its shift the bytes inserted before it. The check aligns the two disassemblies (`llvm-objdump-21`, branch targets masked):
+
+| Firmware | Records | Shift |
+|---|---|---|
+| `spi1.rs` (spike `adv-*`, `modeled`, `recorded`, …) | 17 | +0x9A |
+| `rcc.rs` SPI1 paths | 18 | +0x9A |
+| `rcc.rs` `usart-*` (USART1 TX) / `usart-lost-en` (USART3 TX) | 1 / 1 | +0x42 / +0x44 |
+| `i2c.rs` | 22 / 6 | +0x9C / +0x8C |
+| `usart.rs` | 22 | +0x9A |
+| `usart.rs` `kernelports` | 10 | +0x116 |
+| `pwr.rs` `bothrec` | 3 | +0x44 |
+
+- **The ELF check, every path:** all 147 paths of the five files were built on main and on S4a. 140 are main's instructions plus insertions only. The other 7 also change instructions of the same size. In rcc `gen-hc16` and `gen-s03` and spi1 `forge`, a `movw` holds a moved data address. In spi1 `field`, `generated` and `spray` and usart `kernelports`, the stack frame is 4 bytes larger, so the sp offsets move.
+- **The routing, proven** (ruled 21:46Z: equal records alone would pass a dropped GPIO write). In the probed `all`, every start's key is `PINSOK`: spi1 at SPE 41 and at CSTART 4, usart1 44, i2c1 39, usart3 4, usart6 2, and usart2, uart4, uart5, uart7 and uart8 1 each. **There are 0 `PINS` keys** once `f3` and `f3mux` are routed (below). The probe keys `PINS` apart from `PINSOK`, so a start after a `machine Reset` that missed its routing would have logged one.
+
+### Findings
+
+- **The first two placements broke the PC rule.**
+  - *Inline routing before each start:* the pilot was green, with `PINSOK` at every start. But rcc `lost-pll`'s refusal moved +0x86 with r0 and r1 swapped, because inlining reallocates the registers after it.
+  - *A non-inlined call in the same place:* it clobbers r0-r3, and the compiler held the PWR base in r4 across it. 70 of 147 ELFs were then not main's code plus insertions.
+  - *The fix:* only a call with nothing live at it, first in `reset()`, keeps the code after it main's. I stopped the first stop run for this (its 18 timing mutants had all been killed).
+- **The control run's 129 pin logs missed three bus-starting plants added since.** S2's i2c `mreset` (found in the pilot) and rcc `f3`/`f3mux` (found in the probed `all`). Both start SPI1 after their PLL2ON refusal, because the monitor goes on after a refusal. All three are routed; `f3` and `f3mux` pass with main's records (re-run on `0bd41ba`). The probed `all` is the proof, not the 129 list.
+- **RESULTS §10.2's count:** its "7 i2c" plants were 8 in the control run's list, and its "15 usart" were 14 logs from 13 cases (`idlehse` runs twice). The total of 26 stands.
+
+### Adversarial pass
+
+- **Routing before the supply:** the AHB4ENR, AFR and MODER writes come before PWR_CR3. RCC_AHB4ENR (0x0E0) isn't in the RCC guard's `VosOffsets`, and no record changed, so neither TVI-RCC-VOS nor TVI-PWR-* fires on them.
+- **The pins' AF cells:** `WhichSignal` named every routed signal, including UART5's AF14 cells and UART7_RX on PA8 AF11 (TVI-GPIO-MCO is AF0 only). No TVI-GPIO-AF, -PACKAGE or -MCO record was added.
+- **`rcc ardupilot`'s AHB4RSTR pulse** (SEQ `0x088`) would reset the ports. That path starts no bus and routes none; the `gen-*` SEQs that start SPI1 don't pulse it.
+- **`load`** (a gate case) runs `tests/conditions.resc` with SPI1's guard failing to load. Its count is of `^sysbus … 0x4001` lines, and the routing's lines are `python` RCC and GPIO accesses, which the other, loaded guards pass. Its check line and records are main's.
+- **The timing cases:** monitor lines take no virtual time, and the firmware's call comes before anything timed. All 18 timing mutants are killed, as on main.
+
+### Reduction pass
+
+- **Removed:** the first placement's calls inside rcc's `spi1_start` and `usart_start` (never pushed).
+- **Kept:** `pins_usart1_tx` beside `pins_usart1`. rcc's USART1 starts are TE only, and routing RX there would route a signal the start doesn't use.
+- **Considered, not done:** generating `tests/1309/pins-spi1.resc` from `pin_lines spi1`. The file is static monitor script; its header names its source, and the probed `all` would catch a drift as a `PINS` key. A check that the two stay equal is a backlog item.

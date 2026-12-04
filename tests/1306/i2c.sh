@@ -37,6 +37,7 @@ fi
 GUARDS=$("$src/scripts/guards")   # the one guard list (scripts/guards; TVI-WO-1204 (6))
 
 . "$src/tests/1309/supply.sh"   # plant_lines (TVI-WO-1309 S3b)
+. "$src/tests/1309/pins.sh"   # pin_lines (TVI-WO-1309 S4a): a plant that starts a bus routes its pins first
 fails=0
 check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails + 1)); fi; }
 
@@ -101,7 +102,7 @@ nackat() { # nackat <name> <address phase, us> <SCL period, us> <setup monitor l
   # side of NACKF (nine SCL periods, p1955, p1971) and of STOPF (one period more, inferred, ruled Q3), then after ICR = 0x30.
   local name=$1 a=$2 t=$3; shift 3
   local us; mapfile -t us < <(python3 -I -c 'import sys; a, t = map(float, sys.argv[1:]); print("\n".join("%.10f" % (x / 1e6) for x in (a - 0.5, 1, t - 1, 1)))' "$a" "$t")
-  run_case "$name" - "$clk" "$@" 'echo "R-T0"' 'sysbus ReadDoubleWord 0x40005418' \
+  run_case "$name" - "${clkp[@]}" "$@" 'echo "R-T0"' 'sysbus ReadDoubleWord 0x40005418' \
     "emulation RunFor \"${us[0]}\"" 'echo "R-T1"' 'sysbus ReadDoubleWord 0x40005418' "emulation RunFor \"${us[1]}\"" 'echo "R-T2"' 'sysbus ReadDoubleWord 0x40005418' \
     "emulation RunFor \"${us[2]}\"" 'echo "R-T3"' 'sysbus ReadDoubleWord 0x40005418' "emulation RunFor \"${us[3]}\"" 'echo "R-T4"' 'sysbus ReadDoubleWord 0x40005418' \
     'sysbus WriteDoubleWord 0x4000541C 0x30' 'echo "R-T5"' 'sysbus ReadDoubleWord 0x40005418'
@@ -118,7 +119,9 @@ sys.exit(0 if eval("(" + sys.argv[2] + ")") else 1)
 marks=('echo "TVIBURI-MARK-AFTER"' 'sysbus ReadDoubleWord 0x20000104' 'echo "R-READ"' 'sysbus ReadDoubleWord 0x20000108' 'echo "R-READ2"' 'sysbus ReadDoubleWord 0x2000010C'
   'echo "R-READ3"' 'sysbus ReadDoubleWord 0x20000110' 'echo "R-READ4"' 'sysbus ReadDoubleWord 0x20000114')
 clk='sysbus WriteDoubleWord 0x580244E8 0x200000'   # I2C1EN (p463): an unclocked port is locked on the bus (TVI-WO-1300a)
-cfg=("$clk" 'sysbus WriteDoubleWord 0x40005410 0x10C7123C' 'sysbus WriteDoubleWord 0x40005400 0x1')   # config, from the monitor
+mapfile -t pins_i2c1 < <(pin_lines i2c1)
+clkp=("$clk" "${pins_i2c1[@]}")   # TVI-WO-1309 S4a: I2C1EN, then I2C1's pins (tests/1309/pins.sh), for a plant that sets PE
+cfg=("${clkp[@]}" 'sysbus WriteDoubleWord 0x40005410 0x10C7123C' 'sysbus WriteDoubleWord 0x40005400 0x1')   # config, from the monitor
 rec='/^tviburiI2c1:$/{n;s/enforcing/recorded/}'
 
 for t in ${TVIBURI_TESTS:-$CASES}; do
@@ -202,7 +205,7 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
        && [ \"\$(readout recorded TIM)\" = 0x10C7123D ] && [ \"\$(readout recorded CR1)\" = 0x00000001 ] && grep -q 'renode-exit=0' '$work/recorded.stdout'" ;;
   rccreset)
     # ArduPilot pulses I2C1RST (RCC_APB1LRSTR bit 21, §8.7.33 p438) before every start (measure.md §2.6): the guard's copies reset.
-    run_case rccreset - "$clk" 'sysbus WriteDoubleWord 0x40005400 0x1F00' 'sysbus WriteDoubleWord 0x40005410 0x10C7123C' 'sysbus WriteDoubleWord 0x40005400 0x1F01' \
+    run_case rccreset - "${clkp[@]}" 'sysbus WriteDoubleWord 0x40005400 0x1F00' 'sysbus WriteDoubleWord 0x40005410 0x10C7123C' 'sysbus WriteDoubleWord 0x40005400 0x1F01' \
       'sysbus WriteDoubleWord 0x40005404 0x000220EC' 'sysbus WriteDoubleWord 0x40005428 0xD0' 'echo "R-BEFORE"' 'sysbus ReadDoubleWord 0x40005410' 'echo "R-ISR0"' 'sysbus ReadDoubleWord 0x40005418' \
       'sysbus WriteDoubleWord 0x58024490 0x200000' 'sysbus WriteDoubleWord 0x58024490 0x0' 'echo "R-AFTER"' 'sysbus ReadDoubleWord 0x40005410' 'echo "R-CR1"' 'sysbus ReadDoubleWord 0x40005400' \
       'echo "R-ISR"' 'sysbus ReadDoubleWord 0x40005418'
@@ -210,7 +213,7 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
       "passed rccreset && [ \"\$(readout rccreset BEFORE)\" = 0x10C7123C ] && [ \"\$(readout rccreset ISR0)\" = 0x00000003 ] && [ \"\$(readout rccreset AFTER)\" = 0x00000000 ] && [ \"\$(readout rccreset CR1)\" = 0x00000000 ] && [ \"\$(readout rccreset ISR)\" = 0x00000001 ]" ;;
   mreset)
     # TVI-WO-1309 S2 (F13): rccreset's transfer, then machine Reset instead of I2C1RST: the guard's Reset runs from the machine too.
-    run_case mreset - "$clk" 'sysbus WriteDoubleWord 0x40005400 0x1F00' 'sysbus WriteDoubleWord 0x40005410 0x10C7123C' 'sysbus WriteDoubleWord 0x40005400 0x1F01' \
+    run_case mreset - "${clkp[@]}" 'sysbus WriteDoubleWord 0x40005400 0x1F00' 'sysbus WriteDoubleWord 0x40005410 0x10C7123C' 'sysbus WriteDoubleWord 0x40005400 0x1F01' \
       'sysbus WriteDoubleWord 0x40005404 0x000220EC' 'sysbus WriteDoubleWord 0x40005428 0xD0' 'echo "R-BEFORE"' 'sysbus ReadDoubleWord 0x40005410' 'echo "R-ISR0"' 'sysbus ReadDoubleWord 0x40005418' \
       'machine Reset' 'cpu IsHalted true' "$clk" 'echo "R-AFTER"' 'sysbus ReadDoubleWord 0x40005410' 'echo "R-CR1"' 'sysbus ReadDoubleWord 0x40005400' 'echo "R-ISR"' 'sysbus ReadDoubleWord 0x40005418'
     check "mreset: TIMINGR and CR1 served from the copies before; machine Reset in the middle of a write transfer (TXIS set, ISR 0x3) resets them (both read 0) and ISR to 0x1 (p2009), as an I2C1RST pulse does (TVI-WO-1309 F13)" \
@@ -250,7 +253,7 @@ for l in rows:
     print('sysbus WriteDoubleWord 0x%08X 0x0' % (0x40005400 + off))
 EOF
 )
-    PLATFORM_SED=$rec run_case fields - "$clk" "${lines[@]}"
+    PLATFORM_SED=$rec run_case fields - "${clkp[@]}" "${lines[@]}"
     n=$(printf '%s\n' "${lines[@]}" | grep -vc ' 0x0$\| 0x40005400 0x1$\| 0x40005404 0x220EC$')
     check "fields: every field allowed only at 0 ($n), written its widest value with PE = 0, records one TVI-I2C-FIELD naming it, unmodeled; nothing else is recorded" \
       "[ \$rc = 1 ] && [ $n -ge 40 ] && logged fields 'len(recs) == $n and all(r[\"rule\"] == \"TVI-I2C-FIELD\" and r[\"kind\"] == \"unmodeled\" for r in recs) and len({(r[\"register\"], r[\"bit\"].split(\" \")[0]) for r in recs}) == $n'" ;;
@@ -299,7 +302,7 @@ sys.exit(0 if ok else 1)
     # 1306a F10's first edge, pinned as model/Refusal.cs's contract names it (TVI-WO-1204 (3) P3, ruled 12:21Z): recorded, a START to
     # the BME280 while a NACKed address's automatic STOP is pending records TVI-I2C-TRANSFER and goes on; the NACK is not
     # cancelled, so its NACKF and STOPF land inside the new transfer. What follows a would-refuse is the stock model's behaviour.
-    PLATFORM_SED=$rec run_case recnack - "$clk" 'sysbus WriteDoubleWord 0x5802441C 0x40' 'sysbus WriteDoubleWord 0x40005400 0xF00' \
+    PLATFORM_SED=$rec run_case recnack - "${clkp[@]}" 'sysbus WriteDoubleWord 0x5802441C 0x40' 'sysbus WriteDoubleWord 0x40005400 0xF00' \
       'sysbus WriteDoubleWord 0x40005410 0x10C7123C' 'sysbus WriteDoubleWord 0x40005400 0xF01' 'sysbus WriteDoubleWord 0x40005404 0x02012062' \
       'emulation RunFor "0.00001"' 'sysbus WriteDoubleWord 0x40005404 0x020120EC' 'emulation RunFor "0.00006"' 'echo "R-ISR"' 'sysbus ReadDoubleWord 0x40005418'
     check "recnack (1306a F10 edge 1, pinned): recorded, a START to the BME280 inside a NACK's pending STOP records TVI-I2C-TRANSFER and goes on; the NACK's NACKF and STOPF still land, inside the new transfer (ISR has 0x30); never a pass" \

@@ -34,6 +34,8 @@ else
 fi
 
 . "$src/tests/1309/supply.sh"   # plant_lines (TVI-WO-1309 S3b)
+. "$src/tests/1309/pins.sh"   # pin_lines (TVI-WO-1309 S4a): a plant that starts a bus routes its pins first
+mapfile -t pins_spi1 < <(pin_lines spi1)
 fails=0
 check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails + 1)); fi; }
 
@@ -339,7 +341,7 @@ sys.exit(0 if len(f) == 677 and a and all(r[\"reason\"].startswith((\"TVI-WO-130
     # (x200 = 400 MHz), so SPI123SEL's mux could leave pll1_q_ck (p371-372): the start that passed with no record before this rule.
     pre=(); [ $t = f3mux ] && pre=('sysbus WriteDoubleWord 0x58024430 0x010100C7' 'sysbus WriteDoubleWord 0x58024400 0x01000001')
     run_case $t - "${pre[@]}" 'sysbus WriteDoubleWord 0x58024438 0x01010203' "sysbus WriteDoubleWord 0x58024400 $([ $t = f3mux ] && echo 0x05000001 || echo 0x04000001)" \
-      'sysbus WriteDoubleWord 0x58024450 0x1000' 'sysbus WriteDoubleWord 0x580244F0 0x1000' 'sysbus WriteDoubleWord 0x40013000 0x1000' 'sysbus WriteDoubleWord 0x40013008 0x00070007' \
+      'sysbus WriteDoubleWord 0x58024450 0x1000' 'sysbus WriteDoubleWord 0x580244F0 0x1000' "${pins_spi1[@]}" 'sysbus WriteDoubleWord 0x40013000 0x1000' 'sysbus WriteDoubleWord 0x40013008 0x00070007' \
       'sysbus WriteDoubleWord 0x4001300C 0x04400000' 'sysbus WriteDoubleWord 0x40013000 0x1001' 'sysbus WriteDoubleWord 0x40013000 0x1201' 'sysbus WriteByte 0x40013020 0xA5'
     check "$t: PLL2ON with PLL2's VCO at 8 MHz (outside p407's 192-960 MHz) refuses at the write, TVI-RCC-PLL-RANGE, unmodeled, before SPI1 starts (the audit's F3$([ $t = f3mux ] && echo ', PLL1 running'))" \
       "[ \$rc = 3 ] && records $t 'recs[0][\"rule\"] == \"TVI-RCC-PLL-RANGE\" and recs[0][\"kind\"] == \"unmodeled\" and recs[0][\"bit\"] == \"PLL2ON (bit 26) = 1\" and \"VCO 8000000 Hz\" in recs[0][\"condition\"] and \"p406-407\" in recs[0][\"citation\"]'" ;;
@@ -360,7 +362,7 @@ sys.exit(0 if len(f) == 677 and a and all(r[\"reason\"].startswith((\"TVI-WO-130
     check "spi1off: SPI1EN set, then cleared (SPI1 stopped), then a CFG2 write: SPI1 stays unlocked on the bus, so its guard refuses, TVI-SPI-ENABLE, predicted-fault" \
       "[ \$rc = 3 ] && records spi1off 'len(recs) == 1 and recs[0][\"rule\"] == \"TVI-SPI-ENABLE\" and recs[0][\"kind\"] == \"predicted-fault\"' && ! grep -q 'locked peripheral: machine-0.spi1' '$work/spi1off/renode.out'" ;;
   cstart)
-    PLATFORM=/repo/tests/1300/recorded.repl run_case cstart - 'sysbus WriteDoubleWord 0x58024400 0x01000001' 'sysbus WriteDoubleWord 0x580244F0 0x00001000' \
+    PLATFORM=/repo/tests/1300/recorded.repl run_case cstart - 'sysbus WriteDoubleWord 0x58024400 0x01000001' 'sysbus WriteDoubleWord 0x580244F0 0x00001000' "${pins_spi1[@]}" \
       'sysbus WriteDoubleWord 0x40013000 0x00001000' 'sysbus WriteDoubleWord 0x4001300C 0x04400000' 'sysbus WriteDoubleWord 0x40013000 0x00001001' \
       'sysbus WriteDoubleWord 0x58024400 0x00000001' 'sysbus WriteDoubleWord 0x40013000 0x00001201' 'sysbus WriteDoubleWord 0x580244E8 0x00000001'
     check "cstart (recorded): SPI1 started on pll1_q_ck, PLL1ON cleared (TVI-RCC-CLOCK), then CSTART with SPE (a start, TVI-SPI-KERNEL), then an unrelated RCC write, which loses nothing that ran: exactly those two would-refuse records" \
@@ -378,7 +380,7 @@ sys.exit(0 if [(r[\"rule\"], r[\"bit\"]) for r in recs] == [(\"TVI-RCC-CLOCK\", 
     check "dma (adversarial): a DMA write to SPI1 with SPI1EN never set reaches SPI1's guard, which refuses, TVI-SPI-ENABLE, predicted-fault" \
       "[ \$rc = 3 ] && console dma | grep -A1 -x 'R-NDTR' | tail -n1 | grep -qx '0x00000000' && records dma 'len(recs) == 1 and recs[0][\"rule\"] == \"TVI-SPI-ENABLE\" and recs[0][\"register\"] == \"SPI_CFG2\"'" ;;
   lost-alias)
-    run_case lost-alias - 'sysbus WriteDoubleWord 0x58024400 0x01000001' 'sysbus WriteDoubleWord 0x580244F0 0x00001000' \
+    run_case lost-alias - 'sysbus WriteDoubleWord 0x58024400 0x01000001' 'sysbus WriteDoubleWord 0x580244F0 0x00001000' "${pins_spi1[@]}" \
       'sysbus WriteDoubleWord 0x40013000 0x00001000' 'sysbus WriteDoubleWord 0x4001300C 0x04400000' 'sysbus WriteDoubleWord 0x40013000 0x00001001' \
       'sysbus WriteDoubleWord 0x58024550 0x00000000'
     check "lost-alias (adversarial): SPI1EN cleared through RCC_C1_APB2ENR (0x150, the same register, p382) under a running SPI1 refuses, TVI-RCC-CLOCK, naming the alias" \

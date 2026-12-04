@@ -1,0 +1,10 @@
+# tests/1309/pins-spi1.resc — TVI-WO-1309 S4a: SPI1_SCK, MISO, MOSI routed (PA5-PA7 AF5, DS12117 Rev 10 Table 9 p89), for a
+# monitor script that starts SPI1 (tests/conditions.resc). The lines are `pin_lines spi1` (tests/1309/pins.sh), verbatim.
+python "b = self.Machine.SystemBus; b.WriteDoubleWord(0x580244E0, b.ReadDoubleWord(0x580244E0) & 0xFFFFFFFE | 0x00000001)"
+python "r = self.Machine.SystemBus.ReadDoubleWord(0x580244E0)"
+python "b = self.Machine.SystemBus; b.WriteDoubleWord(0x58020020, b.ReadDoubleWord(0x58020020) & 0xFF0FFFFF | 0x00500000)"
+python "b = self.Machine.SystemBus; b.WriteDoubleWord(0x58020000, b.ReadDoubleWord(0x58020000) & 0xFFFFF3FF | 0x00000800)"
+python "b = self.Machine.SystemBus; b.WriteDoubleWord(0x58020020, b.ReadDoubleWord(0x58020020) & 0xF0FFFFFF | 0x05000000)"
+python "b = self.Machine.SystemBus; b.WriteDoubleWord(0x58020000, b.ReadDoubleWord(0x58020000) & 0xFFFFCFFF | 0x00002000)"
+python "b = self.Machine.SystemBus; b.WriteDoubleWord(0x58020020, b.ReadDoubleWord(0x58020020) & 0x0FFFFFFF | 0x50000000)"
+python "b = self.Machine.SystemBus; b.WriteDoubleWord(0x58020000, b.ReadDoubleWord(0x58020000) & 0xFFFF3FFF | 0x00008000)"
