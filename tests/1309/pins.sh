@@ -9,6 +9,7 @@ pin_lines() { # pin_lines <bus>...: the monitor lines that route each bus's sign
     case $b in
       spi1) _pin_route 0 5:5 6:5 7:5 ;;             # SPI1_SCK, MISO, MOSI: PA5-PA7 AF5 (DS12117 Rev 10 Table 9 p89)
       usart1) _pin_route 0 9:7 10:7 ;;              # USART1_TX, RX: PA9, PA10 AF7 (p89)
+      usart1tx) _pin_route 0 9:7 ;;                 # USART1_TX alone (TVI-WO-1309 S4b: usart pinsre)
       usart2) _pin_route 0 2:7 3:7 ;;               # USART2_TX, RX: PA2, PA3 AF7 (p89)
       usart6) _pin_route 2 6:7 7:7 ;;               # USART6_TX, RX: PC6, PC7 AF7 (p92)
       i2c1) _pin_route 1 6:4 7:4 ;;                 # I2C1_SCL, SDA: PB6, PB7 AF4 (p90)

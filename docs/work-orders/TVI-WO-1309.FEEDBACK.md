@@ -279,3 +279,58 @@ Under `~/.cache/tvi-architect/suite.lock`. Main `c062135`'s `all` (on a `git arc
 - **Removed:** the first placement's calls inside rcc's `spi1_start` and `usart_start` (never pushed).
 - **Kept:** `pins_usart1_tx` beside `pins_usart1`. rcc's USART1 starts are TE only, and routing RX there would route a signal the start doesn't use.
 - **Considered, not done:** generating `tests/1309/pins-spi1.resc` from `pin_lines spi1`. The file is static monitor script; its header names its source, and the probed `all` would catch a drift as a `PINS` key. A check that the two stay equal is a backlog item.
+
+## S4b — the pin query at each bus start: TVI-SPI-PINS, TVI-USART-PINS, TVI-I2C-PINS (F2)
+
+### What was built
+
+The rule's shape was ruled 2026-12-04T04:06Z: items 1-8, my leans held, with item 7 made explicit.
+
+| Item | Where | Evidence |
+|---|---|---|
+| **The pin query** | `GuardedSTM32_GPIOPort.Pins` | It names the bus by its own bus address, never a platform name (RUL-10): RM0433 Rev 9 §2.3 Table 8 p132-135, the addresses as `stm32h753xx.h` gives them in `spike/1100a/data/cmsis-regs.tsv`. That covers SPI1-6, USART1-3 and 6, UART4, 5, 7 and 8, and I2C1-4. A signal "<bus>_<suffix>" (Table 9's spelling) is on a pin when some guarded port's pin carries it now (`WhichSignal`: MODER = 10 with an AFSEL whose cell names it; a cell can name two, "SPI1_SCK/I2S1_CK"). It cites Table 9's pages for each missing signal, and RM0433's MODER and AFRL/AFRH pages |
+| **TVI-SPI-PINS** | `GuardedSTM32H7_SPI` | Judged at a transfer: CSTART rising with SPE (p2172; ruled 2026-12-02T08:02Z). SPE alone says nothing. It needs SCK, MISO and MOSI (`COMM` is 0-only), never NSS (`SSOE`'s row) |
+| **TVI-USART-PINS** | `GuardedSTM32F7_USART` | Judged at each write after which UE = 1 and the enabled directions have grown (item 1). It needs the new direction's signal only: TX for TE, RX for RE. `HDSEL`, `CTSE`, `RTSE`, `CLKEN`, `SCEN`, `IREN` and `DEM` are 0-only |
+| **TVI-I2C-PINS** | `GuardedSTM32F7_I2C` | Judged at PE rising. It needs SCL and SDA (SMBus is 0-only) |
+| **All three** (items 4-7) | the three guards | `unmodeled`, after each guard's existing start rules: recorded mode logs both, enforcing gives the first. The condition gives the reason: on silicon a signal on no pin never reaches the device, while the stock model delivers the transfer anyway. **With no guarded GPIO port to ask, or a bus address no bus has, the start refuses** ("no guarded GPIO port to ask", item 7): a pass that judged nothing is the silent default the northstar forbids |
+| **The planted firmware** | `rcc.rs` `f2spi`, `f2spixfer`; `usart.rs` `f2usart`; `i2c.rs` `f2i2c` | The audit's F2 inputs, with their pins left unrouted (each path skips S4a's routing call). `f2spi` passes (`CHECK PASS`, SPE alone). `f2spixfer` (a TXDR byte, then CSTART with SPE), `f2usart` and `f2i2c` each refuse by name, at the firmware's PC |
+| **The other cases** | rcc `pinsnoport`, `pinsorder`, `pinsorderrec`; usart `pinsre` | `pinsnoport`: `f2spixfer` on the board without its GPIO guards (`NOGPIO=1` in rcc.sh's `run_case`: the restatement's `using` line, the `tviburiGpioX` blocks and the LEDs' and button's restatement onto them; the check's guard list drops `gpioPort*`). It refuses "no guarded GPIO port to ask". `pinsorder`: an unclocked, unrouted transfer gives TVI-SPI-KERNEL alone. `pinsorderrec`: the same gives KERNEL, then PINS. `pinsre`: with TX routed alone, a TE start passes, and RE set under UE refuses for USART1_RX alone |
+| **Mutants: 8** | `tests/mutants.tsv` `S4b-01`…`S4b-08` | The cell split, the SPI moment, the SPI rule, the SPI order, the USART rule, the USART's newly-enabled direction, the I2C rule and the no-port branch. Each is killed by its named test |
+
+### The stop condition (before the full gate)
+
+Under `~/.cache/tvi-architect/suite.lock`.
+
+**On `4e796a9`** (03:23Z–05:02Z, load 8.48, 37 GiB available):
+- **Mutants:** all seven killed.
+- **Cases:** `all` gives 616 ok: main's 609 plus the seven new.
+- **Main `8b6cbcb`:** `all` gives 609 ok.
+- **Records, case by case:** all 518 of main's logs are identical on rule, kind, register, value and condition, **with 0 PC shifts**: the firmware gained paths, not code in old ones.
+- **Check lines:** every one of main's is byte-identical; the seven new lines are the only additions.
+
+**On `81a511d`** (the 04:06Z rulings: the condition's reason, `pinsnoport`, `NOGPIO`, `S4b-08`): the re-run of rcc's harness (82 tests) with usart `f2usart` and `pinsre` and i2c `f2i2c` (05:02Z–05:10Z) gives 89 ok, and all eight mutants killed. Records are identical to main's in the 77 logs both have, with 0 PC shifts. `pinsnoport` failed there: its board kept the timer guards, whose restatement routes onto the GPIO guards (E01, `tviburiGpioA` never declared). With the timers off too, it passes on `ed0ee5c`, and `S4b-08` is killed.
+
+### Findings
+
+- **SPE and CSTART in one write, from SPE = 0, is TVI-SPI-ORDER first:** CSTART is judged on SPE's old value. So the order cases start SPE on a running clock, then lose the clock (the RCC recorded lets PLL1ON clear) before CSTART.
+- **The timer restatement needs the GPIO restatement:** `stm32h7-timer-restate.repl` routes TIM1's and TIM8's channels onto `tviburiGpioX`. So a board without the GPIO guards is without the timer guards too (`NOGPIO=1` drops both, and their names from the check's list), and a consumer's subset is the same.
+- **A new mutant text can collide with an old one:** `Pins` first read its bus registration as `points.Length != 1`, which is G23's text in the same file (`spike/1309/mutants-once.py`: 1 row not exactly once). It's named `regs` now.
+- **For the release notes (item 7, consumer-visible):** a platform that restates any SPI, USART or I2C guard without the GPIO restatement now refuses every transfer, every USART start and every I2C start: TVI-*-PINS, "no guarded GPIO port to ask". **v0.3.0's notes must name it.**
+
+### Backlog
+
+- **The static check of item 7** (a board shipping a bus guard ships the GPIO guards). Tviburi's own board is held by `tests/spike.sh guards`, but a consumer's board isn't in this repo. A check of it needs the release profile or `tviburi-check` to know the consumer's board. That is a release-profile change, so it's listed here, not built (ruled 04:06Z: "or as a FEEDBACK item"). Until then, the run-time refusal names the cause.
+- **A GPIO write that takes a running bus's pin away** (item 8), the counterpart of TVI-RCC-CLOCK. Not built.
+- **A port whose clock is off** keeps its configuration, and the query reads it, so its pin counts as routed. RM0433 is silent on whether the AF path drives with GPIOxEN = 0. No case reaches it: every routing enables the clock first.
+
+### Adversarial pass
+
+- **Real ArduPilot** at these moments was clean in stage (1) (§5.2: `PINSOK` at CSTART, UE and PE, HSI and HSE). The full gate's enforcing boot runs it with the rule.
+- **A start that re-enables:** `usart reinit` (UE with TE and RE already set) passes with no new direction. `i2c resetok` (PE cleared, checked, set again) is judged again at the rise and passes, its pins routed.
+- **The routed cases of S4a** all pass unchanged, so every routed start passes the query. `S4b-01` shows the split on "/" is what lets PA5's "SPI1_SCK/I2S1_CK" count.
+- **Recorded mode:** `pinsorderrec` records both rules at the one access, as `Refusal.cs`'s contract says.
+
+### Reduction pass
+
+- **Considered, not done:** moving the three `RefusedPins` bodies' shared condition text into `PinAnswer`. Each is about ten lines and differs in its moment and register. A shared builder would add an abstraction to remove a little text.
+- **Removed:** nothing; S4b adds a rule.

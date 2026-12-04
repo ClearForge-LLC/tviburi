@@ -13,7 +13,7 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
 IMAGE=$(sed -n 's/^IMAGE=//p' "$here/tests/spike.sh")
-CASES="scar switch stuck clocked switched alias field pll divq pllref divm0 sw width read usart2 uncovered fields reset resetfwd spi1rst alias17c registrations hse16 recorded recordedfield recordedtwo hsesw ardupilot gen-s03 gen-hc16 oscclear oscsys rsrbyte misaligned ledger unenabled tim2 lost-pll lost-sel lost-en lost-osc lost-ckper stopped ckper-live blocked cfg2same sel5 divr pll1src kernelq spi1off cstart dma lost-alias adc3 unheld relost-sel relost-pll divr2rmw usart-lost usart-stopped usart-lost-en usart-othersel usart-unheld hse-none hse-declared adc rtcen rtcen-reset hse-zero onehome mco pllsrcon divmon f3 f3mux rangeonce"
+CASES="scar switch stuck clocked switched alias field pll divq pllref divm0 sw width read usart2 uncovered fields reset resetfwd spi1rst alias17c registrations hse16 recorded recordedfield recordedtwo hsesw ardupilot gen-s03 gen-hc16 oscclear oscsys rsrbyte misaligned ledger unenabled tim2 lost-pll lost-sel lost-en lost-osc lost-ckper stopped ckper-live blocked cfg2same sel5 divr pll1src kernelq spi1off cstart dma lost-alias adc3 unheld relost-sel relost-pll divr2rmw usart-lost usart-stopped usart-lost-en usart-othersel usart-unheld hse-none hse-declared adc rtcen rtcen-reset hse-zero onehome mco pllsrcon divmon f3 f3mux rangeonce f2spi f2spixfer pinsorder pinsorderrec pinsnoport"
 scratch=${TVIBURI_SCRATCH:-$HOME/.cache/tviburi}
 mkdir -p "$scratch"
 work=$(mktemp -d "$scratch/rcc.XXXXXX")
@@ -45,8 +45,14 @@ run_case() { # run_case <name> <firmware path or -> <monitor lines...>
   local name=$1 fw=$2; shift 2
   mkdir -p "$work/$name"
   {
-    if [ -n "${PLATFORM_SED:-}" ]; then   # the board with a sed script applied (TVI-WO-1300b; as tests/1305/usart.sh)
-      sed -e 's#^using "\./#using "/repo/model/#' -e "$PLATFORM_SED" "$src/model/tviburi-nucleo-h753zi.repl" > "$work/$name/platform.repl"
+    if [ -n "${PLATFORM_SED:-}${NOGPIO:-}" ]; then   # the board with a sed script applied (TVI-WO-1300b; as tests/1305/usart.sh)
+      # NOGPIO=1 (TVI-WO-1309 S4b, ruled 2026-12-04T04:06Z item 7): the board without its GPIO guards: the restatement's `using` line,
+      # each tviburiGpioX block and the LEDs' and button's restatement onto them, so the stock ports stay (the RCC restatement
+      # registers them, as a consumer's subset without the GPIO restatement does); and without the timer guards, whose restatement
+      # routes their channels onto the GPIO guards (a subset without one is without the other).
+      sed -e 's#^using "\./#using "/repo/model/#' -e "${PLATFORM_SED:-}" \
+        -e "${NOGPIO:+\\#^using \"/repo/model/stm32h7-\(gpio\|timer\)-restate.repl\"\$#d; /^tviburiGpio[A-K]:\$/,/^\$/d; /^tviburiTimer[18]:\$/,+1d; /@ tviburiGpio/d; /-> tviburiGpio/d}" \
+        "$src/model/tviburi-nucleo-h753zi.repl" > "$work/$name/platform.repl"
       sed "s#^machine LoadPlatformDescription .*#machine LoadPlatformDescription @/out/platform.repl#" "$src/scripts/prelude.resc"
     elif [ -n "${PLATFORM:-}" ]; then   # a planted platform in place of the prelude's board
       sed "s#^machine LoadPlatformDescription .*#machine LoadPlatformDescription @$PLATFORM#" "$src/scripts/prelude.resc"
@@ -59,19 +65,20 @@ run_case() { # run_case <name> <firmware path or -> <monitor lines...>
     echo "quit"
   } > "$work/$name/run.resc"
   rc=0
+  local guards; guards=$("$src/scripts/guards"); [ -z "${NOGPIO:-}" ] || guards=$(printf '%s\n' $guards | grep -v '^gpioPort\|^timer[18]$' | tr '\n' ' ')
   container -v "$src:/repo:ro,Z" -v "$work/$name:/out:Z" "$IMAGE" bash -c '
     export PATH=/opt/cargo/bin:$PATH RUSTUP_HOME=/opt/rustup CARGO_HOME=/out/cargo-home
     v=$(/repo/scripts/build-release) || exit 92
     cargo build --quiet --offline --locked --manifest-path /repo/tools/tviburi-check/Cargo.toml --target-dir /out/target || exit 90
     if [ "$1" != - ]; then
       rustc --edition 2021 --target thumbv7em-none-eabihf -C opt-level=s -C panic=abort -C debuginfo=0 --cfg "path=\"$1\"" \
-        --check-cfg "cfg(path, values(\"clocked\",\"scar\",\"switch\",\"stuck\",\"switched\",\"alias\",\"field\",\"pll\",\"divq\",\"pllref\",\"divm0\",\"sw\",\"width\",\"read\",\"usart2\",\"ardupilot\",\"gen-s03\",\"gen-hc16\",\"unenabled\",\"lost-pll\",\"lost-sel\",\"lost-en\",\"lost-osc\",\"lost-ckper\",\"stopped\",\"ckper-live\",\"blocked\",\"cfg2same\",\"sel5\",\"divr\",\"usart-lost\",\"usart-stopped\",\"usart-lost-en\",\"usart-othersel\",\"hse-on\",\"adc\",\"rtcen\"))" \
+        --check-cfg "cfg(path, values(\"clocked\",\"scar\",\"switch\",\"stuck\",\"switched\",\"alias\",\"field\",\"pll\",\"divq\",\"pllref\",\"divm0\",\"sw\",\"width\",\"read\",\"usart2\",\"ardupilot\",\"gen-s03\",\"gen-hc16\",\"unenabled\",\"lost-pll\",\"lost-sel\",\"lost-en\",\"lost-osc\",\"lost-ckper\",\"stopped\",\"ckper-live\",\"blocked\",\"cfg2same\",\"sel5\",\"divr\",\"usart-lost\",\"usart-stopped\",\"usart-lost-en\",\"usart-othersel\",\"hse-on\",\"adc\",\"rtcen\",\"f2spi\",\"f2spixfer\"))" \
         -C link-arg=-T/repo/firmware/link.x -o /out/fw.elf /repo/firmware/rcc.rs || exit 91
     fi
     /repo/scripts/renode-held 120 renode --disable-gui --console --plain /out/run.resc >/out/renode.out 2>&1
     echo "renode-exit=$?"
-    /out/target/debug/tviburi-check "$v" /out/renode-log.txt $(/repo/scripts/guards)
-  ' _ "$fw" </dev/null >"$work/$name.stdout" 2>&1 || rc=$?
+    /out/target/debug/tviburi-check "$v" /out/renode-log.txt $2
+  ' _ "$fw" "$guards" </dev/null >"$work/$name.stdout" 2>&1 || rc=$?
   echo "--- $name ($fw): exit $rc"; grep -E '^(CHECK|PROBLEM)' "$work/$name.stdout" || true
 }
 
@@ -122,6 +129,37 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
     run_case clocked clocked "$run" 'echo "TVIBURI-MARK-AFTER"' "$after"
     check "clocked: PLL1 started, SPI1 starts on pll1_q_ck: a pass, the firmware past its last write" \
       "[ \$rc = 0 ] && grep -qx 'CHECK PASS' '$work/clocked.stdout' && console clocked | grep -A1 -x 'TVIBURI-MARK-AFTER' | tail -n1 | grep -qx '0xAF7E0002'" ;;
+  f2spi)
+    run_case f2spi f2spi "$run" 'echo "TVIBURI-MARK-AFTER"' "$after"
+    check "f2spi (TVI-WO-1309 S4b, F2; ruled 2026-12-02T08:02Z): SPI1 started (SPE) with SCK, MISO and MOSI on no pin passes, no record: SPE alone says nothing, for the master communicates only at CSTART (p2172)" \
+      "[ \$rc = 0 ] && grep -qx 'CHECK PASS' '$work/f2spi.stdout' && console f2spi | grep -A1 -x 'TVIBURI-MARK-AFTER' | tail -n1 | grep -qx '0xAF7E0002'" ;;
+  f2spixfer)
+    run_case f2spixfer f2spixfer "$run"
+    check "f2spixfer (TVI-WO-1309 S4b, F2: the audit's planted transfer): f2spi, then a byte into TXDR and CSTART with SPE refuses at the CR1 write, TVI-SPI-PINS, unmodeled, naming SPI1_SCK, SPI1_MISO and SPI1_MOSI, Table 9 p89 and p2172, at the firmware's PC" \
+      "[ \$rc = 3 ] && records f2spixfer 'len(recs) == 1 and recs[0][\"rule\"] == \"TVI-SPI-PINS\" and recs[0][\"kind\"] == \"unmodeled\" and recs[0][\"bit\"] == \"CR1.CSTART = 1\" and \"SPI1_SCK, SPI1_MISO, SPI1_MOSI on no pin\" in recs[0][\"condition\"] and \"Table 9 p89\" in recs[0][\"citation\"] and \"p2172\" in recs[0][\"citation\"] and recs[0][\"access\"][\"pc\"] != \"none\"'" ;;
+  pinsnoport)
+    # TVI-WO-1309 S4b (ruled 2026-12-04T04:06Z item 7): f2spixfer on the board without its GPIO guards: nothing to ask which signal a
+    # pin carries, so the transfer refuses, TVI-SPI-PINS, unmodeled, "no guarded GPIO port to ask": a pass that judged nothing is
+    # the silent default the northstar forbids.
+    NOGPIO=1 run_case pinsnoport f2spixfer "$run"
+    check "pinsnoport (TVI-WO-1309 S4b, ruled item 7): a transfer on a board with no guarded GPIO port refuses, TVI-SPI-PINS, unmodeled, 'no guarded GPIO port to ask', at the firmware's PC" \
+      "[ \$rc = 3 ] && records pinsnoport 'len(recs) == 1 and recs[0][\"rule\"] == \"TVI-SPI-PINS\" and recs[0][\"kind\"] == \"unmodeled\" and \"no guarded GPIO port to ask\" in recs[0][\"condition\"] and recs[0][\"access\"][\"pc\"] != \"none\"'" ;;
+  pinsorder|pinsorderrec)
+    # TVI-WO-1309 S4b (P10): the pins are judged after the clock. SPI1 started (SPE) on a running pll1_q_ck, pins unrouted (SPE alone
+    # says nothing), a byte into TXDR, PLL1 cleared under it (the RCC recorded, so the clear passes: TVI-RCC-CLOCK, would-refuse),
+    # then CSTART: a transfer with no kernel clock and no pins. SPI1 enforcing (pinsorder): its clock's refusal alone; SPI1 recorded
+    # too (pinsorderrec, the recorded platform): the clock's, then the pins'.
+    if [ $t = pinsorder ]; then plat=; sed_='/^tviburiRcc:$/,/mode:/s/enforcing/recorded/'; else plat=/repo/tests/1300/recorded.repl; sed_=; fi
+    PLATFORM=$plat PLATFORM_SED=$sed_ run_case $t - 'sysbus WriteDoubleWord 0x58024400 0x01000001' 'sysbus WriteDoubleWord 0x580244F0 0x00001000' \
+      'sysbus WriteDoubleWord 0x40013000 0x00001000' 'sysbus WriteDoubleWord 0x4001300C 0x04400000' 'sysbus WriteDoubleWord 0x40013000 0x00001001' \
+      'sysbus WriteByte 0x40013020 0xA5' 'sysbus WriteDoubleWord 0x58024400 0x00000001' 'sysbus WriteDoubleWord 0x40013000 0x00001201'
+    want='"TVI-SPI-KERNEL"'; [ $t = pinsorderrec ] && want='"TVI-SPI-KERNEL", "TVI-SPI-PINS"'
+    check "$t (TVI-WO-1309 S4b): a transfer start (CSTART with SPE) with no kernel clock and its pins unrouted: $([ $t = pinsorder ] && echo 'enforcing, TVI-SPI-KERNEL alone: the pins are judged after the clock, so one record per start' || echo 'recorded, TVI-SPI-KERNEL, then TVI-SPI-PINS (every rule per access, in order)')" \
+      "python3 -I -c '
+import json, re, sys
+recs = [json.loads(m.group(1)) for m in (re.search(r\"\\] spi1: (\\{\\\"tviburi\\\":\\\"(?:refusal|would-refuse)\\\".*)\$\", l.rstrip()) for l in open(sys.argv[1])) if m]
+sys.exit(0 if [r[\"rule\"] for r in recs] == [$want] and all(r[\"access\"][\"value\"] == \"0x1201\" for r in recs) else 1)
+' '$work/$t/renode-log.txt'" ;;
   switched)
     run_case switched switched "$run" 'echo "TVIBURI-MARK-AFTER"' "$after"
     check "switched: PLL1 running, then SPI123SEL to per_ck: the mux switches, a pass" \

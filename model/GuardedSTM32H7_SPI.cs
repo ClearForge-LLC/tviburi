@@ -56,6 +56,9 @@
 //                     unmodeled when the query has no rule for this instance. The RCC guard is found by its name,
 //                     "sysbus.rcc" (RUL-09 (b)), and this instance's own name keys the query (spi1; spi2 on the consumer's
 //                     platform), at each use: never a static, a global or a stale reference.
+//   TVI-SPI-PINS      (TVI-WO-1309 S4b, F2) a transfer start (CSTART rising with SPE, p2172) with SCK, MISO or MOSI on no pin
+//                     of a guarded GPIO port (DS12117 Rev 10 Table 9, the port guard's Pins), after TVI-SPI-KERNEL. unmodeled.
+//                     With no guarded port to ask, or a bus address no SPI has, it refuses too: unasked, it cannot pass.
 // Every refusal carries a kind (RUL-18): predicted-fault only where RM0433 says by page that silicon
 // faults or ignores the write; otherwise unmodeled.
 
@@ -422,6 +425,9 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             // A start: SPE rising, or CSTART rising with SPE (TVI-WO-1300a (2); CSTART with SPE = 0 is TVI-SPI-ORDER's).
             var starts = (cr1 & Cr1Spe) == 0 || ((value & Cr1Cstart) != 0 && (base.ReadDoubleWord(Cr1Offset) & Cr1Cstart) == 0);
             fired |= records.Evaluates(fired) && starts && RefusedKernel(value);
+            // A transfer: CSTART rising with SPE (p2172). Its pins are judged after the clock, so an unclocked start has one record.
+            var transfer = (value & Cr1Cstart) != 0 && (base.ReadDoubleWord(Cr1Offset) & Cr1Cstart) == 0;
+            fired |= records.Evaluates(fired) && transfer && RefusedPins(value);
             return fired;
         }
 
@@ -484,6 +490,26 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             records.Refuse("TVI-SPI-KERNEL", PredictedFault, "SPI_CR1", k.Selector,
                 name + " started (" + start + ") with no kernel clock: " + k.Condition + "; the master \"needs the spi_ker_ck kernel clock coming from RCC active during communication\"",
                 k.Citation + "; §50.4.1 p2159 (spi_ker_ck)", State(), Cr1Offset, newCr1, 32);
+            return true;
+        }
+
+        // TVI-SPI-PINS (TVI-WO-1309 S4b, F2; the moment ruled 2026-12-02T08:02Z): a transfer start, CSTART rising with SPE, with
+        // SCK, MISO or MOSI on no pin (GuardedSTM32_GPIOPort.Pins). The master "starts to communicate" only then (p2172), so SPE
+        // alone says nothing. COMM is 0-only (full duplex), so all three; NSS never (SSOE's row: no NSS pin routed). unmodeled.
+        private bool RefusedPins(uint word)
+        {
+            var a = GuardedSTM32_GPIOPort.Pins(host, this, "SCK", "MISO", "MOSI");
+            if(a.Routed)
+            {
+                return false;
+            }
+            var who = a.Bus ?? "an SPI";
+            records.Refuse("TVI-SPI-PINS", Unmodeled, "SPI_CR1", "CR1.CSTART = 1",
+                a.Unasked != null
+                    ? who + " started a transfer (CR1.CSTART with SPE) and " + a.Unasked + ": the twin cannot say whether its signals reach a pin"
+                    : who + " started a transfer (CR1.CSTART with SPE) with " + string.Join(", ", a.Missing) + " on no pin: no guarded GPIO pin is in alternate-function mode on a Table 9 cell that names it, so on silicon the signal never reaches the device, while the stock model delivers the transfer anyway: the emulation would show a transfer the board cannot make (RM0433 says nothing of a signal on no pin)",
+                (a.Citation != null ? a.Citation + "; " : "") + "RM0433 Rev 9 §50.4.9 p2172 (the master communicates once SPE and CSTART are set); TVI-WO-1309 F2",
+                State(), Cr1Offset, word, 32);
             return true;
         }
 
