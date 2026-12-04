@@ -11,6 +11,7 @@
 //!   path="timingroff"  - config, PE cleared, PE checked, TIMINGR changed, PE set: passes. MARK_READ = TIMINGR (0x00300F38).
 //!   path="dnfpe"       - config, then CR1.DNF = 5 with PE = 1: TVI-I2C-PE, unmodeled (p2003).
 //!   path="anfoff"      - CR1 = ANFOFF|DNF (PE = 0), TIMINGR, then the same with PE: passes. MARK_READ = CR1 (0x1F01, from the copy).
+//!   path="f2i2c"       - (TVI-WO-1309 S4b, F2) anfoff with I2C1's pins left unrouted: TVI-I2C-PINS, unmodeled, at PE.
 //!   path="clearfield"  - config, then CR1 written with PE = 0 and DNF = 3 in one write: passes (judged as with PE = 0, Q2).
 //!   path="ap"          - ArduPilot's I2C1 sequence (measure.md §2.1): CR1 = 0x90, TIMINGR 0x00300F38, CR1 = 0x91; a write of 1
 //!                        and a read of 1 to the BME280 with software STOP; ICR = 0x40, 0x4, 0x2 (reserved bits, Q10); a probe of
@@ -142,6 +143,7 @@ include!("pins.rs");
 
 #[no_mangle]
 pub unsafe extern "C" fn reset() -> ! {
+    #[cfg(not(path = "f2i2c"))] // TVI-WO-1309 S4b: the audit's F2 input, its pins left unrouted
     pins_i2c1(); // TVI-WO-1309 S4a: first I2C1's pins (firmware/pins.rs)
     supply_vos1(); // TVI-WO-1309 S3a: the supply, then Scale 1, before anything but the pins (firmware/supply.rs)
     #[cfg(path = "kernel")]
@@ -179,7 +181,7 @@ pub unsafe extern "C" fn reset() -> ! {
         config();
         w(CR1, 5 << 8 | 1);
     }
-    #[cfg(path = "anfoff")]
+    #[cfg(any(path = "anfoff", path = "f2i2c"))]
     {
         w(CR1, 1 << 12 | 0xF << 8);
         w(TIMINGR, TIMING);

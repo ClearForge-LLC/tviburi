@@ -35,6 +35,9 @@
 //                     TVI-WO-1300): "The I2C kernel is clocked by i2c_ker_ck" (§47.4.3 p1954) and "no clock will be provided to
 //                     the peripheral" (p371). predicted-fault; unmodeled where the query has no rule (i2c3) or no RCC guard is
 //                     found (ruled Q3).
+//   TVI-I2C-PINS      (TVI-WO-1309 S4b, F2) a start (PE 0 -> 1) with SCL or SDA on no pin of a guarded GPIO port (DS12117
+//                     Rev 10 Table 9, the port guard's Pins), after TVI-I2C-KERNEL. unmodeled. With no guarded port to ask, or
+//                     a bus address no I2C has, it refuses too: unasked, it cannot pass.
 //   TVI-I2C-TRANSFER  a transfer the bus would not make (ruled Q8; the adversarial pass's F1-F4), unmodeled: a START, STOP or
 //                     TXDR write with PE = 0 (p2003 "Peripheral disabled"); a TXDR write outside a write transfer's data phase
 //                     (p2014: the stock model would send the byte); START and STOP in one write; a START with NBYTES = 0 and
@@ -228,6 +231,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 if(start && (!refused || records.Recorded))
                 {
                     refused |= RefusedKernel(value);
+                }
+                if(start && (!refused || records.Recorded))
+                {
+                    refused |= RefusedPins(value);   // TVI-I2C-PINS, after the clock
                 }
                 // An empty START (NBYTES = 0) never reaches the stock model, recorded or not: it hands the device an empty write.
                 var empty = offset == Cr2Offset && (value & StartBit) != 0 && ((value >> 16) & 0xFF) == 0;
@@ -524,6 +531,24 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             records.Refuse("TVI-I2C-RESET", Unmodeled, "I2C_CR1", "PE (bit 0) = 1",
                 "PE set as the very next access to this port after the one that cleared it, with no check of PE between: RM0433 requires PE low for at least three APB clock cycles (write PE = 0, check PE = 0, write PE = 1), which the twin cannot count",
                 "RM0433 Rev 9 §47.4.6 p1960; ruled 2026-11-25T05:06Z Q6", State(), Cr1Offset, word, 32);
+            return true;
+        }
+
+        // TVI-I2C-PINS (TVI-WO-1309 S4b, F2): a start (PE rising) with SCL or SDA on no pin (SMBus is 0-only). unmodeled.
+        private bool RefusedPins(uint word)
+        {
+            var a = GuardedSTM32_GPIOPort.Pins(host, this, "SCL", "SDA");
+            if(a.Routed)
+            {
+                return false;
+            }
+            var who = a.Bus ?? "an I2C";
+            records.Refuse("TVI-I2C-PINS", Unmodeled, "I2C_CR1", "CR1.PE = 1",
+                a.Unasked != null
+                    ? who + " started (CR1.PE) and " + a.Unasked + ": the twin cannot say whether its signals reach a pin"
+                    : who + " started (CR1.PE) with " + string.Join(", ", a.Missing) + " on no pin: no guarded GPIO pin is in alternate-function mode on a Table 9 cell that names it, so on silicon the signal never reaches the device, while the stock model delivers the transfer anyway: the emulation would show a transfer the board cannot make (RM0433 says nothing of a signal on no pin)",
+                (a.Citation != null ? a.Citation + "; " : "") + "RM0433 Rev 9 §47.9.1 p2003 (PE); TVI-WO-1309 F2",
+                State(), Cr1Offset, word, 32);
             return true;
         }
 

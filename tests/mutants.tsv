@@ -727,3 +727,11 @@ S2-05-pllsrcOn	model/GuardedSTM32H7_RCC.cs	if((old & 0x3) != (value & 0x3) && An
 S2-06-divmOn	model/GuardedSTM32H7_RCC.cs	if(((old >> shift) & 0x3F) != ((value >> shift) & 0x3F) && PllOn(n))	if(false)	rcc-divmon
 S2-07-i2cMachineReset	model/GuardedSTM32F7_I2C.cs	cr1 = timingr = 0;	cr1 = 0;	i2c-mreset
 S2-08-adcMachineReset	model/GuardedSTM32H7_ADC.cs	                ResetCopies();\n                IRQ.Set(false);	                IRQ.Set(false);	adc-mreset
+S4b-01-cellSplit	model/GuardedSTM32_GPIOPort.cs	.Where(x => x != null).SelectMany(x => x.Split('/')));	.Where(x => x != null));	generated
+S4b-02-spiMoment	model/GuardedSTM32H7_SPI.cs	var transfer = (value & Cr1Cstart) != 0 && (base.ReadDoubleWord(Cr1Offset) & Cr1Cstart) == 0;	var transfer = starts;	rcc-f2spi
+S4b-03-spiRule	model/GuardedSTM32H7_SPI.cs	fired |= records.Evaluates(fired) && transfer && RefusedPins(value);	(empty)	rcc-f2spixfer
+S4b-04-spiOrder	model/GuardedSTM32H7_SPI.cs	records.Evaluates(fired) && transfer && RefusedPins(value)	transfer && RefusedPins(value)	rcc-pinsorder
+S4b-05-usartRule	model/GuardedSTM32F7_USART.cs	refused |= RefusedPins(value, dirs);	(empty)	usart-f2usart
+S4b-06-usartNewDir	model/GuardedSTM32F7_USART.cs	~((cr1 & UeBit) != 0 ? cr1 & (TeBit | ReBit) : 0u)	~((cr1 & UeBit) != 0 ? TeBit | ReBit : 0u)	usart-pinsre
+S4b-07-i2cRule	model/GuardedSTM32F7_I2C.cs	refused |= RefusedPins(value);   // TVI-I2C-PINS, after the clock	(empty)	i2c-f2i2c
+S4b-08-noPort	model/GuardedSTM32_GPIOPort.cs	if(ports.Length == 0)	if(false)	rcc-pinsnoport

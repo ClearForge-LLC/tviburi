@@ -3,6 +3,9 @@
 //! CR1 |= SPE: the SPI guard's passing path), at which the test asks the RCC guard whether SPI1's kernel clock runs.
 //!   path="clocked"   - PLL1 started (DIVN1/DIVQ1 written, PLL1ON, PLL1RDY polled), SPI123SEL left at 000 (pll1_q_ck),
 //!                      SPI1EN: the kernel clock runs.
+//!   path="f2spi", "f2spixfer" (TVI-WO-1309 S4b, F2) - clocked with SPI1's pins left unrouted: f2spi starts SPI1 (SPE)
+//!                      and passes, for SPE alone says nothing; f2spixfer then starts a transfer (a byte into TXDR, then
+//!                      CSTART with SPE, p2172): TVI-SPI-PINS, unmodeled, naming SCK, MISO and MOSI.
 //!   path="scar"      - SPI1EN with SPI123SEL at 000 and PLL1 never started: no kernel clock (the scar, RUL-04).
 //!   path="switch"    - SPI123SEL written 001 (pll2_p_ck) with PLL2 off: the mux cannot switch, no clock (p371).
 //!   path="stuck"     - SPI123SEL written 100 (per_ck, whose hsi_ker_ck runs) while the mux's input pll1_q_ck has never
@@ -193,7 +196,7 @@ pub unsafe extern "C" fn reset() -> ! {
     // below, at the start), USART1's TX or USART3's TX in theirs (TE only).
     #[cfg(not(any(path = "ardupilot", path = "pllref", path = "divm0", path = "sw", path = "width", path = "read", path = "usart2",
         path = "unenabled", path = "sel5", path = "divr", path = "usart-lost", path = "usart-stopped", path = "usart-lost-en",
-        path = "usart-othersel", path = "hse-on", path = "adc", path = "rtcen")))]
+        path = "usart-othersel", path = "hse-on", path = "adc", path = "rtcen", path = "f2spi", path = "f2spixfer")))]
     pins_spi1();
     #[cfg(any(path = "usart-lost", path = "usart-stopped", path = "usart-othersel"))]
     pins_usart1_tx();
@@ -266,7 +269,7 @@ pub unsafe extern "C" fn reset() -> ! {
     }
     #[cfg(path = "divq")]
     write_volatile(RCC_PLLCFGR, read_volatile(RCC_PLLCFGR) & !(1 << 17));
-    #[cfg(any(path = "clocked", path = "field", path = "pll", path = "switched", path = "alias", path = "divq"))]
+    #[cfg(any(path = "clocked", path = "f2spi", path = "f2spixfer", path = "field", path = "pll", path = "switched", path = "alias", path = "divq"))]
     pll1_on();
     #[cfg(path = "switch")]
     spi123sel(0b001);
@@ -325,6 +328,13 @@ pub unsafe extern "C" fn reset() -> ! {
     write_volatile(RCC_CR, read_volatile(RCC_CR) & !CR_HSION);
     #[cfg(path = "cfg2same")]
     write_volatile(SPI1_CFG2, read_volatile(SPI1_CFG2));
+    #[cfg(path = "f2spixfer")]
+    {
+        // TVI-WO-1309 S4b: the audit's F2 input, its pins left unrouted: then a transfer, as the master starts one (p2172): a byte
+        // into TXDR, then CSTART with SSI and SPE.
+        write_volatile(0x4001_3020 as *mut u8, 0xA5);
+        write_volatile(SPI1_CR1, 0x1201);
+    }
     write_volatile(MARK_AFTER, 0xAF7E_0002);
     loop {}
 }

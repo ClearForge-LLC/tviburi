@@ -11,8 +11,8 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
 IMAGE=$(sed -n 's/^IMAGE=//p' "$here/tests/spike.sh")
-CASES="config m1ue over8ue psue psoff stopue reinit reinitstop disable same ap width tdrbyte read field nine kernel clock rxoff idle idleframe idlere dmarx fields ledger registrations recorded reset config2 regen brr0 brr8 brrheld overrun idlekernel idlenorule idlenone idlehse hzcsi hzsyscsi hzsyshse hzvcol hzwide hzdivr hzpllon hzvcoh hzrge hzpll3q hzport hzcsiref hzcfgon hzbyte kernelports"
-MONITOR="clock rxoff idle idleframe idlere dmarx fields ledger registrations recorded reset config2 regen brrheld overrun idlekernel idlenone idlehse hzcsi hzsyscsi hzsyshse hzvcol hzwide hzport hzpllon hzcsiref hzbyte kernelports"
+CASES="config m1ue over8ue psue psoff stopue reinit reinitstop disable same ap width tdrbyte read field nine kernel clock rxoff idle idleframe idlere dmarx fields ledger registrations recorded reset config2 regen brr0 brr8 brrheld overrun idlekernel idlenorule idlenone idlehse hzcsi hzsyscsi hzsyshse hzvcol hzwide hzdivr hzpllon hzvcoh hzrge hzpll3q hzport hzcsiref hzcfgon hzbyte kernelports f2usart pinsre"
+MONITOR="clock rxoff idle idleframe idlere dmarx fields ledger registrations recorded reset config2 regen brrheld overrun idlekernel idlenone idlehse hzcsi hzsyscsi hzsyshse hzvcol hzwide hzport hzpllon hzcsiref hzbyte kernelports pinsre"
 PATHS=$(for c in $CASES; do case " $MONITOR " in *" $c "*) ;; *) printf '"%s",' "$c" ;; esac; done | sed 's/,$//')
 PATHS="$PATHS,\"kernelports\",\"hzcsi\",\"hzsyscsi\",\"hzsyshse\",\"hzvcol\",\"hzwide\",\"hzpllon\",\"hzcsiref\""   # TVI-WO-1300c: firmware run with monitor lines after it
 scratch=${TVIBURI_SCRATCH:-$HOME/.cache/tviburi}
@@ -119,7 +119,7 @@ PY
 bit() { python3 -I -c 'import sys; sys.exit(0 if int(sys.argv[1], 16) >> int(sys.argv[2]) & 1 == int(sys.argv[3]) else 1)' "$@"; }   # bit <hex> <n> <0|1>
 marks=('echo "TVIBURI-MARK-AFTER"' 'sysbus ReadDoubleWord 0x20000104' 'echo "R-READ"' 'sysbus ReadDoubleWord 0x20000108' 'echo "R-READ2"' 'sysbus ReadDoubleWord 0x2000010C')
 clk='sysbus WriteDoubleWord 0x580244F0 0x10'   # USART1EN (p470): an unclocked port is locked on the bus (TVI-WO-1300a)
-mapfile -t pins_usart1 < <(pin_lines usart1); mapfile -t pins_usart2 < <(pin_lines usart2); mapfile -t pins_usart6 < <(pin_lines usart6)
+mapfile -t pins_usart1 < <(pin_lines usart1); mapfile -t pins_usart1tx < <(pin_lines usart1tx); mapfile -t pins_usart2 < <(pin_lines usart2); mapfile -t pins_usart6 < <(pin_lines usart6)
 clkp=("$clk" "${pins_usart1[@]}")   # TVI-WO-1309 S4a: USART1EN, then USART1's pins (tests/1309/pins.sh), for a plant that sets UE; again after a machine Reset
 rx='/^tviburiUsart1:$/a\    ReceiveDmaRequest -> tviburiDmamux1@41'   # the consumer's request line (Aethelgard AET-WO-4400i), on the guard; onto DMAMUX1's guard (TVI-WO-1308 Q1)
 
@@ -134,6 +134,14 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
   case $t in
   config) check "config: the generated firmware's sequence (BRR, CR2 = 0, CR1 = FIFOEN|TE|RE, then with UE) passes, its kernel clock running; CR1 reads 0x2000000D (FIFOEN served from the guard's copy; the stock model drops it)" \
     "passes config && [ \"\$(readout config READ)\" = 0x2000000D ]" ;;
+  f2usart) check "f2usart (TVI-WO-1309 S4b, F2: the audit's planted input): the generated sequence with USART1's pins unrouted refuses at the start (UE with TE and RE), TVI-USART-PINS, unmodeled, naming USART1_TX and USART1_RX, Table 9 p89 and p2070, at the firmware's PC" \
+    "refuses f2usart TVI-USART-PINS unmodeled 'r[\"bit\"] == \"CR1.UE with TE and RE\" and \"USART1_TX, USART1_RX on no pin\" in r[\"condition\"] and \"Table 9 p89\" in r[\"citation\"] and \"p2070\" in r[\"citation\"]' && records f2usart 'len(recs) == 1'" ;;
+  pinsre)
+    # TVI-WO-1309 S4b: TX routed alone; a start with TE passes (it needs TX only); RE set under UE needs RX, which is on no pin.
+    run_case pinsre - 'cpu IsHalted true' "$clk" "${pins_usart1tx[@]}" 'sysbus WriteDoubleWord 0x4001100C 0x22C' 'sysbus WriteDoubleWord 0x40011000 0x20000008' \
+      'sysbus WriteDoubleWord 0x40011000 0x20000009' 'sysbus WriteDoubleWord 0x40011000 0x2000000D'
+    check "pinsre (TVI-WO-1309 S4b): with only USART1_TX routed, a start with TE passes, and RE set under UE refuses, TVI-USART-PINS, unmodeled, naming USART1_RX alone: each direction is judged when it is enabled" \
+      "[ \$rc = 3 ] && records pinsre 'len(recs) == 1 and recs[0][\"rule\"] == \"TVI-USART-PINS\" and recs[0][\"kind\"] == \"unmodeled\" and recs[0][\"bit\"] == \"CR1.UE with RE\" and \"with USART1_RX on no pin\" in recs[0][\"condition\"]'" ;;
   m1ue) check "m1ue: CR1.M1 changed with UE = 1 refuses TVI-USART-UE, unmodeled (p2068; ruled Q2: the manual does not say what silicon does)" \
     "refuses m1ue TVI-USART-UE unmodeled 'r[\"access\"][\"offset\"] == \"0x0\" and r[\"bit\"] == \"M1 (bit 28) changed with UE = 1\" and \"p2068\" in r[\"citation\"]'" ;;
   over8ue) check "over8ue: CR1.OVER8 changed with UE = 1 refuses TVI-USART-UE, unmodeled (p2068)" \

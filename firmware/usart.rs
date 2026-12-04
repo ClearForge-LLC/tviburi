@@ -4,6 +4,7 @@
 //! RM0433 Rev 9 §48.8 (pp. 2067-2099); pages and rulings in tests/1305/usart.sh. `config` is the generated firmware's
 //! sequence (TVI-WO-1305.measure.md §2.1): BRR, CR2 = 0, CR1 = FIFOEN|TE|RE, then the same with UE.
 //!   path="config"     - the generated sequence: passes. MARK_READ = CR1 (0x2000000D, FIFOEN served from the copy).
+//!   path="f2usart"    - (TVI-WO-1309 S4b, F2) config with USART1's pins left unrouted: TVI-USART-PINS, unmodeled, at UE.
 //!   path="m1ue"       - config, then CR1 with M1 set while UE = 1: TVI-USART-UE, unmodeled (p2068).
 //!   path="over8ue"    - config, then CR1 with OVER8 set while UE = 1: TVI-USART-UE, unmodeled (p2068).
 //!   path="psue"       - config, then CR1 with PCE and PS set while UE = 1: TVI-USART-UE, unmodeled (p2069; PCE alone would be
@@ -132,6 +133,7 @@ include!("pins.rs");
 
 #[no_mangle]
 pub unsafe extern "C" fn reset() -> ! {
+    #[cfg(not(path = "f2usart"))] // TVI-WO-1309 S4b: the audit's F2 input, its pins left unrouted
     pins_usart1(); // TVI-WO-1309 S4a: first USART1's pins, and in `kernelports` the other five ports' (firmware/pins.rs)
     #[cfg(path = "kernelports")]
     pins_kernelports();
@@ -198,7 +200,7 @@ pub unsafe extern "C" fn reset() -> ! {
             write_volatile((base + CR1) as *mut u32, FIFOEN_TE_RE | 1);
         }
     }
-    #[cfg(any(path = "config", path = "kernel", path = "idlenorule", path = "hzcsi", path = "hzsyscsi", path = "hzsyshse", path = "hzvcol", path = "hzcsiref", path = "hzcfgon",
+    #[cfg(any(path = "config", path = "f2usart", path = "kernel", path = "idlenorule", path = "hzcsi", path = "hzsyscsi", path = "hzsyshse", path = "hzvcol", path = "hzcsiref", path = "hzcfgon",
               path = "hzwide", path = "hzdivr", path = "hzpllon", path = "hzvcoh", path = "hzrge", path = "hzpll3q"))]
     {
         config();

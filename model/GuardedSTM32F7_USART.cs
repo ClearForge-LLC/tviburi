@@ -37,6 +37,10 @@
 //                     existing query (QueryKernelClock, TVI-WO-1300): "The usart_ker_ck is the USART clock source" (p2019),
 //                     and "no clock will be provided to the peripheral" (p371). predicted-fault; unmodeled where the query
 //                     has no rule (usart6, uart4/5/7/8, whose enables the RCC guard already refuses) or no RCC guard is found.
+//   TVI-USART-PINS    (TVI-WO-1309 S4b, F2) a write after which UE = 1 and a direction is newly enabled (UE rising with TE or RE,
+//                     or TE or RE rising under UE), with that direction's signal (TX for TE, RX for RE) on no pin of a guarded
+//                     GPIO port (DS12117 Rev 10 Table 9, the port guard's Pins), after TVI-USART-KERNEL. unmodeled. With no
+//                     guarded port to ask, or a bus address no USART has, it refuses too: unasked, it cannot pass.
 //   TVI-USART-BRR     "USARTDIV must be greater than or equal to 16" (§48.5.7 p2035; OVER8 = 0 only, so USARTDIV = BRR, the same page):
 //                     a start with BRR < 16, BRR rewritten below 16 on a running port, or a byte moving while a held start
 //                     waits. unmodeled. ArduPilot's measured start is held and acknowledged by name (RefusedBrr; the BRR
@@ -252,6 +256,12 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 {
                     refused |= RefusedKernel(value);
                 }
+                // TVI-USART-PINS, after the clock: each direction this write enables with UE = 1 (UE rising, or TE or RE rising under UE).
+                var dirs = offset == Cr1Offset && (value & UeBit) != 0 ? value & (TeBit | ReBit) & ~((cr1 & UeBit) != 0 ? cr1 & (TeBit | ReBit) : 0u) : 0u;
+                if(dirs != 0 && (!refused || records.Recorded))
+                {
+                    refused |= RefusedPins(value, dirs);
+                }
                 if(!refused || records.Recorded)
                 {
                     refused |= RefusedBrr(offset, value, width);
@@ -464,6 +474,25 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             records.Refuse("TVI-USART-KERNEL", PredictedFault, "USART_CR1", k.Selector,
                 name + " started (" + start + ") with no kernel clock: " + k.Condition + "; \"The usart_ker_ck is the USART clock source\"",
                 k.Citation + "; §48.4 p2019 (usart_ker_ck); p2031 (\"The clock source frequency is usart_ker_ck\")", State(), Cr1Offset, word, 32);
+            return true;
+        }
+
+        // TVI-USART-PINS (TVI-WO-1309 S4b, F2): a start (UE with TE or RE), or a direction enabled while UE = 1, with that
+        // direction's signal on no pin (TX for TE, RX for RE; HDSEL, CTSE, RTSE and CLKEN are 0-only). unmodeled.
+        private bool RefusedPins(uint word, uint dirs)
+        {
+            var a = GuardedSTM32_GPIOPort.Pins(host, this, (dirs & TeBit) != 0 ? "TX" : null, (dirs & ReBit) != 0 ? "RX" : null);
+            if(a.Routed)
+            {
+                return false;
+            }
+            var who = a.Bus ?? "a USART";
+            records.Refuse("TVI-USART-PINS", Unmodeled, "USART_CR1", "CR1.UE with " + ((dirs & TeBit) != 0 ? "TE" : "") + ((dirs & TeBit) != 0 && (dirs & ReBit) != 0 ? " and " : "") + ((dirs & ReBit) != 0 ? "RE" : ""),
+                a.Unasked != null
+                    ? who + " started " + "(" + ((dirs & TeBit) != 0 ? "TE" : "") + ((dirs & TeBit) != 0 && (dirs & ReBit) != 0 ? " and " : "") + ((dirs & ReBit) != 0 ? "RE" : "") + " with UE)" + " and " + a.Unasked + ": the twin cannot say whether its signals reach a pin"
+                    : who + " started " + "(" + ((dirs & TeBit) != 0 ? "TE" : "") + ((dirs & TeBit) != 0 && (dirs & ReBit) != 0 ? " and " : "") + ((dirs & ReBit) != 0 ? "RE" : "") + " with UE)" + " with " + string.Join(", ", a.Missing) + " on no pin: no guarded GPIO pin is in alternate-function mode on a Table 9 cell that names it, so on silicon the signal never reaches the device, while the stock model delivers the transfer anyway: the emulation would show a transfer the board cannot make (RM0433 says nothing of a signal on no pin)",
+                (a.Citation != null ? a.Citation + "; " : "") + "RM0433 Rev 9 §48.8.1 p2070 (UE, TE, RE); TVI-WO-1309 F2",
+                State(), Cr1Offset, word, 32);
             return true;
         }
 

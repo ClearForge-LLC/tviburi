@@ -12,7 +12,7 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
 IMAGE=$(sed -n 's/^IMAGE=//p' "$here/tests/spike.sh")
-CASES="config timingrpe timingrsame timingroff dnfpe anfoff clearfield ap absentnext absent icrres field width read kernel reset resetok startoff txdroff empty midstart midcr2 txdrread stopidle startstop stalestop blindclear softreset clock registrations recorded rccreset unheld clocklost absentname fields ledger regen nack nacktime nackpll nackirq nackstop nackpe nacktransfer nacktxdr nackclock isrmonwrite recnack mreset"
+CASES="config timingrpe timingrsame timingroff dnfpe anfoff clearfield ap absentnext absent icrres field width read kernel reset resetok startoff txdroff empty midstart midcr2 txdrread stopidle startstop stalestop blindclear softreset clock registrations recorded rccreset unheld clocklost absentname fields ledger regen nack nacktime nackpll nackirq nackstop nackpe nacktransfer nacktxdr nackclock isrmonwrite recnack mreset f2i2c"
 MONITOR="clock registrations recorded rccreset unheld clocklost absentname fields ledger regen nacktime nackpll isrmonwrite recnack mreset"
 CUSTOM="nackirq"   # a firmware case whose monitor lines are its own (TVI-WO-1306a)
 PATHS=$(for c in $CASES; do case " $MONITOR " in *" $c "*) ;; *) printf '"%s",' "$c" ;; esac; done | sed 's/,$//')
@@ -134,6 +134,8 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
   case $t in
   config) check "config: the generated firmware's sequence (CR1 = 0, TIMINGR, CR1 = PE) passes, its kernel clock running, and the BME280 answers its chip id (0x60) twice, the second START after STOPF was cleared (the first transfer ended, not open); TIMINGR reads 0x10C7123C from the guard's copy (the stock model reads 0, measure.md §2.3 I2)" \
     "passes config && [ \"\$(readout config READ)\" = 0x00000060 ] && [ \"\$(readout config READ2)\" = 0x10C7123C ]" ;;
+  f2i2c) check "f2i2c (TVI-WO-1309 S4b, F2: the audit's planted input): anfoff's sequence with I2C1's pins unrouted refuses at PE, TVI-I2C-PINS, unmodeled, naming I2C1_SCL and I2C1_SDA, Table 9 p90 and p2003, at the firmware's PC" \
+    "refuses f2i2c TVI-I2C-PINS unmodeled 'r[\"bit\"] == \"CR1.PE = 1\" and \"I2C1_SCL, I2C1_SDA on no pin\" in r[\"condition\"] and \"p90\" in r[\"citation\"] and \"p2003\" in r[\"citation\"]' && records f2i2c 'len(recs) == 1'" ;;
   timingrpe) check "timingrpe: TIMINGR changed with PE = 1 refuses TVI-I2C-PE, unmodeled, naming the port, the field and p2008 (ruled Q2)" \
     "refuses timingrpe TVI-I2C-PE unmodeled 'r[\"access\"][\"offset\"] == \"0x10\" and r[\"register\"] == \"I2C_TIMINGR\" and r[\"bit\"] == \"SCLL (7:0) changed with PE = 1\" and \"p2008\" in r[\"citation\"] and \"0x3C -> 0x3D\" in r[\"condition\"]'" ;;
   timingrsame) check "timingrsame: TIMINGR written with its own value with PE = 1 passes (RUL-18)" "passes timingrsame" ;;

@@ -19,6 +19,8 @@
 //   - BSRR's priority: "If both BSx and BRx are set, BSx has priority" (§11.4.7 p544), in the guard's ODR copy (the
 //     stock port applies BR last);
 //   - the query "which signal does pin P carry now", from MODER, AFSEL and DS12117 Rev 10 Table 9 (WhichSignal);
+//   - for a bus guard's start (TVI-SPI-PINS, TVI-USART-PINS, TVI-I2C-PINS; TVI-WO-1309 S4b, F2): which of the signals it needs
+//     no guarded port's pin carries now (Pins), the bus named by its own bus address (RM0433 Rev 9 §2.3 Table 8), never a name;
 //   - what drives a pin (TVI-WO-1301a; RM0433 Rev 9 §11.3.9-11.3.13 p537-539). The stock port drives every pin's
 //     connections (LEDs, EXTI, timer inputs, devices) and IDR from ODR in every mode. Here ODR is latched by the guard
 //     and read back as written (p537), and a pin carries: in output mode, ODR (p537); in AF mode, the peripheral
@@ -177,6 +179,73 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 : (cell == null ? "DS12117 Rev 10 Table 9 p100 (port K: PK0-PK7 only)" : "DS12117 Rev 10 Table 9 p" + cell.Page)
                     + "; RM0433 Rev 9 §11.4.9-11.4.10 p545-546";
         }
+
+        // TVI-WO-1309 S4b (F2): the pin query a bus guard asks at its start. `bus` is named by its own bus address (RUL-10: never
+        // a platform name); each signal is "<bus>_<suffix>", Table 9's spelling (SPI1_SCK, USART1_TX, I2C1_SCL), and it is on a
+        // pin when some guarded port's pin carries it now: MODER = 10 with an AFSEL whose cell names it (WhichSignal; a cell
+        // can name two signals, "SPI1_SCK/I2S1_CK"). A port that cannot answer (its load failed, or TVI-GPIO-CONFIG) carries
+        // nothing.
+        public static PinAnswer Pins(IMachine machine, IBusPeripheral bus, params string[] suffixes)
+        {
+            ulong start;
+            try
+            {
+                var regs = machine.SystemBus.GetRegistrationPoints(bus).ToArray();
+                if(regs.Length != 1)
+                {
+                    return new PinAnswer(null, null, regs.Length + " bus registrations, not one", null);
+                }
+                start = regs[0].Range.StartAddress;
+            }
+            catch(Exception e)
+            {
+                return new PinAnswer(null, null, "no bus registration (" + e.GetType().Name + ")", null);
+            }
+            if(!Buses.TryGetValue(start, out var name))
+            {
+                return new PinAnswer(null, null, "a bus address, 0x" + start.ToString("X") + ", that is no SPI, USART, UART or I2C in RM0433's memory map", null);
+            }
+            var signals = suffixes.Where(x => x != null).Select(x => name + "_" + x).ToArray();
+            var ports = machine.GetPeripheralsOfType<GuardedSTM32_GPIOPort>().ToArray();
+            if(ports.Length == 0)
+            {
+                return new PinAnswer(name, signals, "the platform holds no guarded GPIO port to ask which signal a pin carries", null);
+            }
+            var carried = new HashSet<string>(ports.SelectMany(g => Enumerable.Range(0, 16).Select(g.WhichSignal)).Where(x => x != null).SelectMany(x => x.Split('/')));
+            var missing = signals.Where(x => !carried.Contains(x)).ToArray();
+            var pages = missing.SelectMany(x => Table().Values.SelectMany(c => c).Where(c => c.Text.Split('/').Contains(x)).Select(c => c.Page)).Distinct().OrderBy(x => x);
+            return new PinAnswer(name, missing, null,
+                "DS12117 Rev 10 Table 9 " + string.Join(", ", pages.Select(x => "p" + x)) + " (the pins and AFs that carry " + string.Join(", ", missing) + "); RM0433 Rev 9 §11.4.1 p541 (MODER), §11.4.9-11.4.10 p545-546 (AFRL, AFRH)");
+        }
+
+        // The pin query's answer: the bus's Table 9 name, the signals on no pin (empty: every one is on a pin), why the query
+        // could not be asked (no name, or no guarded port: then Missing is every signal or null), and the citation.
+        public sealed class PinAnswer
+        {
+            public PinAnswer(string bus, string[] missing, string unasked, string citation)
+            {
+                Bus = bus;
+                Missing = missing;
+                Unasked = unasked;
+                Citation = citation;
+            }
+
+            public string Bus { get; }
+            public string[] Missing { get; }
+            public string Unasked { get; }
+            public string Citation { get; }
+            public bool Routed => Unasked == null && Missing.Length == 0;
+        }
+
+        // The buses a pin query names, by base address: RM0433 Rev 9 §2.3 Table 8 p132-135, as stm32h753xx.h gives them
+        // (spike/1100a/data/cmsis-regs.tsv).
+        private static readonly Dictionary<ulong, string> Buses = new Dictionary<ulong, string>
+        {
+            { 0x40013000, "SPI1" }, { 0x40003800, "SPI2" }, { 0x40003C00, "SPI3" }, { 0x40013400, "SPI4" }, { 0x40015000, "SPI5" }, { 0x58001400, "SPI6" },
+            { 0x40011000, "USART1" }, { 0x40004400, "USART2" }, { 0x40004800, "USART3" }, { 0x40004C00, "UART4" }, { 0x40005000, "UART5" },
+            { 0x40011400, "USART6" }, { 0x40007800, "UART7" }, { 0x40007C00, "UART8" },
+            { 0x40005400, "I2C1" }, { 0x40005800, "I2C2" }, { 0x40005C00, "I2C3" }, { 0x58001C00, "I2C4" },
+        };
 
         // ---- bus access ----------------------------------------------------------------------------------------
 
