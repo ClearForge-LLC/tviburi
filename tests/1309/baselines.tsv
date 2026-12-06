@@ -1,0 +1,6 @@
+# TVI-WO-1309 S5 (ruled 2026-12-06T04:17Z): each guard's registers that hold stock-wrong or acknowledged rows, in offset order, with
+# how the acknowledged record's baseline (the twin's value at reset) is taken: `twin`, read when the guard is named and at each
+# reset; `0`, never read. Columns, tab-separated: instance, register, twin|0, why. A `twin` row cites the read it takes: the
+# guard's copy, or the stock register's definition in Renode 1.17.0's source (src/Emulator/Peripherals/Peripherals/, as held at
+# ~/.cache/aet-4202/renode-src/inf; no hash pins that tree to the pinned build), whose read has no callback that changes state.
+# tests/1309/baselines.py holds each guard's AcknowledgedBaselines to these rows (the `baselines` case in tests/1300/rcc.sh).

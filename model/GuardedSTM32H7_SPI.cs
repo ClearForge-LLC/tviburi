@@ -83,7 +83,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 var o = g.Key;
                 records.Acknowledges(o, g.First().Register, g.Select(f => new AckRow(f.Register, f.Section, f.Name, f.Msb, f.Lsb, f.Class, f.BehavesAs, f.Page)),
-                    o == TxdrOffset || o == IfcrOffset ? (Func<uint>)null : () => Twin(o));
+                    o == TxdrOffset || o == IfcrOffset ? (Func<uint>)null : () => Served(o, base.ReadDoubleWord(o)));
             }
             host = machine;
         }
@@ -91,6 +91,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         // Whether this SPI is enabled (the last CR1 passed has SPE = 1): the RCC guard asks it at every RCC write, for
         // TVI-RCC-CLOCK (TVI-WO-1300a (3)).
         public bool Started => (cr1 & Cr1Spe) != 0;
+
+        // TVI-WO-1309 S5: the registers this guard records acknowledged fields on, each with how its value at reset is taken
+        // (Records.Baselines), for the monitor: tests/1309/baselines.tsv holds the list to the stock source.
+        public string AcknowledgedBaselines => records.Baselines;
 
         // The base constructor calls this before `records` exists (measured): touch only the copies.
         public override void Reset()
@@ -100,30 +104,12 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             cfg1 = Cfg1Reset;
             cfg2 = 0;
             ier = 0;
+            records?.TakeBaseline();   // the stock model's and the copies' reset values (the baseline reads them alone)
             ioLock = false;
             ioLockCertain = false;
             history = null;
             masterUnknown = false;
             eotBySuspend = false;
-            records?.TakeBaseline();
-        }
-
-        // The twin's value of a register, read with no rule (TVI-WO-1309 S5's baseline): the guard's copy where it keeps one, as
-        // ReadDoubleWord serves it, else the stock model. CR1, CR2, CFG1, CFG2 and IER only: their stock reads change nothing.
-        private uint Twin(long offset)
-        {
-            switch(offset)
-            {
-            case Cr1Offset:
-                return (base.ReadDoubleWord(Cr1Offset) & Cr1Stock) | (cr1 & ~Cr1Stock & ~Cr1IoLock);
-            case Cfg1Offset:
-                return cfg1;
-            case Cfg2Offset:
-                return cfg2;
-            case IerOffset:
-                return ier;
-            }
-            return base.ReadDoubleWord(offset);
         }
 
         public void Dispose()
@@ -195,10 +181,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 break;
             }
             base.WriteDoubleWord(offset, value);
-            if(!fired)
-            {
-                records.Acknowledge(offset, value, uint.MaxValue, offset, value, 32);
-            }
+            records.Acknowledge(fired, offset, value, offset, value, 32);
         }
 
         public new void WriteWord(long offset, ushort value)
@@ -209,11 +192,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 base.WriteWord(offset, value);
             }
-            if(!fired)
-            {
-                var shift = (int)(offset & 3) * 8;
-                records.Acknowledge(offset & ~3L, (uint)value << shift, 0xFFFFu << shift, offset, value, 16);
-            }
+            records.Acknowledge(fired, offset, value, offset, value, 16);   // TXDR alone passes a narrow write (TVI-SPI-WIDTH)
         }
 
         public new void WriteByte(long offset, byte value)
@@ -224,11 +203,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 base.WriteByte(offset, value);
             }
-            if(!fired)
-            {
-                var shift = (int)(offset & 3) * 8;
-                records.Acknowledge(offset & ~3L, (uint)value << shift, 0xFFu << shift, offset, value, 8);
-            }
+            records.Acknowledge(fired, offset, value, offset, value, 8);   // TXDR alone passes a narrow write (TVI-SPI-WIDTH)
         }
 
         public new uint ReadDoubleWord(long offset)
@@ -253,9 +228,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                         return value;
                     }
                 }
-                return (value & Cr1Stock) | (cr1 & ~Cr1Stock & ~Cr1IoLock);
-            case Cfg1Offset:
-                return cfg1;
+                break;
             case Cfg2Offset:
                 var doubt = history != null ? "a master state other than the passing one, since reset: " + history
                     : masterUnknown ? "IFCR.MODFC written after such a state, and CFG2 not written since" : null;
@@ -269,6 +242,22 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                         return value;
                     }
                 }
+                break;
+            }
+            return Served(offset, value);
+        }
+
+        // What a read returns once its rules pass, given the stock model's `value`: the guard's copy where it keeps one. The
+        // acknowledged record's baseline reads it too (TVI-WO-1309 S5).
+        private uint Served(long offset, uint value)
+        {
+            switch(offset)
+            {
+            case Cr1Offset:
+                return (value & Cr1Stock) | (cr1 & ~Cr1Stock & ~Cr1IoLock);
+            case Cfg1Offset:
+                return cfg1;
+            case Cfg2Offset:
                 return cfg2;
             case IerOffset:
                 return ier;

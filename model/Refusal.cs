@@ -9,18 +9,25 @@
 //             which `logLevel` cannot suppress (measured: `logLevel 4` is rejected). Latches
 //             (RUL-08): after it, nothing the run does is claimed.
 //             In recorded mode (RUL-19) the same record is a `would-refuse` (the contract below).
-//   acknowledged - (TVI-WO-1309 S5; F5-F7, ruled 2026-12-02T11:57Z Q3) non-failing: a write that passes a `stock-wrong` or
-//             acknowledged row of the guard's allow-list, so the run's trace shows a pass that rests on field evidence, not
-//             on a rule. Once per (instance, field), never again for that field (a reset does not re-arm it), with the
-//             row's class and text and the access. Logged at Info; it never refuses, pauses or changes a verdict.
+//   acknowledged - (TVI-WO-1309 S5; F5-F7, ruled 2026-12-02T11:57Z Q3 and 2026-12-06T04:17Z) non-failing: a write that passes a
+//             `stock-wrong` or acknowledged row of the guard's allow-list, so the run's trace shows a pass that rests on field
+//             evidence, not on a rule. Recorded at the first write, with no rule fired for the access in either mode, that
+//             gives the field a value other than its value at reset; once per (instance, field), never again for that field
+//             (a reset does not re-arm it). A stream's or a channel's register is its own field (DMA_S3CR.MINC).
+//             The value at reset is the twin's, not silicon's (B): the guard's copy where it keeps one, else the stock model
+//             read once when the guard is named and again at each reset, and 0, unread, for a write-only register or one
+//             whose stock read has side effects. The record names it (`reset`, `reset_value`). Where the stock model's
+//             reset differs from RM0433's, the first write recorded can move by one write. (A), a held, page-cited RM0433
+//             reset table, replaces it when it exists. With the row's class and text, its citation and the access.
+//             Logged at Info; it never refuses, pauses or changes a verdict. The end record counts them (`acknowledged=<n>`).
 //   end     - from Dispose, when Renode tears the machine down cleanly. A crash (an unhandled
 //             exception, SIGKILL) leaves none (measured). SIGTERM still disposes, so an end record
 //             shows a clean teardown, not that the consumer's script completed.
 //             The logger is flushed after it, so a clean quit never loses it (TVI-WO-1204 (2)).
 //             It carries `live` (TVI-WO-1300d, F11; ruled 2026-12-01T05:16Z Q5): what this guard's rules found around it when the
-//             machine first started, as space-separated `name=value` items (`pwr=guard`, `rcc=held`, `package=LQFP144`; empty for a
-//             guard that looks for nothing), so a run under fewer guards says which rules went quiet; "not started" if it never
-//             started. The witness cannot say it: it is emitted at registration, before a later neighbour exists. Additive: a
+//             machine first started, as space-separated `name=value` items (`pwr=guard`, `rcc=held`, `package=LQFP144`; none for a
+//             guard that looks for nothing), so a run under fewer guards says which rules went quiet, then `acknowledged=<n>`, the
+//             fields it recorded as acknowledged (TVI-WO-1309 S5); "not started" alone if it never started. The witness cannot say it: it is emitted at registration, before a later neighbour exists. Additive: a
 //             reader that ignores unknown fields reads the end as before; tools/tviburi-check --expect holds it to a set.
 // Recorded mode's contract (RUL-19; TVI-WO-1204 (3), ruled 2026-11-26T12:21Z), written here once; each guard's header cites it:
 //   - Enforcing: the first rule that fires refuses the access, and no later rule is evaluated for it.
@@ -169,12 +176,12 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             }
         }
 
-        // The trigger, from a guard's write path once no rule fired for the access, in either mode: each row of the register at
-        // `b` within the written bits (`lanes`) whose field `word` gives a value other than the baseline's is recorded, once
-        // per (instance, field). `offset`, `value` and `width` are the access as made.
-        public void Acknowledge(long b, uint word, uint lanes, long offset, ulong value, int width)
+        // The trigger, from the end of a guard's write path: if no rule fired for the access (`fired`), in either mode, each row
+        // of the register at `b` to which `word` (the register as the write leaves it) gives a value other than the baseline's
+        // is recorded, once per (instance, field). `offset`, `value` and `width` are the access as made.
+        public void Acknowledge(bool fired, long b, uint word, long offset, ulong value, int width)
         {
-            if(!ackRegisters.TryGetValue(b, out var a) || a.Left == 0)
+            if(fired || !ackRegisters.TryGetValue(b, out var a) || a.Left == 0)
             {
                 return;
             }
@@ -182,7 +189,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 var v = row.Of(word);
                 var r = row.Of(a.Reset);
-                if((row.Mask & lanes) == 0 || v == r)
+                if(v == r)
                 {
                     continue;
                 }
@@ -218,6 +225,11 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                     + ",\"virtual_time\":" + Json(machine.ElapsedVirtualTime.TimeElapsed.ToString()) + "}");
             }
         }
+
+        // The registers named to Acknowledges, in offset order, each with how its value at reset is taken: `twin` (read) or `0`
+        // (unread). tests/1309/baselines.tsv holds every guard's list to the stock source line that shows its read has no
+        // side effect (ruled 2026-12-06T04:17Z: no reads with side effects, asserted in a test that covers the list).
+        public string Baselines => string.Join(" ", ackRegisters.OrderBy(k => k.Key).Select(k => k.Value.Register + "=" + (k.Value.Twin == null ? "0" : Twin)));
 
         // The record's `reset`: the baseline is the twin's value at reset, not silicon's (B). Where the stock model's reset
         // differs from RM0433's, the first write that records can move by one write. (A), a held, page-cited RM0433 reset table,

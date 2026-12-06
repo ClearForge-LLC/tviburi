@@ -143,6 +143,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
 
         public long Size => 0x400;
 
+        // TVI-WO-1309 S5: the registers this guard records acknowledged fields on, each with how its value at reset is taken
+        // (Records.Baselines), for the monitor: tests/1309/baselines.tsv holds the list to the stock source.
+        public string AcknowledgedBaselines => records.Baselines;
+
         // The platform's constructor arguments, so a test can show which reached the guard. HseFrequency is null when the
         // platform declares none: a reader of it (the flash and USART guards) has no HSE frequency then.
         public ulong? HseFrequency { get; }
@@ -577,10 +581,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 return;
             }
             Pass(Base(offset), value);
-            if(!fired)
-            {
-                records.Acknowledge(Base(offset), value, uint.MaxValue, offset, value, 32);
-            }
+            records.Acknowledge(fired, Base(offset), value, offset, value, 32);
         }
 
         public ushort ReadWord(long offset)
@@ -629,11 +630,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             var mask = width == 16 ? 0xFFFFu : 0xFFu;
             var shift = (int)(8 * (offset & 3));
             var word = (Served(b) & ~(mask << shift)) | ((value & mask) << shift);
-            bool fired;
+            var fired = true;
             if(records.LoadFailed || (offset & (width / 8 - 1)) != 0 || !SubWordAllowed(b))
             {
                 Width(offset, value, width, "write");
-                fired = true;
                 if(!records.Recorded)
                 {
                     return;
@@ -649,10 +649,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 }
             }
             Pass(b, word);
-            if(!fired)
-            {
-                records.Acknowledge(b, word, mask << shift, offset, value, width);
-            }
+            records.Acknowledge(fired, b, word, offset, value, width);
         }
 
         private void Width(long offset, ulong value, int width, string what)

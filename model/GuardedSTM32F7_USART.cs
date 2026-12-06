@@ -106,6 +106,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
 
         public long Size => 0x400;
 
+        // TVI-WO-1309 S5: the registers this guard records acknowledged fields on, each with how its value at reset is taken
+        // (Records.Baselines), for the monitor: tests/1309/baselines.tsv holds the list to the stock source.
+        public string AcknowledgedBaselines => records.Baselines;
+
         // The port's interrupt: the stock model's, ORed with the guard's IDLE (`IRQ -> exti@N` binds here).
         public GPIO IRQ { get; } = new GPIO();
 
@@ -284,10 +288,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                     return;
                 }
                 Pass(offset, value);
-                if(!refused)
-                {
-                    records.Acknowledge(offset, value, width == 32 ? uint.MaxValue : (1u << width) - 1, offset, value, width);
-                }
+                records.Acknowledge(refused, offset, value, offset, value, width);
             }
         }
 

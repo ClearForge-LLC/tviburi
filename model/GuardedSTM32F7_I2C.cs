@@ -125,6 +125,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
 
         public long Size => 0x400;
 
+        // TVI-WO-1309 S5: the registers this guard records acknowledged fields on, each with how its value at reset is taken
+        // (Records.Baselines), for the monitor: tests/1309/baselines.tsv holds the list to the stock source.
+        public string AcknowledgedBaselines => records.Baselines;
+
         // The stock entry's lines (`EventInterrupt -> exti@N`, `ErrorInterrupt -> ...`): the error line is the owned instance's; the
         // event line is this guard's, the owned instance's OR NACKF with NACKIE OR the NACK's own STOPF with STOPIE (TVI-WO-1306a; the
         // stock model has `NACKIE && false`).
@@ -267,10 +271,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 }
                 Pass(offset, empty ? value & ~StartBit : value, tick);
                 UpdateEvent();
-                if(!refused)
-                {
-                    records.Acknowledge(offset, value, uint.MaxValue, offset, value, width);
-                }
+                records.Acknowledge(refused, offset, value, offset, value, width);
             }
         }
 

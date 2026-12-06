@@ -129,7 +129,7 @@ C14-width	model/GuardedSTM32H7_RCC.cs	Width(offset, value, width, "write");\n   
 C15-noRegisterRead	model/GuardedSTM32H7_RCC.cs	if(!Fields.Any(f => f.Offset == b))	if(false)	rcc-read
 C16-servedFromCopy	model/GuardedSTM32H7_RCC.cs	return (c & mask) | (inner.ReadDoubleWord(b) & ~mask);	return inner.ReadDoubleWord(b);	rcc-resetfwd
 C17-copiesTakeWrites	model/GuardedSTM32H7_RCC.cs	if(copies.ContainsKey(b))	if(false)	rcc-clocked
-C18-recordedPassesOn	model/GuardedSTM32H7_RCC.cs	if(Refused(offset, value) && !records.Recorded)	if(Refused(offset, value))	rcc-recordedfield
+C18-recordedPassesOn	model/GuardedSTM32H7_RCC.cs	if(fired && !records.Recorded)\n            {\n                return;\n            }\n            Pass(Base(offset), value);	if(fired)\n            {\n                return;\n            }\n            Pass(Base(offset), value);	rcc-recordedfield
 C19-apb4enrReset	model/GuardedSTM32H7_RCC.cs	case 0x0F4: return 0x00010000;	case 0x0F4: return 0;	rcc-registrations
 C20-subWordRegisters	model/GuardedSTM32H7_RCC.cs	return b == BdcrOffset || b == CsrOffset || b == RsrOffset;	return false;	rcc-rsrbyte
 C21-misalignedWrite	model/GuardedSTM32H7_RCC.cs	Width(offset, value, 32, "write");\n                return true;	return false;	rcc-misaligned
@@ -177,7 +177,7 @@ G17-namesLine	scripts/guards	gpioPortJ gpioPortK timer1	gpioPortJ timer1	modeled
 G18-unlistedPinAf	model/GuardedSTM32_GPIOPort.cs	if(cell == null || cell.Text == "-")	if(cell != null && cell.Text == "-")	gpio-pk8af
 G19-unlistedPinPackage	model/GuardedSTM32_GPIOPort.cs	(!bonding.TryGetValue("P" + port + pin, out var b) || b.Pin == null)	(bonding.TryGetValue("P" + port + pin, out var b) && b.Pin == null)	gpio-pk8out
 G20-staleRefresh	model/GuardedSTM32_GPIOPort.cs	base.ReadDoubleWord(b);\n            }\n            var before = Selection();	}\n            var before = Selection();	gpio-resetwrite
-G21-recordEveryRule	model/GuardedSTM32_GPIOPort.cs	RefusedMco(offset, b, word, width);\n                RefusedPackage(offset, b, word, width);	RefusedMco(offset, b, word, width);	gpio-recordedtwo
+G21-recordEveryRule	model/GuardedSTM32_GPIOPort.cs	fired |= RefusedMco(offset, b, word, width);\n                fired |= RefusedPackage(offset, b, word, width);	fired |= RefusedMco(offset, b, word, width);	gpio-recordedtwo
 G22-witnessPackage	model/GuardedSTM32_GPIOPort.cs	("package", package ?? "none")	("package", "LQFP144")	gpio-nopackage
 G23-registrationCount	model/GuardedSTM32_GPIOPort.cs	if(points.Length != 1)	if(false)	gpio-twoaddr
 G24-latchRecorded	model/GuardedSTM32_GPIOPort.cs	afFaulted |= entering;	;	gpio-recorded
@@ -225,7 +225,7 @@ TM18-width	model/GuardedSTM32_Timer.cs	if(width != 8 && (offset & (width / 8 - 1
 TM19-field	model/GuardedSTM32_Timer.cs	if(f.Allowed != null && !f.Allowed.Contains(v))	if(false)	timer-ccne timer-aoe
 TM20-read	model/GuardedSTM32_Timer.cs	if(b == DmarOffset || !Fields.Any(f => f.Offset == b))	if(false)	timer-read
 TM21-config	model/GuardedSTM32_Timer.cs	if(limit != 0xFFFF)	if(false)	timer-config
-TM22-recordedAll	model/GuardedSTM32_Timer.cs	                RefusedField(offset, b, word, width);\n            }	            }	timer-recorded
+TM22-recordedAll	model/GuardedSTM32_Timer.cs	                fired |= RefusedField(offset, b, word, width);\n            }	            }	timer-recorded
 TM23-ccmrCopy	model/GuardedSTM32_Timer.cs	            case Ccmr1Offset: return ccmr1;\n	(empty)	timer-pwm
 TM24-restateTim1	model/stm32h7-timer-restate.repl	tviburiTimer1:\n    0 -> tviburiGpioA#07@01	timer1:\n    0 -> tviburiGpioA#07@01	gpio-afenterhigh
 TM25-lock2NotAt1	model/GuardedSTM32_Timer.cs	return lockLevel >= 2 ? 0xAAAAu : 0;	return lockLevel >= 1 ? 0xAAAAu : 0;	timer-lockbelow
@@ -705,7 +705,7 @@ R34-restateFileLines	tools/tviburi-release/src/main.rs	        m += &format!("fi
 R35-restateMembers	tools/tviburi-release/src/main.rs	    files.extend(restate_files.iter().map(|(n, b)| (n.as_str(), b.as_slice())));\n	(empty)	manifest verify
 R36-verifyMembers	tools/tviburi-release/src/main.rs	.chain(listed.iter().filter(|n| *n != TEMPLATE).cloned())	.chain(std::iter::empty())	verify
 R37-restateSet	tools/tviburi-release/src/main.rs	if committed.len() != names.len() || !names.iter().all(|n| committed.contains(&n.as_str()))	if false	manifest
-LV01-endLive	model/Refusal.cs	 + ",\\"live\\":" + Json(live ?? NotStarted)	(empty)	dmamux-f11full
+LV01-endLive	model/Refusal.cs	 + ",\\"live\\":" + Json(items)	(empty)	dmamux-f11full
 LV02-snapshot	model/Refusal.cs	live = string.Join(" ", Live?.Invoke() ?? Enumerable.Empty<string>());	live = "";	dmamux-f11full
 LV03-dmamuxDma1	model/GuardedSTM32H7_DMAMUX.cs	Records.Named<GuardedSTM32DMA>(machine, name) != null ? "guard" : "none"	true ? "guard" : "none"	dmamux-f11dma
 LV04-adcDma	model/GuardedSTM32H7_ADC.cs	"dma=" + (host.GetPeripheralsOfType<GuardedSTM32DMA>().Any() ? "guard" : "none")	"dma=guard"	dmamux-f11dma
@@ -736,3 +736,14 @@ S4b-06-usartNewDir	model/GuardedSTM32F7_USART.cs	~((cr1 & UeBit) != 0 ? cr1 & (T
 S4b-07-i2cRule	model/GuardedSTM32F7_I2C.cs	refused |= RefusedPins(value);   // TVI-I2C-PINS, after the clock	(empty)	i2c-f2i2c
 S4b-08-noPort	model/GuardedSTM32_GPIOPort.cs	if(ports.Length == 0)	if(false)	rcc-pinsnoport
 S5-01-speGate	model/GuardedSTM32H7_SPI.cs	var transfer = (cr1 & Cr1Spe) != 0 && (value & Cr1Cstart) != 0	var transfer = (value & Cr1Cstart) != 0	rcc-pinsspe0
+S5-02-baseline	model/Refusal.cs	if(v == r)	if(false)	rcc-ackonce
+S5-03-once	model/Refusal.cs	if(!acknowledged.Add(field))	if(!acknowledged.Add(field) && false)	rcc-ackonce
+S5-04-count	model/Refusal.cs	"acknowledged=" + AcknowledgedCount	"acknowledged=0"	rcc-ackonce
+S5-05-spiGate	model/GuardedSTM32H7_SPI.cs	records.Acknowledge(fired, offset, value, offset, value, 32);	records.Acknowledge(false, offset, value, offset, value, 32);	rcc-ackgate
+S5-06-rccGate	model/GuardedSTM32H7_RCC.cs	records.Acknowledge(fired, Base(offset), value, offset, value, 32);	records.Acknowledge(false, Base(offset), value, offset, value, 32);	rcc-ackgate
+S5-07-usartGate	model/GuardedSTM32F7_USART.cs	records.Acknowledge(refused, offset, value, offset, value, width);	records.Acknowledge(false, offset, value, offset, value, width);	rcc-ackgate
+S5-08-i2cGate	model/GuardedSTM32F7_I2C.cs	records.Acknowledge(refused, offset, value, offset, value, width);	records.Acknowledge(false, offset, value, offset, value, width);	rcc-ackgate
+S5-09-dmaGate	model/GuardedSTM32DMA.cs	records.Acknowledge(refused, offset, word, offset, value, width);	records.Acknowledge(false, offset, word, offset, value, width);	rcc-ackgate
+S5-10-gpioGate	model/GuardedSTM32_GPIOPort.cs	records.Acknowledge(fired, b, word, offset, value, width);	records.Acknowledge(false, b, word, offset, value, width);	rcc-ackgate
+S5-11-timGate	model/GuardedSTM32_Timer.cs	records.Acknowledge(fired, b, word, offset, value, width);	records.Acknowledge(false, b, word, offset, value, width);	rcc-ackgate
+S5-12-lckrUnread	model/GuardedSTM32_GPIOPort.cs	o == LckrOffset ? (Func<uint>)null	false ? (Func<uint>)null	rcc-baselines

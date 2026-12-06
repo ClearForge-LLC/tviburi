@@ -27,8 +27,12 @@
 //!   tviburi-check [--expect FILE] <expected-model-version> <log-file> <peripheral>...
 //! An `acknowledged` record (TVI-WO-1309 S5; F5-F7, ruled 2026-12-02T11:57Z Q3) is non-failing: a write that passed a `stock-wrong`
 //! or acknowledged row of a guard's allow-list, once per (peripheral, field). It is accepted, in the peripheral's sequence, with
-//! its `class` (`stock-wrong` or `acknowledged`) and `field`, printed as `ACKNOWLEDGED <record>` and counted per peripheral
-//! (`ACKNOWLEDGED-COUNT <peripheral> <n>`), and it never changes the verdict. A malformed one fails the run.
+//! its `class` (`stock-wrong` or `acknowledged`), `field` and `reset`, printed as `ACKNOWLEDGED <record>` and counted per
+//! peripheral (`ACKNOWLEDGED-COUNT <peripheral> <n>`), and it never changes the verdict. A malformed one fails the run.
+//! `reset` names the baseline the field's value was compared with (ruled 2026-12-06T04:17Z, (B)): the twin's value at reset,
+//! not silicon's, so where the stock model's reset differs from RM0433's the first write recorded can move by one write. Each
+//! guard's end record counts its fields in `live` (`acknowledged=<n>`), so `--expect` can hold a run to the count. A checker
+//! older than this one fails a log that carries the kind (an unknown record kind).
 //! An end record shows that Renode tore the machine down cleanly. SIGTERM also tears it down
 //! cleanly (measured), so a PASS does not show that the consumer's own script reached its end.
 
@@ -186,6 +190,8 @@ pub fn check_expecting(log: &str, expected_version: &str, peripherals: &[String]
                     problems.push(fail("acknowledged record without a class (stock-wrong or acknowledged)"));
                 } else if !matches!(record.get("field"), Some(Value::Str(f)) if !f.is_empty()) {
                     problems.push(fail("acknowledged record without a field"));
+                } else if !matches!(record.get("reset"), Some(Value::Str(r)) if !r.is_empty()) {
+                    problems.push(fail("acknowledged record without its baseline (reset)"));
                 } else {
                     acknowledged.push((source.to_string(), message.to_string()));
                 }
@@ -417,7 +423,7 @@ mod tests {
     #[test]
     fn an_acknowledged_record_is_counted_and_never_changes_the_verdict() {
         // TVI-WO-1309 S5: the non-failing kind, in the peripheral's sequence.
-        let ack = |seq: u32, class: &str, field: &str| rec("INFO", "spi1", &format!(r#"{{"tviburi":"acknowledged","seq":{seq},"class":"{class}","field":"{field}","value":"1"}}"#));
+        let ack = |seq: u32, class: &str, field: &str| rec("INFO", "spi1", &format!(r#"{{"tviburi":"acknowledged","seq":{seq},"class":"{class}","field":"{field}","value":"1","reset":"twin"}}"#));
         let log = witness(0) + &ack(1, "acknowledged", "SPI_CR1.SPE") + &ack(2, "stock-wrong", "SPI_IER.OVRIE") + &end(3);
         let report = check(&log, V, &["spi1".to_string()]);
         assert_eq!(report.verdict, Verdict::Pass);
@@ -428,6 +434,8 @@ mod tests {
         assert_eq!(run(&(witness(0) + &ack(2, "acknowledged", "SPI_CR1.SPE") + &end(3))), Verdict::Fail);
         assert_eq!(run(&(witness(0) + &ack(1, "inherited", "SPI_CR1.SPE") + &end(2))), Verdict::Fail);
         assert_eq!(run(&(witness(0) + &ack(1, "acknowledged", "") + &end(2))), Verdict::Fail);
+        let unlabelled = rec("INFO", "spi1", r#"{"tviburi":"acknowledged","seq":1,"class":"acknowledged","field":"SPI_CR1.SPE","value":"1"}"#);
+        assert_eq!(run(&(witness(0) + &unlabelled + &end(2))), Verdict::Fail, "no baseline named");
     }
 
     #[test]

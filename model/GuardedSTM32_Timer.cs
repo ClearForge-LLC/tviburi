@@ -83,6 +83,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         // (tests/1302/timer.sh `gconce`).
         public int Collections { get; private set; }
 
+        // TVI-WO-1309 S5: the registers this guard records acknowledged fields on, each with how its value at reset is taken
+        // (Records.Baselines), for the monitor: tests/1309/baselines.tsv holds the list to the stock source.
+        public string AcknowledgedBaselines => records.Baselines;
+
         // A deliberate, load-time-only side effect (ruled 2026-11-24T10:30Z (A); at the first start, 10:55Z): one full,
         // blocking, compacting collection when the machine first starts, after the overlay's compile and the platform's
         // load and before any guest instruction. It reclaims their garbage, which otherwise stays in gen2 through the
@@ -200,7 +204,9 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             else if(records.Recorded)
             {
                 // Recorded mode (RUL-19) measures every path: each rule is evaluated and records what it finds.
-                fired = RefusedDmar(offset, b, word, width) | RefusedLock(offset, b, word, width) | RefusedField(offset, b, word, width);
+                fired = RefusedDmar(offset, b, word, width);
+                fired |= RefusedLock(offset, b, word, width);
+                fired |= RefusedField(offset, b, word, width);
             }
             else if(RefusedDmar(offset, b, word, width) || RefusedLock(offset, b, word, width) || RefusedField(offset, b, word, width))
             {
@@ -211,10 +217,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 fired = false;
             }
             Pass(b, word);
-            if(!fired)
-            {
-                records.Acknowledge(b, word, mask << shift, offset, value, width);
-            }
+            records.Acknowledge(fired, b, word, offset, value, width);
         }
 
         private bool Unloaded(long offset, ulong value, int width)
