@@ -145,6 +145,19 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             records.Live = () => new[] { "dmamux=" + (dmamux is GuardedSTM32H7_DMAMUX ? "guard" : dmamux != null ? "stock" : "none"),
                 "other=" + (machine.GetPeripheralsOfType<GuardedSTM32DMA>().Any(g => g != this) ? "guard" : "none") };
             ResetCopies();
+            // TVI-WO-1309 S5: the registers holding a stock-wrong or acknowledged row, each stream's its own (DMA_S3CR), each with its
+            // value at reset: the twin's read (Served: the guard's copy, else the stock model), or 0 for LIFCR and HIFCR (write-only).
+            foreach(var g in Fields.Where(f => Records.AckClass(f.Class) != null).GroupBy(f => f.Offset))
+            {
+                var r = g.Key;
+                foreach(var n in r < CrOffset ? new[] { -1 } : Enumerable.Range(0, Streams).ToArray())
+                {
+                    var o = n < 0 ? r : StreamBase(n) + r;
+                    var name = n < 0 ? g.First().Register : g.First().Register.Replace("_Sx", "_S" + n);
+                    records.Acknowledges(o, name, g.Select(f => new AckRow(name, f.Section, f.Name, f.Msb, f.Lsb, f.Class, f.BehavesAs, f.Page)),
+                        r == LifcrOffset || r == HifcrOffset ? (Func<uint>)null : () => Served(o));
+                }
+            }
         }
 
         public long Size => 0x400;
@@ -174,6 +187,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 UpdateLine(i);
             }
+            records.TakeBaseline();
         }
 
         public void Dispose()
@@ -268,6 +282,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 return;
             }
             Pass(offset, s, r, word);
+            if(!refused)
+            {
+                records.Acknowledge(offset, word, uint.MaxValue, offset, value, width);
+            }
         }
 
         private bool Unloaded(long offset, ulong value, int width)

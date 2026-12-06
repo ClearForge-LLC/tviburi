@@ -101,6 +101,14 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             });
             // TVI-WO-1300d F11 (ruled Q5): what this guard's rules found around it at the machine's first start, on its end record.
             records.Live = () => new[] { "package=" + (Package ?? "none") };
+            // TVI-WO-1309 S5: the registers holding a stock-wrong or acknowledged row, each with its value at reset: OSPEEDR the stock
+            // port's read; LCKR taken as 0, never read, since the stock read moves the lock key sequence (STM32_GPIOPort.cs L211-224).
+            foreach(var g in Fields.Where(f => Records.AckClass(f.Class) != null).GroupBy(f => f.Offset))
+            {
+                var o = g.Key;
+                records.Acknowledges(o, g.First().Register, g.Select(f => new AckRow(f.Register, f.Section, f.Name, f.Msb, f.Lsb, f.Class, f.BehavesAs, f.Page)),
+                    o == LckrOffset ? (Func<uint>)null : () => Served(o));
+            }
         }
 
         public string Package { get; }
@@ -118,6 +126,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 Drive(0xFFFF);   // the declared levels and the reset pulls, on the pins nobody drives (silicon's reset: analog)
             }
+            records?.TakeBaseline();
         }
 
         // An external sender into the port (a button, a device's output: `-> gpioPortX@pin`) sets the pin's level from
@@ -307,6 +316,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             var mask = width == 32 ? 0xFFFFFFFFu : width == 16 ? 0xFFFFu : 0xFFu;
             var shift = (int)(8 * (offset & 3));
             var word = width == 32 ? value : (Served(b) & ~(mask << shift)) | ((value & mask) << shift);
+            var fired = true;
             if(Unloaded(offset, value, width) || Misaligned(offset, value, width, "write"))
             {
                 if(!records.Recorded)
@@ -317,17 +327,23 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             else if(records.Recorded)
             {
                 // Recorded mode (RUL-19) measures every path: each rule is evaluated and records what it finds.
-                RefusedField(offset, b, word, width);
-                RefusedAf(offset, b, word, width);
-                RefusedMco(offset, b, word, width);
-                RefusedPackage(offset, b, word, width);
+                fired = RefusedField(offset, b, word, width) | RefusedAf(offset, b, word, width) | RefusedMco(offset, b, word, width)
+                    | RefusedPackage(offset, b, word, width);
             }
             else if(RefusedField(offset, b, word, width) || RefusedAf(offset, b, word, width) || RefusedMco(offset, b, word, width)
                 || RefusedPackage(offset, b, word, width))
             {
                 return;
             }
+            else
+            {
+                fired = false;
+            }
             Pass(b, word);
+            if(!fired)
+            {
+                records.Acknowledge(b, word, mask << shift, offset, value, width);
+            }
         }
 
         private bool Unloaded(long offset, ulong value, int width)
@@ -891,6 +907,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private const long IdrOffset = 0x10;
         private const long OdrOffset = 0x14;
         private const long BsrrOffset = 0x18;
+        private const long LckrOffset = 0x1C;
         private const long BrrOffset = 0x28;
         private const long AfrlOffset = 0x20;
         private const long AfrhOffset = 0x24;

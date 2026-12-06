@@ -78,6 +78,13 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             records = new Records(machine, this, nameof(GuardedSTM32H7_SPI), mode);
             // TVI-WO-1300d F11 (ruled Q5): what this guard's rules found around it at the machine's first start, on its end record.
             records.Live = () => new[] { "rcc=" + (host.TryGetLocalName(this, out var n) && Records.Named<GuardedSTM32H7_RCC>(host, RccName)?.Holds(n, this) == true ? "held" : "none") };
+            // TVI-WO-1309 S5: the registers holding a stock-wrong or acknowledged row, each with its value at reset (Records.Acknowledges).
+            foreach(var g in Fields.Where(f => Records.AckClass(f.Class) != null).GroupBy(f => f.Offset))
+            {
+                var o = g.Key;
+                records.Acknowledges(o, g.First().Register, g.Select(f => new AckRow(f.Register, f.Section, f.Name, f.Msb, f.Lsb, f.Class, f.BehavesAs, f.Page)),
+                    o == TxdrOffset || o == IfcrOffset ? (Func<uint>)null : () => Twin(o));
+            }
             host = machine;
         }
 
@@ -98,6 +105,25 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             history = null;
             masterUnknown = false;
             eotBySuspend = false;
+            records?.TakeBaseline();
+        }
+
+        // The twin's value of a register, read with no rule (TVI-WO-1309 S5's baseline): the guard's copy where it keeps one, as
+        // ReadDoubleWord serves it, else the stock model. CR1, CR2, CFG1, CFG2 and IER only: their stock reads change nothing.
+        private uint Twin(long offset)
+        {
+            switch(offset)
+            {
+            case Cr1Offset:
+                return (base.ReadDoubleWord(Cr1Offset) & Cr1Stock) | (cr1 & ~Cr1Stock & ~Cr1IoLock);
+            case Cfg1Offset:
+                return cfg1;
+            case Cfg2Offset:
+                return cfg2;
+            case IerOffset:
+                return ier;
+            }
+            return base.ReadDoubleWord(offset);
         }
 
         public void Dispose()
@@ -169,6 +195,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 break;
             }
             base.WriteDoubleWord(offset, value);
+            if(!fired)
+            {
+                records.Acknowledge(offset, value, uint.MaxValue, offset, value, 32);
+            }
         }
 
         public new void WriteWord(long offset, ushort value)
@@ -179,6 +209,11 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 base.WriteWord(offset, value);
             }
+            if(!fired)
+            {
+                var shift = (int)(offset & 3) * 8;
+                records.Acknowledge(offset & ~3L, (uint)value << shift, 0xFFFFu << shift, offset, value, 16);
+            }
         }
 
         public new void WriteByte(long offset, byte value)
@@ -188,6 +223,11 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             if(!fired || records.Recorded)
             {
                 base.WriteByte(offset, value);
+            }
+            if(!fired)
+            {
+                var shift = (int)(offset & 3) * 8;
+                records.Acknowledge(offset & ~3L, (uint)value << shift, 0xFFu << shift, offset, value, 8);
             }
         }
 

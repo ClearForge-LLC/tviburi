@@ -144,35 +144,86 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             machine.PauseAndRequestEmulationPause(true);
         }
 
-        // TVI-WO-1309 S5: the non-failing record (the header's `acknowledged`), once per (instance, field). `field` is
-        // "<register>.<field>"; `cls` the row's class ("stock-wrong" or "acknowledged"); `row` its text, as the ledger holds it.
-        public void Acknowledge(string cls, string register, string field, string value, string row, long offset, ulong written, int width)
+        // TVI-WO-1309 S5: the non-failing record (the header's `acknowledged`). A guard names each register that holds a
+        // `stock-wrong` or acknowledged row once, at construction, with how its value at reset is taken: `twin` reads it
+        // without a rule (the guard's copy where it keeps one, else the stock model; a side-effect-free read only), and null
+        // takes it as 0, unread (a write-only or data register: TXDR, TDR, ICR, IFCR, EGR, RQR; or one whose stock read has side
+        // effects: GPIO LCKR). Ruled 2026-12-06T04:17Z, (B).
+        public void Acknowledges(long offset, string register, IEnumerable<AckRow> rows, Func<uint> twin)
         {
-            lock(sync)
+            var r = rows.ToArray();
+            if(r.Length > 0)
             {
-                if(!acknowledged.Add(field))
-                {
-                    return;
-                }
+                ackRegisters[offset] = new AckRegister(register, r, twin);
             }
-            var pc = "none";
-            if(machine.SystemBus.TryGetCurrentCPU(out var cpu))
-            {
-                pc = "0x" + cpu.PC.RawValue.ToString("X8");
-            }
-            Emit(LogLevel.Info, "acknowledged", ",\"class\":" + Json(cls)
-                + ",\"peripheral\":" + Json(machine.GetAnyNameOrTypeName(owner))
-                + ",\"register\":" + Json(register)
-                + ",\"field\":" + Json(field)
-                + ",\"value\":" + Json(value)
-                + ",\"row\":" + Json(row)
-                + ",\"model_version\":" + Json(version)
-                + ",\"access\":{\"offset\":" + Json("0x" + offset.ToString("X"))
-                + ",\"value\":" + Json("0x" + written.ToString("X"))
-                + ",\"width\":" + width
-                + ",\"pc\":" + Json(pc)
-                + ",\"virtual_time\":" + Json(machine.ElapsedVirtualTime.TimeElapsed.ToString()) + "}");
         }
+
+        // The baseline (B): each named register's value at reset, as the twin holds it. Taken when the guard is named (after
+        // load) and again from the guard's Reset (a machine reset, or an RCC xxRST). A reset re-takes the baseline; it never
+        // re-arms a field already recorded.
+        public void TakeBaseline()
+        {
+            foreach(var a in ackRegisters.Values)
+            {
+                a.Reset = a.Twin == null ? 0 : a.Twin();
+            }
+        }
+
+        // The trigger, from a guard's write path once no rule fired for the access, in either mode: each row of the register at
+        // `b` within the written bits (`lanes`) whose field `word` gives a value other than the baseline's is recorded, once
+        // per (instance, field). `offset`, `value` and `width` are the access as made.
+        public void Acknowledge(long b, uint word, uint lanes, long offset, ulong value, int width)
+        {
+            if(!ackRegisters.TryGetValue(b, out var a) || a.Left == 0)
+            {
+                return;
+            }
+            foreach(var row in a.Rows)
+            {
+                var v = row.Of(word);
+                var r = row.Of(a.Reset);
+                if((row.Mask & lanes) == 0 || v == r)
+                {
+                    continue;
+                }
+                var field = a.Register + "." + row.Name;
+                lock(sync)
+                {
+                    if(!acknowledged.Add(field))
+                    {
+                        continue;
+                    }
+                    a.Left--;
+                }
+                var pc = "none";
+                if(machine.SystemBus.TryGetCurrentCPU(out var cpu))
+                {
+                    pc = "0x" + cpu.PC.RawValue.ToString("X8");
+                }
+                Emit(LogLevel.Info, "acknowledged", ",\"class\":" + Json(row.Class)
+                    + ",\"peripheral\":" + Json(machine.GetAnyNameOrTypeName(owner))
+                    + ",\"register\":" + Json(a.Register)
+                    + ",\"field\":" + Json(field)
+                    + ",\"value\":" + Json(row.Format(v))
+                    + ",\"reset\":" + Json(a.Twin == null ? TakenAsZero : Twin)
+                    + ",\"reset_value\":" + Json(row.Format(r))
+                    + ",\"row\":" + Json(row.Text)
+                    + ",\"behaves_as\":" + Json(row.BehavesAs)
+                    + ",\"citation\":" + Json(row.Citation)
+                    + ",\"model_version\":" + Json(version)
+                    + ",\"access\":{\"offset\":" + Json("0x" + offset.ToString("X"))
+                    + ",\"value\":" + Json("0x" + value.ToString("X"))
+                    + ",\"width\":" + width
+                    + ",\"pc\":" + Json(pc)
+                    + ",\"virtual_time\":" + Json(machine.ElapsedVirtualTime.TimeElapsed.ToString()) + "}");
+            }
+        }
+
+        // The record's `reset`: the baseline is the twin's value at reset, not silicon's (B). Where the stock model's reset
+        // differs from RM0433's, the first write that records can move by one write. (A), a held, page-cited RM0433 reset table,
+        // replaces it when it exists (TVI-WO-1309 FEEDBACK).
+        public const string Twin = "twin";
+        public const string TakenAsZero = "0, not read: a write-only register, or a stock read with side effects";
 
         // A row's class as the acknowledged record names it: "stock-wrong" or "acknowledged", or null for a class that takes no
         // record (modeled by the guard, a tag, reserved, or inherited-unaudited, whose text also says "acknowledged by name").
@@ -201,7 +252,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         {
             if(named)
             {
-                Emit(LogLevel.Info, "end", ",\"guard\":" + Json(guard) + ",\"model_version\":" + Json(version) + ",\"live\":" + Json(live ?? NotStarted));
+                // `acknowledged=<n>` (TVI-WO-1309 S5, ruled 2026-12-06T04:17Z item 4): the fields this guard recorded as acknowledged, counted
+                // at the end, so --expect can hold a run to its count. A guard never started says "not started" alone.
+                var items = live == null ? NotStarted : (live.Length > 0 ? live + " " : "") + "acknowledged=" + AcknowledgedCount;
+                Emit(LogLevel.Info, "end", ",\"guard\":" + Json(guard) + ",\"model_version\":" + Json(version) + ",\"live\":" + Json(items));
                 // The teardown race (TVI-WO-1204 (1), (2)): under asynchronous logging, Renode's default, Emit only enqueues, and
                 // a clean quit disposes the machines, then this emulation's logger, whose writer thread is cancelled with its
                 // queue undrained, so a queued end record is never written. Flushing here writes every queued entry before this
@@ -228,6 +282,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 return;
             }
             named = true;
+            TakeBaseline();
             if(loadFailure == null)
             {
                 Emit(LogLevel.Info, "witness", ",\"guard\":" + Json(guard) + ",\"model_version\":" + Json(version) + ",\"mode\":" + Json(mode) + witness);
@@ -272,7 +327,53 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private bool named;
         private int seq;
         private readonly HashSet<string> acknowledged = new HashSet<string>();   // the fields Acknowledge has recorded
+        private readonly Dictionary<long, AckRegister> ackRegisters = new Dictionary<long, AckRegister>();
+
+        private sealed class AckRegister
+        {
+            public AckRegister(string register, AckRow[] rows, Func<uint> twin)
+            {
+                Register = register;
+                Rows = rows;
+                Twin = twin;
+                Left = rows.Length;
+            }
+
+            public string Register { get; }
+            public AckRow[] Rows { get; }
+            public Func<uint> Twin { get; }
+            public uint Reset { get; set; }
+            public int Left { get; set; }   // rows not yet recorded: none left, and the trigger costs one lookup
+        }
         private string live;
         private const string NotStarted = "not started";
+    }
+    // One `stock-wrong` or acknowledged row as the acknowledged record names it (TVI-WO-1309 S5), built from a guard's
+    // allow-list row: its field and bits, its class (Records.AckClass), the row's class and behaves-as text, and its citation.
+    public sealed class AckRow
+    {
+        public AckRow(string register, string section, string name, int msb, int lsb, string cls, string behavesAs, int page)
+        {
+            Name = name;
+            Lsb = lsb;
+            Width = msb - lsb + 1;
+            Mask = Width == 32 ? uint.MaxValue : ((1u << Width) - 1) << lsb;
+            Class = Records.AckClass(cls);
+            Text = cls;
+            BehavesAs = behavesAs;
+            Citation = "RM0433 Rev 9 " + section + " p" + page + "; allow-list row " + register + "." + name;
+        }
+
+        public uint Of(uint value) => (value & Mask) >> Lsb;
+        public string Format(uint v) => Width == 1 ? v.ToString() : Width <= 5 ? Convert.ToString(v, 2).PadLeft(Width, '0') : "0x" + v.ToString("X");
+
+        public string Name { get; }
+        public int Lsb { get; }
+        public int Width { get; }
+        public uint Mask { get; }
+        public string Class { get; }
+        public string Text { get; }
+        public string BehavesAs { get; }
+        public string Citation { get; }
     }
 }

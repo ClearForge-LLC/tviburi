@@ -94,6 +94,14 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             // TVI-WO-1300d F11 (ruled Q5): what this guard's rules found around it at the machine's first start, on its end record.
             records.Live = () => RccItems(host, this, RccName);
             inner.IRQ.AddStateChangedHook(v => { innerIrq = v; UpdateIrq(); });
+            // TVI-WO-1309 S5: the registers holding a stock-wrong or acknowledged row, each with its value at reset: the twin's read
+            // (Served: the guard's copy, else the stock model), or 0 for TDR, ICR and RQR, which are write-only.
+            foreach(var g in Fields.Where(f => Records.AckClass(f.Class) != null).GroupBy(f => f.Offset))
+            {
+                var o = g.Key;
+                records.Acknowledges(o, g.First().Register, g.Select(f => new AckRow(f.Register, f.Section, f.Name, f.Msb, f.Lsb, f.Class, f.BehavesAs, f.Page)),
+                    o == TdrOffset || o == IcrOffset || o == RqrOffset ? (Func<uint>)null : () => Served(o));
+            }
         }
 
         public long Size => 0x400;
@@ -114,6 +122,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 idleGen++;
                 ReceiveDmaRequest.Unset();
                 UpdateIrq();
+                records.TakeBaseline();
             }
         }
 
@@ -275,6 +284,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                     return;
                 }
                 Pass(offset, value);
+                if(!refused)
+                {
+                    records.Acknowledge(offset, value, width == 32 ? uint.MaxValue : (1u << width) - 1, offset, value, width);
+                }
             }
         }
 

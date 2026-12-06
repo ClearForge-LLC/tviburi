@@ -65,6 +65,14 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             }
             connections = Enumerable.Range(0, Channels).ToDictionary(i => i, i => (IGPIO)outs[i]);
             records = new Records(machine, this, nameof(GuardedSTM32_Timer), mode);
+            // TVI-WO-1309 S5: the registers holding a stock-wrong or acknowledged row, each with its value at reset: the twin's read
+            // (Served: the guard's copy, else the stock model), or 0 for EGR, which is write-only.
+            foreach(var g in Fields.Where(f => Records.AckClass(f.Class) != null).GroupBy(f => f.Offset))
+            {
+                var o = g.Key;
+                records.Acknowledges(o, g.First().Register, g.Select(f => new AckRow(f.Register, f.Section, f.Name, f.Msb, f.Lsb, f.Class, f.BehavesAs, f.Page)),
+                    o == EgrOffset ? (Func<uint>)null : () => Served(o));
+            }
             if(machine is Machine m)
             {
                 m.StateChanged += CollectAtStart;
@@ -112,6 +120,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 base.WriteDoubleWord(Ccr1Offset + 4 * i, 0);
             }
             DriveAll();
+            records?.TakeBaseline();
         }
 
         public void Dispose()
@@ -180,6 +189,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             var mask = width == 32 ? 0xFFFFFFFFu : width == 16 ? 0xFFFFu : 0xFFu;
             var shift = (int)(8 * (offset & 3));
             var word = width == 32 ? value : (Served(b) & ~(mask << shift)) | ((value & mask) << shift);
+            var fired = true;
             if(Unloaded(offset, value, width) || Narrow(offset, value, width, "write"))
             {
                 if(!records.Recorded)
@@ -190,15 +200,21 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             else if(records.Recorded)
             {
                 // Recorded mode (RUL-19) measures every path: each rule is evaluated and records what it finds.
-                RefusedDmar(offset, b, word, width);
-                RefusedLock(offset, b, word, width);
-                RefusedField(offset, b, word, width);
+                fired = RefusedDmar(offset, b, word, width) | RefusedLock(offset, b, word, width) | RefusedField(offset, b, word, width);
             }
             else if(RefusedDmar(offset, b, word, width) || RefusedLock(offset, b, word, width) || RefusedField(offset, b, word, width))
             {
                 return;
             }
+            else
+            {
+                fired = false;
+            }
             Pass(b, word);
+            if(!fired)
+            {
+                records.Acknowledge(b, word, mask << shift, offset, value, width);
+            }
         }
 
         private bool Unloaded(long offset, ulong value, int width)
@@ -480,6 +496,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private const uint AllOutputs = 0x1111;
         private const ulong Tim1Base = 0x40010000;
         private const ulong Tim8Base = 0x40010400;
+        private const long EgrOffset = 0x14;
         private const long Cr2Offset = 0x04;
         private const long Ccmr1Offset = 0x18;
         private const long Ccmr2Offset = 0x1C;

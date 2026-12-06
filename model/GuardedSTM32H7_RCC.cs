@@ -130,6 +130,13 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             records = new Records(machine, this, nameof(GuardedSTM32H7_RCC), mode);
             // TVI-WO-1300d F11 (ruled Q5): what this guard's rules found around it at the machine's first start, on its end record.
             records.Live = () => new[] { "pwr=" + (Pwr() != null ? "guard" : "none") };
+            // TVI-WO-1309 S5: the registers holding a stock-wrong or acknowledged row, each with its value at reset, the twin's read
+            // (Served: the guard's copy, else the stock model; every RCC register's stock read changes nothing).
+            foreach(var g in Fields.Where(f => Records.AckClass(f.Class) != null).GroupBy(f => f.Offset))
+            {
+                var o = g.Key;
+                records.Acknowledges(o, g.First().Register, g.Select(f => new AckRow(f.Register, f.Section, f.Name, f.Msb, f.Lsb, f.Class, f.BehavesAs, f.Page)), () => Served(o));
+            }
             muxes = new[] { PerMux, SpiMux, I2cMux, UsartMux, Usart2Mux, RngMux, AdcMux }.Select(m => new MuxState(m)).ToArray();
             ResetCopies();
         }
@@ -149,6 +156,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             inner.Reset();
             ResetCopies();
             SyncEnables();
+            records.TakeBaseline();
         }
 
         public void Dispose()
@@ -563,11 +571,16 @@ namespace Antmicro.Renode.Peripherals.Tviburi
 
         public void WriteDoubleWord(long offset, uint value)
         {
-            if(Refused(offset, value) && !records.Recorded)
+            var fired = Refused(offset, value);
+            if(fired && !records.Recorded)
             {
                 return;
             }
             Pass(Base(offset), value);
+            if(!fired)
+            {
+                records.Acknowledge(Base(offset), value, uint.MaxValue, offset, value, 32);
+            }
         }
 
         public ushort ReadWord(long offset)
@@ -616,9 +629,11 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             var mask = width == 16 ? 0xFFFFu : 0xFFu;
             var shift = (int)(8 * (offset & 3));
             var word = (Served(b) & ~(mask << shift)) | ((value & mask) << shift);
+            bool fired;
             if(records.LoadFailed || (offset & (width / 8 - 1)) != 0 || !SubWordAllowed(b))
             {
                 Width(offset, value, width, "write");
+                fired = true;
                 if(!records.Recorded)
                 {
                     return;
@@ -626,7 +641,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             }
             else
             {
-                var fired = RefusedField(b, b, word);
+                fired = RefusedField(b, b, word);
                 fired |= records.Evaluates(fired) && RefusedDbp(offset, b, word, width);   // every rule in recorded mode (model/Refusal.cs)
                 if(fired && !records.Recorded)
                 {
@@ -634,6 +649,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 }
             }
             Pass(b, word);
+            if(!fired)
+            {
+                records.Acknowledge(b, word, mask << shift, offset, value, width);
+            }
         }
 
         private void Width(long offset, ulong value, int width, string what)

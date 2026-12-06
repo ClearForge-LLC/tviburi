@@ -102,6 +102,14 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             records = new Records(machine, this, nameof(GuardedSTM32F7_I2C), mode);
             // TVI-WO-1300d F11 (ruled Q5): what this guard's rules found around it at the machine's first start, on its end record.
             records.Live = () => GuardedSTM32F7_USART.RccItems(host, this, RccName);
+            // TVI-WO-1309 S5: the registers holding a stock-wrong or acknowledged row, each with its value at reset: the twin's read
+            // (Served: the guard's copy, else the stock model), or 0 for ICR and TXDR, which are write-only.
+            foreach(var g in Fields.Where(f => Records.AckClass(f.Class) != null).GroupBy(f => f.Offset))
+            {
+                var o = g.Key;
+                records.Acknowledges(o, g.First().Register, g.Select(f => new AckRow(f.Register, f.Section, f.Name, f.Msb, f.Lsb, f.Class, f.BehavesAs, f.Page)),
+                    o == IcrOffset || o == TxdrOffset ? (Func<uint>)null : () => Served(o));
+            }
             EventInterrupt = new GPIO();
             inner.EventInterrupt.AddStateChangedHook(v => { innerEvent = v; UpdateEvent(); });
             try
@@ -138,6 +146,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 CancelNack();
                 cr1 = timingr = 0;
                 open = controller = staleStopf = clearedLast = false;
+                records.TakeBaseline();
             }
         }
 
@@ -258,6 +267,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 }
                 Pass(offset, empty ? value & ~StartBit : value, tick);
                 UpdateEvent();
+                if(!refused)
+                {
+                    records.Acknowledge(offset, value, uint.MaxValue, offset, value, width);
+                }
             }
         }
 
