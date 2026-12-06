@@ -21,6 +21,9 @@ pub struct Row {
     pub class: String,
     pub behaves_as: String,
     pub page: u32,
+    /// The rules that compute the field's value (an 11th argument, TVI-WO-1309 S6a, Q4 group A): a row so marked is judged by
+    /// them and never narrowed to what was read.
+    pub computed: Option<String>,
 }
 
 /// Does this file hold a `Fields` table?
@@ -98,8 +101,8 @@ fn split(s: &str, at: &str) -> Result<Vec<String>, String> {
 }
 
 fn row(a: &[String], sym: &Symbols, at: &str) -> Result<Row, String> {
-    if a.len() != 10 {
-        return Err(format!("{at}: {} arguments, not the row's 10", a.len()));
+    if a.len() != 10 && a.len() != 11 {
+        return Err(format!("{at}: {} arguments, not the row's 10 (or 11, naming the rules that compute it)", a.len()));
     }
     let row = Row {
         register: string(&a[0], sym, at)?,
@@ -112,7 +115,11 @@ fn row(a: &[String], sym: &Symbols, at: &str) -> Result<Row, String> {
         class: string(&a[7], sym, at)?,
         behaves_as: string(&a[8], sym, at)?,
         page: number(&a[9], sym, at)?,
+        computed: a.get(10).map(|c| string(c, sym, at)).transpose()?,
     };
+    if row.computed.as_deref() == Some("") {
+        return Err(format!("{at}: computed by no rule"));
+    }
     if row.msb > 31 || row.lsb > row.msb {
         return Err(format!("{at}: bits {}:{} are not within 31:0", row.msb, row.lsb));
     }
