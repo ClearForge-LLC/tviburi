@@ -747,3 +747,4 @@ S5-09-dmaGate	model/GuardedSTM32DMA.cs	records.Acknowledge(refused, offset, word
 S5-10-gpioGate	model/GuardedSTM32_GPIOPort.cs	records.Acknowledge(fired, b, word, offset, value, width);	records.Acknowledge(false, b, word, offset, value, width);	rcc-ackgate
 S5-11-timGate	model/GuardedSTM32_Timer.cs	records.Acknowledge(fired, b, word, offset, value, width);	records.Acknowledge(false, b, word, offset, value, width);	rcc-ackgate
 S5-12-lckrUnread	model/GuardedSTM32_GPIOPort.cs	o == LckrOffset ? (Func<uint>)null	false ? (Func<uint>)null	rcc-baselines
+S5-13-spiAckDropped	model/GuardedSTM32H7_SPI.cs	records.Acknowledge(fired, offset, value, offset, value, 32);	records.Acknowledge(true, offset, value, offset, value, 32);	identity

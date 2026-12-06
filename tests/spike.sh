@@ -516,7 +516,9 @@ t_identity() {
   [ -d "$work/modeled" ] || run modeled modeled
   local v; v=$(version_of modeled)
   check "the modeled run's witness and end report the release hash of the release it built" \
-    "spi1_records modeled '[r[\"tviburi\"] for r in recs if r[\"tviburi\"] != \"acknowledged\"] == [\"witness\", \"end\"] and all(r[\"model_version\"] == \"$v\" for r in recs)'"
+    "spi1_records modeled '[r[\"tviburi\"] for r in recs] == [\"witness\", \"acknowledged\", \"end\"] and (recs[1][\"field\"], recs[1][\"value\"], recs[1][\"reset\"], recs[1][\"reset_value\"]) == (\"SPI_CR1.SPE\", \"1\", \"twin\", \"0\") and all(r[\"model_version\"] == \"$v\" for r in recs)'"
+  # TVI-WO-1309 S5 (ruled 2026-12-06T06:51Z): the modeled run's records pinned exactly, its one acknowledged record
+  # SPI_CR1.SPE set against the twin's reset 0; mutant S5-13 drops it.
   pod id-otherdir "$src" -e TVIBURI_MODEL_DIR=/tmp -- /repo/scripts/tviburi-spike modeled
   need_check
   pod id-empty "$src" -v "$work/check-build:/check:ro,Z" -- sh -c 'v=$(/repo/scripts/build-release) || exit 9
