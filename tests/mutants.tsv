@@ -176,7 +176,6 @@ G16-boardPackage	model/tviburi-nucleo-h753zi.repl	tviburiGpioH:\n    mode: "enfo
 G17-namesLine	scripts/guards	gpioPortJ gpioPortK timer1	gpioPortJ timer1	modeled
 G18-unlistedPinAf	model/GuardedSTM32_GPIOPort.cs	if(cell == null || cell.Text == "-")	if(cell != null && cell.Text == "-")	gpio-pk8af
 G19-unlistedPinPackage	model/GuardedSTM32_GPIOPort.cs	(!bonding.TryGetValue("P" + port + pin, out var b) || b.Pin == null)	(bonding.TryGetValue("P" + port + pin, out var b) && b.Pin == null)	gpio-pk8out
-G20-staleRefresh	model/GuardedSTM32_GPIOPort.cs	base.ReadDoubleWord(b);\n            }\n            var before = Selection();	}\n            var before = Selection();	gpio-resetwrite
 G21-recordEveryRule	model/GuardedSTM32_GPIOPort.cs	fired |= RefusedMco(offset, b, word, width);\n                fired |= RefusedPackage(offset, b, word, width);	fired |= RefusedMco(offset, b, word, width);	gpio-recordedtwo
 G22-witnessPackage	model/GuardedSTM32_GPIOPort.cs	("package", package ?? "none")	("package", "LQFP144")	gpio-nopackage
 G23-registrationCount	model/GuardedSTM32_GPIOPort.cs	if(points.Length != 1)	if(false)	gpio-twoaddr

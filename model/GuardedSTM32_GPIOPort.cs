@@ -428,6 +428,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 // where a write differs from it. Reset leaves the cache at 0 while the port's modes, speeds and pulls
                 // take the reset values (silicon's, non-zero), so a write of 00 after a reset would be dropped. A read
                 // refreshes the cache from the port's state (Renode's PeripheralRegister.WriteInner, ReadInner).
+                // belt-and-suspenders: while the acknowledged baseline is the twin's (TVI-WO-1309 S5, (B)), its read of OSPEEDR at
+                // naming and at each reset refreshes that cache too, and Selection() below reads MODER and PUPDR, so no run reaches
+                // a stale cache here (mutant G20 retired as equivalent, ruled 2026-12-06T09:52Z). (A), an RM0433 reset table, reads
+                // nothing at reset: this read is then the one that keeps a write of 00 after a reset; restore G20 with it.
                 base.ReadDoubleWord(b);
             }
             var before = Selection();

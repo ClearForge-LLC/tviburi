@@ -13,7 +13,7 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
 IMAGE=$(sed -n 's/^IMAGE=//p' "$here/tests/spike.sh")
-CASES="scar switch stuck clocked switched alias field pll divq pllref divm0 sw width read usart2 uncovered fields reset resetfwd spi1rst alias17c registrations hse16 recorded recordedfield recordedtwo hsesw ardupilot gen-s03 gen-hc16 oscclear oscsys rsrbyte misaligned ledger unenabled tim2 lost-pll lost-sel lost-en lost-osc lost-ckper stopped ckper-live blocked cfg2same sel5 divr pll1src kernelq spi1off cstart dma lost-alias adc3 unheld relost-sel relost-pll divr2rmw usart-lost usart-stopped usart-lost-en usart-othersel usart-unheld hse-none hse-declared adc rtcen rtcen-reset hse-zero onehome mco pllsrcon divmon f3 f3mux rangeonce f2spi f2spixfer pinsorder pinsorderrec pinsnoport pinsspe0 ackonce ackgate baselines"
+CASES="scar switch stuck clocked switched alias field pll divq pllref divm0 sw width read usart2 uncovered fields reset resetfwd spi1rst alias17c registrations hse16 recorded recordedfield recordedtwo hsesw ardupilot gen-s03 gen-hc16 oscclear oscsys rsrbyte misaligned ledger unenabled tim2 lost-pll lost-sel lost-en lost-osc lost-ckper stopped ckper-live blocked cfg2same sel5 divr pll1src kernelq spi1off cstart dma lost-alias adc3 unheld relost-sel relost-pll divr2rmw usart-lost usart-stopped usart-lost-en usart-othersel usart-unheld hse-none hse-declared adc rtcen rtcen-reset hse-zero onehome mco pllsrcon divmon f3 f3mux rangeonce f2spi f2spixfer pinsorder pinsorderrec pinsnoport pinsspe0 ackonce ackgate baselines hsidivf"
 scratch=${TVIBURI_SCRATCH:-$HOME/.cache/tviburi}
 mkdir -p "$scratch"
 work=$(mktemp -d "$scratch/rcc.XXXXXX")
@@ -191,9 +191,20 @@ sys.exit(0 if [r[\"rule\"] for r in recs] == [\"TVI-SPI-ORDER\"] else 1)
     # is exactly tests/1309/baselines.tsv, which cites for each read the stock source that shows it changes nothing. And the four
     # guards with no such rows (ADC, DMAMUX, flash, PWR) still have none, so none of them needs the trigger.
     bl=(); for g in spi1 rcc usart1 i2c1 dma1 gpioPortA timer1; do bl+=("echo \"BASELINES $g\"" "sysbus.$g AcknowledgedBaselines"); done
-    run_case baselines - "${bl[@]}"
-    check "baselines (TVI-WO-1309 S5): each guard's baseline list is tests/1309/baselines.tsv's, every read cited to a stock read with no side effect (GPIO LCKR unread: its stock read moves the lock key sequence); ADC, DMAMUX, flash and PWR have no stock-wrong or acknowledged row" \
+    run_case baselines - "${bl[@]}" 'include @/repo/tests/1309/reach.py'
+    check "baselines (TVI-WO-1309 S5): each guard's baseline list is tests/1309/baselines.tsv's, every read cited to a stock read with no side effect but refreshing its cache, whose reach is the four surveyed places, by reflection (GPIO LCKR unread: its stock read moves the lock key sequence; I2C ISR off the list); ADC, DMAMUX, flash and PWR have no stock-wrong or acknowledged row" \
       "[ \$rc = 0 ] && console baselines > '$work/baselines.console' && python3 -I '$src/tests/1309/baselines.py' '$src' '$work/baselines.console'" ;;
+  hsidivf)
+    # TVI-WO-1309 S5 (ruled 2026-12-06T09:52Z, item 1): the baseline's read of RCC_CR refreshes the stock cache, whose HSIDIVF
+    # (writable, provided as 1, cached 0 by the stock reset 0x01) sits under CR's change callback, PropagateClock (STM32H7_RCC.cs
+    # L136, L158, L204). A write to RCC_CR with bit 5 = 0, before any CR read (the readout reads none: tests/1309/clocks.py), leaves
+    # the clock state PropagateClock sets as main's: every registered peripheral's frequency and the SysTick's, measured on main
+    # f2628dd with this case and held in tests/1309/hsidivf.expected. (The guard reads CR before every CR write reaches the stock
+    # model, in main too: RefusedPllReference's KeptCr, model/GuardedSTM32H7_RCC.cs.)
+    run_case hsidivf - 'echo "CLOCKS-BEFORE"' 'include @/repo/tests/1309/clocks.py' 'sysbus WriteDoubleWord 0x58024400 0x00000001' \
+      'echo "CLOCKS-AFTER"' 'include @/repo/tests/1309/clocks.py'
+    check "hsidivf (TVI-WO-1309 S5): a write to RCC_CR with bit 5 (HSIDIVF) = 0, before any CR read, leaves every clock PropagateClock sets as on main (tests/1309/hsidivf.expected)" \
+      "[ \$rc = 0 ] && grep -qx 'CHECK PASS' '$work/hsidivf.stdout' && console hsidivf | sed -n '/^CLOCKS-BEFORE\$/,\$p' | grep -x 'CLOCKS-BEFORE\|CLOCKS-AFTER\|CLOCK .*' | diff - '$src/tests/1309/hsidivf.expected'" ;;
   pinsnoport)
     # TVI-WO-1309 S4b (ruled 2026-12-04T04:06Z item 7): f2spixfer on the board without its GPIO guards: nothing to ask which signal a
     # pin carries, so the transfer refuses, TVI-SPI-PINS, unmodeled, "no guarded GPIO port to ask": a pass that judged nothing is

@@ -3,6 +3,9 @@
 # reset; `0`, never read. Columns, tab-separated: instance, register, twin|0, why. A `twin` row cites the read it takes: the
 # guard's copy, or the stock register's definition in Renode 1.17.0's source (src/Emulator/Peripherals/Peripherals/, as held at
 # ~/.cache/aet-4202/renode-src/inf; no hash pins that tree to the pinned build), whose read has no callback that changes state.
+# A stock read refreshes the stock cache to its provider's value (Renode's PeripheralRegister.ReadInner), and has no other side
+# effect: allowed as state-converging (ruled 2026-12-06T09:52Z). Where that refresh can move a later write is read by
+# tests/1309/reach.py and held to four places: GPIO OSPEEDR, SPI CR1 (IOLOCK), TIM SR (the W0C flags) and RCC CR (HSIDIVF).
 # tests/1309/baselines.py holds each guard's AcknowledgedBaselines to these rows (the `baselines` case in tests/1300/rcc.sh).
 spi1	SPI_CR1	twin	the guard's copy (cr1) for every bit but SPE, CSTART and CSUSP, which the stock model holds: SPI/STM32H7_SPI.cs L91 (CR1; its one provider, IOLOCK, returns iolockValue)
 spi1	SPI_CR2	twin	the stock model: SPI/STM32H7_SPI.cs L145 (CR2: a value field and a tag, no provider)

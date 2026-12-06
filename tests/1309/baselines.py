@@ -5,7 +5,11 @@
 #   - each instance's list is exactly tests/1309/baselines.tsv's rows for it, in order;
 #   - every `twin` row cites the stock read it takes (a `.cs L<n>` line, or the guard's own copy) and every `0` row says why;
 #   - the guards outside the trigger (ADC, DMAMUX, flash, PWR) hold no stock-wrong or acknowledged row (Records.AckClass), so
-#     none of them needs it.
+#     none of them needs it;
+#   - (ruled 2026-12-06T09:52Z) tests/1309/reach.py's lines (`REACHPROBE`, read by reflection from the loaded stock registers)
+#     cover every listed register as the guard reports it; no read register has a read effect of its own (READFX); the read
+#     registers whose refreshed cache can move a later write (REACH) are exactly the four surveyed places, REACH_ALLOWED; and
+#     I2C ISR, whose cache can too, is probed (so the probe is seen to find it) and stays off the list.
 import re
 import sys
 
@@ -34,6 +38,39 @@ for i, l in enumerate(lines):
 for inst in sorted(set(want) | set(got)):
     if got.get(inst) != want.get(inst):
         fails.append("%s: the guard reports %s, baselines.tsv holds %s" % (inst, got.get(inst), want.get(inst)))
+
+# The four places a twin read's refreshed cache can move a later write, each shown inert for this repository's runs
+# (TVI-WO-1309 FEEDBACK S5): GPIO OSPEEDR (the guard refreshes before every such write anyway), SPI CR1.IOLOCK (provider and cache
+# both at reset when read), TIM SR's W0C flags (the stock work is in write callbacks, run at every write), RCC CR.HSIDIVF (the
+# guard reads CR before every CR write reaches the stock model; the `hsidivf` case).
+REACH_ALLOWED = {("sysbus.gpioPortA", 0x8), ("sysbus.spi1", 0x0), ("sysbus.timer1", 0x10), ("sysbus.rcc", 0x0)}
+probe = [l.split(" ", 5) for l in lines if l.startswith("REACHPROBE ")]
+if "REACHPROBE-END" not in lines:
+    fails.append("reach.py did not reach its end")
+listed = {}
+for r in probe:
+    if len(r) != 6:
+        fails.append("reach.py: malformed line %r" % (" ".join(r),))
+        continue
+    inst, off, how, kind, what = r[1], int(r[2], 16), r[3], r[4], r[5]
+    if kind == "ERROR":
+        fails.append("reach.py could not read %s 0x%X: %s" % (inst, off, what))
+    if how == "NOTLISTED":
+        continue
+    listed.setdefault(inst, []).append("twin" if how == "TWIN" else "0")
+    if how == "TWIN" and kind == "READFX":
+        fails.append("%s 0x%X is read for its baseline and its stock read has an effect of its own: %s" % (inst, off, what))
+reach = {(r[1], int(r[2], 16)) for r in probe if len(r) == 6 and r[3] == "TWIN" and r[4] == "REACH"}
+if reach != REACH_ALLOWED:
+    fails.append("the read registers whose refreshed stock cache can move a later write are %s, not the four surveyed %s"
+                 % (sorted(reach), sorted(REACH_ALLOWED)))
+for inst in sorted(set(listed) | {"sysbus." + i for i in want}):
+    hows = [h.split("=")[1] for h in want.get(inst.replace("sysbus.", ""), [])]
+    if listed.get(inst) != hows:
+        fails.append("%s: reach.py probed %s, the guard reports %s" % (inst, listed.get(inst), hows))
+isr = [r for r in probe if len(r) == 6 and (r[1], int(r[2], 16)) == ("sysbus.i2c1", 0x18)]
+if [(r[3], r[4]) for r in isr] != [("NOTLISTED", "REACH")]:
+    fails.append("I2C ISR: probed as %s, not once, off the list, with its reach found" % ([(r[3], r[4]) for r in isr],))
 
 
 def ack_class(cls):

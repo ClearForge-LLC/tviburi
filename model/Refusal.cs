@@ -16,7 +16,10 @@
 //             (a reset does not re-arm it). A stream's or a channel's register is its own field (DMA_S3CR.MINC).
 //             The value at reset is the twin's, not silicon's (B): the guard's copy where it keeps one, else the stock model
 //             read once when the guard is named and again at each reset, and 0, unread, for a write-only register or one
-//             whose stock read has side effects. The record names it (`reset`, `reset_value`). Where the stock model's
+//             whose stock read has side effects. A stock read refreshes the stock cache to its provider's value, and has no
+//             other side effect on the registers read (ruled 2026-12-06T09:52Z: allowed as converging on the model's own state;
+//             tests/1309/reach.py lists where a refreshed cache can move a later write, and the `baselines` case holds that list
+//             to the four surveyed places). The record names it (`reset`, `reset_value`). Where the stock model's
 //             reset differs from RM0433's, the first write recorded can move by one write. (A), a held, page-cited RM0433
 //             reset table, replaces it when it exists. With the row's class and text, its citation and the access.
 //             Logged at Info; it never refuses, pauses or changes a verdict. The end record counts them (`acknowledged=<n>`).
@@ -153,7 +156,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
 
         // TVI-WO-1309 S5: the non-failing record (the header's `acknowledged`). A guard names each register that holds a
         // `stock-wrong` or acknowledged row once, at construction, with how its value at reset is taken: `twin` reads it
-        // without a rule (the guard's copy where it keeps one, else the stock model; a side-effect-free read only), and null
+        // without a rule (the guard's copy where it keeps one, else the stock model, whose read refreshes the stock cache to its
+        // provider's value and has no other side effect), and null
         // takes it as 0, unread (a write-only or data register: TXDR, TDR, ICR, IFCR, EGR, RQR; or one whose stock read has side
         // effects: GPIO LCKR). Ruled 2026-12-06T04:17Z, (B).
         public void Acknowledges(long offset, string register, IEnumerable<AckRow> rows, Func<uint> twin)
@@ -228,7 +232,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
 
         // The registers named to Acknowledges, in offset order, each with how its value at reset is taken: `twin` (read) or `0`
         // (unread). tests/1309/baselines.tsv holds every guard's list to the stock source line that shows its read has no
-        // side effect (ruled 2026-12-06T04:17Z: no reads with side effects, asserted in a test that covers the list).
+        // side effect but refreshing the stock cache to its provider's value (ruled 2026-12-06T04:17Z and 09:52Z, asserted in a test
+        // that covers the list, with tests/1309/reach.py's reach).
         public string Baselines => string.Join(" ", ackRegisters.OrderBy(k => k.Key).Select(k => k.Value.Register + "=" + (k.Value.Twin == null ? "0" : Twin)));
 
         // The record's `reset`: the baseline is the twin's value at reset, not silicon's (B). Where the stock model's reset
