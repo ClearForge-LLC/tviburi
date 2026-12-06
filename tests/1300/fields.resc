@@ -320,6 +320,15 @@ machine Reset
 # FIELD RCC_CSR.Res31_2 (31:2)
 sysbus WriteDoubleWord 0x58024474 0x00000004
 machine Reset
+# FIELD RCC_CSR.LSION (bit 0)
+sysbus WriteDoubleWord 0x58024474 0x00000001
+machine Reset
+# FIELD RCC_AHB3RSTR.FMCRST (bit 12)
+sysbus WriteDoubleWord 0x5802447C 0x00001000
+machine Reset
+# FIELD RCC_APB4RSTR.SYSCFGRST (bit 1)
+sysbus WriteDoubleWord 0x5802449C 0x00000002
+machine Reset
 # FIELD RCC_GCR.Res31_1 (31:1)
 sysbus WriteDoubleWord 0x580244A0 0x00000002
 machine Reset
@@ -419,6 +428,10 @@ machine Reset
 # FIELD RCC_RSR.Res25 (bit 25)
 sysbus WriteDoubleWord 0x580244D0 0x02FE0000
 machine Reset
+# FIELD RCC_RSR.RMVF (bit 16)
+sysbus WriteDoubleWord 0x580244D0 0x00FF0000
+sysbus WriteDoubleWord 0x580244D0 0x00FE0000
+machine Reset
 # FIELD RCC_RSR.Res15_0 (15:0)
 sysbus WriteDoubleWord 0x580244D0 0x00FE0001
 machine Reset
@@ -449,8 +462,14 @@ machine Reset
 # FIELD RCC_AHB1ENR.Res31_29 (31:29)
 sysbus WriteDoubleWord 0x580244D8 0x20000000
 machine Reset
+# FIELD RCC_AHB1ENR.USB2OTGHSULPIEN (bit 28)
+sysbus WriteDoubleWord 0x580244D8 0x10000000
+machine Reset
 # FIELD RCC_AHB1ENR.USB2OTGHSEN (bit 27)
 sysbus WriteDoubleWord 0x580244D8 0x08000000
+machine Reset
+# FIELD RCC_AHB1ENR.USB1OTGHSULPIEN (bit 26)
+sysbus WriteDoubleWord 0x580244D8 0x04000000
 machine Reset
 # FIELD RCC_AHB1ENR.USB1OTGHSEN (bit 25)
 sysbus WriteDoubleWord 0x580244D8 0x02000000
@@ -458,11 +477,24 @@ machine Reset
 # FIELD RCC_AHB1ENR.Res24_18 (24:18)
 sysbus WriteDoubleWord 0x580244D8 0x00040000
 machine Reset
+# FIELD RCC_AHB1ENR.ETH1RXEN (bit 17)
+sysbus WriteDoubleWord 0x580244D8 0x00020000
+machine Reset
+# FIELD RCC_AHB1ENR.ETH1TXEN (bit 16)
+sysbus WriteDoubleWord 0x580244D8 0x00010000
+machine Reset
+# FIELD RCC_AHB1ENR.ETH1MACEN (bit 15)
+sysbus WriteDoubleWord 0x580244D8 0x00008000
+machine Reset
 # FIELD RCC_AHB1ENR.Res14_6 (14:6)
 sysbus WriteDoubleWord 0x580244D8 0x00000040
 machine Reset
 # FIELD RCC_AHB1ENR.Res4_2 (4:2)
 sysbus WriteDoubleWord 0x580244D8 0x00000004
+machine Reset
+# FIELD RCC_AHB2ENR.SRAM1EN (bit 29)
+sysbus WriteDoubleWord 0x580244DC 0x20000000
+sysbus WriteDoubleWord 0x580244DC 0x00000000
 machine Reset
 # FIELD RCC_AHB2ENR.Res28_10 (28:10)
 sysbus WriteDoubleWord 0x580244DC 0x00000400
@@ -473,14 +505,29 @@ machine Reset
 # FIELD RCC_AHB2ENR.Res8_7 (8:7)
 sysbus WriteDoubleWord 0x580244DC 0x00000080
 machine Reset
+# FIELD RCC_AHB2ENR.HASHEN (bit 5)
+sysbus WriteDoubleWord 0x580244DC 0x00000020
+machine Reset
+# FIELD RCC_AHB2ENR.CRYPTEN (bit 4)
+sysbus WriteDoubleWord 0x580244DC 0x00000010
+machine Reset
 # FIELD RCC_AHB2ENR.Res3_1 (3:1)
 sysbus WriteDoubleWord 0x580244DC 0x00000002
+machine Reset
+# FIELD RCC_AHB2ENR.DCMIEN (bit 0)
+sysbus WriteDoubleWord 0x580244DC 0x00000001
 machine Reset
 # FIELD RCC_AHB4ENR.Res31_29 (31:29)
 sysbus WriteDoubleWord 0x580244E0 0x20000000
 machine Reset
+# FIELD RCC_AHB4ENR.BKPRAMEN (bit 28)
+sysbus WriteDoubleWord 0x580244E0 0x10000000
+machine Reset
 # FIELD RCC_AHB4ENR.Res27_26 (27:26)
 sysbus WriteDoubleWord 0x580244E0 0x04000000
+machine Reset
+# FIELD RCC_AHB4ENR.HSEMEN (bit 25)
+sysbus WriteDoubleWord 0x580244E0 0x02000000
 machine Reset
 # FIELD RCC_AHB4ENR.Res23_22 (23:22)
 sysbus WriteDoubleWord 0x580244E0 0x00400000
@@ -488,8 +535,15 @@ machine Reset
 # FIELD RCC_AHB4ENR.Res20 (bit 20)
 sysbus WriteDoubleWord 0x580244E0 0x00100000
 machine Reset
+# FIELD RCC_AHB4ENR.CRCEN (bit 19)
+sysbus WriteDoubleWord 0x580244E0 0x00080000
+machine Reset
 # FIELD RCC_AHB4ENR.Res18_11 (18:11)
 sysbus WriteDoubleWord 0x580244E0 0x00000800
+machine Reset
+# FIELD RCC_AHB4ENR.GPIOAEN (bit 0)
+sysbus WriteDoubleWord 0x580244E0 0x00000001
+sysbus WriteDoubleWord 0x580244E0 0x00000000
 machine Reset
 # FIELD RCC_APB3ENR.Res31_7 (31:7)
 sysbus WriteDoubleWord 0x580244E4 0x00000080
@@ -502,6 +556,9 @@ sysbus WriteDoubleWord 0x580244E4 0x00000008
 machine Reset
 # FIELD RCC_APB3ENR.Res2_0 (2:0)
 sysbus WriteDoubleWord 0x580244E4 0x00000001
+machine Reset
+# FIELD RCC_APB1LENR.DAC12EN (bit 29)
+sysbus WriteDoubleWord 0x580244E8 0x20000000
 machine Reset
 # FIELD RCC_APB1LENR.Res28 (bit 28)
 sysbus WriteDoubleWord 0x580244E8 0x10000000
@@ -527,6 +584,27 @@ machine Reset
 # FIELD RCC_APB1LENR.LPTIM1EN (bit 9)
 sysbus WriteDoubleWord 0x580244E8 0x00000200
 machine Reset
+# FIELD RCC_APB1LENR.TIM14EN (bit 8)
+sysbus WriteDoubleWord 0x580244E8 0x00000100
+machine Reset
+# FIELD RCC_APB1LENR.TIM13EN (bit 7)
+sysbus WriteDoubleWord 0x580244E8 0x00000080
+machine Reset
+# FIELD RCC_APB1LENR.TIM12EN (bit 6)
+sysbus WriteDoubleWord 0x580244E8 0x00000040
+machine Reset
+# FIELD RCC_APB1LENR.TIM7EN (bit 5)
+sysbus WriteDoubleWord 0x580244E8 0x00000020
+machine Reset
+# FIELD RCC_APB1LENR.TIM6EN (bit 4)
+sysbus WriteDoubleWord 0x580244E8 0x00000010
+machine Reset
+# FIELD RCC_APB1LENR.TIM4EN (bit 2)
+sysbus WriteDoubleWord 0x580244E8 0x00000004
+machine Reset
+# FIELD RCC_APB1LENR.TIM3EN (bit 1)
+sysbus WriteDoubleWord 0x580244E8 0x00000002
+machine Reset
 # FIELD RCC_APB1HENR.Res31_9 (31:9)
 sysbus WriteDoubleWord 0x580244EC 0x00000200
 machine Reset
@@ -547,6 +625,9 @@ sysbus WriteDoubleWord 0x580244EC 0x00000001
 machine Reset
 # FIELD RCC_APB2ENR.Res31_30 (31:30)
 sysbus WriteDoubleWord 0x580244F0 0x40000000
+machine Reset
+# FIELD RCC_APB2ENR.HRTIMEN (bit 29)
+sysbus WriteDoubleWord 0x580244F0 0x20000000
 machine Reset
 # FIELD RCC_APB2ENR.DFSDM1EN (bit 28)
 sysbus WriteDoubleWord 0x580244F0 0x10000000
@@ -571,6 +652,15 @@ sysbus WriteDoubleWord 0x580244F0 0x00100000
 machine Reset
 # FIELD RCC_APB2ENR.Res19 (bit 19)
 sysbus WriteDoubleWord 0x580244F0 0x00080000
+machine Reset
+# FIELD RCC_APB2ENR.TIM17EN (bit 18)
+sysbus WriteDoubleWord 0x580244F0 0x00040000
+machine Reset
+# FIELD RCC_APB2ENR.TIM16EN (bit 17)
+sysbus WriteDoubleWord 0x580244F0 0x00020000
+machine Reset
+# FIELD RCC_APB2ENR.TIM15EN (bit 16)
+sysbus WriteDoubleWord 0x580244F0 0x00010000
 machine Reset
 # FIELD RCC_APB2ENR.Res15_14 (15:14)
 sysbus WriteDoubleWord 0x580244F0 0x00004000
@@ -598,6 +688,12 @@ sysbus WriteDoubleWord 0x580244F4 0x00030000
 machine Reset
 # FIELD RCC_APB4ENR.RTCAPBEN (bit 16)
 sysbus WriteDoubleWord 0x580244F4 0x00000000
+machine Reset
+# FIELD RCC_APB4ENR.VREFEN (bit 15)
+sysbus WriteDoubleWord 0x580244F4 0x00018000
+machine Reset
+# FIELD RCC_APB4ENR.COMP12EN (bit 14)
+sysbus WriteDoubleWord 0x580244F4 0x00014000
 machine Reset
 # FIELD RCC_APB4ENR.Res13 (bit 13)
 sysbus WriteDoubleWord 0x580244F4 0x00012000
@@ -634,6 +730,10 @@ sysbus WriteDoubleWord 0x580244F4 0x00010008
 machine Reset
 # FIELD RCC_APB4ENR.Res2 (bit 2)
 sysbus WriteDoubleWord 0x580244F4 0x00010004
+machine Reset
+# FIELD RCC_APB4ENR.SYSCFGEN (bit 1)
+sysbus WriteDoubleWord 0x580244F4 0x00010002
+sysbus WriteDoubleWord 0x580244F4 0x00010000
 machine Reset
 # FIELD RCC_APB4ENR.Res0 (bit 0)
 sysbus WriteDoubleWord 0x580244F4 0x00010001
