@@ -1,6 +1,6 @@
 // Tviburi records runtime (TVI-WO-0100a): the records contract of RUL-11 and RUL-12.
 //
-// Every guarded model owns one Records channel. It emits three kinds of record, each one JSON
+// Every guarded model owns one Records channel. It emits four kinds of record, each one JSON
 // object on one line, through Renode's logger under the guarded peripheral's own name:
 //   witness - once, when the peripheral is named on the bus: the guard is loaded, with its model
 //             version and its mode (RUL-19). A run with no witness is not a pass.
@@ -9,6 +9,10 @@
 //             which `logLevel` cannot suppress (measured: `logLevel 4` is rejected). Latches
 //             (RUL-08): after it, nothing the run does is claimed.
 //             In recorded mode (RUL-19) the same record is a `would-refuse` (the contract below).
+//   acknowledged - (TVI-WO-1309 S5; F5-F7, ruled 2026-12-02T11:57Z Q3) non-failing: a write that passes a `stock-wrong` or
+//             acknowledged row of the guard's allow-list, so the run's trace shows a pass that rests on field evidence, not
+//             on a rule. Once per (instance, field), never again for that field (a reset does not re-arm it), with the
+//             row's class and text and the access. Logged at Info; it never refuses, pauses or changes a verdict.
 //   end     - from Dispose, when Renode tears the machine down cleanly. A crash (an unhandled
 //             exception, SIGKILL) leaves none (measured). SIGTERM still disposes, so an end record
 //             shows a clean teardown, not that the consumer's script completed.
@@ -140,6 +144,59 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             machine.PauseAndRequestEmulationPause(true);
         }
 
+        // TVI-WO-1309 S5: the non-failing record (the header's `acknowledged`), once per (instance, field). `field` is
+        // "<register>.<field>"; `cls` the row's class ("stock-wrong" or "acknowledged"); `row` its text, as the ledger holds it.
+        public void Acknowledge(string cls, string register, string field, string value, string row, long offset, ulong written, int width)
+        {
+            lock(sync)
+            {
+                if(!acknowledged.Add(field))
+                {
+                    return;
+                }
+            }
+            var pc = "none";
+            if(machine.SystemBus.TryGetCurrentCPU(out var cpu))
+            {
+                pc = "0x" + cpu.PC.RawValue.ToString("X8");
+            }
+            Emit(LogLevel.Info, "acknowledged", ",\"class\":" + Json(cls)
+                + ",\"peripheral\":" + Json(machine.GetAnyNameOrTypeName(owner))
+                + ",\"register\":" + Json(register)
+                + ",\"field\":" + Json(field)
+                + ",\"value\":" + Json(value)
+                + ",\"row\":" + Json(row)
+                + ",\"model_version\":" + Json(version)
+                + ",\"access\":{\"offset\":" + Json("0x" + offset.ToString("X"))
+                + ",\"value\":" + Json("0x" + written.ToString("X"))
+                + ",\"width\":" + width
+                + ",\"pc\":" + Json(pc)
+                + ",\"virtual_time\":" + Json(machine.ElapsedVirtualTime.TimeElapsed.ToString()) + "}");
+        }
+
+        // A row's class as the acknowledged record names it: "stock-wrong" or "acknowledged", or null for a class that takes no
+        // record (modeled by the guard, a tag, reserved, or inherited-unaudited, whose text also says "acknowledged by name").
+        public static string AckClass(string cls)
+        {
+            if(cls == null || cls.StartsWith("inherited", StringComparison.Ordinal))
+            {
+                return null;
+            }
+            return cls.StartsWith("stock, wrong", StringComparison.Ordinal) ? "stock-wrong" : cls.Contains("acknowledged") ? "acknowledged" : null;
+        }
+
+        // How many fields this guard has acknowledged so far (Acknowledge).
+        public int AcknowledgedCount
+        {
+            get
+            {
+                lock(sync)
+                {
+                    return acknowledged.Count;
+                }
+            }
+        }
+
         public void End()
         {
             if(named)
@@ -214,6 +271,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private readonly object sync = new object();
         private bool named;
         private int seq;
+        private readonly HashSet<string> acknowledged = new HashSet<string>();   // the fields Acknowledge has recorded
         private string live;
         private const string NotStarted = "not started";
     }

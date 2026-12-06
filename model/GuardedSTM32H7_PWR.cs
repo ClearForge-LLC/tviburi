@@ -651,7 +651,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private sealed class Row
         {
             public Row(string register, long offset, string section, string name, int msb, int lsb, uint[] allowed,
-                string behavesAs, int page)
+                string cls, string behavesAs, int page)
             {
                 Register = register;
                 Offset = offset;
@@ -660,6 +660,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 Msb = msb;
                 Lsb = lsb;
                 Allowed = allowed;
+                Class = cls;   // TVI-WO-1309 S5: kept at run time for the acknowledged record
                 BehavesAs = behavesAs;
                 Page = page;
                 Mask = Msb - Lsb == 31 ? uint.MaxValue : ((1u << (Msb - Lsb + 1)) - 1) << Lsb;
@@ -685,6 +686,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             public int Lsb { get; }
             public uint Mask { get; }
             public uint[] Allowed { get; }
+            public string Class { get; }
             public string BehavesAs { get; }
             public int Page { get; }
         }
@@ -696,7 +698,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
 
         private static Row R(string reg, long off, string sec, string name, int msb, int lsb, uint[] allowed, string cls, string behaves, int page)
         {
-            return new Row(reg, off, sec, name, msb, lsb, allowed, behaves, page);
+            return new Row(reg, off, sec, name, msb, lsb, allowed, cls, behaves, page);
         }
 
         private static readonly Row[] Fields =
