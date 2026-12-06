@@ -428,10 +428,6 @@ machine Reset
 # FIELD RCC_RSR.Res25 (bit 25)
 sysbus WriteDoubleWord 0x580244D0 0x02FE0000
 machine Reset
-# FIELD RCC_RSR.RMVF (bit 16)
-sysbus WriteDoubleWord 0x580244D0 0x00FF0000
-sysbus WriteDoubleWord 0x580244D0 0x00FE0000
-machine Reset
 # FIELD RCC_RSR.Res15_0 (15:0)
 sysbus WriteDoubleWord 0x580244D0 0x00FE0001
 machine Reset

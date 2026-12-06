@@ -276,8 +276,9 @@ for r in recs:
 missing = [(v, hex(k[0])) for k, v in cases.items() if (v[0] == 'refuse' or v[1] == 'USART_CR1.M0') and k not in seen]
 print(len(cases), 'cases;', len(recs), 'refusals;', 'bad', bad[:5], 'missing', missing[:5])
 # 394: the generator's '# CASE' lines from this table (counted in the full suite's run at 01eb773: 312 refuse-cases recorded,
-# none missing); a change to the table moves it, and this pin with it (ruled 2026-11-24T19:57Z).
-sys.exit(0 if not bad and not missing and len(cases) == 394 else 1)
+# none missing); a change to the table moves it, and this pin with it (ruled 2026-11-24T19:57Z). 398 from TVI-WO-1309 S6a: the
+# narrowed rows' cases (CR1 PS, TCIE, TXFNFIE, CR2 STOP, ICR's reserved ranges) and ICR.TCBGTCF's 0 as `.unchanged`, a pass.
+sys.exit(0 if not bad and not missing and len(cases) == 398 else 1)
 EOF" ;;
   ledger)
     mkdir -p "$work/ledger"

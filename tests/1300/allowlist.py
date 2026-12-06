@@ -516,6 +516,9 @@ def emit_resc(rows):
         bad = next((v for v in range(1 << min(width, 4)) if v not in x['allowed']), None)
         if bad is None:
             continue
+        if (x['reg'], csname(x)) == ('RCC_RSR', 'RMVF'):
+            continue   # TVI-WO-1309 S6a: RMVF reads 0 (write-one-to-clear), so its 0 is never a change, never judged (as the
+                       # generated sweeps' `.unchanged` write-only fields)
         mask = ((1 << width) - 1) << x['lsb']
         word = (reset_word[x['off']] & ~mask) | (bad << x['lsb'])
         bits = f"bit {x['lsb']}" if x['msb'] == x['lsb'] else f"{x['msb']}:{x['lsb']}"   # as Row.Bits formats it
