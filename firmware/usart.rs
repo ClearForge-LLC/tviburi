@@ -16,8 +16,10 @@
 //!                       all with UE = 1: passes, acknowledged by name (ruled 2026-11-24T18:55Z Q2 (c)). MARK_READ = BRR (the
 //!                       stock model takes the write), MARK_READ2 = CR2.
 //!   path="reinitstop" - the same re-init also changing STOP: TVI-USART-UE at the CR2 write (outside the pattern).
-//!   path="disable"    - configured with PCE (PS = 0 since TVI-WO-1309 S6a), then CR1 = 0 (ChibiOS's sdStop: UE, FIFOEN and
-//!                       PCE cleared in one write): passes (judged as UE = 0).
+//!   path="disable"    - configured with PCE|PS, then CR1 = 0 (ChibiOS's sdStop: UE, FIFOEN, PCE and PS cleared in one write):
+//!                       judged as UE = 0. Run with usart1 recorded since TVI-WO-1309 S6a (ruled 2026-12-06T20:47Z): PS = 1 is
+//!                       narrowed to 0, so its write is recorded and passed on, and PS, outside the acknowledged re-init
+//!                       pattern, is what the sdStop write's judgement as UE = 0 lets clear with no TVI-USART-UE.
 //!   path="same"       - configured with CR2.STOP = 10 and CR1.PCE (PS = 0 since TVI-WO-1309 S6a), then BRR, CR2 and CR1
 //!                       written again unchanged with UE = 1: passes (RUL-18; STOP lies outside the acknowledged pattern, so only
 //!                       "unchanged" lets it).
@@ -256,8 +258,8 @@ pub unsafe extern "C" fn reset() -> ! {
     #[cfg(path = "disable")]
     {
         w(BRR, 0x22C);
-        w(CR1, FIFOEN_TE_RE | 1 << 10);
-        w(CR1, FIFOEN_TE_RE | 1 << 10 | 1);
+        w(CR1, FIFOEN_TE_RE | 3 << 9);
+        w(CR1, FIFOEN_TE_RE | 3 << 9 | 1);
         w(CR1, 0);
         write_volatile(MARK_READ, r(CR1));
     }

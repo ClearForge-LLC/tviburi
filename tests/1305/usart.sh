@@ -129,7 +129,9 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
   if [ $mon = 0 ]; then
     # TVI-WO-1309 S2 (ruled 2026-12-02T19:27Z): hzrge, hzvcoh and idlenorule turn PLL2 on outside RM0433's ranges to reach a kernel clock
     # with no rule; the RCC recorded (hzpllon's sed) records TVI-RCC-PLL-RANGE at PLL2ON and lets the PLL on, so each keeps its subject.
-    PLATFORM_SED=$(case $t in (hzrge|hzvcoh|idlenorule) echo "$rccrec" ;; esac) run_case "$t" "$t" 'emulation RunFor "0.001"' "${marks[@]}"
+    # TVI-WO-1309 S6a (ruled 2026-12-06T20:47Z): disable runs usart1 recorded, as timer's cce0: its PS = 1 (narrowed to 0) is recorded
+    # and passed on, so the sdStop write clears a protected field outside the re-init pattern, and only its judgement as UE = 0 passes it.
+    PLATFORM_SED=$(case $t in (hzrge|hzvcoh|idlenorule) echo "$rccrec" ;; (disable) echo '/^tviburiUsart1:$/{n;s/enforcing/recorded/}' ;; esac) run_case "$t" "$t" 'emulation RunFor "0.001"' "${marks[@]}"
   fi
   case $t in
   config) check "config: the generated firmware's sequence (BRR, CR2 = 0, CR1 = FIFOEN|TE|RE, then with UE) passes, its kernel clock running; CR1 reads 0x2000000D (FIFOEN served from the guard's copy; the stock model drops it)" \
@@ -156,8 +158,8 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
     "passes reinit && [ \"\$(readout reinit READ)\" = 0x000002D0 ] && [ \"\$(readout reinit READ2)\" = 0x00010000 ]" ;;
   reinitstop) check "reinitstop: the same re-init also changing STOP refuses TVI-USART-UE at the CR2 write, naming STOP only (outside the pattern)" \
     "refuses reinitstop TVI-USART-UE unmodeled 'r[\"access\"][\"offset\"] == \"0x4\" and r[\"bit\"] == \"STOP (13:12) changed with UE = 1\"'" ;;
-  disable) check "disable: CR1 = 0 from UE = 1 (ChibiOS's sdStop, clearing FIFOEN and PCE in the same write; PS is narrowed, TVI-WO-1309 S6a) passes, judged as with UE = 0 (ruled Q2); CR1 reads 0" \
-    "passes disable && [ \"\$(readout disable READ)\" = 0x00000000 ]" ;;
+  disable) check "disable: CR1 = 0 from UE = 1 (ChibiOS's sdStop, clearing FIFOEN, PCE and the unacknowledged PS in the same write) is judged as with UE = 0 (ruled Q2): no TVI-USART-UE; CR1 reads 0; usart1 recorded, PS = 1 its one would-refuse, TVI-USART-FIELD at USART_CR1.PS (TVI-WO-1309 S6a)" \
+    "[ \$rc = 1 ] && after disable && [ \"\$(grep -c '\"tviburi\":\"would-refuse\"' '$work/disable/renode-log.txt')\" = 1 ] && grep '\"tviburi\":\"would-refuse\"' '$work/disable/renode-log.txt' | grep -q '\"rule\":\"TVI-USART-FIELD\".*USART_CR1.PS written 1' && ! grep -q '\"rule\":\"TVI-USART-UE\"' '$work/disable/renode-log.txt' && [ \"\$(readout disable READ)\" = 0x00000000 ]" ;;
   same) check "same: BRR, CR2 (STOP = 10) and CR1 (PCE) written again unchanged with UE = 1 pass (RUL-18): STOP is outside the acknowledged pattern (PS is narrowed, TVI-WO-1309 S6a)" "passes same" ;;
   ap) check "ap: ArduPilot's USART1 sequence (BRR 0x271, CR2 0x40, CR3 0xC1, CR1 0x2000013D, ICR all ones, CR1's read-modify-write) passes, enforcing; CR1 reads 0x2000011D (FIFOEN and IDLEIE kept, as silicon: the stock model reads 0x10D) and CR2 0x40" \
     "passes ap && [ \"\$(readout ap READ)\" = 0x2000011D ] && [ \"\$(readout ap READ2)\" = 0x00000040 ]" ;;
