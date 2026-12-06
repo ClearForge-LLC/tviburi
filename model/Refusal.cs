@@ -180,6 +180,21 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             }
         }
 
+        // TVI-WO-1309 S6a (ruled 2026-12-02T11:57Z, Q4, group B): an audited row (`stock-wrong` or acknowledged, the rows a read
+        // set narrows) judges a field only when the write changes it. True when bits msb:lsb of `word` (the register as the write
+        // leaves it) equal the register's value now, as its baseline reads it (Acknowledges: the twin's read, or 0 for a register
+        // taken as 0), so the allow-list reads no register the baselines don't. A row of any other class, or a register that
+        // holds no audited row, is judged per value, as before (RUL-17).
+        public bool Unchanged(long b, string cls, int msb, int lsb, uint word)
+        {
+            if(AckClass(cls) == null || !ackRegisters.TryGetValue(b, out var a))
+            {
+                return false;
+            }
+            var mask = msb - lsb == 31 ? uint.MaxValue : ((1u << (msb - lsb + 1)) - 1) << lsb;
+            return (((a.Twin == null ? 0 : a.Twin()) ^ word) & mask) == 0;
+        }
+
         // The trigger, from the end of a guard's write path: if no rule fired for the access (`fired`), in either mode, each row
         // of the register at `b` to which `word` (the register as the write leaves it) gives a value other than the baseline's
         // is recorded, once per (instance, field). `offset`, `value` and `width` are the access as made.

@@ -575,7 +575,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             foreach(var f in rows)
             {
                 var v = f.Of(word);
-                if(f.Allowed != null && !f.Allowed.Contains(v))
+                if(f.Allowed != null && !f.Allowed.Contains(v) && !records.Unchanged(b, f.Class, f.Msb, f.Lsb, word))
                 {
                     var reg = Register(b);
                     records.Refuse("TVI-GPIO-FIELD", Unmodeled, reg, reg + "." + f.Name + " (" + f.Bits + ") = " + f.Format(v),

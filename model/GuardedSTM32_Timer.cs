@@ -422,7 +422,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             foreach(var f in rows)
             {
                 var v = f.Of(word);
-                if(f.Allowed != null && !f.Allowed.Contains(v))
+                if(f.Allowed != null && !f.Allowed.Contains(v) && !records.Unchanged(b, f.Class, f.Msb, f.Lsb, word))
                 {
                     var reg = Register(b);
                     records.Refuse("TVI-TIM-FIELD", Unmodeled, reg, reg + "." + f.Name + " (" + f.Bits + ") = " + f.Format(v),
@@ -659,7 +659,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             R("TIMx_EGR", 0x14, "§38.4.6", "CC3G", 3, 3, Zero, "tag", "0 only: a capture, COM, trigger or break event is not modeled", 1598),
             R("TIMx_EGR", 0x14, "§38.4.6", "CC2G", 2, 2, Zero, "tag", "0 only: a capture, COM, trigger or break event is not modeled", 1598),
             R("TIMx_EGR", 0x14, "§38.4.6", "CC1G", 1, 1, Zero, "tag", "0 only: a capture, COM, trigger or break event is not modeled", 1598),
-            R("TIMx_EGR", 0x14, "§38.4.6", "UG", 0, 0, Any, "stock, wrong (at UG silicon sets UIF whatever UIE (p1597, p1599) and clears the prescaler's sub-count; the stock model sets UIF only with UIE = 1 and keeps the clock's fractional sub-count; unaffected: no firmware reads TIMx_SR or CNT (spike/1206/data: the armed run (main-8e15435/reads.tsv), the 14 generated boots and the fixture (gen-reads.tsv)); every UG comes with CR1 = 0, the counter stopped, ARR and PSC already in force on both sides; the sub-count can shift the phase by under one counter tick at ArduPilot's second setup (7.77 s), which no firmware reads)", "the stock model: reinitialises the counter (STM32_Timer.cs L266-295); probed (T1, the control); read for 0x1 (TVI-WO-1206; p1531, p1533, p1557, p1558, p1589, p1597, p1599; STM32_Timer.cs L266; STM32_Timer.cs L268)", 1598),
+            R("TIMx_EGR", 0x14, "§38.4.6", "UG", 0, 0, new uint[] { 1 }, "stock, wrong (at UG silicon sets UIF whatever UIE (p1597, p1599) and clears the prescaler's sub-count; the stock model sets UIF only with UIE = 1 and keeps the clock's fractional sub-count; unaffected: no firmware reads TIMx_SR or CNT (spike/1206/data: the armed run (main-8e15435/reads.tsv), the 14 generated boots and the fixture (gen-reads.tsv)); every UG comes with CR1 = 0, the counter stopped, ARR and PSC already in force on both sides; the sub-count can shift the phase by under one counter tick at ArduPilot's second setup (7.77 s), which no firmware reads)", "the stock model: reinitialises the counter (STM32_Timer.cs L266-295); probed (T1, the control); read for 0x1 (TVI-WO-1206; p1531, p1533, p1557, p1558, p1589, p1597, p1599; STM32_Timer.cs L266; STM32_Timer.cs L268)", 1598),
             R("TIMx_CCMR1", 0x18, "§38.4.8", "Res31_25", 31, 25, Zero, "reserved", "reserved: dropped, reads 0", 1601),
             R("TIMx_CCMR1", 0x18, "§38.4.8", "OC2M[3]", 24, 24, Zero, "undefined in the stock model", "0 only: the stock model reserves bits 16 and 24, so the modes 1000-1111 are not modeled", 1601),
             R("TIMx_CCMR1", 0x18, "§38.4.8", "Res23_17", 23, 17, Zero, "reserved", "reserved: dropped, reads 0", 1601),

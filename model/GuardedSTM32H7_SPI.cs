@@ -569,7 +569,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             foreach(var f in rows)
             {
                 var v = f.Of(value);
-                if(f.Allowed != null && !f.Allowed.Contains(v))
+                if(f.Allowed != null && !f.Allowed.Contains(v) && !records.Unchanged(offset, f.Class, f.Msb, f.Lsb, value))
                 {
                     records.Refuse(Field, Unmodeled, f.Register, f.Register + "." + f.Name + " (" + f.Bits + ") = " + f.Format(v),
                         f.Register + "." + f.Name + " written with a value the model does not implement: the model behaves as " + f.BehavesAs
@@ -832,7 +832,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             R("SPI_IFCR", 0x18, "§50.11.7", "OVRC", 6, 6, Any, Acked, "clears a flag the model never sets (A8)", 2227),
             R("SPI_IFCR", 0x18, "§50.11.7", "UDRC", 5, 5, Any, Acked, "clears a flag the model never sets (A8)", 2227),
             R("SPI_IFCR", 0x18, "§50.11.7", "TXTFC", 4, 4, Any, Acked, "clears a flag the model never sets (A8)", 2227),
-            R("SPI_IFCR", 0x18, "§50.11.7", "EOTC", 3, 3, Any, "stock, wrong (the stock model also clears CSTART and resets its frame counter, where silicon clears EOT and TXTF only (p2227); unaffected: CSTART is already 0 at every IFCR write, and SR is never read between EOTC and the disable)", "the stock model; read for 0x1 (TVI-WO-1206; p2216, p2225, p2226, p2227; STM32H7_SPI.cs L251-257; STM32H7_SPI.cs L408-414)", 2227),
+            R("SPI_IFCR", 0x18, "§50.11.7", "EOTC", 3, 3, new uint[] { 1 }, "stock, wrong (the stock model also clears CSTART and resets its frame counter, where silicon clears EOT and TXTF only (p2227); unaffected: CSTART is already 0 at every IFCR write, and SR is never read between EOTC and the disable)", "the stock model; read for 0x1 (TVI-WO-1206; p2216, p2225, p2226, p2227; STM32H7_SPI.cs L251-257; STM32H7_SPI.cs L408-414)", 2227),
             R("SPI_IFCR", 0x18, "§50.11.7", "Res2_0", 2, 0, Any, Acked, "ignored; acknowledged for IFCR only, unmodeled (A9)", 2227),
             R("SPI_TXDR", 0x20, "§50.11.8", "TXDR", 31, 0, Any, "stock, wrong (TXP always reads 1 and RXP, EOT and TXC are set at the write, with no bus time (p2226-2227); unaffected: the frames and their order are those silicon shifts; 16- and 32-bit writes refuse TVI-SPI-WIDTH; only flag timing and bus time differ)", "the stock model, one frame per access; read for every value (46 distinct written) (TVI-WO-1206; p2178, p2216, p2226, p2227; STM32H7_SPI.cs L276-281; STM32H7_SPI.cs L53-56)", 2227),
             R("SPI_RXDR", 0x30, "§50.11.9", "RXDR", 31, 0, Any, "read-only", "a write is ignored, as on silicon", 2228),

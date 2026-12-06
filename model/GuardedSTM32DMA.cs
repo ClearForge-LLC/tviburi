@@ -557,7 +557,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             foreach(var f in Fields.Where(x => x.Offset == r))
             {
                 var v = f.Of(word);
-                if(f.Allowed != null && !f.Allowed.Contains(v))
+                if(f.Allowed != null && !f.Allowed.Contains(v) && !records.Unchanged(offset, f.Class, f.Msb, f.Lsb, word))
                 {
                     var reg = Name(r);
                     records.Refuse("TVI-DMA-FIELD", Unmodeled, reg, reg + "." + f.Name + " (" + f.Bits + ") = " + f.Format(v),
