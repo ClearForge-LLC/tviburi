@@ -253,7 +253,7 @@ const READ_FOR_EVERY: [&str; 3] = [
 ];
 /// The audited rows whose text names no read set (pre-1206 A-rows, the flash guard's, the inherited-unaudited): not judged by
 /// `check_read_sets`, since there is nothing to judge against, and held to this count, so deleting a row's "read for" fails.
-const NO_READ_FOR: usize = 228;
+const NO_READ_FOR: usize = 231;
 
 /// What an audited row's text says TVI-WO-1206 read it for: `None` when it names no set, `Some(None)` for "every value".
 fn read_for(text: &str) -> Option<Option<Vec<u32>>> {
@@ -276,6 +276,23 @@ fn read_for(text: &str) -> Option<Option<Vec<u32>>> {
 /// allows a value its read set lacks, unless it names the rules that compute it (group A). A read value that does not fit
 /// its field is refused too: the set is in the field's terms, not the register's. Every offending row is named.
 fn check_read_sets(rows: &[Row]) -> Result<(), String> {
+    let (mut wrong, every, none) = read_sets(rows);
+    let pinned: Vec<String> = READ_FOR_EVERY.iter().map(|s| s.to_string()).collect();
+    if every != pinned {
+        wrong.push(format!("the rows read for every value are {every:?}, not {pinned:?}"));
+    }
+    if none != NO_READ_FOR {
+        wrong.push(format!("{none} audited rows name no read set, not {NO_READ_FOR}"));
+    }
+    if wrong.is_empty() {
+        return Ok(());
+    }
+    Err(format!("{} audited rows allow more than TVI-WO-1206 read them for (narrow each to its read set, or name the rules that compute it; TVI-WO-1309 S6a):\n  {}", wrong.len(), wrong.join("\n  ")))
+}
+
+/// The audited rows that allow more than their read set (or were read for a value wider than the field), the rows read for
+/// every value (sorted), and how many name no read set.
+fn read_sets(rows: &[Row]) -> (Vec<String>, Vec<String>, usize) {
     let text = |r: &Row, k: &str| match r.get(k) {
         Some(Value::Str(t)) => t.clone(),
         _ => String::new(),
@@ -310,17 +327,7 @@ fn check_read_sets(rows: &[Row]) -> Result<(), String> {
         }
     }
     every.sort();
-    let pinned: Vec<String> = READ_FOR_EVERY.iter().map(|s| s.to_string()).collect();
-    if every != pinned {
-        wrong.push(format!("the rows read for every value are {every:?}, not {pinned:?}"));
-    }
-    if none != NO_READ_FOR {
-        wrong.push(format!("{none} audited rows name no read set, not {NO_READ_FOR}"));
-    }
-    if wrong.is_empty() {
-        return Ok(());
-    }
-    Err(format!("{} audited rows allow more than TVI-WO-1206 read them for (narrow each to its read set, or name the rules that compute it; TVI-WO-1309 S6a):\n  {}", wrong.len(), wrong.join("\n  ")))
+    (wrong, every, none)
 }
 
 /// Is this canned stock instance one a class row restates onto its guard (a Python stub the chain declares only as canned,
@@ -1048,6 +1055,40 @@ fn main() -> ExitCode {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn read_sets_name_each_row_wider_than_read_and_spare_a_computed_one() {
+        let led = |field: &str, bits: &str, allowed: Option<Vec<u32>>, text: &str, computed: bool| {
+            let mut m = Row::new();
+            for (k, v) in [("row", "field"), ("state", "acknowledged"), ("peripheral", "G"), ("register", "R"), ("field", field), ("bits", bits), ("behaves_as", text)] {
+                m.insert(k.into(), s(v));
+            }
+            m.insert("allowed".into(), allowed.map_or(s("any"), |v| Value::Array(v.into_iter().map(n).collect())));
+            if computed {
+                m.insert("computed".into(), Value::Array(vec![s("TVI-X")]));
+            }
+            m
+        };
+        assert_eq!(read_for("x; read for 0x0,0x1: y"), Some(Some(vec![0, 1])));
+        assert_eq!(read_for("read for every value (A1)"), Some(None));
+        assert_eq!(read_for("read for the ruling; no set"), None);
+        let rows = vec![
+            led("ONE", "0", None, "read for 0x0,0x1: both", false),          // a 1-bit field read for both values: not wider
+            led("ANY", "3:2", None, "read for 0x0,0x1:", false),            // any of four values, read for two
+            led("SET", "1:0", Some(vec![0, 2]), "read for 0x0:", false),    // allows 2, read for 0 only
+            led("FIT", "2:1", Some(vec![0]), "read for 0x0,0x4:", false),   // 4 does not fit two bits
+            led("CMP", "8:0", None, "read for 0xf:", true),                 // computed: never narrowed
+            led("EVR", "31:0", None, "read for every value", false),
+            led("NON", "7:0", None, "no reading", false),
+        ];
+        let (wrong, every, none) = read_sets(&rows);
+        assert_eq!(wrong, vec![
+            "G R.ANY: allows any value, wider than it was read for".to_string(),
+            "G R.SET: allows 0x2, which it was not read for".to_string(),
+            "G R.FIT: read for 0x4, which does not fit bits 2:1".to_string(),
+        ]);
+        assert_eq!((every, none), (vec!["G R.EVR".to_string()], 1));
+    }
     use super::*;
 
     fn row(reg: &str, off: u32, name: &str, msb: u32, lsb: u32, allowed: Option<Vec<u32>>, class: &str) -> fields::Row {
