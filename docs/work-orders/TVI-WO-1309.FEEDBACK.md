@@ -334,3 +334,134 @@ Under `~/.cache/tvi-architect/suite.lock`.
 
 - **Considered, not done:** moving the three `RefusedPins` bodies' shared condition text into `PinAnswer`. Each is about ten lines and differs in its moment and register. A shared builder would add an abstraction to remove a little text.
 - **Removed:** nothing; S4b adds a rule.
+
+## S5 — the acknowledged record kind; TVI-SPI-PINS gated on SPE already set (the #92 nit)
+
+### What was built
+
+Ruled 2026-12-06T03:15Z (S5, the nit) and 04:17Z: the baseline is (B), the twin's value at reset, labelled in every record; my five shape leans held.
+
+| Item | Where | Evidence |
+|---|---|---|
+| **The nit** | `GuardedSTM32H7_SPI` | A transfer is CSTART rising with SPE **already set** (`(cr1 & SPE) != 0`). SPE and CSTART in one write from SPE = 0 is TVI-SPI-ORDER's alone, in recorded mode too. Plant rcc `pinsspe0` (recorded, clocked, unrouted); mutant `S5-01` reverts the gate |
+| **The common path** | `model/Refusal.cs` `Records.Acknowledges`, `TakeBaseline`, `Acknowledge`, `AckRow` | Each guard names, at construction, each register holding a `stock-wrong` or acknowledged row (`Records.AckClass`; `inherited` rows, whose text also says "acknowledged by name", take no record), with how its value at reset is taken. `TakeBaseline` reads them when the guard is named (after load) and at each reset. `Acknowledge(fired, …)` runs at the end of each write path: if no rule fired for the access (either mode), each row the write gives a value other than the baseline's is recorded once per (instance, field), at Info, in the guard's seq stream. A reset does not re-arm a field |
+| **The record** | `{"tviburi":"acknowledged",…}` | `class` (`stock-wrong` or `acknowledged`), `peripheral`, `register` (a stream's own: `DMA_S3CR`), `field`, `value`, **`reset`** (`twin`, or `0, not read: …`) and **`reset_value`**, `row` (the class text), `behaves_as`, `citation`, `model_version` and the access (offset, value, width, PC, virtual time) |
+| **The count** | the end record's `live` | `acknowledged=<n>` after the live items, after "not started" too (a write before the start records) |
+| **Seven guards** | SPI, RCC, USART, I2C, DMA, GPIO, timer | Each: one registration loop, `TakeBaseline` in its `Reset`, one `Acknowledge` call per write path, and `AcknowledgedBaselines` for the monitor. ADC, DMAMUX, flash and PWR hold no such row, so they have no trigger; `baselines` fails if one gains a row |
+| **No read with side effects** | `tests/1309/baselines.tsv`, `.py`; rcc `baselines` | Every guard's list (85 registers) is held exactly to the table, and each `twin` row cites the guard's copy or the stock register's definition (Renode 1.17.0 source as held at `~/.cache/aet-4202/renode-src`; no hash pins it to the build). **GPIO `LCKR` is taken as 0, unread:** its stock read moves the lock key sequence (`STM32_GPIOPort.cs` L211-224). The write-only and data registers (SPI IFCR, TXDR; USART ICR, TDR; I2C ICR, TXDR; DMA LIFCR, HIFCR; TIM EGR) are 0, unread, as ruled. **A stock read refreshes the stock cache to its provider's value** and has no other side effect: allowed as state-converging (ruled 09:52Z, below). `tests/1309/reach.py` reads, by reflection, where that refresh can move a later write, and the case holds it to four places |
+| **`tviburi-check`** | `tools/tviburi-check` | Accepts the kind in the sequence, needs `class`, `field` and `reset`, prints `ACKNOWLEDGED <record>` and `ACKNOWLEDGED-COUNT <peripheral> <n>`, never changes the verdict. A malformed one fails the run. Unit test `an_acknowledged_record_is_counted_and_never_changes_the_verdict` |
+| **CI's enforcing boots** | `tests/1301/ci-enforcing.sh`, `tests/1301/acknowledged.tsv` | HSI and HSE are each held through `--expect` to every instance's count (the plant boot is not: its refusal stops it early), and print every acknowledged field |
+| **The cases** | rcc `ackonce`, `ackgate`, `baselines`, `pinsspe0` | `ackonce` (enforcing): a field written with the twin's reset value records nothing (SPI CFG1's DSIZE and CRCSIZE, reset 7); TXDMAEN records once against the twin's 0 and never again, not after SPI1RST; SPE, a TXDR byte and IFCR.SUSPC (0, unread) once each; spi1's end counts 4. `ackgate` (recorded): in each of the seven guards, a would-refused write that sets a stock-wrong or acknowledged field records nothing |
+| **Mutants: 13, one retired** | `S5-01` … `S5-13`; `G20` retired as equivalent under (B) (ruled 09:52Z) | The nit; the baseline compare, once-per-field and the count (`ackonce`); each guard's gate (`ackgate`, seven); LCKR unread (`baselines`); the modeled run's SPE record dropped (`identity`, S5-13) |
+
+### Measured: the count per boot and peak RSS (P12), both ArduPilot boots, every guard enforcing
+
+`tests/1301/ci-enforcing.sh` on main `f2628dd` and on `6a3ecf1`, twice each (04:27Z–04:35Z):
+
+| Boot | Main peak (KiB) | Branch peak (KiB) | Acknowledged records |
+|---|---|---|---|
+| HSI (Sentinel-02) | 588,984; 588,308 | 591,040; 591,820 | 316, 316 |
+| HSE (Sentinel-03) | 687,644; 688,988 | 689,776; 689,876 | 479, 479 |
+
+- Both are far under the 943,718 KiB stop line; the branch is +1.5 to +3.5 MiB over main.
+- The two runs' per-instance counts and field lists are identical, so CI can pin them (`acknowledged.tsv`).
+- **Per instance, HSI:** rcc 174, usart1 26, dma1 43, dma2 8, spi1 22, spi2 22, i2c1 10, each GPIO port 1, the rest 0. **HSE:** rcc 183, dma1 60, dma2 43, usart1/3/6 26, usart2 29, spi1 22, spi2 22, timer1 16, i2c1 10, i2c2 5, each GPIO port 1.
+
+### The stop condition (before the full gate)
+
+Under `~/.cache/tvi-architect/suite.lock`, on `31c317a` (main `f2628dd`), 04:39Z–06:42Z; load at start 8.47 / 11.47 / 11.62, 39 GiB available.
+
+- **Mutants:** all 23 named rows killed: `S5-01` … `S5-12`, and the rows whose lines S5 touched (`C18`, `G21`, `TM22`, `LV01`, `M25`, `N14`, `N15`, `N23`, `M33`, `M35`, `C14`).
+- **`all`:** 619 ok and 2 FAIL, against main's 617 ok. **Both failures were checks written before the kind existed:** spike.sh `field` held spi1's first refusal to seq 1 (SPI_CFG1.MBR's record is seq 1 now), and `identity` held spi1's records to exactly witness and end (SPE's record sits between). The ruling puts the record in the seq stream, so `79e3364` restates both. `field` now needs the stream without gaps and TVI-SPI-FIELD as the first record after the witness other than an acknowledged one. **`field` is tighter than before** (the whole stream gap-free, and FIELD first after the witness), accepted as restated (ruled 06:51Z). **`identity`** was first restated to set acknowledged records aside, which held less than before; ruled 06:51Z, `366d07e` pins it exactly: kinds `["witness", "acknowledged", "end"]`, the one record `SPI_CR1.SPE`, value 1, reset `twin` 0, every record carrying the release hash. New mutant `S5-13-spiAckDropped` (SPI's 32-bit write passes `true` as the gate) drops that record. On `366d07e` (06:51Z–06:53Z): `unit field stable identity` all ok; `S5-13` killed by `identity`, and `U07-sourcesInManifest` (the only other row naming `identity`) killed by the release-hash check.
+- **Refusal and would-refuse records identical to main's in all 526 of main's logs** (rule, kind, register, value, condition; `seq` is not compared, and it moves now), **with 0 PC shifts**. The only logs that differ are the four new cases'.
+- **Check lines:** 615 of main's 617 are byte-identical and pass on `31c317a`; the two restated ones have the same text, FAIL there and pass on `79e3364`. The four new lines (`pinsspe0`, `ackonce`, `ackgate`, `baselines`) are the only additions.
+- **The stop evidence spans two commits.** `all`, the mutants and ci-enforcing ran on `31c317a`; `366d07e` changes two check expressions in `tests/spike.sh` and adds `S5-13`, with no model code, and `unit field stable identity`, `U07` and `S5-13` ran on it. The full gate runs on the final head.
+- **ci-enforcing on the release built from `31c317a`** (`sha256:51574ffe…`): ENFORCING PASS. HSI 316 and HSE 479 acknowledged fields, each instance's count equal to `acknowledged.tsv`'s (measured on `6a3ecf1`), and the plant boot still REFUSED.
+
+### The first full gate, G20, and the stock cache (ruled 2026-12-06T09:52Z)
+
+**The gate on `2e54a3b` failed** (06:54Z–09:32Z). Every job passed except the shard's mutants, where `G20-staleRefresh` (test `gpio-resetwrite`) survived.
+
+**Why G20 survived.**
+- **What G20 removes.** It deletes the GPIO guard's `base.ReadDoubleWord(b)` before a MODER, OSPEEDR or PUPDR write. That read refreshes the stock register's cache. The stock reset leaves the cache at 0 while the port holds silicon's reset values, so without the refresh a write of 00 is dropped.
+- **MODER and PUPDR are refreshed anyway.** `Selection()`, the next line, reads both on every write, so the kill rested on OSPEEDR alone.
+- **S5 refreshes OSPEEDR first.** S5's baseline reads OSPEEDR (`twin`) at naming and at each reset.
+
+**The finding underneath.**
+- Every stock read refreshes the cache. `PeripheralRegister.ReadInner` (L542-547) sets `UnderlyingValue` from each field's value provider, and `WriteInner` (L590 on) decides "changed" by comparing with it.
+- So the stop post's "no reads with side effects" was not met as stated.
+- **Ruled:** allowed as a **state-converging** read, on three conditions. All three are done.
+
+**1. RCC `CR.HSIDIVF`, the one real reach: shown inert.**
+- HSIDIVF is writable, and its provider always gives 1. The stock reset (`Define(this, 0x01)`) leaves it cached as 0. CR's change callback is `PropagateClock()` (STM32H7_RCC.cs L136, L158, L204).
+- **New rcc case `hsidivf`.** It writes `RCC_CR` = 0x00000001 (bit 5 = 0) before any CR read. The readout (`tests/1309/clocks.py`) reads, by reflection, every registered peripheral's frequency and the SysTick's. It reads no RCC register.
+- **On main `f2628dd` and on the branch, all 122 lines are identical** (09:59Z, under the lock). They show the write propagating on both: TIM1-17 from 250 MHz to 64 MHz, LPTIM2-5 from 32 to 64 MHz, ETH1MAC from 50 to 64 MHz. The lines are held in `tests/1309/hsidivf.expected`.
+- **Why, by construction:** the RCC guard reads CR before every CR write reaches the stock model, on main too. `Refused` evaluates `RefusedPllReference`, whose `KeptCr` reads CR, before `Pass`.
+
+**2. G20: no path kills it, so it is retired as equivalent under (B).** The search:
+- **Machine reset.** It calls the guard's `Reset`, which calls `TakeBaseline`.
+- **RCC `AHB4RSTR` GPIOxRST** (the candidate).
+  - It calls `ResetRegisteredPeripheral` (STM32H7_RCC.cs L1377-1383), which calls `Reset()` on the registered peripheral. That peripheral is the guard: `stm32h7-gpio-restate.repl` registers `tviburiGpioA` at `GPIOA`. So `TakeBaseline` runs.
+  - Measured in a scratch snapshot (10:00Z), with a GPIOARST pulse, then OSPEEDR A written 0:
+    - it passes unmutated, and with G20;
+    - with G20 and the guard's `TakeBaseline` removed, both it and `resetwrite` fail.
+  - The baseline's read is the only refresh on either path.
+- **Construction.** The stock constructor's `Reset()` (STM32_GPIOPort.cs L77) runs before the guard's records exist. The baseline at naming refreshes the cache before any access.
+- **Writers of the port's speeds.** Only `Reset` (L93) and OSPEEDR's change callback (L188).
+- **A locked pin.**
+  - The stock model ignores the change (`GuardPinAction`, L147-155), so the cache holds the written value.
+  - Only a reset releases the lock: an armed LCKR ignores writes, and reading it keeps it armed (L215-222, L254-256). Both resets are covered above.
+- **What stays.** The guard's refresh line stays, labelled `belt-and-suspenders:`. **Restore G20 with (A): an RM0433 table reads nothing at reset.**
+- The retired row, verbatim (its old text now follows the new comment, which the text does not include):
+  `G20-staleRefresh	model/GuardedSTM32_GPIOPort.cs	base.ReadDoubleWord(b);\n            }\n            var before = Selection();	}\n            var before = Selection();	gpio-resetwrite`
+
+**3. The wording, and the reach in the test.**
+- `baselines.tsv` and `Refusal.cs` now say "a stock read refreshes the stock cache to its provider's value", besides "no other side effect".
+- **`tests/1309/reach.py`**, run in the `baselines` case, reads each listed register's stock definition by reflection. It reports one of two things:
+  - **READFX:** a read effect of its own (read or before-read callbacks, ReadToClear or ReadToSet fields);
+  - **REACH:** a writable field with a provider, under a field or register change callback, or with a write mode that compares with the cache.
+- **`baselines.py` asserts:**
+  - the probe covers every listed register, as the guard reports it;
+  - no read register has a READFX;
+  - the read registers with a REACH are **exactly** GPIO OSPEEDR, SPI CR1 (IOLOCK), TIM SR (UIF and CC1IF-CC4IF, W0C) and RCC CR (HSIDIVF);
+  - I2C ISR is probed, its reach (TXE, TXIS) is found, and it stays off the list.
+- Seven tampered consoles each fail with the right message.
+- **The other three places are inert by construction:**
+  - GPIO's guard refreshes before every such write;
+  - IOLOCK's provider and cache are both at reset when read;
+  - TIM SR's work is in write callbacks, which run at every write.
+
+### Findings
+
+- **GPIO `LCKR`'s stock read is not side-effect-free** (`STM32_GPIOPort.cs` L211-224: Step2 to Armed, else Idle), so its baseline is 0, unread, and the table says why. Its rows allow 0 only, so it never records today.
+- **A monitor-only run never starts the machine**, so every end said "not started". The count is appended there too, since writes before the start record.
+- **Four mutant rows were re-texted, the mutation unchanged:** `C18` (the RCC write's `fired` is now named), `G21` and `TM22` (recorded mode's rules each `fired |= …`), `LV01` (the end's `live` is `items`). The others whose lines S5 touched (`M25`, `N14`, `N15`, `N23`, `M33`, `M35`, `C14`) match their original text again: the SPI's copies are served by one `Served(offset, value)` that the baseline reads too.
+- **A narrow write is compared as the register it leaves** (the merged word). A field outside the written bytes differs from its baseline only if a would-refused write or the stock model changed it; a lanes mask for that could not be observed, so it was dropped.
+- **The baseline is the twin's, not silicon's.** Where the stock reset differs from RM0433's, the first write recorded can move by one write. Said once, in `Refusal.cs`'s header and `tviburi-check`'s.
+
+### For the v0.3.0 notes (consumer-visible)
+
+- **A new record kind, `acknowledged`.** A `tviburi-check` older than this one fails any v0.3.0 log (an unknown kind fails the check).
+- **A refusal's `seq` moves, and a run's records are no longer only witness, refusals and end:** acknowledged records share the seq stream. A consumer check that pins a `seq` or an exact record list breaks as this repository's own two did (`field`, `identity`).
+- **Every end record's `live` gains `acknowledged=<n>`.** A reader of the other items is unaffected; `--expect` can hold a run to it.
+- **The baseline is the twin's reset, not silicon's** (`reset` names it in each record).
+
+### Backlog
+
+- **(A), the upgrade path:** a held, page-cited RM0433 reset table for the ~85 registers. It replaces (B) when it exists, and the `reset` label then says `rm0433`. It reads nothing at reset, so it also restores `G20-staleRefresh` (row above) and makes the guard's refresh line live again.
+- **The README is protected:** the sentence it needs, for the architect to place: "An `acknowledged` record compares a field with the twin's value at reset, not silicon's; where the stock model's reset differs from RM0433's, the first write recorded can move by one."
+- **The baseline's stock reads also run for SPI's copied registers** (CFG1, CFG2, IER: the value is discarded). Each is a read with no provider; not worth a second path.
+
+### Adversarial pass
+
+- **A refused write spends no field's one record:** `ackgate` covers every guard in recorded mode, where the write goes on; in enforcing mode a refused write returns before the call. A write a guard passes with a changed value (DMA's `RefusedEnabled` keeps a running stream's fields) is compared as the register it leaves.
+- **A reset before a field's first write:** the baseline is re-taken at the guard's `Reset` (machine reset, or the RCC's `xxRST` for SPI, USART and I2C), after its copies are reset, so it reads reset state. `ackonce` resets SPI1 between two TXDMAEN writes: one record.
+- **Before the machine starts:** monitor writes record (`ackonce`), and the end counts them after "not started".
+- **A load failure** refuses every access, so nothing records; its baseline reads are harmless.
+- **The cost of a write:** one dictionary lookup, and none once a register's rows are all recorded (`Left`). The peak moved +1.5 to +3.5 MiB on ArduPilot.
+- **Not covered:** a write from a platform's `init` block before the guard is named would compare with a baseline of 0 and could record before the witness (as a refusal there would). The board has no such block.
+
+### Reduction pass
+
+- **Removed in the pass:** the narrow-write lanes mask (unobservable, so its mutant could not be killed); USART's RQR exclusion (RQR holds no such row); SPI's separate baseline reader (one `Served` serves the read and the baseline); seven `if(!fired)` blocks (the gate is the call's first argument, one line its mutant can name).
+- **Considered, not done:** one registration helper in `Records` taking each guard's rows. The guards' `Row` types are private and distinct, so it would need an interface on eleven classes to save a three-line loop in seven.

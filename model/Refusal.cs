@@ -1,6 +1,6 @@
 // Tviburi records runtime (TVI-WO-0100a): the records contract of RUL-11 and RUL-12.
 //
-// Every guarded model owns one Records channel. It emits three kinds of record, each one JSON
+// Every guarded model owns one Records channel. It emits four kinds of record, each one JSON
 // object on one line, through Renode's logger under the guarded peripheral's own name:
 //   witness - once, when the peripheral is named on the bus: the guard is loaded, with its model
 //             version and its mode (RUL-19). A run with no witness is not a pass.
@@ -9,14 +9,28 @@
 //             which `logLevel` cannot suppress (measured: `logLevel 4` is rejected). Latches
 //             (RUL-08): after it, nothing the run does is claimed.
 //             In recorded mode (RUL-19) the same record is a `would-refuse` (the contract below).
+//   acknowledged - (TVI-WO-1309 S5; F5-F7, ruled 2026-12-02T11:57Z Q3 and 2026-12-06T04:17Z) non-failing: a write that passes a
+//             `stock-wrong` or acknowledged row of the guard's allow-list, so the run's trace shows a pass that rests on field
+//             evidence, not on a rule. Recorded at the first write, with no rule fired for the access in either mode, that
+//             gives the field a value other than its value at reset; once per (instance, field), never again for that field
+//             (a reset does not re-arm it). A stream's or a channel's register is its own field (DMA_S3CR.MINC).
+//             The value at reset is the twin's, not silicon's (B): the guard's copy where it keeps one, else the stock model
+//             read once when the guard is named and again at each reset, and 0, unread, for a write-only register or one
+//             whose stock read has side effects. A stock read refreshes the stock cache to its provider's value, and has no
+//             other side effect on the registers read (ruled 2026-12-06T09:52Z: allowed as converging on the model's own state;
+//             tests/1309/reach.py lists where a refreshed cache can move a later write, and the `baselines` case holds that list
+//             to the four surveyed places). The record names it (`reset`, `reset_value`). Where the stock model's
+//             reset differs from RM0433's, the first write recorded can move by one write. (A), a held, page-cited RM0433
+//             reset table, replaces it when it exists. With the row's class and text, its citation and the access.
+//             Logged at Info; it never refuses, pauses or changes a verdict. The end record counts them (`acknowledged=<n>`).
 //   end     - from Dispose, when Renode tears the machine down cleanly. A crash (an unhandled
 //             exception, SIGKILL) leaves none (measured). SIGTERM still disposes, so an end record
 //             shows a clean teardown, not that the consumer's script completed.
 //             The logger is flushed after it, so a clean quit never loses it (TVI-WO-1204 (2)).
 //             It carries `live` (TVI-WO-1300d, F11; ruled 2026-12-01T05:16Z Q5): what this guard's rules found around it when the
-//             machine first started, as space-separated `name=value` items (`pwr=guard`, `rcc=held`, `package=LQFP144`; empty for a
-//             guard that looks for nothing), so a run under fewer guards says which rules went quiet; "not started" if it never
-//             started. The witness cannot say it: it is emitted at registration, before a later neighbour exists. Additive: a
+//             machine first started, as space-separated `name=value` items (`pwr=guard`, `rcc=held`, `package=LQFP144`; none for a
+//             guard that looks for nothing), so a run under fewer guards says which rules went quiet, then `acknowledged=<n>`, the
+//             fields it recorded as acknowledged (TVI-WO-1309 S5); "not started" in place of the first if it never started. The witness cannot say it: it is emitted at registration, before a later neighbour exists. Additive: a
 //             reader that ignores unknown fields reads the end as before; tools/tviburi-check --expect holds it to a set.
 // Recorded mode's contract (RUL-19; TVI-WO-1204 (3), ruled 2026-11-26T12:21Z), written here once; each guard's header cites it:
 //   - Enforcing: the first rule that fires refuses the access, and no later rule is evaluated for it.
@@ -140,11 +154,126 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             machine.PauseAndRequestEmulationPause(true);
         }
 
+        // TVI-WO-1309 S5: the non-failing record (the header's `acknowledged`). A guard names each register that holds a
+        // `stock-wrong` or acknowledged row once, at construction, with how its value at reset is taken: `twin` reads it
+        // without a rule (the guard's copy where it keeps one, else the stock model, whose read refreshes the stock cache to its
+        // provider's value and has no other side effect), and null
+        // takes it as 0, unread (a write-only or data register: TXDR, TDR, ICR, IFCR, EGR, RQR; or one whose stock read has side
+        // effects: GPIO LCKR). Ruled 2026-12-06T04:17Z, (B).
+        public void Acknowledges(long offset, string register, IEnumerable<AckRow> rows, Func<uint> twin)
+        {
+            var r = rows.ToArray();
+            if(r.Length > 0)
+            {
+                ackRegisters[offset] = new AckRegister(register, r, twin);
+            }
+        }
+
+        // The baseline (B): each named register's value at reset, as the twin holds it. Taken when the guard is named (after
+        // load) and again from the guard's Reset (a machine reset, or an RCC xxRST). A reset re-takes the baseline; it never
+        // re-arms a field already recorded.
+        public void TakeBaseline()
+        {
+            foreach(var a in ackRegisters.Values)
+            {
+                a.Reset = a.Twin == null ? 0 : a.Twin();
+            }
+        }
+
+        // The trigger, from the end of a guard's write path: if no rule fired for the access (`fired`), in either mode, each row
+        // of the register at `b` to which `word` (the register as the write leaves it) gives a value other than the baseline's
+        // is recorded, once per (instance, field). `offset`, `value` and `width` are the access as made.
+        public void Acknowledge(bool fired, long b, uint word, long offset, ulong value, int width)
+        {
+            if(fired || !ackRegisters.TryGetValue(b, out var a) || a.Left == 0)
+            {
+                return;
+            }
+            foreach(var row in a.Rows)
+            {
+                var v = row.Of(word);
+                var r = row.Of(a.Reset);
+                if(v == r)
+                {
+                    continue;
+                }
+                var field = a.Register + "." + row.Name;
+                lock(sync)
+                {
+                    if(!acknowledged.Add(field))
+                    {
+                        continue;
+                    }
+                    a.Left--;
+                }
+                var pc = "none";
+                if(machine.SystemBus.TryGetCurrentCPU(out var cpu))
+                {
+                    pc = "0x" + cpu.PC.RawValue.ToString("X8");
+                }
+                Emit(LogLevel.Info, "acknowledged", ",\"class\":" + Json(row.Class)
+                    + ",\"peripheral\":" + Json(machine.GetAnyNameOrTypeName(owner))
+                    + ",\"register\":" + Json(a.Register)
+                    + ",\"field\":" + Json(field)
+                    + ",\"value\":" + Json(row.Format(v))
+                    + ",\"reset\":" + Json(a.Twin == null ? TakenAsZero : Twin)
+                    + ",\"reset_value\":" + Json(row.Format(r))
+                    + ",\"row\":" + Json(row.Text)
+                    + ",\"behaves_as\":" + Json(row.BehavesAs)
+                    + ",\"citation\":" + Json(row.Citation)
+                    + ",\"model_version\":" + Json(version)
+                    + ",\"access\":{\"offset\":" + Json("0x" + offset.ToString("X"))
+                    + ",\"value\":" + Json("0x" + value.ToString("X"))
+                    + ",\"width\":" + width
+                    + ",\"pc\":" + Json(pc)
+                    + ",\"virtual_time\":" + Json(machine.ElapsedVirtualTime.TimeElapsed.ToString()) + "}");
+            }
+        }
+
+        // The registers named to Acknowledges, in offset order, each with how its value at reset is taken: `twin` (read) or `0`
+        // (unread). tests/1309/baselines.tsv holds every guard's list to the stock source line that shows its read has no
+        // side effect but refreshing the stock cache to its provider's value (ruled 2026-12-06T04:17Z and 09:52Z, asserted in a test
+        // that covers the list, with tests/1309/reach.py's reach).
+        public string Baselines => string.Join(" ", ackRegisters.OrderBy(k => k.Key).Select(k => k.Value.Register + "=" + (k.Value.Twin == null ? "0" : Twin)));
+
+        // The record's `reset`: the baseline is the twin's value at reset, not silicon's (B). Where the stock model's reset
+        // differs from RM0433's, the first write that records can move by one write. (A), a held, page-cited RM0433 reset table,
+        // replaces it when it exists (TVI-WO-1309 FEEDBACK).
+        public const string Twin = "twin";
+        public const string TakenAsZero = "0, not read: a write-only register, or a stock read with side effects";
+
+        // A row's class as the acknowledged record names it: "stock-wrong" or "acknowledged", or null for a class that takes no
+        // record (modeled by the guard, a tag, reserved, or inherited-unaudited, whose text also says "acknowledged by name").
+        public static string AckClass(string cls)
+        {
+            if(cls == null || cls.StartsWith("inherited", StringComparison.Ordinal))
+            {
+                return null;
+            }
+            return cls.StartsWith("stock, wrong", StringComparison.Ordinal) ? "stock-wrong" : cls.Contains("acknowledged") ? "acknowledged" : null;
+        }
+
+        // How many fields this guard has acknowledged so far (Acknowledge).
+        public int AcknowledgedCount
+        {
+            get
+            {
+                lock(sync)
+                {
+                    return acknowledged.Count;
+                }
+            }
+        }
+
         public void End()
         {
             if(named)
             {
-                Emit(LogLevel.Info, "end", ",\"guard\":" + Json(guard) + ",\"model_version\":" + Json(version) + ",\"live\":" + Json(live ?? NotStarted));
+                // `acknowledged=<n>` (TVI-WO-1309 S5, ruled 2026-12-06T04:17Z item 4): the fields this guard recorded as acknowledged, counted
+                // at the end, so --expect can hold a run to its count; after "not started" too, since a write before the start records.
+                var before = live ?? NotStarted;
+                var items = (before.Length > 0 ? before + " " : "") + "acknowledged=" + AcknowledgedCount;
+                Emit(LogLevel.Info, "end", ",\"guard\":" + Json(guard) + ",\"model_version\":" + Json(version) + ",\"live\":" + Json(items));
                 // The teardown race (TVI-WO-1204 (1), (2)): under asynchronous logging, Renode's default, Emit only enqueues, and
                 // a clean quit disposes the machines, then this emulation's logger, whose writer thread is cancelled with its
                 // queue undrained, so a queued end record is never written. Flushing here writes every queued entry before this
@@ -171,6 +300,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 return;
             }
             named = true;
+            TakeBaseline();
             if(loadFailure == null)
             {
                 Emit(LogLevel.Info, "witness", ",\"guard\":" + Json(guard) + ",\"model_version\":" + Json(version) + ",\"mode\":" + Json(mode) + witness);
@@ -214,7 +344,54 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private readonly object sync = new object();
         private bool named;
         private int seq;
+        private readonly HashSet<string> acknowledged = new HashSet<string>();   // the fields Acknowledge has recorded
+        private readonly Dictionary<long, AckRegister> ackRegisters = new Dictionary<long, AckRegister>();
+
+        private sealed class AckRegister
+        {
+            public AckRegister(string register, AckRow[] rows, Func<uint> twin)
+            {
+                Register = register;
+                Rows = rows;
+                Twin = twin;
+                Left = rows.Length;
+            }
+
+            public string Register { get; }
+            public AckRow[] Rows { get; }
+            public Func<uint> Twin { get; }
+            public uint Reset { get; set; }
+            public int Left { get; set; }   // rows not yet recorded: none left, and the trigger costs one lookup
+        }
         private string live;
         private const string NotStarted = "not started";
+    }
+    // One `stock-wrong` or acknowledged row as the acknowledged record names it (TVI-WO-1309 S5), built from a guard's
+    // allow-list row: its field and bits, its class (Records.AckClass), the row's class and behaves-as text, and its citation.
+    public sealed class AckRow
+    {
+        public AckRow(string register, string section, string name, int msb, int lsb, string cls, string behavesAs, int page)
+        {
+            Name = name;
+            Lsb = lsb;
+            Width = msb - lsb + 1;
+            Mask = Width == 32 ? uint.MaxValue : ((1u << Width) - 1) << lsb;
+            Class = Records.AckClass(cls);
+            Text = cls;
+            BehavesAs = behavesAs;
+            Citation = "RM0433 Rev 9 " + section + " p" + page + "; allow-list row " + register + "." + name;
+        }
+
+        public uint Of(uint value) => (value & Mask) >> Lsb;
+        public string Format(uint v) => Width == 1 ? v.ToString() : Width <= 5 ? Convert.ToString(v, 2).PadLeft(Width, '0') : "0x" + v.ToString("X");
+
+        public string Name { get; }
+        public int Lsb { get; }
+        public int Width { get; }
+        public uint Mask { get; }
+        public string Class { get; }
+        public string Text { get; }
+        public string BehavesAs { get; }
+        public string Citation { get; }
     }
 }

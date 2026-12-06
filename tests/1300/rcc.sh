@@ -13,7 +13,7 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
 IMAGE=$(sed -n 's/^IMAGE=//p' "$here/tests/spike.sh")
-CASES="scar switch stuck clocked switched alias field pll divq pllref divm0 sw width read usart2 uncovered fields reset resetfwd spi1rst alias17c registrations hse16 recorded recordedfield recordedtwo hsesw ardupilot gen-s03 gen-hc16 oscclear oscsys rsrbyte misaligned ledger unenabled tim2 lost-pll lost-sel lost-en lost-osc lost-ckper stopped ckper-live blocked cfg2same sel5 divr pll1src kernelq spi1off cstart dma lost-alias adc3 unheld relost-sel relost-pll divr2rmw usart-lost usart-stopped usart-lost-en usart-othersel usart-unheld hse-none hse-declared adc rtcen rtcen-reset hse-zero onehome mco pllsrcon divmon f3 f3mux rangeonce f2spi f2spixfer pinsorder pinsorderrec pinsnoport"
+CASES="scar switch stuck clocked switched alias field pll divq pllref divm0 sw width read usart2 uncovered fields reset resetfwd spi1rst alias17c registrations hse16 recorded recordedfield recordedtwo hsesw ardupilot gen-s03 gen-hc16 oscclear oscsys rsrbyte misaligned ledger unenabled tim2 lost-pll lost-sel lost-en lost-osc lost-ckper stopped ckper-live blocked cfg2same sel5 divr pll1src kernelq spi1off cstart dma lost-alias adc3 unheld relost-sel relost-pll divr2rmw usart-lost usart-stopped usart-lost-en usart-othersel usart-unheld hse-none hse-declared adc rtcen rtcen-reset hse-zero onehome mco pllsrcon divmon f3 f3mux rangeonce f2spi f2spixfer pinsorder pinsorderrec pinsnoport pinsspe0 ackonce ackgate baselines hsidivf"
 scratch=${TVIBURI_SCRATCH:-$HOME/.cache/tviburi}
 mkdir -p "$scratch"
 work=$(mktemp -d "$scratch/rcc.XXXXXX")
@@ -99,6 +99,19 @@ rule_bits() { # rule_bits <name>: each refusal's rule and bit, one per line
   python3 -I -c 'import json, sys; print("\n".join(r["rule"] + " " + r["bit"] for r in (json.loads(l[8:]) for l in open(sys.argv[1]) if l.startswith("REFUSAL "))))' "$work/$1.stdout"
 }
 
+acks() { # acks <name> <python expr>: TVI-WO-1309 S5. `a`, the check's ACKNOWLEDGED records in order; f(p), the fields of peripheral p's;
+  # `live`, each guard's end `live` by name; `would`, the would-refuse rules in the log, in order
+  python3 -I -c '
+import json, re, sys
+a = [json.loads(l[13:]) for l in open(sys.argv[1]) if l.startswith("ACKNOWLEDGED ")]
+log = [m.groups() for m in (re.search(r"\] (\w+): (\{\"tviburi\".*)$", l.rstrip()) for l in open(sys.argv[2])) if m]
+live = {n: json.loads(r)["live"] for n, r in log if r.startswith("{\"tviburi\":\"end\"")}
+would = [json.loads(r)["rule"] for n, r in log if r.startswith("{\"tviburi\":\"would-refuse\"")]
+f = lambda p: [r["field"] for r in a if r["peripheral"] == "sysbus." + p]
+sys.exit(0 if eval(sys.argv[3]) else 1)
+' "$work/$1.stdout" "$work/$1/renode-log.txt" "$2"
+}
+
 first_kernel() { # first_kernel <name> <python expr over r, the first refusal>
   records "$1" "len(recs) >= 1 and (lambda r: $2)(recs[0])"
 }
@@ -137,6 +150,61 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
     run_case f2spixfer f2spixfer "$run"
     check "f2spixfer (TVI-WO-1309 S4b, F2: the audit's planted transfer): f2spi, then a byte into TXDR and CSTART with SPE refuses at the CR1 write, TVI-SPI-PINS, unmodeled, naming SPI1_SCK, SPI1_MISO and SPI1_MOSI, Table 9 p89 and p2172, at the firmware's PC" \
       "[ \$rc = 3 ] && records f2spixfer 'len(recs) == 1 and recs[0][\"rule\"] == \"TVI-SPI-PINS\" and recs[0][\"kind\"] == \"unmodeled\" and recs[0][\"bit\"] == \"CR1.CSTART = 1\" and \"SPI1_SCK, SPI1_MISO, SPI1_MOSI on no pin\" in recs[0][\"condition\"] and \"Table 9 p89\" in recs[0][\"citation\"] and \"p2172\" in recs[0][\"citation\"] and recs[0][\"access\"][\"pc\"] != \"none\"'" ;;
+  pinsspe0)
+    # TVI-WO-1309 S5 (the nit from #92's review): recorded, SPE and CSTART set in one write from SPE = 0, clocked, pins unrouted.
+    # CSTART with SPE = 0 before the write is TVI-SPI-ORDER's and starts no transfer, so its pins are not judged: ORDER alone.
+    PLATFORM=/repo/tests/1300/recorded.repl run_case pinsspe0 - 'sysbus WriteDoubleWord 0x58024400 0x01000001' 'sysbus WriteDoubleWord 0x580244F0 0x00001000' \
+      'sysbus WriteDoubleWord 0x40013000 0x00001000' 'sysbus WriteDoubleWord 0x4001300C 0x04400000' 'sysbus WriteDoubleWord 0x40013000 0x00001201'
+    check "pinsspe0 (TVI-WO-1309 S5): recorded, SPE and CSTART in one write from SPE = 0 (pins unrouted) records TVI-SPI-ORDER alone: CSTART with SPE = 0 starts no transfer, so TVI-SPI-PINS does not judge it" \
+      "python3 -I -c '
+import json, re, sys
+recs = [json.loads(m.group(1)) for m in (re.search(r\"\\] spi1: (\\{\\\"tviburi\\\":\\\"(?:refusal|would-refuse)\\\".*)\$\", l.rstrip()) for l in open(sys.argv[1])) if m]
+sys.exit(0 if [r[\"rule\"] for r in recs] == [\"TVI-SPI-ORDER\"] else 1)
+' '$work/pinsspe0/renode-log.txt'" ;;
+  ackonce)
+    # TVI-WO-1309 S5 (ruled 2026-12-06T04:17Z): the acknowledged record, enforcing. SPI1 clocked; CFG1 written with its reset value
+    # (DSIZE 7, CRCSIZE 7: the twin's copy) records nothing; TXDMAEN set records SPI_CFG1.TXDMAEN once, against the twin's reset 0,
+    # and its second write nothing; SPI1RST resets the guard (and re-takes the baseline), and TXDMAEN set again records nothing: a
+    # reset does not re-arm it. Then SPE (SPI_CR1.SPE), a TXDR byte (stock-wrong; TXDR is write-only, its value at reset taken as
+    # 0, unread) and IFCR.SUSPC (write-only too). The end record counts four.
+    run_case ackonce - 'sysbus WriteDoubleWord 0x58024400 0x01000001' 'sysbus WriteDoubleWord 0x580244F0 0x00001000' \
+      'sysbus WriteDoubleWord 0x40013008 0x00070007' 'sysbus WriteDoubleWord 0x40013008 0x00078007' 'sysbus WriteDoubleWord 0x40013008 0x00078007' \
+      'sysbus WriteDoubleWord 0x58024498 0x00001000' 'sysbus WriteDoubleWord 0x58024498 0x00000000' 'sysbus WriteDoubleWord 0x40013008 0x00078007' \
+      'sysbus WriteDoubleWord 0x40013000 0x00001000' 'sysbus WriteDoubleWord 0x4001300C 0x04400000' 'sysbus WriteDoubleWord 0x40013000 0x00001001' \
+      'sysbus WriteByte 0x40013020 0xA5' 'sysbus WriteDoubleWord 0x40013018 0x00000800'
+    check "ackonce (TVI-WO-1309 S5): a field written with the twin's reset value records nothing; a field set records once (SPI_CFG1.TXDMAEN, reset twin 0), never again, not after SPI1RST; SPE, a TXDR byte and IFCR.SUSPC (write-only: 0, unread) record once each; spi1's end counts acknowledged=4" \
+      "[ \$rc = 0 ] && grep -qx 'CHECK PASS' '$work/ackonce.stdout' && acks ackonce 'f(\"spi1\") == [\"SPI_CFG1.TXDMAEN\", \"SPI_CR1.SPE\", \"SPI_TXDR.TXDR\", \"SPI_IFCR.SUSPC\"] and [(r[\"value\"], r[\"reset\"], r[\"reset_value\"]) for r in a if r[\"field\"] == \"SPI_CFG1.TXDMAEN\"] == [(\"1\", \"twin\", \"0\")] and [(r[\"value\"], r[\"reset\"][:12]) for r in a if r[\"field\"] == \"SPI_TXDR.TXDR\"] == [(\"0xA5\", \"0, not read:\")] and live[\"spi1\"] == \"not started acknowledged=4\" and \"RCC_APB2RSTR.SPI1RST\" in f(\"rcc\") and live[\"rcc\"] == \"not started acknowledged=%d\" % len(f(\"rcc\"))'" ;;
+  ackgate)
+    # TVI-WO-1309 S5: a write a rule refused records no acknowledged field, in recorded mode too, where it goes on to the stock
+    # model: in each of the seven guards with stock-wrong or acknowledged rows, one would-refused write that also sets such a field.
+    PLATFORM_SED='s/mode: "enforcing"/mode: "recorded"/; $a tviburiUsart1:\n    mode: "recorded"\ntviburiI2c1:\n    mode: "recorded"' \
+    run_case ackgate - 'sysbus WriteDoubleWord 0x580244D8 0x00000001' 'sysbus WriteDoubleWord 0x580244E0 0x00000001' \
+      'sysbus WriteDoubleWord 0x580244F0 0x00001011' 'sysbus WriteDoubleWord 0x580244E8 0x00200000' \
+      'sysbus WriteDoubleWord 0x58024410 0x01408000' 'sysbus WriteDoubleWord 0x40013008 0x00478007' 'sysbus WriteDoubleWord 0x40011000 0x00004040' \
+      'sysbus WriteDoubleWord 0x40005400 0x00100002' 'sysbus WriteDoubleWord 0x40020024 0x00000026' 'sysbus WriteDoubleWord 0x5802000A 0x0000FFFF' \
+      'sysbus WriteByte 0x40010028 0x05'
+    check "ackgate (TVI-WO-1309 S5): recorded, each guard's would-refused write (RCC MCO1, SPI CRCEN, USART CMIE, I2C SMBHEN, DMA DMDIS, a misaligned GPIO word, a TIM1 byte) records no acknowledged field it sets (TIMPRE, TXDMAEN, TCIE, TXIE, FTH, OSPEEDR, PSC); the passing enables do" \
+      "acks ackgate 'all(w in would for w in (\"TVI-RCC-FIELD\", \"TVI-SPI-FIELD\", \"TVI-USART-FIELD\", \"TVI-I2C-FIELD\", \"TVI-DMA-FIELD\", \"TVI-GPIO-WIDTH\", \"TVI-TIM-WIDTH\")) and \"RCC_AHB1ENR.DMA1EN\" in f(\"rcc\") and not set(r[\"field\"] for r in a) & {\"RCC_CFGR.TIMPRE\", \"SPI_CFG1.TXDMAEN\", \"USART_CR1.TCIE\", \"I2C_CR1.TXIE\", \"DMA_S0FCR.FTH[1:0]\", \"GPIOx_OSPEEDR.OSPEEDR[15:0]\", \"TIMx_PSC.PSC[15:0]\"}'" ;;
+  baselines)
+    # TVI-WO-1309 S5 (ruled 2026-12-06T04:17Z): no baseline read with side effects. Each of the seven guards' registers that hold
+    # stock-wrong or acknowledged rows, with how its value at reset is taken (read: `twin`; unread: `0`), as the guard reports it,
+    # is exactly tests/1309/baselines.tsv, which cites for each read the stock source that shows it changes nothing. And the four
+    # guards with no such rows (ADC, DMAMUX, flash, PWR) still have none, so none of them needs the trigger.
+    bl=(); for g in spi1 rcc usart1 i2c1 dma1 gpioPortA timer1; do bl+=("echo \"BASELINES $g\"" "sysbus.$g AcknowledgedBaselines"); done
+    run_case baselines - "${bl[@]}" 'include @/repo/tests/1309/reach.py'
+    check "baselines (TVI-WO-1309 S5): each guard's baseline list is tests/1309/baselines.tsv's, every read cited to a stock read with no side effect but refreshing its cache, whose reach is the four surveyed places, by reflection (GPIO LCKR unread: its stock read moves the lock key sequence; I2C ISR off the list); ADC, DMAMUX, flash and PWR have no stock-wrong or acknowledged row" \
+      "[ \$rc = 0 ] && console baselines > '$work/baselines.console' && python3 -I '$src/tests/1309/baselines.py' '$src' '$work/baselines.console'" ;;
+  hsidivf)
+    # TVI-WO-1309 S5 (ruled 2026-12-06T09:52Z, item 1): the baseline's read of RCC_CR refreshes the stock cache, whose HSIDIVF
+    # (writable, provided as 1, cached 0 by the stock reset 0x01) sits under CR's change callback, PropagateClock (STM32H7_RCC.cs
+    # L136, L158, L204). A write to RCC_CR with bit 5 = 0, before any CR read (the readout reads none: tests/1309/clocks.py), leaves
+    # the clock state PropagateClock sets as main's: every registered peripheral's frequency and the SysTick's, measured on main
+    # f2628dd with this case and held in tests/1309/hsidivf.expected. (The guard reads CR before every CR write reaches the stock
+    # model, in main too: RefusedPllReference's KeptCr, model/GuardedSTM32H7_RCC.cs.)
+    run_case hsidivf - 'echo "CLOCKS-BEFORE"' 'include @/repo/tests/1309/clocks.py' 'sysbus WriteDoubleWord 0x58024400 0x00000001' \
+      'echo "CLOCKS-AFTER"' 'include @/repo/tests/1309/clocks.py'
+    check "hsidivf (TVI-WO-1309 S5): a write to RCC_CR with bit 5 (HSIDIVF) = 0, before any CR read, leaves every clock PropagateClock sets as on main (tests/1309/hsidivf.expected)" \
+      "[ \$rc = 0 ] && grep -qx 'CHECK PASS' '$work/hsidivf.stdout' && console hsidivf | sed -n '/^CLOCKS-BEFORE\$/,\$p' | grep -x 'CLOCKS-BEFORE\|CLOCKS-AFTER\|CLOCK .*' | diff - '$src/tests/1309/hsidivf.expected'" ;;
   pinsnoport)
     # TVI-WO-1309 S4b (ruled 2026-12-04T04:06Z item 7): f2spixfer on the board without its GPIO guards: nothing to ask which signal a
     # pin carries, so the transfer refuses, TVI-SPI-PINS, unmodeled, "no guarded GPIO port to ask": a pass that judged nothing is

@@ -11,6 +11,9 @@
 # Its self-test (a planted refusal in three guards, not GPIO alone): the HSI boot again with three monitor writes each
 # guard refuses, RCC_CFGR.MCO1 = 101 (reserved), a DMA1 stream's FCR.DMDIS = 1 and PA5 on a blank AF, before the
 # ELF loads; the check must REFUSE, naming all three. Exit 0 only if both boots PASS and the plant REFUSES as planted.
+# TVI-WO-1309 S5 (ruled 2026-12-06T04:17Z item 4): each of the two boots is also held to its acknowledged fields' count per
+# instance, tests/1301/acknowledged.tsv's, through --expect (each end record's `acknowledged=<n>`), and prints every acknowledged
+# field. The plant boot is not: its refusal stops the run early.
 # In CI (TVIBURI_CI=1) containers run bare; elsewhere under capped-run.
 set -euo pipefail
 tar=$(cd "$(dirname "$1")" && pwd)/$(basename "$1") hash=$2
@@ -57,18 +60,33 @@ boot() { # boot NAME FIXTURE BOARD ELF_SHA [env...]: build the ELF, replay the c
   local inst=""; while read -r kind cls i; do
     if [ "$kind" = retype ] && ! grep -q "^$i: Tviburi\." "$o/2-accept.platform-booted.repl"; then continue; fi
     inst="$inst $i"; done < <(awk '$1 == "restate" || $1 == "retype" {print $1, $2, $3}' "$work/release/MANIFEST")
-  live_items $inst >"$o/expect.txt"
+  live_items $inst >"$o/live.txt"
+  if [ -n "${ack:-}" ]; then   # this boot's acknowledged count for every instance, appended to its live items (S5)
+    local i n counts=""
+    for i in $inst; do
+      n=$(awk -F'\t' -v b="$ack" -v i="$i" '$1 == b && $2 == i {print $3}' "$here/tests/1301/acknowledged.tsv")
+      [ -n "$n" ] || { echo "FAIL $name: tests/1301/acknowledged.tsv holds no count for $i"; return 1; }
+      counts="$counts$i $n"$'\n'
+    done
+    printf '%s' "$counts" | awk 'NR == FNR {l[$1] = $0; next} {print ($1 in l ? l[$1] : $1) " acknowledged=" $2}' "$o/live.txt" - >"$o/expect.txt"
+  else
+    cp "$o/live.txt" "$o/expect.txt"
+  fi
   container -v "$work/tree:/repo:ro" -v "$o:/out" "$IMAGE" sh -c 'export PATH=/opt/cargo/bin:$PATH RUSTUP_HOME=/opt/rustup CARGO_HOME=/out/cargo-home
     cargo build --quiet --offline --locked --manifest-path /repo/tools/tviburi-check/Cargo.toml --target-dir /out/target &&
     /out/target/debug/tviburi-check --expect /out/expect.txt "$1" /out/2-accept.console.txt $2' _ "$hash" "$inst" >"$o/check.txt" 2>&1 || true
   echo "$name: $(grep -E '^CHECK' "$o/check.txt") ($(echo $inst | wc -w) instances; $(grep -c '^PROBLEM' "$o/check.txt") problems)"
+  if [ -n "${ack:-}" ]; then
+    echo "$name: $(grep -c '^ACKNOWLEDGED ' "$o/check.txt") acknowledged fields:"
+    sed -n 's/^ACKNOWLEDGED .*"peripheral":"\([^"]*\)".*"field":"\([^"]*\)","value":"\([^"]*\)".*/  \1 \2 = \3/p' "$o/check.txt"
+  fi
 }
 
 hsi=(-e ACCEPT_EXTERNAL="PB6:up PB7:up")
 hse=(-e ACCEPT_ADC_LEVELS="adcM1S2:10:1.40" -e ACCEPT_RETYPE=drop)
-boot hsi aet-1c32c8ea-ardupilot sentinel-02 a799dfb6633537e74a8c3b7d8b6a464f185c255e377a612b7f9fcf8378dab1ef "${hsi[@]}"
+ack=hsi boot hsi aet-1c32c8ea-ardupilot sentinel-02 a799dfb6633537e74a8c3b7d8b6a464f185c255e377a612b7f9fcf8378dab1ef "${hsi[@]}"
 check "hsi: Sentinel-02's HSI ELF, from the tarball, every guard enforcing, passes tviburi-check --expect" "grep -qx 'CHECK PASS' '$work/hsi/check.txt'"
-boot hse aet-14357f4a-sentinel-03 sentinel-03 fc09d3d61187f830ebe546b6de221d5a073a7336109780c4d36c6696af8c8699 "${hse[@]}"
+ack=hse boot hse aet-14357f4a-sentinel-03 sentinel-03 fc09d3d61187f830ebe546b6de221d5a073a7336109780c4d36c6696af8c8699 "${hse[@]}"
 check "hse: Sentinel-03's HSE ELF (MCO1 = hse_ck, USART6), from the tarball, every guard enforcing, passes tviburi-check --expect" "grep -qx 'CHECK PASS' '$work/hse/check.txt'"
 # Each plant's bus clock first (the RCC guard locks an unclocked peripheral, and a locked write records nothing), each on an AHB
 # enable: an APB enable at reset is itself refused on this platform (TVI-RCC-VOS: its PWR guard holds VOS3, measured), and its

@@ -205,7 +205,10 @@ t_generated() {
 t_field() {
   run field field
   check "a planted field outside the allow-list (CFG2.CPOL=1) is REFUSED (3), TVI-SPI-FIELD, unmodeled" \
-    "[ \$rc -eq 3 ] && records '$work/field.stdout' 'recs[0][\"seq\"] == 1 and recs[0][\"rule\"] == \"TVI-SPI-FIELD\" and recs[0][\"kind\"] == \"unmodeled\" and recs[0][\"bit\"] == \"SPI_CFG2.CPOL (bit 25) = 1\"'"
+    "[ \$rc -eq 3 ] && records '$work/field.stdout' 'recs[0][\"rule\"] == \"TVI-SPI-FIELD\" and recs[0][\"kind\"] == \"unmodeled\" and recs[0][\"bit\"] == \"SPI_CFG2.CPOL (bit 25) = 1\"' \
+     && spi1_records field '[r[\"seq\"] for r in recs] == list(range(len(recs))) and [(r[\"tviburi\"], r.get(\"rule\")) for r in recs if r[\"tviburi\"] != \"acknowledged\"][:2] == [(\"witness\", None), (\"refusal\", \"TVI-SPI-FIELD\")]'"
+  # TVI-WO-1309 S5: acknowledged records share the seq stream (ruled 2026-12-06T04:17Z), so the refusal is the first record
+  # after the witness other than an acknowledged one (here SPI_CFG1.MBR, seq 1), in a stream without gaps.
   # The halt lands at the end of the translation block (RUL-08), so the firmware's later SPI writes
   # also refuse; the first refusal is the verdict.
 }
@@ -513,7 +516,9 @@ t_identity() {
   [ -d "$work/modeled" ] || run modeled modeled
   local v; v=$(version_of modeled)
   check "the modeled run's witness and end report the release hash of the release it built" \
-    "spi1_records modeled '[r[\"tviburi\"] for r in recs] == [\"witness\", \"end\"] and all(r[\"model_version\"] == \"$v\" for r in recs)'"
+    "spi1_records modeled '[r[\"tviburi\"] for r in recs] == [\"witness\", \"acknowledged\", \"end\"] and (recs[1][\"field\"], recs[1][\"value\"], recs[1][\"reset\"], recs[1][\"reset_value\"]) == (\"SPI_CR1.SPE\", \"1\", \"twin\", \"0\") and all(r[\"model_version\"] == \"$v\" for r in recs)'"
+  # TVI-WO-1309 S5 (ruled 2026-12-06T06:51Z): the modeled run's records pinned exactly, its one acknowledged record
+  # SPI_CR1.SPE set against the twin's reset 0; mutant S5-13 drops it.
   pod id-otherdir "$src" -e TVIBURI_MODEL_DIR=/tmp -- /repo/scripts/tviburi-spike modeled
   need_check
   pod id-empty "$src" -v "$work/check-build:/check:ro,Z" -- sh -c 'v=$(/repo/scripts/build-release) || exit 9

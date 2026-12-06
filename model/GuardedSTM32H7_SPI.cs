@@ -78,12 +78,23 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             records = new Records(machine, this, nameof(GuardedSTM32H7_SPI), mode);
             // TVI-WO-1300d F11 (ruled Q5): what this guard's rules found around it at the machine's first start, on its end record.
             records.Live = () => new[] { "rcc=" + (host.TryGetLocalName(this, out var n) && Records.Named<GuardedSTM32H7_RCC>(host, RccName)?.Holds(n, this) == true ? "held" : "none") };
+            // TVI-WO-1309 S5: the registers holding a stock-wrong or acknowledged row, each with its value at reset (Records.Acknowledges).
+            foreach(var g in Fields.Where(f => Records.AckClass(f.Class) != null).GroupBy(f => f.Offset))
+            {
+                var o = g.Key;
+                records.Acknowledges(o, g.First().Register, g.Select(f => new AckRow(f.Register, f.Section, f.Name, f.Msb, f.Lsb, f.Class, f.BehavesAs, f.Page)),
+                    o == TxdrOffset || o == IfcrOffset ? (Func<uint>)null : () => Served(o, base.ReadDoubleWord(o)));
+            }
             host = machine;
         }
 
         // Whether this SPI is enabled (the last CR1 passed has SPE = 1): the RCC guard asks it at every RCC write, for
         // TVI-RCC-CLOCK (TVI-WO-1300a (3)).
         public bool Started => (cr1 & Cr1Spe) != 0;
+
+        // TVI-WO-1309 S5: the registers this guard records acknowledged fields on, each with how its value at reset is taken
+        // (Records.Baselines), for the monitor: tests/1309/baselines.tsv holds the list to the stock source.
+        public string AcknowledgedBaselines => records.Baselines;
 
         // The base constructor calls this before `records` exists (measured): touch only the copies.
         public override void Reset()
@@ -93,6 +104,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             cfg1 = Cfg1Reset;
             cfg2 = 0;
             ier = 0;
+            records?.TakeBaseline();   // the stock model's and the copies' reset values (the baseline reads them alone)
             ioLock = false;
             ioLockCertain = false;
             history = null;
@@ -169,6 +181,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 break;
             }
             base.WriteDoubleWord(offset, value);
+            records.Acknowledge(fired, offset, value, offset, value, 32);
         }
 
         public new void WriteWord(long offset, ushort value)
@@ -179,6 +192,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 base.WriteWord(offset, value);
             }
+            records.Acknowledge(fired, offset, value, offset, value, 16);   // TXDR alone passes a narrow write (TVI-SPI-WIDTH)
         }
 
         public new void WriteByte(long offset, byte value)
@@ -189,6 +203,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 base.WriteByte(offset, value);
             }
+            records.Acknowledge(fired, offset, value, offset, value, 8);   // TXDR alone passes a narrow write (TVI-SPI-WIDTH)
         }
 
         public new uint ReadDoubleWord(long offset)
@@ -213,9 +228,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                         return value;
                     }
                 }
-                return (value & Cr1Stock) | (cr1 & ~Cr1Stock & ~Cr1IoLock);
-            case Cfg1Offset:
-                return cfg1;
+                break;
             case Cfg2Offset:
                 var doubt = history != null ? "a master state other than the passing one, since reset: " + history
                     : masterUnknown ? "IFCR.MODFC written after such a state, and CFG2 not written since" : null;
@@ -229,6 +242,22 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                         return value;
                     }
                 }
+                break;
+            }
+            return Served(offset, value);
+        }
+
+        // What a read returns once its rules pass, given the stock model's `value`: the guard's copy where it keeps one. The
+        // acknowledged record's baseline reads it too (TVI-WO-1309 S5).
+        private uint Served(long offset, uint value)
+        {
+            switch(offset)
+            {
+            case Cr1Offset:
+                return (value & Cr1Stock) | (cr1 & ~Cr1Stock & ~Cr1IoLock);
+            case Cfg1Offset:
+                return cfg1;
+            case Cfg2Offset:
                 return cfg2;
             case IerOffset:
                 return ier;
@@ -425,8 +454,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             // A start: SPE rising, or CSTART rising with SPE (TVI-WO-1300a (2); CSTART with SPE = 0 is TVI-SPI-ORDER's).
             var starts = (cr1 & Cr1Spe) == 0 || ((value & Cr1Cstart) != 0 && (base.ReadDoubleWord(Cr1Offset) & Cr1Cstart) == 0);
             fired |= records.Evaluates(fired) && starts && RefusedKernel(value);
-            // A transfer: CSTART rising with SPE (p2172). Its pins are judged after the clock, so an unclocked start has one record.
-            var transfer = (value & Cr1Cstart) != 0 && (base.ReadDoubleWord(Cr1Offset) & Cr1Cstart) == 0;
+            // A transfer: CSTART rising with SPE already set (p2172). CSTART written with SPE = 0 before the write is TVI-SPI-ORDER's, and
+            // starts nothing, even with SPE set in the same write (TVI-WO-1309 S5, the nit from #92's review). Its pins are judged after
+            // the clock, so an unclocked start has one record.
+            var transfer = (cr1 & Cr1Spe) != 0 && (value & Cr1Cstart) != 0 && (base.ReadDoubleWord(Cr1Offset) & Cr1Cstart) == 0;
             fired |= records.Evaluates(fired) && transfer && RefusedPins(value);
             return fired;
         }

@@ -101,9 +101,21 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             });
             // TVI-WO-1300d F11 (ruled Q5): what this guard's rules found around it at the machine's first start, on its end record.
             records.Live = () => new[] { "package=" + (Package ?? "none") };
+            // TVI-WO-1309 S5: the registers holding a stock-wrong or acknowledged row, each with its value at reset: OSPEEDR the stock
+            // port's read; LCKR taken as 0, never read, since the stock read moves the lock key sequence (STM32_GPIOPort.cs L211-224).
+            foreach(var g in Fields.Where(f => Records.AckClass(f.Class) != null).GroupBy(f => f.Offset))
+            {
+                var o = g.Key;
+                records.Acknowledges(o, g.First().Register, g.Select(f => new AckRow(f.Register, f.Section, f.Name, f.Msb, f.Lsb, f.Class, f.BehavesAs, f.Page)),
+                    o == LckrOffset ? (Func<uint>)null : () => Served(o));
+            }
         }
 
         public string Package { get; }
+
+        // TVI-WO-1309 S5: the registers this guard records acknowledged fields on, each with how its value at reset is taken
+        // (Records.Baselines), for the monitor: tests/1309/baselines.tsv holds the list to the stock source.
+        public string AcknowledgedBaselines => records.Baselines;
         public string External { get; }
 
         public override void Reset()
@@ -118,6 +130,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 Drive(0xFFFF);   // the declared levels and the reset pulls, on the pins nobody drives (silicon's reset: analog)
             }
+            records?.TakeBaseline();
         }
 
         // An external sender into the port (a button, a device's output: `-> gpioPortX@pin`) sets the pin's level from
@@ -307,6 +320,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             var mask = width == 32 ? 0xFFFFFFFFu : width == 16 ? 0xFFFFu : 0xFFu;
             var shift = (int)(8 * (offset & 3));
             var word = width == 32 ? value : (Served(b) & ~(mask << shift)) | ((value & mask) << shift);
+            var fired = true;
             if(Unloaded(offset, value, width) || Misaligned(offset, value, width, "write"))
             {
                 if(!records.Recorded)
@@ -317,17 +331,22 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             else if(records.Recorded)
             {
                 // Recorded mode (RUL-19) measures every path: each rule is evaluated and records what it finds.
-                RefusedField(offset, b, word, width);
-                RefusedAf(offset, b, word, width);
-                RefusedMco(offset, b, word, width);
-                RefusedPackage(offset, b, word, width);
+                fired = RefusedField(offset, b, word, width);
+                fired |= RefusedAf(offset, b, word, width);
+                fired |= RefusedMco(offset, b, word, width);
+                fired |= RefusedPackage(offset, b, word, width);
             }
             else if(RefusedField(offset, b, word, width) || RefusedAf(offset, b, word, width) || RefusedMco(offset, b, word, width)
                 || RefusedPackage(offset, b, word, width))
             {
                 return;
             }
+            else
+            {
+                fired = false;
+            }
             Pass(b, word);
+            records.Acknowledge(fired, b, word, offset, value, width);
         }
 
         private bool Unloaded(long offset, ulong value, int width)
@@ -409,6 +428,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 // where a write differs from it. Reset leaves the cache at 0 while the port's modes, speeds and pulls
                 // take the reset values (silicon's, non-zero), so a write of 00 after a reset would be dropped. A read
                 // refreshes the cache from the port's state (Renode's PeripheralRegister.WriteInner, ReadInner).
+                // belt-and-suspenders: while the acknowledged baseline is the twin's (TVI-WO-1309 S5, (B)), its read of OSPEEDR at
+                // naming and at each reset refreshes that cache too, and Selection() below reads MODER and PUPDR, so no run reaches
+                // a stale cache here (mutant G20 retired as equivalent, ruled 2026-12-06T09:52Z). (A), an RM0433 reset table, reads
+                // nothing at reset: this read is then the one that keeps a write of 00 after a reset; restore G20 with it.
                 base.ReadDoubleWord(b);
             }
             var before = Selection();
@@ -891,6 +914,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private const long IdrOffset = 0x10;
         private const long OdrOffset = 0x14;
         private const long BsrrOffset = 0x18;
+        private const long LckrOffset = 0x1C;
         private const long BrrOffset = 0x28;
         private const long AfrlOffset = 0x20;
         private const long AfrhOffset = 0x24;
@@ -935,6 +959,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 Msb = msb;
                 Lsb = lsb;
                 Allowed = allowed;
+                Class = cls;   // TVI-WO-1309 S5: kept at run time for the acknowledged record
                 BehavesAs = behavesAs;
                 Page = page;
             }
@@ -959,6 +984,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             public int Msb { get; }
             public int Lsb { get; }
             public uint[] Allowed { get; }
+            public string Class { get; }
             public string BehavesAs { get; }
             public int Page { get; }
         }
