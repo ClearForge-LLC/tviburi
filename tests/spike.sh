@@ -428,7 +428,7 @@ EOF
     "[ \"\$(grep -A1 -x READ-CR1 <<<\"\$console\" | tail -n1)\" = 0x00001000 ] && [ \"\$(grep -A1 -x READ-CFG2 <<<\"\$console\" | tail -n1)\" = 0x10000000 ]"
   local r; r() { grep -A1 -x "$1" <<<"$console" | tail -n1; }
   check "reads from the copies: IOLOCK from the latch (L2), CFG1 and CRCPOLY at reset, MASRX, IER.OVRIE (C2, C4)" \
-    '[ "$(r READ-CR1-L2)" = 0x00001001 ] && [ "$(r READ-CFG1)" = 0x00070007 ] && [ "$(r READ-CRCPOLY)" = 0x00000107 ] && [ "$(r READ-CR1-MASRX)" = 0x00000100 ] && [ "$(r READ-IER)" = 0x00000041 ] && [ "$(r READ-IER-RESET)" = 0x00000000 ]'
+    '[ "$(r READ-CR1-L2)" = 0x00001001 ] && [ "$(r READ-CFG1)" = 0x00070007 ] && [ "$(r READ-CRCPOLY)" = 0x00000107 ] && [ "$(r READ-CR1-MASRX)" = 0x00000100 ] && [ "$(r READ-IER)" = 0x00000040 ] && [ "$(r READ-IER-RESET)" = 0x00000000 ]'
 }
 
 t_allowlist() { # TVI-WO-1300a (6): the RCC allow-list and its field sweep regenerate from the committed tables, byte for byte
@@ -953,7 +953,7 @@ t_adv-release() {
   fixture rel-bench model/bench-checks.tsv 'Tviburi.GuardedSTM32H7_SPI	B4' 'Tviburi.GuardedSTM32H7_TIM	B4'
   # TVI-WO-1309 S6a: an audited row allowing more than TVI-WO-1206 read it for; a computed row naming no rule; a row's read set
   # deleted (the count of rows with none is pinned); a read value wider than its field
-  fixture rel-wider model/GuardedSTM32DMA.cs '"PINC", 9, 9, new uint[] { 0 },' '"PINC", 9, 9, Any,'
+  fixture rel-wider model/GuardedSTM32H7_SPI.cs '"TSIZE", 15, 0, new uint[] { 0, 2, 4, 7 },' '"TSIZE", 15, 0, Any,'
   fixture rel-computed model/GuardedSTM32H7_RCC.cs ', "GuardedSTM32_Timer"),' ', "GuardedSTM32_Tim"),'
   fixture rel-readfor model/GuardedSTM32F7_I2C.cs 'read for 0x0,0x1,0x2 (the field' 'read 0x0,0x1,0x2 (the field'
   fixture rel-fit model/GuardedSTM32F7_I2C.cs 'read for 0x0,0x1,0x2 (the field' 'read for 0x0,0x1,0x2,0x4 (the field'
@@ -961,7 +961,7 @@ t_adv-release() {
   for f in rel-symlink:'not a regular file' rel-subdir:'not a regular file' rel-case:'another case' rel-alias:'alias' \
       rel-late:'after a declaration' rel-row:'in no row' rel-class:'a stop' rel-form:'not one' rel-pin:'not the pinned' \
       rel-renode:'Renode.dll is sha256 5734eb0cd95a[0-9a-f]*, not the pinned 5734eb0cd95b' rel-infra:'Infrastructure.dll is sha256 ddb19d7bf722[0-9a-f]*, not the pinned ddb19d7bf723' \
-      rel-template:'exactly once' rel-bench:'not a guard' rel-wider:'DMA_SxCR.PINC: allows any value, wider than it was read for' \
+      rel-template:'exactly once' rel-bench:'not a guard' rel-wider:'SPI_CR2.TSIZE: allows any value, wider than it was read for' \
       rel-computed:'TIM8EN is computed by .GuardedSTM32_Tim., neither a rule of this file nor a guard' \
       rel-readfor:'232 audited rows name no read set, not 231' rel-fit:'I2C_ICR.Res2_1: read for 0x4, which does not fit bits 2:1'; do
     why=${f#*:}; f=${f%%:*}

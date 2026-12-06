@@ -297,7 +297,8 @@ sysbus ReadDoubleWord 0x40013040
 sysbus WriteDoubleWord 0x40013000 0x100
 echo "READ-CR1-MASRX"
 sysbus ReadDoubleWord 0x40013000
-sysbus WriteDoubleWord 0x40013010 0x41
+# TVI-WO-1309 S6a (ruled 2026-12-06T16:46Z): IER = 0x40, OVRIE alone; RXPIE, read for 0 only, is narrowed and refuses
+sysbus WriteDoubleWord 0x40013010 0x40
 echo "READ-IER"
 sysbus ReadDoubleWord 0x40013010
 sysbus WriteDoubleWord 0x40013040 0x107
@@ -309,7 +310,7 @@ sysbus WriteDoubleWord 0x580244F0 0x00001000
 # and IER reads its reset value
 sysbus WriteDoubleWord 0x4001300C 0x04400000
 sysbus WriteDoubleWord 0x40013018 0x200
-sysbus WriteDoubleWord 0x40013010 0x41
+sysbus WriteDoubleWord 0x40013010 0x40
 machine Reset
 include @/repo/tests/1309/scale1.resc
 sysbus WriteDoubleWord 0x58024400 0x01000001

@@ -92,11 +92,17 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
     # The ADC paths wait on the guarded ADC1 (TVI-WO-1307), which converts about every 102 us at the firmware's clock and sample
     # time; channel 0's level is declared by Renode's SetVoltage (1.2 V, a test value; ruled 2026-11-25T21:17Z Q10).
     case $t in adc|adcoff) rf=0.0125; lv='sysbus.adcM1S2 SetVoltage 1200000 0' ;; *) rf=0.001; lv='echo "no level"' ;; esac
-    run_case "$t" "$t" "$lv" "emulation RunFor \"$rf\"" "${marks[@]}"
+    # TVI-WO-1309 S6a (ruled 2026-12-06T16:46Z): axi and msize16 are the probes the word size and PINC = 1 are read on, so they
+    # read every destination word (D0-D3), not only the first
+    case $t in
+      axi) dst=0x24001000 ;; msize16) dst=0x24002000 ;; *) dst= ;;
+    esac
+    words=(); [ -n "$dst" ] && for i in 0 1 2 3; do words+=("echo \"R-D$i\"" "sysbus ReadDoubleWord $(printf 0x%08X $((dst + 4 * i)))"); done
+    run_case "$t" "$t" "$lv" "emulation RunFor \"$rf\"" "${marks[@]}" "${words[@]}"
   fi
   case $t in
-  axi) check "axi: a DMA1 memory-to-memory stream in AXI SRAM passes and moves its data (p108: AXI SRAM is reachable)" \
-    "passes axi && [ \"\$(readout axi READ)\" = 0x11111111 ]" ;;
+  axi) check "axi: a DMA1 memory-to-memory stream in AXI SRAM passes and moves its data (p108: AXI SRAM is reachable): its 4 destination words read the source's 4, in order (the word size's and PINC = 1's probe, TVI-WO-1309 S6a)" \
+    "passes axi && [ \"\$(readout axi READ)\" = 0x11111111 ] && [ \"\$(readout axi D0) \$(readout axi D1) \$(readout axi D2) \$(readout axi D3)\" = '0x11111111 0x22222222 0x33333333 0x44444444' ]" ;;
   tcm) check "tcm: the same stream with its destination in DTCM refuses TVI-DMA-TCM, predicted-fault, at the EN write, naming the stream, the address, the region and p108" \
     "refuses tcm TVI-DMA-TCM predicted-fault 'r[\"bit\"] == \"DMA_S0M0AR = 0x20000400 (DTCM (0x20000000-0x2001FFFF))\" and \"p108\" in r[\"citation\"] and \"stream 0\" in r[\"condition\"] and r[\"access\"][\"offset\"] == \"0x10\"'" ;;
   itcm) check "itcm: a peripheral-to-memory stream with M0AR in ITCM refuses TVI-DMA-TCM, predicted-fault (p108)" \
@@ -153,8 +159,8 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
     "passes adc && v=\$(readout adc READ) && [ \$(( v & 0xFF )) -ge 2 ] && [ \$(( v >> 8 & 0xFF )) -ge \$(( v & 0xFF )) ] && [ \$(( v >> 8 & 0xFF )) -le \$(( (v & 0xFF) + 1 )) ] && [ \$(( v >> 16 & 0xFF )) = \$(( v & 0xFF )) ] && [ \"\$(readout adc READ2)\" = 0x00000401 ]" ;;
   adcoff) check "adcoff: the same stream with CIRC = 0 ends after 4 requests with EN cleared (p654, p665; ruled Q4): one TCIF, seen with EN = 0 and NDT = 0; the run passes" \
     "passes adcoff && [ \"\$(readout adcoff READ)\" = 0x00000001 ] && [ \"\$(readout adcoff READ2)\" = 0x00000000 ]" ;;
-  msize16) check "msize16: a memory-to-memory stream of half-words (PSIZE = MSIZE = 01) passes and moves its data (the probe ruling Q6 asked for)" \
-    "passes msize16 && [ \"\$(readout msize16 READ)\" = 0x11111111 ]" ;;
+  msize16) check "msize16: a memory-to-memory stream of half-words (PSIZE = MSIZE = 01) passes and moves its data (the probe ruling Q6 asked for): its 4 items fill the first 2 destination words with the source's, and the next 2 stay 0" \
+    "passes msize16 && [ \"\$(readout msize16 READ)\" = 0x11111111 ] && [ \"\$(readout msize16 D0) \$(readout msize16 D1) \$(readout msize16 D2) \$(readout msize16 D3)\" = '0x11111111 0x22222222 0x00000000 0x00000000' ]" ;;
   route0) check "route0: a memory-to-peripheral stream whose DMAMUX1 channel selects no request refuses TVI-DMA-ROUTE, predicted-fault (p703)" \
     "refuses route0 TVI-DMA-ROUTE predicted-fault 'r[\"bit\"] == \"DMAMUX1_C0CR.DMAREQ_ID = 0 (no request)\" and \"p703\" in r[\"citation\"]'" ;;
   route54) check "route54: a stream on reserved request 54 refuses TVI-DMA-ROUTE, predicted-fault (Table 124 p697)" \

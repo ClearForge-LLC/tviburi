@@ -251,14 +251,15 @@ sys.exit(0 if [r[\"rule\"] for r in recs] == [$want] and all(r[\"access\"][\"val
     check "every field outside the allow-list refuses by name, TVI-RCC-FIELD, unmodeled ($n cases; gate clause 6)" \
       "records fields 'len(recs) == $n and all(r[\"rule\"] == \"TVI-RCC-FIELD\" and r[\"kind\"] == \"unmodeled\" and r[\"bit\"].startswith(f) for r, f in zip(recs, [l[8:].strip() for l in open(\"$src/tests/1300/fields.resc\") if l.startswith(\"# FIELD \")]))'" ;;
   reset)
+    # TVI-WO-1309 S6a (ruled 2026-12-06T16:46Z): PSC = 63 (was 5): TIMx_PSC is narrowed to what TVI-WO-1206 read (0, 63, 199)
     run_case reset - \
-      'sysbus WriteDoubleWord 0x580244F0 0x1001' 'sysbus WriteDoubleWord 0x40010028 0x5' 'echo "R-TIM1-BEFORE"' 'sysbus ReadDoubleWord 0x40010028' \
+      'sysbus WriteDoubleWord 0x580244F0 0x1001' 'sysbus WriteDoubleWord 0x40010028 0x3F' 'echo "R-TIM1-BEFORE"' 'sysbus ReadDoubleWord 0x40010028' \
       'sysbus WriteDoubleWord 0x58024498 0x1' 'sysbus WriteDoubleWord 0x58024498 0x0' 'echo "R-TIM1-AFTER"' 'sysbus ReadDoubleWord 0x40010028' \
       'sysbus SetHookBeforePeripheralWrite sysbus.rcc "print(\"R-HOOK\")"' 'sysbus LogPeripheralAccess sysbus.rcc true' \
       'sysbus WriteDoubleWord 0x58024454 0x00000100' 'echo "R-AFTER-HOOK"' 'sysbus ReadDoubleWord 0x58024454' \
       'sysbus WriteDoubleWord 0x580244F0 0x0' 'sysbus WriteDoubleWord 0x40010028 0x7' 'echo "R-TIM1-LOCKED"' 'sysbus ReadDoubleWord 0x40010028'
-    check "reset: TIM1RST through the guard resets TIM1 (PSC 5 -> 0; RM0433 Rev 9 §8.7.35 p442); a hook and logging on the guard do not displace it; TIM1 with TIM1EN cleared locks (reads 0, the write dropped)" \
-      "[ \$rc = 0 ] && console reset | grep -A1 -x 'R-TIM1-BEFORE' | tail -n1 | grep -qx '0x00000005' && console reset | grep -A1 -x 'R-TIM1-AFTER' | tail -n1 | grep -qx '0x00000000' && console reset | grep -A1 -x 'R-AFTER-HOOK' | tail -n1 | grep -qx '0x00000100' && grep -q 'R-HOOK' '$work/reset/renode.out' && console reset | grep -A1 -x 'R-TIM1-LOCKED' | tail -n1 | grep -qx '0x00000000' && grep -q 'Tried to write a locked peripheral: machine-0.timer1' '$work/reset/renode.out'" ;;
+    check "reset: TIM1RST through the guard resets TIM1 (PSC 63 -> 0, a value TVI-WO-1206 read; RM0433 Rev 9 §8.7.35 p442); a hook and logging on the guard do not displace it; TIM1 with TIM1EN cleared locks (reads 0, the write dropped)" \
+      "[ \$rc = 0 ] && console reset | grep -A1 -x 'R-TIM1-BEFORE' | tail -n1 | grep -qx '0x0000003F' && console reset | grep -A1 -x 'R-TIM1-AFTER' | tail -n1 | grep -qx '0x00000000' && console reset | grep -A1 -x 'R-AFTER-HOOK' | tail -n1 | grep -qx '0x00000100' && grep -q 'R-HOOK' '$work/reset/renode.out' && console reset | grep -A1 -x 'R-TIM1-LOCKED' | tail -n1 | grep -qx '0x00000000' && grep -q 'Tried to write a locked peripheral: machine-0.timer1' '$work/reset/renode.out'" ;;
   divq)
     run_case divq divq "$run"
     check "divq: PLL1 started with DIVQ1EN = 0: pll1_q_ck is disabled, SPI1 starts with no kernel clock, predicted-fault (p401)" \

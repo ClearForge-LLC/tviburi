@@ -9,16 +9,18 @@
 //!   path="over8ue"    - config, then CR1 with OVER8 set while UE = 1: TVI-USART-UE, unmodeled (p2068).
 //!   path="psue"       - config, then CR1 with PCE and PS set while UE = 1: TVI-USART-UE, unmodeled (p2069; PCE alone would be
 //!                       the acknowledged re-init pattern, PS is not in it).
-//!   path="psoff"      - the same PCE|PS change made with UE = 0, then UE: passes. MARK_READ = CR1.
+//!   path="psoff"      - the PCE change made with UE = 0, then UE: passes. MARK_READ = CR1. (PCE alone since TVI-WO-1309 S6a:
+//!                       PS is narrowed to 0, stock-wrong; ruled 2026-12-06T16:46Z.)
 //!   path="stopue"     - config, then CR2.STOP = 10 while UE = 1: TVI-USART-UE (p2076).
 //!   path="reinit"     - config, then ChibiOS's usart_init on the enabled port: BRR, CR2 = RXINV, CR3, CR1 with M0|PCE|FIFOEN,
 //!                       all with UE = 1: passes, acknowledged by name (ruled 2026-11-24T18:55Z Q2 (c)). MARK_READ = BRR (the
 //!                       stock model takes the write), MARK_READ2 = CR2.
 //!   path="reinitstop" - the same re-init also changing STOP: TVI-USART-UE at the CR2 write (outside the pattern).
-//!   path="disable"    - configured with PCE|PS (8O, PS outside the acknowledged pattern), then CR1 = 0 (ChibiOS's sdStop: UE,
-//!                       FIFOEN, PCE and PS cleared in one write): passes (judged as UE = 0).
-//!   path="same"       - configured with CR2.STOP = 10 and CR1.PCE|PS, then BRR, CR2 and CR1 written again unchanged with
-//!                       UE = 1: passes (RUL-18; STOP and PS lie outside the acknowledged pattern, so only "unchanged" lets them).
+//!   path="disable"    - configured with PCE (PS = 0 since TVI-WO-1309 S6a), then CR1 = 0 (ChibiOS's sdStop: UE, FIFOEN and
+//!                       PCE cleared in one write): passes (judged as UE = 0).
+//!   path="same"       - configured with CR2.STOP = 10 and CR1.PCE (PS = 0 since TVI-WO-1309 S6a), then BRR, CR2 and CR1
+//!                       written again unchanged with UE = 1: passes (RUL-18; STOP lies outside the acknowledged pattern, so only
+//!                       "unchanged" lets it).
 //!   path="ap"         - ArduPilot's USART1 sequence (measure.md §2.1): BRR 0x271, CR2 0x40, CR3 0xC1, CR1 0x2000013D, ICR all
 //!                       ones, then CR1's read-modify-write clearing RXNEIE: passes. MARK_READ = CR1 (0x2000011D: FIFOEN and
 //!                       IDLEIE kept, as silicon), MARK_READ2 = CR2 (0x40).
@@ -226,8 +228,8 @@ pub unsafe extern "C" fn reset() -> ! {
     #[cfg(path = "psoff")]
     {
         config();
-        w(CR1, FIFOEN_TE_RE | 3 << 9);
-        w(CR1, FIFOEN_TE_RE | 3 << 9 | 1);
+        w(CR1, FIFOEN_TE_RE | 1 << 10);
+        w(CR1, FIFOEN_TE_RE | 1 << 10 | 1);
         write_volatile(MARK_READ, r(CR1));
     }
     #[cfg(path = "stopue")]
@@ -254,8 +256,8 @@ pub unsafe extern "C" fn reset() -> ! {
     #[cfg(path = "disable")]
     {
         w(BRR, 0x22C);
-        w(CR1, FIFOEN_TE_RE | 3 << 9);
-        w(CR1, FIFOEN_TE_RE | 3 << 9 | 1);
+        w(CR1, FIFOEN_TE_RE | 1 << 10);
+        w(CR1, FIFOEN_TE_RE | 1 << 10 | 1);
         w(CR1, 0);
         write_volatile(MARK_READ, r(CR1));
     }
@@ -263,11 +265,11 @@ pub unsafe extern "C" fn reset() -> ! {
     {
         w(BRR, 0x22C);
         w(CR2, 2 << 12);
-        w(CR1, FIFOEN_TE_RE | 3 << 9);
-        w(CR1, FIFOEN_TE_RE | 3 << 9 | 1);
+        w(CR1, FIFOEN_TE_RE | 1 << 10);
+        w(CR1, FIFOEN_TE_RE | 1 << 10 | 1);
         w(BRR, 0x22C);
         w(CR2, 2 << 12);
-        w(CR1, FIFOEN_TE_RE | 3 << 9 | 1);
+        w(CR1, FIFOEN_TE_RE | 1 << 10 | 1);
     }
     #[cfg(path = "ap")]
     {

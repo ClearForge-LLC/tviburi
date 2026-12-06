@@ -148,17 +148,17 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
     "refuses over8ue TVI-USART-UE unmodeled 'r[\"bit\"] == \"OVER8 (bit 15) changed with UE = 1\" and \"0 -> 1\" in r[\"condition\"]'" ;;
   psue) check "psue: CR1.PCE and PS changed with UE = 1 refuses TVI-USART-UE naming PS only: PCE alone is the acknowledged re-init pattern (p2069; ruled Q2 (c))" \
     "refuses psue TVI-USART-UE unmodeled 'r[\"bit\"] == \"PS (bit 9) changed with UE = 1\" and \"p2069\" in r[\"citation\"]'" ;;
-  psoff) check "psoff: the same PCE|PS change made with UE = 0, then UE, passes; CR1 reads 0x2000060D" \
-    "passes psoff && [ \"\$(readout psoff READ)\" = 0x2000060D ]" ;;
+  psoff) check "psoff: the PCE change made with UE = 0, then UE, passes; CR1 reads 0x2000040D (PCE alone: PS is narrowed, TVI-WO-1309 S6a)" \
+    "passes psoff && [ \"\$(readout psoff READ)\" = 0x2000040D ]" ;;
   stopue) check "stopue: CR2.STOP changed with UE = 1 refuses TVI-USART-UE (p2076)" \
     "refuses stopue TVI-USART-UE unmodeled 'r[\"access\"][\"offset\"] == \"0x4\" and r[\"bit\"] == \"STOP (13:12) changed with UE = 1\" and \"p2076\" in r[\"citation\"]'" ;;
   reinit) check "reinit: ChibiOS's usart_init on the enabled port (BRR, CR2.RXINV, CR1.M0|PCE, all with UE = 1) passes, acknowledged by name and taken (ruled Q2 (c)); BRR reads 0x2D0, CR2 0x10000" \
     "passes reinit && [ \"\$(readout reinit READ)\" = 0x000002D0 ] && [ \"\$(readout reinit READ2)\" = 0x00010000 ]" ;;
   reinitstop) check "reinitstop: the same re-init also changing STOP refuses TVI-USART-UE at the CR2 write, naming STOP only (outside the pattern)" \
     "refuses reinitstop TVI-USART-UE unmodeled 'r[\"access\"][\"offset\"] == \"0x4\" and r[\"bit\"] == \"STOP (13:12) changed with UE = 1\"'" ;;
-  disable) check "disable: CR1 = 0 from UE = 1 (ChibiOS's sdStop, clearing FIFOEN and the unacknowledged PS in the same write) passes, judged as with UE = 0 (ruled Q2); CR1 reads 0" \
+  disable) check "disable: CR1 = 0 from UE = 1 (ChibiOS's sdStop, clearing FIFOEN and PCE in the same write; PS is narrowed, TVI-WO-1309 S6a) passes, judged as with UE = 0 (ruled Q2); CR1 reads 0" \
     "passes disable && [ \"\$(readout disable READ)\" = 0x00000000 ]" ;;
-  same) check "same: BRR, CR2 (STOP = 10) and CR1 (PCE|PS) written again unchanged with UE = 1 pass (RUL-18): STOP and PS are outside the acknowledged pattern" "passes same" ;;
+  same) check "same: BRR, CR2 (STOP = 10) and CR1 (PCE) written again unchanged with UE = 1 pass (RUL-18): STOP is outside the acknowledged pattern (PS is narrowed, TVI-WO-1309 S6a)" "passes same" ;;
   ap) check "ap: ArduPilot's USART1 sequence (BRR 0x271, CR2 0x40, CR3 0xC1, CR1 0x2000013D, ICR all ones, CR1's read-modify-write) passes, enforcing; CR1 reads 0x2000011D (FIFOEN and IDLEIE kept, as silicon: the stock model reads 0x10D) and CR2 0x40" \
     "passes ap && [ \"\$(readout ap READ)\" = 0x2000011D ] && [ \"\$(readout ap READ2)\" = 0x00000040 ]" ;;
   width) check "width: a byte write to CR1 refuses TVI-USART-WIDTH, unmodeled (p2067)" \
