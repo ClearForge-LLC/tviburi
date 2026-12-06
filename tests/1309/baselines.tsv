@@ -4,3 +4,82 @@
 # guard's copy, or the stock register's definition in Renode 1.17.0's source (src/Emulator/Peripherals/Peripherals/, as held at
 # ~/.cache/aet-4202/renode-src/inf; no hash pins that tree to the pinned build), whose read has no callback that changes state.
 # tests/1309/baselines.py holds each guard's AcknowledgedBaselines to these rows (the `baselines` case in tests/1300/rcc.sh).
+spi1	SPI_CR1	twin	the guard's copy (cr1) for every bit but SPE, CSTART and CSUSP, which the stock model holds: SPI/STM32H7_SPI.cs L91 (CR1; its one provider, IOLOCK, returns iolockValue)
+spi1	SPI_CR2	twin	the stock model: SPI/STM32H7_SPI.cs L145 (CR2: a value field and a tag, no provider)
+spi1	SPI_CFG1	twin	the guard's copy (cfg1); the stock read taken with it, SPI/STM32H7_SPI.cs L151, has no provider
+spi1	SPI_CFG2	twin	the guard's copy (cfg2); the stock read taken with it, SPI/STM32H7_SPI.cs L174, has one provider, MASTER, returning true
+spi1	SPI_IER	twin	the guard's copy (ier); the stock read taken with it, SPI/STM32H7_SPI.cs L205, has no provider
+spi1	SPI_IFCR	0	taken as 0, unread: a write-only or data register (ruled 2026-12-06T04:17Z), RM0433 Rev 9 §50.11.7 p2226 (IFCR)
+spi1	SPI_TXDR	0	taken as 0, unread: a write-only or data register (ruled 2026-12-06T04:17Z), RM0433 Rev 9 §50.11.8 p2227 (TXDR)
+rcc	RCC_CR	twin	the guard's Served: its copy where it keeps one, else the stock model, Miscellaneous/STM32H7_RCC.cs L136 (fields and providers that only return a value: every RCC provider is `_ => <field or expression>`)
+rcc	RCC_CFGR	twin	the guard's Served: its copy where it keeps one, else the stock model, Miscellaneous/STM32H7_RCC.cs L218 (fields and providers that only return a value: every RCC provider is `_ => <field or expression>`)
+rcc	RCC_D1CFGR	twin	the guard's Served: its copy where it keeps one, else the stock model, Miscellaneous/STM32H7_RCC.cs L241 (fields and providers that only return a value: every RCC provider is `_ => <field or expression>`)
+rcc	RCC_D2CFGR	twin	the guard's Served: its copy where it keeps one, else the stock model, Miscellaneous/STM32H7_RCC.cs L251 (fields and providers that only return a value: every RCC provider is `_ => <field or expression>`)
+rcc	RCC_D3CFGR	twin	the guard's Served: its copy where it keeps one, else the stock model, Miscellaneous/STM32H7_RCC.cs L262 (fields and providers that only return a value: every RCC provider is `_ => <field or expression>`)
+rcc	RCC_PLL1DIVR	twin	the guard's Served: its copy where it keeps one, else the stock model, Miscellaneous/STM32H7_RCC.cs L311 (fields and providers that only return a value: every RCC provider is `_ => <field or expression>`)
+rcc	RCC_PLL2DIVR	twin	the guard's Served: its copy where it keeps one, else the stock model, Miscellaneous/STM32H7_RCC.cs L372 (fields and providers that only return a value: every RCC provider is `_ => <field or expression>`)
+rcc	RCC_PLL3DIVR	twin	the guard's Served: its copy where it keeps one, else the stock model, Miscellaneous/STM32H7_RCC.cs L383 (fields and providers that only return a value: every RCC provider is `_ => <field or expression>`)
+rcc	RCC_BDCR	twin	the guard's Served: its copy where it keeps one, else the stock model, Miscellaneous/STM32H7_RCC.cs L483 (fields and providers that only return a value: every RCC provider is `_ => <field or expression>`)
+rcc	RCC_CSR	twin	the guard's Served: its copy where it keeps one, else the stock model, Miscellaneous/STM32H7_RCC.cs L498 (fields and providers that only return a value: every RCC provider is `_ => <field or expression>`)
+rcc	RCC_AHB3RSTR	twin	the guard's Served: its copy where it keeps one, else the stock model, Miscellaneous/STM32H7_RCC.cs L502 (fields and providers that only return a value: every RCC provider is `_ => <field or expression>`)
+rcc	RCC_AHB1RSTR	twin	the guard's Served: its copy where it keeps one, else the stock model, Miscellaneous/STM32H7_RCC.cs L514 (fields and providers that only return a value: every RCC provider is `_ => <field or expression>`)
+rcc	RCC_AHB2RSTR	twin	the guard's Served: its copy where it keeps one, else the stock model, Miscellaneous/STM32H7_RCC.cs L526 (fields and providers that only return a value: every RCC provider is `_ => <field or expression>`)
+rcc	RCC_AHB4RSTR	twin	the guard's Served: its copy where it keeps one, else the stock model, Miscellaneous/STM32H7_RCC.cs L535 (fields and providers that only return a value: every RCC provider is `_ => <field or expression>`)
+rcc	RCC_APB3RSTR	twin	the guard's Served: its copy where it keeps one, else the stock model, Miscellaneous/STM32H7_RCC.cs L555 (fields and providers that only return a value: every RCC provider is `_ => <field or expression>`)
+rcc	RCC_APB1LRSTR	twin	the guard's Served: its copy where it keeps one, else the stock model, Miscellaneous/STM32H7_RCC.cs L559 (fields and providers that only return a value: every RCC provider is `_ => <field or expression>`)
+rcc	RCC_APB1HRSTR	twin	the guard's Served: its copy where it keeps one, else the stock model, Miscellaneous/STM32H7_RCC.cs L587 (fields and providers that only return a value: every RCC provider is `_ => <field or expression>`)
+rcc	RCC_APB2RSTR	twin	the guard's Served: its copy where it keeps one, else the stock model, Miscellaneous/STM32H7_RCC.cs L597 (fields and providers that only return a value: every RCC provider is `_ => <field or expression>`)
+rcc	RCC_APB4RSTR	twin	the guard's Served: its copy where it keeps one, else the stock model, Miscellaneous/STM32H7_RCC.cs L620 (fields and providers that only return a value: every RCC provider is `_ => <field or expression>`)
+rcc	RCC_RSR	twin	the guard's Served: its copy where it keeps one, else the stock model, Miscellaneous/STM32H7_RCC.cs L672 (fields and providers that only return a value: every RCC provider is `_ => <field or expression>`)
+rcc	RCC_AHB1ENR	twin	the guard's Served: its copy where it keeps one, else the stock model, Miscellaneous/STM32H7_RCC.cs L728 (fields and providers that only return a value: every RCC provider is `_ => <field or expression>`)
+rcc	RCC_AHB2ENR	twin	the guard's Served: its copy where it keeps one, else the stock model, Miscellaneous/STM32H7_RCC.cs L763 (fields and providers that only return a value: every RCC provider is `_ => <field or expression>`)
+rcc	RCC_AHB4ENR	twin	the guard's Served: its copy where it keeps one, else the stock model, Miscellaneous/STM32H7_RCC.cs L791 (fields and providers that only return a value: every RCC provider is `_ => <field or expression>`)
+rcc	RCC_APB1LENR	twin	the guard's Served: its copy where it keeps one, else the stock model, Miscellaneous/STM32H7_RCC.cs L855 (fields and providers that only return a value: every RCC provider is `_ => <field or expression>`)
+rcc	RCC_APB2ENR	twin	the guard's Served: its copy where it keeps one, else the stock model, Miscellaneous/STM32H7_RCC.cs L951 (fields and providers that only return a value: every RCC provider is `_ => <field or expression>`)
+rcc	RCC_APB4ENR	twin	the guard's Served: its copy where it keeps one, else the stock model, Miscellaneous/STM32H7_RCC.cs L1004 (fields and providers that only return a value: every RCC provider is `_ => <field or expression>`)
+rcc	RCC_AHB1LPENR	twin	the guard's Served: its copy where it keeps one, else the stock model, Miscellaneous/STM32H7_RCC.cs L1065 (fields and providers that only return a value: every RCC provider is `_ => <field or expression>`)
+rcc	RCC_AHB2LPENR	twin	the guard's Served: its copy where it keeps one, else the stock model, Miscellaneous/STM32H7_RCC.cs L1080 (fields and providers that only return a value: every RCC provider is `_ => <field or expression>`)
+rcc	RCC_AHB4LPENR	twin	the guard's Served: its copy where it keeps one, else the stock model, Miscellaneous/STM32H7_RCC.cs L1092 (fields and providers that only return a value: every RCC provider is `_ => <field or expression>`)
+rcc	RCC_APB1LLPENR	twin	the guard's Served: its copy where it keeps one, else the stock model, Miscellaneous/STM32H7_RCC.cs L1120 (fields and providers that only return a value: every RCC provider is `_ => <field or expression>`)
+rcc	RCC_APB2LPENR	twin	the guard's Served: its copy where it keeps one, else the stock model, Miscellaneous/STM32H7_RCC.cs L1158 (fields and providers that only return a value: every RCC provider is `_ => <field or expression>`)
+usart1	USART_CR1	twin	the guard's copy (cr1); no stock read
+usart1	USART_CR2	twin	the guard's copy (cr2); no stock read
+usart1	USART_CR3	twin	the guard's copy (cr3); no stock read
+usart1	USART_BRR	twin	the stock model: UART/STM32F7_USART.cs L203-213 (BRR: a value field, no provider)
+usart1	USART_ICR	0	taken as 0, unread: a write-only or data register (ruled 2026-12-06T04:17Z), RM0433 Rev 9 §48.8.11 p2096 (ICR)
+usart1	USART_TDR	0	taken as 0, unread: a write-only or data register (ruled 2026-12-06T04:17Z), RM0433 Rev 9 §48.8.13 p2098 (TDR)
+i2c1	I2C_CR1	twin	the guard's copy (cr1); no stock read
+i2c1	I2C_CR2	twin	the stock model: I2C/STM32F7_I2C.cs L146 (CR2: value fields and flags, no provider)
+i2c1	I2C_ICR	0	taken as 0, unread: a write-only or data register (ruled 2026-12-06T04:17Z), RM0433 Rev 9 §47.9.8 p2012 (ICR)
+i2c1	I2C_TXDR	0	taken as 0, unread: a write-only or data register (ruled 2026-12-06T04:17Z), RM0433 Rev 9 §47.9.11 p2014 (TXDR)
+dma1	DMA_LIFCR	0	taken as 0, unread: a write-only or data register (ruled 2026-12-06T04:17Z), RM0433 Rev 9 §15.5.3 p660 (LIFCR)
+dma1	DMA_HIFCR	0	taken as 0, unread: a write-only or data register (ruled 2026-12-06T04:17Z), RM0433 Rev 9 §15.5.4 p661 (HIFCR)
+dma1	DMA_S0CR	twin	the guard's copy (cr), with EN from the stock model: DMA/STM32DMA.cs L193 (stream configuration: flags, fields and tags, no provider)
+dma1	DMA_S0FCR	twin	the guard's copy (fcr); no stock read
+dma1	DMA_S1CR	twin	the guard's copy (cr), with EN from the stock model: DMA/STM32DMA.cs L193 (stream configuration: flags, fields and tags, no provider)
+dma1	DMA_S1FCR	twin	the guard's copy (fcr); no stock read
+dma1	DMA_S2CR	twin	the guard's copy (cr), with EN from the stock model: DMA/STM32DMA.cs L193 (stream configuration: flags, fields and tags, no provider)
+dma1	DMA_S2FCR	twin	the guard's copy (fcr); no stock read
+dma1	DMA_S3CR	twin	the guard's copy (cr), with EN from the stock model: DMA/STM32DMA.cs L193 (stream configuration: flags, fields and tags, no provider)
+dma1	DMA_S3FCR	twin	the guard's copy (fcr); no stock read
+dma1	DMA_S4CR	twin	the guard's copy (cr), with EN from the stock model: DMA/STM32DMA.cs L193 (stream configuration: flags, fields and tags, no provider)
+dma1	DMA_S4FCR	twin	the guard's copy (fcr); no stock read
+dma1	DMA_S5CR	twin	the guard's copy (cr), with EN from the stock model: DMA/STM32DMA.cs L193 (stream configuration: flags, fields and tags, no provider)
+dma1	DMA_S5FCR	twin	the guard's copy (fcr); no stock read
+dma1	DMA_S6CR	twin	the guard's copy (cr), with EN from the stock model: DMA/STM32DMA.cs L193 (stream configuration: flags, fields and tags, no provider)
+dma1	DMA_S6FCR	twin	the guard's copy (fcr); no stock read
+dma1	DMA_S7CR	twin	the guard's copy (cr), with EN from the stock model: DMA/STM32DMA.cs L193 (stream configuration: flags, fields and tags, no provider)
+dma1	DMA_S7FCR	twin	the guard's copy (fcr); no stock read
+gpioPortA	GPIOx_OSPEEDR	twin	the stock port: GPIOPort/STM32_GPIOPort.cs L185 (its provider returns outputSpeed[idx]; a read also refreshes the register's write cache, which the guard's Pass reads before every OSPEEDR write anyway)
+gpioPortA	GPIOx_LCKR	0	taken as 0, unread: the stock read has side effects, GPIOPort/STM32_GPIOPort.cs L211-224 (its provider moves lockSequenceState: Step2 to Armed, else to Idle)
+timer1	TIMx_CR1	twin	the stock model: Timers/STM32_Timer.cs L143 (CR1: providers that return Mode, Direction and the like)
+timer1	TIMx_CR2	twin	the guard's copy (cr2); no stock read
+timer1	TIMx_DIER	twin	the stock model: Timers/STM32_Timer.cs L215 (DIER: flags, no provider that changes state)
+timer1	TIMx_SR	twin	the stock model: Timers/STM32_Timer.cs L234 (SR: providers that return the interrupt flags)
+timer1	TIMx_EGR	0	taken as 0, unread: a write-only or data register (ruled 2026-12-06T04:17Z), RM0433 Rev 9 §38.4.6 p1598 (EGR)
+timer1	TIMx_CCMR1	twin	the guard's copy (ccmr1); no stock read
+timer1	TIMx_CCMR2	twin	the guard's copy (ccmr2); no stock read
+timer1	TIMx_CCER	twin	the guard's copy (ccer); no stock read
+timer1	TIMx_PSC	twin	the stock model: Timers/STM32_Timer.cs L348 (PSC: its provider returns Divider - 1)
+timer1	TIMx_ARR	twin	the stock model: Timers/STM32_Timer.cs L360 (ARR: its provider returns autoReloadValue)
+timer1	TIMx_CCMR3	twin	the guard's copy (ccmr3); the stock model has no CCMR3

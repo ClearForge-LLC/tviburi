@@ -27,7 +27,7 @@
 //             It carries `live` (TVI-WO-1300d, F11; ruled 2026-12-01T05:16Z Q5): what this guard's rules found around it when the
 //             machine first started, as space-separated `name=value` items (`pwr=guard`, `rcc=held`, `package=LQFP144`; none for a
 //             guard that looks for nothing), so a run under fewer guards says which rules went quiet, then `acknowledged=<n>`, the
-//             fields it recorded as acknowledged (TVI-WO-1309 S5); "not started" alone if it never started. The witness cannot say it: it is emitted at registration, before a later neighbour exists. Additive: a
+//             fields it recorded as acknowledged (TVI-WO-1309 S5); "not started" in place of the first if it never started. The witness cannot say it: it is emitted at registration, before a later neighbour exists. Additive: a
 //             reader that ignores unknown fields reads the end as before; tools/tviburi-check --expect holds it to a set.
 // Recorded mode's contract (RUL-19; TVI-WO-1204 (3), ruled 2026-11-26T12:21Z), written here once; each guard's header cites it:
 //   - Enforcing: the first rule that fires refuses the access, and no later rule is evaluated for it.
@@ -265,8 +265,9 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             if(named)
             {
                 // `acknowledged=<n>` (TVI-WO-1309 S5, ruled 2026-12-06T04:17Z item 4): the fields this guard recorded as acknowledged, counted
-                // at the end, so --expect can hold a run to its count. A guard never started says "not started" alone.
-                var items = live == null ? NotStarted : (live.Length > 0 ? live + " " : "") + "acknowledged=" + AcknowledgedCount;
+                // at the end, so --expect can hold a run to its count; after "not started" too, since a write before the start records.
+                var before = live ?? NotStarted;
+                var items = (before.Length > 0 ? before + " " : "") + "acknowledged=" + AcknowledgedCount;
                 Emit(LogLevel.Info, "end", ",\"guard\":" + Json(guard) + ",\"model_version\":" + Json(version) + ",\"live\":" + Json(items));
                 // The teardown race (TVI-WO-1204 (1), (2)): under asynchronous logging, Renode's default, Emit only enqueues, and
                 // a clean quit disposes the machines, then this emulation's logger, whose writer thread is cancelled with its

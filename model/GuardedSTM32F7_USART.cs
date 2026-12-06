@@ -95,12 +95,12 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             records.Live = () => RccItems(host, this, RccName);
             inner.IRQ.AddStateChangedHook(v => { innerIrq = v; UpdateIrq(); });
             // TVI-WO-1309 S5: the registers holding a stock-wrong or acknowledged row, each with its value at reset: the twin's read
-            // (Served: the guard's copy, else the stock model), or 0 for TDR, ICR and RQR, which are write-only.
+            // (Served: the guard's copy, else the stock model), or 0 for TDR and ICR, which are write-only (RQR holds no such row).
             foreach(var g in Fields.Where(f => Records.AckClass(f.Class) != null).GroupBy(f => f.Offset))
             {
                 var o = g.Key;
                 records.Acknowledges(o, g.First().Register, g.Select(f => new AckRow(f.Register, f.Section, f.Name, f.Msb, f.Lsb, f.Class, f.BehavesAs, f.Page)),
-                    o == TdrOffset || o == IcrOffset || o == RqrOffset ? (Func<uint>)null : () => Served(o));
+                    o == TdrOffset || o == IcrOffset ? (Func<uint>)null : () => Served(o));
             }
         }
 
