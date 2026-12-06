@@ -287,7 +287,7 @@ fn check_read_sets(rows: &[Row]) -> Result<(), String> {
     if wrong.is_empty() {
         return Ok(());
     }
-    Err(format!("{} audited rows allow more than TVI-WO-1206 read them for (narrow each to its read set, or name the rules that compute it; TVI-WO-1309 S6a):\n  {}", wrong.len(), wrong.join("\n  ")))
+    Err(format!("{} audited rows allow more than TVI-WO-1206 read them for (narrow each to its read set, or name the rules that compute it; TVI-WO-1309 S6a): {}", wrong.len(), wrong.join("; ")))
 }
 
 /// The audited rows that allow more than their read set (or were read for a value wider than the field), the rows read for

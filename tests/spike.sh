@@ -951,11 +951,19 @@ t_adv-release() {
   fixture rel-infra tools/tviburi-release/pins.tsv 'ddb19d7bf722' 'ddb19d7bf723'
   fixture rel-template tools/tviburi-release/TviburiRelease.cs.template 'public static readonly string' 'public const string'
   fixture rel-bench model/bench-checks.tsv 'Tviburi.GuardedSTM32H7_SPI	B4' 'Tviburi.GuardedSTM32H7_TIM	B4'
+  # TVI-WO-1309 S6a: an audited row allowing more than TVI-WO-1206 read it for; a computed row naming no rule; a row's read set
+  # deleted (the count of rows with none is pinned); a read value wider than its field
+  fixture rel-wider model/GuardedSTM32DMA.cs '"PINC", 9, 9, new uint[] { 0 },' '"PINC", 9, 9, Any,'
+  fixture rel-computed model/GuardedSTM32H7_RCC.cs ', "GuardedSTM32_Timer"),' ', "GuardedSTM32_Tim"),'
+  fixture rel-readfor model/GuardedSTM32F7_I2C.cs 'read for 0x0,0x1,0x2 (the field' 'read 0x0,0x1,0x2 (the field'
+  fixture rel-fit model/GuardedSTM32F7_I2C.cs 'read for 0x0,0x1,0x2 (the field' 'read for 0x0,0x1,0x2,0x4 (the field'
   local f why
   for f in rel-symlink:'not a regular file' rel-subdir:'not a regular file' rel-case:'another case' rel-alias:'alias' \
       rel-late:'after a declaration' rel-row:'in no row' rel-class:'a stop' rel-form:'not one' rel-pin:'not the pinned' \
       rel-renode:'Renode.dll is sha256 5734eb0cd95a[0-9a-f]*, not the pinned 5734eb0cd95b' rel-infra:'Infrastructure.dll is sha256 ddb19d7bf722[0-9a-f]*, not the pinned ddb19d7bf723' \
-      rel-template:'exactly once' rel-bench:'not a guard'; do
+      rel-template:'exactly once' rel-bench:'not a guard' rel-wider:'DMA_SxCR.PINC: allows any value, wider than it was read for' \
+      rel-computed:'TIM8EN is computed by .GuardedSTM32_Tim., neither a rule of this file nor a guard' \
+      rel-readfor:'232 audited rows name no read set, not 231' rel-fit:'I2C_ICR.Res2_1: read for 0x4, which does not fit bits 2:1'; do
     why=${f#*:}; f=${f%%:*}
     pod "$f" "$work/$f.tree" -- /repo/scripts/build-release
     check "the release refuses ($f): $why" "[ \$rc -ne 0 ] && grep -q 'REFUSED: .*$why' '$work/$f.stdout' && [ ! -e '$work/$f/release/MANIFEST' ]"
