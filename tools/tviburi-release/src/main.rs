@@ -923,7 +923,7 @@ fn verify(dir: &Path, pin: &str) -> Vec<(bool, String)> {
 /// Gate clause 6's cases for one guard, generated from its field rows in the ledger.
 /// With an enable (TVI-WO-1300a (1): the RCC's *ENR start at 0, as silicon), the enable is written first and after each reset.
 fn cases(ledger_text: &str, guard: &str, base: u32, size: u32, enable: Option<(u32, u32)>) -> Result<String, String> {
-    let mut regs: BTreeMap<u32, Vec<(String, u32, u32, Option<Vec<u32>>)>> = BTreeMap::new();
+    let mut regs: BTreeMap<u32, Vec<(String, u32, u32, Option<Vec<u32>>, bool)>> = BTreeMap::new();
     for line in ledger_text.lines().skip(1) {
         let Value::Object(r) = json::parse(line)? else { continue };
         let get = |k: &str| match r.get(k) {
@@ -951,7 +951,10 @@ fn cases(ledger_text: &str, guard: &str, base: u32, size: u32, enable: Option<(u
             }).collect::<Result<Vec<u32>, String>>()?),
             _ => return Err(format!("{name}: no allowed")),
         };
-        regs.entry(offset).or_default().push((name, msb, lsb, allowed));
+        // TVI-WO-1309 S6a: an audited row (stock-wrong, acknowledged) judges a field only when a write changes it (model/Refusal.cs
+        // `Unchanged`), so from reset its 0 is never judged in a register read as 0 (a write-only one: EGR, ICR, IFCR)
+        let audited = matches!(get("state").as_deref(), Some("stock-wrong") | Some("acknowledged"));
+        regs.entry(offset).or_default().push((name, msb, lsb, allowed, audited));
     }
     if regs.is_empty() {
         return Err(format!("no field rows for {guard}"));
@@ -966,10 +969,10 @@ fn cases(ledger_text: &str, guard: &str, base: u32, size: u32, enable: Option<(u
             let mask = (((1u64 << (msb + 1)) - 1) & !((1u64 << lsb) - 1)) as u32;
             (v & !mask) | ((x << lsb) & mask)
         };
-        let baseline = fields.iter().fold(0u32, |v, (_, msb, lsb, a)| put(v, *msb, *lsb, a.as_ref().map_or(0, |a| a[0])));
+        let baseline = fields.iter().fold(0u32, |v, (_, msb, lsb, a, _)| put(v, *msb, *lsb, a.as_ref().map_or(0, |a| a[0])));
         let register = fields[0].0.split('.').next().unwrap_or_default();
         case("pass", &format!("{register}.baseline"), *offset, baseline);
-        for (name, msb, lsb, allowed) in fields {
+        for (name, msb, lsb, allowed, audited) in fields {
             let ones = ((1u64 << (msb - lsb + 1)) - 1) as u32;
             let tried: Vec<u32> = allowed.clone().unwrap_or(vec![ones]);
             for &x in &tried {
@@ -979,8 +982,11 @@ fn cases(ledger_text: &str, guard: &str, base: u32, size: u32, enable: Option<(u
                 }
             }
             if let Some(a) = allowed {
-                let bad = std::iter::once(ones).chain(0..=ones).find(|x| !a.contains(x)).ok_or(format!("{name}: no value is disallowed"))?;
-                case("refuse", name, *offset, put(baseline, *msb, *lsb, bad));
+                match std::iter::once(ones).chain(0..=ones).find(|&x| !a.contains(&x) && !(*audited && x == 0)) {
+                    Some(bad) => case("refuse", name, *offset, put(baseline, *msb, *lsb, bad)),
+                    None if *audited && !a.contains(&0) => case("pass", &format!("{name}.unchanged"), *offset, put(baseline, *msb, *lsb, 0)),
+                    None => return Err(format!("{name}: no value is disallowed")),
+                }
             }
         }
     }
@@ -1156,6 +1162,26 @@ mod tests {
         }
         let bare = fields::Row { behaves_as: "no reason".into(), ..row("R", 0, "ALL", 31, 0, None, "acknowledged by name") };
         assert!(field_rows("G", "f", &[bare]).unwrap_err().contains("no (A<n>) reason"));
+    }
+
+    #[test]
+    fn an_audited_rows_zero_is_unchanged_from_reset() {
+        // TVI-WO-1309 S6a: an audited row whose only disallowed value is 0 passes it (unchanged from reset); one with another
+        // disallowed value refuses that one, never 0
+        let rows = field_rows("G", "f", &[
+            row("W", 0, "RES", 31, 2, Some(vec![0x103]), "acknowledged by name"),
+            row("W", 0, "CLR", 1, 1, Some(vec![1]), "acknowledged by name"),
+            row("W", 0, "TAG", 0, 0, Some(vec![1]), "tag"),
+        ]).unwrap();
+        let led = ledger::schema_line(&"0".repeat(64)).unwrap() + &ledger::rows(rows).unwrap();
+        let c = cases(&led, "G", 0x4000_0000, 0x4, None).unwrap();
+        let heads: Vec<&str> = c.lines().filter(|l| l.starts_with("# CASE")).collect();
+        assert_eq!(heads, [
+            "# CASE pass W.baseline 0x0 0x0000040F",
+            "# CASE pass W.CLR.unchanged 0x0 0x0000040D",
+            "# CASE refuse W.RES 0x0 0xFFFFFFFF",
+            "# CASE refuse W.TAG 0x0 0x0000040E",
+        ]);
     }
 
     #[test]
