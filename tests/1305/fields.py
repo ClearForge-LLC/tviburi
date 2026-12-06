@@ -51,6 +51,20 @@ REINIT = ('protected under UE (p%d): a change with UE = 1 confined to BRR, CR1.M
 NO_LINE = 'the twin\'s line has no polarity, word length, parity or framing: bytes are delivered whole'
 
 
+# TVI-WO-1309 S6a (ruled 2026-12-02T11:57Z, Q4; spike/1309/RESULTS.md §7): the moving rows, narrowed to what TVI-WO-1206 read
+# them for (an audited row is judged only when a write changes it: model/Refusal.cs `Unchanged`).
+S6A_NARROW = {
+    ('USART_ICR', 'TCBGTCF'): 'new uint[] { 1 }',
+    ('USART_ICR', 'Res16_14'): 'new uint[] { 0, 7 }',
+    ('USART_ICR', 'Res19_18'): 'new uint[] { 0, 3 }',
+    ('USART_ICR', 'Res31_21'): 'new uint[] { 0x103, 0x7ff }',
+    ('USART_CR1', 'PS'): 'new uint[] { 0 }',
+    ('USART_CR1', 'TCIE'): 'new uint[] { 0 }',
+    ('USART_CR1', 'TXFNFIE'): 'new uint[] { 0 }',
+    ('USART_CR2', 'STOP'): 'new uint[] { 0, 2 }',
+}
+
+
 def sw(what):
     """The class of a field the stock model gets wrong and the ruling acknowledges by name (RUL-16's stock-wrong, as
     TVI-WO-1303's acknowledged DMA fields)."""
@@ -203,5 +217,6 @@ for reg, off, sec, f, msb, lsb, page, _ in rows:
 for reg, off, sec, f, msb, lsb, page, _ in rows:
     allowed, c, behaves = cls(reg, f, int(page))
     name = f if names[(reg, f)] == 1 else 'Res%s_%s' % (msb, lsb)
+    allowed = S6A_NARROW.get((reg, name), allowed)  # TVI-WO-1309 S6a
     c, behaves = READ_1206.get((reg, name), (c, behaves))  # TVI-WO-1206
     print('            R(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s),' % (cs(reg), off, cs(sec), cs(name), msb, lsb, allowed, cs(c), cs(behaves), page))

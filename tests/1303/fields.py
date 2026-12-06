@@ -27,6 +27,15 @@ CIRCULAR = "ruled 2026-11-25T18:49Z"
 Z, A = "Zero", "Any"
 
 
+# TVI-WO-1309 S6a (ruled 2026-12-02T11:57Z, Q4; spike/1309/RESULTS.md §7): the moving rows, narrowed to what TVI-WO-1206 read
+# them for (an audited row is judged only when a write changes it: model/Refusal.cs `Unchanged`).
+S6A_NARROW = {
+    ('DMA_SxCR', 'MSIZE[1:0]'): 'new uint[] { 0, 1 }',
+    ('DMA_SxCR', 'PSIZE[1:0]'): 'new uint[] { 0, 1 }',
+    ('DMA_SxCR', 'PINC'): 'new uint[] { 0 }',
+}
+
+
 def stream_flags(reg, off, sec, page, streams, cls):
     """LISR/HISR (flags) or LIFCR/HIFCR (clears): each stream's group of six bits starts at 0, 6, 16 or 22 (p659-661)."""
     names = {}
@@ -139,6 +148,7 @@ def q(s):
 def main():
     for r in rows():
         reg, off, sec, name, msb, lsb, allowed, cls, behaves, page = r
+        allowed = S6A_NARROW.get((reg, name), allowed)  # TVI-WO-1309 S6a
         cls, behaves = READ_1206.get((reg, name), (cls, behaves))  # TVI-WO-1206
         print("            R(%s, %s, %s, %s, %d, %d, %s, %s, %s, %d)," % (q(reg), lit(off), q(sec), q(name), msb, lsb, allowed, q(cls), q(behaves), page))
 
