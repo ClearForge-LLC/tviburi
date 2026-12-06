@@ -481,7 +481,7 @@ Ruled 2026-12-02T11:57Z (Q4: A computed, B judged only on change, C and E narrow
 | **The sweeps (clause 6)** | `fields.resc` (RCC), `tviburi-release cases` | RCC: 351 → 382 cases. A B row's bad value is its reset value, so its case writes the allowed 1 first; RMVF is left out (it reads 0, so its 0 is never a change). The generated sweeps never try an audited row's 0 from reset (unchanged); a write-only field whose only disallowed value is 0 (`TIMx_EGR.UG`, `USART_ICR.TCBGTCF`, `SPI_IFCR.EOTC`) gets a `.unchanged` pass case. USART's pin 394 → 398 |
 | **The release fixtures** | `adv-release`: `rel-wider`, `rel-computed`, `rel-readfor`, `rel-fit` | Each refuses by name |
 | **The cases** | dma and i2c `recordedsame` | Recorded, a disallowed value written, again unchanged, back, and again: a would-refuse at each change only |
-| **Mutants: 13** | `S6a-01` … `S6a-13` | Each guard's `Unchanged` call (six: the clause-6 sweeps for RCC, SPI, timer, USART; `recordedsame` for DMA, I2C); its mask (`usart-fields`); the release check, the computed names, the no-read-set pin and the fit (`adv-release`); the computed exemption (`unit`); the sweep's audited 0 (`timer-fields`). All killed, with the five re-texted rows |
+| **Mutants: 13** | `S6a-01` … `S6a-13` | Each guard's `Unchanged` call (six: the clause-6 sweeps for RCC, SPI, timer, USART; `recordedsame` for DMA, I2C); its mask (`usart-fields`); the release check, the computed names, the no-read-set pin and the fit (`adv-release`); the computed exemption (`unit`); the sweep's audited 0 (`timer-fields`). All killed, with the five re-texted rows; `US02` (existing) killed again by `disable`, recorded (20:47Z) |
 
 ### The stop, and what was ruled (16:46Z)
 
@@ -490,9 +490,14 @@ Measured: `all` on `9b48fcf` against `036dd154` (531 logs a side). Refusal recor
 - **Re-read on probe evidence** (the principle: a read set grows only on a probe that checks the behaviour):
   - DMA `MSIZE`, `PSIZE` for 0x2 (word), `PINC` for 0x1: dma `axi` (4 words copied, all 4 destination words checked in order) and `msize16` (4 half-words: the first 2 destination words the source's, the next 2 untouched). Both cases were strengthened to read every destination word first. p646, p648, p663.
   - I2C `STOPIE`, USART `TCIE` for 0x1: `nackirq` and `idle` now observe the line both ways (the enable at 0 added: NACKCF drops it with STOPF set; TCIE = 0 drops it with TC set). The twin was right both ways, so both widened, by TCIE's A-row argument.
-- **Re-planted:** `conditions` IER = 0x40 (OVRIE alone); rcc `reset` PSC = 63; usart `psoff`, `disable`, `same` with PCE alone (PS stays narrowed: stock-wrong).
+- **Re-planted:** `conditions` IER = 0x40 (OVRIE alone); rcc `reset` PSC = 63; usart `psoff`, `same` with PCE alone (PS stays narrowed: stock-wrong). `disable` was too, until the gate (below).
 - **Recorded:** timer `cce0` (CC1IE = 1 is its subject): its one would-refuse, TVI-TIM-FIELD at DIER, then no pulse.
 - **rcc `ardupilot` (B):** `firmware/rcc.rs` SEQ was measured in 1300 §1.1 on a twin whose AHB2ENR read SRAM1–3EN back as 0, so ArduPilot's read-modify-write cleared SRAM1EN. Today's HSI boot, logged (`spike/1309/aplog.sh`, log sha256 `2eae2e3c…`, `spike/1309/data/aplog-ahb2enr.txt`), writes 0x20000000, 0x60000000, 0xE0000000, 0xE0000040: exactly the cumulative list. SEQ's AHB2ENR values are those now, and its comment says why.
+
+### The gate's stop, and what was ruled (20:47Z)
+
+- **The gate on `7bd4c76` passed every job but one mutant:** `US02-disableAsOff`, which drops "a CR1 write that clears UE is judged as with UE = 0", survived `disable` with PCE alone, and all 55 usart cases. The sdStop write then changes only PCE and FIFOEN, both in the acknowledged re-init pattern, so it passes with or without the clause; on main PS = 1 killed it.
+- **Ruled (a), as `cce0`:** `disable` runs usart1 recorded with main's PCE|PS. PS = 1 is its one would-refuse (TVI-USART-FIELD at `USART_CR1.PS`); the sdStop write records no TVI-USART-UE; CR1 reads 0. US02 adds `{"rule":"TVI-USART-UE",…,"bit":"PS (bit 9) changed with UE = 1","condition":"USART_CR1 written with UE = 1, changing PS 1 -> 0: …"}` and dies. (b), retiring US02 as equivalent, was declined: a mutant is retired only when no case in any mode can show the clause.
 
 ### Findings
 
@@ -500,6 +505,7 @@ Measured: `all` on `9b48fcf` against `036dd154` (531 logs a side). Refusal recor
 - **Five tables are generated** (RCC, timer, DMA, USART, I2C), each with a byte-for-byte check: a row's narrowing goes through its generator, never the model. SPI's is the one hand table.
 - **Today's ArduPilot RCC sequence differs from SEQ in two more places** than AHB2ENR: RCC_D1CFGR 0x8003 is now 0x8108003, and RCC_BDCR (0x70) is written 0x0 and 0x8000. Not re-planted (the ruling names AHB2ENR); a backlog line.
 - **Five mutant rows were re-texted, the mutation unchanged** (each field check's condition gained the `Unchanged` term): `N02`, `C12`, `TM19`, `DM17`, `US07`.
+- **The narrowing's consequence: with PS at {0}, CR1's UE clause shows only in recorded mode.** Every other protected CR1 field outside the re-init pattern (M1, DEAT, DEDT, OVER8, WAKE) is `Zero`, so in an enforcing run no write that clears UE can change a field the clause judges: there, the clause changes only which rule names a refusal. The check that would have caught it before the gate: run every mutant naming a case a ruling re-plants.
 - **The `computed` names are my reading** of which rules judge each value: DIVN by the VCO range, the prescalers and DIVP1 by VOS, the other dividers by the kernel-clock query (`KERNEL`, `CLOCK`), SW and the oscillators by SW and PLL-REF. The release checks they exist, not that they judge.
 
 ### For the v0.3.0 notes (consumer-visible)
@@ -512,6 +518,7 @@ Measured: `all` on `9b48fcf` against `036dd154` (531 logs a side). Refusal recor
 
 - **159 audited rows allow any value and name no read set** (of 231 with none): RCC 51, timer 33, DMA 29, flash 23, SPI 13, USART 9, I2C 1. They pass with no narrowing: the honest gap, until each is read.
 - **The no-read-set pin is a count:** a row that loses its phrase while another gains one passes. Pinning the 231 by name would close it.
+- **A later narrowing can do the same to other clauses.** Any rule whose precondition is a field's non-reset value (USART's UE clauses on CR2 and CR3, DMA's EN protection, SPI's IOLOCK, the timer's LOCK levels) loses its enforcing case when a narrowing takes that value's last allowed setting, and its mutant then survives only if no recorded case covers it. Each narrowing should name the clauses that read the field, and their cases; a release check could list them. No work now.
 - **rcc `ardupilot`'s SEQ** is still 1300's elsewhere (D1CFGR, BDCR, above): re-measure it whole from `aplog.sh`.
 
 ### Adversarial pass
