@@ -481,6 +481,7 @@ Ruled 2026-12-02T11:57Z (Q4: A computed, B judged only on change, C and E narrow
 | **The sweeps (clause 6)** | `fields.resc` (RCC), `tviburi-release cases` | RCC: 351 → 382 cases. A B row's bad value is its reset value, so its case writes the allowed 1 first; RMVF is left out (it reads 0, so its 0 is never a change). The generated sweeps never try an audited row's 0 from reset (unchanged); a write-only field whose only disallowed value is 0 (`TIMx_EGR.UG`, `USART_ICR.TCBGTCF`, `SPI_IFCR.EOTC`) gets a `.unchanged` pass case. USART's pin 394 → 398 |
 | **The release fixtures** | `adv-release`: `rel-wider`, `rel-computed`, `rel-readfor`, `rel-fit` | Each refuses by name |
 | **The cases** | dma and i2c `recordedsame` | Recorded, a disallowed value written, again unchanged, back, and again: a would-refuse at each change only |
+| **Mutants: 13** | `S6a-01` … `S6a-13` | Each guard's `Unchanged` call (six: the clause-6 sweeps for RCC, SPI, timer, USART; `recordedsame` for DMA, I2C); its mask (`usart-fields`); the release check, the computed names, the no-read-set pin and the fit (`adv-release`); the computed exemption (`unit`); the sweep's audited 0 (`timer-fields`). All killed, with the five re-texted rows |
 
 ### The stop, and what was ruled (16:46Z)
 
@@ -512,3 +513,18 @@ Measured: `all` on `9b48fcf` against `036dd154` (531 logs a side). Refusal recor
 - **159 audited rows allow any value and name no read set** (of 231 with none): RCC 51, timer 33, DMA 29, flash 23, SPI 13, USART 9, I2C 1. They pass with no narrowing: the honest gap, until each is read.
 - **The no-read-set pin is a count:** a row that loses its phrase while another gains one passes. Pinning the 231 by name would close it.
 - **rcc `ardupilot`'s SEQ** is still 1300's elsewhere (D1CFGR, BDCR, above): re-measure it whole from `aplog.sh`.
+
+### Adversarial pass
+
+- **Can changed-only hide a first write of a disallowed value?** Only if the register already holds it: a stock reset value the row disallows (the write then changes nothing, as RUL-18 already treats a write silicon ignores), a value hardware set (a read-modify-write writing it back), or a recorded run's passed write. Each is a write that changes nothing.
+- **A new read at write time?** `Unchanged` reads only through S5's vetted baselines, and only for a value the row disallows. No audited row at the four reach registers (GPIO OSPEEDR, SPI CR1, TIM SR, RCC CR) allows less than any value, so no refresh lands before a write there.
+- **Write-only and write-one-to-clear fields:** a 0 there acts on nothing, and changed-only never judges it (`.unchanged` cases; RMVF, which reads 0, left out of RCC's sweep with its reason).
+- **A whole-register write that leaves an audited field unchanged and changes another** is judged per field (the mask; `S6a-07`, killed by USART's ICR case).
+- **Both ArduPilot boots** pass with every narrowing (ENFORCING PASS, counts 316 and 479), and the rcc `ardupilot` replay passes on today's AHB2ENR values.
+- **Not covered:** the `computed` names are checked to exist, not to judge; and the release check reads the "read for" text, so a row listing register values that happen to fit the field would pass it (Res2_1's did not fit).
+
+### Reduction pass
+
+- **Removed in the pass:** GPIO's `Unchanged` call (unreachable: its narrowed audited rows are LCKR's, taken as 0); the DMA generator's narrowing table (the rows were re-read instead); the scratch narrowing script (never committed: each table's generator carries its rows).
+- **Considered, not done:** one field-check helper for the six guards (their `Row` types and loops differ, as S5 found for registration); pinning the 231 no-read-set rows by name (backlog).
+
