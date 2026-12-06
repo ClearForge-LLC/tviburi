@@ -372,9 +372,10 @@ Ruled 2026-12-06T03:15Z (S5, the nit) and 04:17Z: the baseline is (B), the twin'
 Under `~/.cache/tvi-architect/suite.lock`, on `31c317a` (main `f2628dd`), 04:39Z–06:42Z; load at start 8.47 / 11.47 / 11.62, 39 GiB available.
 
 - **Mutants:** all 23 named rows killed: `S5-01` … `S5-12`, and the rows whose lines S5 touched (`C18`, `G21`, `TM22`, `LV01`, `M25`, `N14`, `N15`, `N23`, `M33`, `M35`, `C14`).
-- **`all`:** 619 ok and 2 FAIL, against main's 617 ok. **Both failures were checks written before the kind existed:** spike.sh `field` held spi1's first refusal to seq 1 (SPI_CFG1.MBR's record is seq 1 now), and `identity` held spi1's records to exactly witness and end (SPE's record sits between). The ruling puts the record in the seq stream, so `79e3364` restates both. `field` now needs the stream without gaps and TVI-SPI-FIELD as the first record after the witness other than an acknowledged one. `identity` now needs every record, acknowledged ones included, to carry the release hash. Re-run on `79e3364` (`unit field stable identity`, 06:44Z–06:45Z, load 20.8 from other sessions): all ok. Neither check names a mutant.
-- **Records identical to main's in all 526 of main's logs** (rule, kind, register, value, condition), **with 0 PC shifts**. The only logs that differ are the four new cases'.
-- **Every check line of main's is byte-identical;** the four new lines (`pinsspe0`, `ackonce`, `ackgate`, `baselines`) are the only additions.
+- **`all`:** 619 ok and 2 FAIL, against main's 617 ok. **Both failures were checks written before the kind existed:** spike.sh `field` held spi1's first refusal to seq 1 (SPI_CFG1.MBR's record is seq 1 now), and `identity` held spi1's records to exactly witness and end (SPE's record sits between). The ruling puts the record in the seq stream, so `79e3364` restates both. `field` now needs the stream without gaps and TVI-SPI-FIELD as the first record after the witness other than an acknowledged one. `identity` now needs every record, acknowledged ones included, to carry the release hash. Re-run on `79e3364` (`unit field stable identity`, 06:44Z–06:45Z, load 20.8 from other sessions): all ok. **`field` is tighter than before** (the whole stream gap-free, and FIELD first after the witness); **`identity` is looser**: from exactly `[witness, end]` to that list once acknowledged records are set aside. Only one mutant row names either case: `U07-sourcesInManifest` (`identity`), killed on `7d20df6` (06:46Z–06:47Z) by the check on the release hash, not the restated one.
+- **Refusal and would-refuse records identical to main's in all 526 of main's logs** (rule, kind, register, value, condition; `seq` is not compared, and it moves now), **with 0 PC shifts**. The only logs that differ are the four new cases'.
+- **Check lines:** 615 of main's 617 are byte-identical and pass on `31c317a`; the two restated ones have the same text, FAIL there and pass on `79e3364`. The four new lines (`pinsspe0`, `ackonce`, `ackgate`, `baselines`) are the only additions.
+- **The evidence spans two commits.** `all`, the mutants and ci-enforcing ran on `31c317a`; `79e3364` changes two check expressions in `tests/spike.sh` and no model code, and only `unit field stable identity` (and `U07`) ran on it.
 - **ci-enforcing on the release built from `31c317a`** (`sha256:51574ffe…`): ENFORCING PASS. HSI 316 and HSE 479 acknowledged fields, each instance's count equal to `acknowledged.tsv`'s (measured on `6a3ecf1`), and the plant boot still REFUSED.
 
 ### Findings
@@ -388,6 +389,7 @@ Under `~/.cache/tvi-architect/suite.lock`, on `31c317a` (main `f2628dd`), 04:39Z
 ### For the v0.3.0 notes (consumer-visible)
 
 - **A new record kind, `acknowledged`.** A `tviburi-check` older than this one fails any v0.3.0 log (an unknown kind fails the check).
+- **A refusal's `seq` moves, and a run's records are no longer only witness, refusals and end:** acknowledged records share the seq stream. A consumer check that pins a `seq` or an exact record list breaks as this repository's own two did (`field`, `identity`).
 - **Every end record's `live` gains `acknowledged=<n>`.** A reader of the other items is unaffected; `--expect` can hold a run to it.
 - **The baseline is the twin's reset, not silicon's** (`reset` names it in each record).
 
