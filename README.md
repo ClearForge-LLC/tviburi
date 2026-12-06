@@ -4,6 +4,7 @@ A digital twin for commercial microcontrollers that refuses to claim it has simu
 
 **Status:** Phase 1's gate is judged met under the recommended cut (`TVI-WO-1205`). The first release, **v0.1.0, was published 2026-11-28** from `53478fa` (tag `v0.1.0`); its MANIFEST restates 34 STM32H7 instances. Phase 2, the consumer's integration, is under way: Aethelgard pins v0.1.0 by hash in its tools image, and no Aethelgard verdict is guarded yet. **Two limits to know before trusting a pass** (`docs/reviews/2026-11-30-fable-audit.md`):
 - **Not every field above the cut refuses.** Of 1,982, 399 are guarded and 1,583 are read, which means they pass with no record. 143 rows are known `stock-wrong`, and an acknowledged path passes for every firmware.
+  - *Since `TVI-WO-1309` S5 (#93, unreleased):* each such path leaves an `acknowledged` record, once per field, and never changes a verdict. An `acknowledged` record compares a field with the twin's value at reset, not silicon's; where the stock model's reset differs from RM0433's, the first write recorded can move by one.
 - **v0.1.0 refuses every ArduPilot H7 build with an HSE at 0 s.** `TVI-WO-1300d` fixes it.
 
 The supported entry points are Tviburi's runner (`scripts/tviburi-spike`) and the records contract: a load witness, then an end record, with no refusal, on Renode's log under the guarded peripheral's name. A consumer checks it with `tools/tviburi-check`. Renode's own exit status is not a verdict.
