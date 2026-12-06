@@ -188,11 +188,12 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
       'sysbus WriteDoubleWord 0x40011020 0x10' 'echo "R-CLEARED"' 'sysbus ReadDoubleWord 0x4001101C' 'echo "R-IRQ2"' 'sysbus.usart1 IRQ' \
       'emulation RunFor "0.001"' 'echo "R-AGAIN"' 'sysbus ReadDoubleWord 0x4001101C' \
       'sysbus.usart1 WriteChar 0x43' 'emulation RunFor "0.0001"' 'sysbus WriteDoubleWord 0x40011000 0x2000001C' 'echo "R-OFF"' 'sysbus ReadDoubleWord 0x4001101C' \
-      'sysbus WriteDoubleWord 0x40011000 0x2000004D' 'sysbus WriteDoubleWord 0x40011028 0x44' 'echo "R-IRQ3"' 'sysbus.usart1 IRQ'
-    check "idle: no IDLE at a start with nothing received (ruled Q5); a byte, then IDLE only after one idle frame (31.25 us), a newer byte restarting it (clear at 20 us after each, set at 40 us after the last), raising the interrupt with IDLEIE; IDLECF clears it and it is not set again with no new byte (p2090); UE cleared resets IDLE and RXFNE (p2070); the stock model's own interrupt (TC with TCIE) passes through the guard's IRQ" \
+      'sysbus WriteDoubleWord 0x40011000 0x2000004D' 'sysbus WriteDoubleWord 0x40011028 0x44' 'echo "R-IRQ3"' 'sysbus.usart1 IRQ' \
+      'sysbus WriteDoubleWord 0x40011000 0x2000000D' 'echo "R-IRQ4"' 'sysbus.usart1 IRQ' 'echo "R-TC"' 'sysbus ReadDoubleWord 0x4001101C'
+    check "idle: no IDLE at a start with nothing received (ruled Q5); a byte, then IDLE only after one idle frame (31.25 us), a newer byte restarting it (clear at 20 us after each, set at 40 us after the last), raising the interrupt with IDLEIE; IDLECF clears it and it is not set again with no new byte (p2090); UE cleared resets IDLE and RXFNE (p2070); the stock model's own interrupt (TC with TCIE) passes through the guard's IRQ, and TCIE = 0 drops it with TC still set, so TCIE is the enable both ways (the probe TCIE is read on, TVI-WO-1309 S6a)" \
       "passed idle && bit \"\$(readout idle START)\" 4 0 && bit \"\$(readout idle EARLY)\" 4 0 && bit \"\$(readout idle EARLY)\" 5 1 && bit \"\$(readout idle RESTART)\" 4 0 && bit \"\$(readout idle IDLE)\" 4 1 \
        && [ \"\$(readout idle IRQ)\" = 'GPIO: set' ] && bit \"\$(readout idle CLEARED)\" 4 0 && [ \"\$(readout idle IRQ2)\" = 'GPIO: unset' ] \
-       && bit \"\$(readout idle AGAIN)\" 4 0 && bit \"\$(readout idle OFF)\" 4 0 && bit \"\$(readout idle OFF)\" 5 0 && [ \"\$(readout idle IRQ3)\" = 'GPIO: set' ]" ;;
+       && bit \"\$(readout idle AGAIN)\" 4 0 && bit \"\$(readout idle OFF)\" 4 0 && bit \"\$(readout idle OFF)\" 5 0 && [ \"\$(readout idle IRQ3)\" = 'GPIO: set' ] && [ \"\$(readout idle IRQ4)\" = 'GPIO: unset' ] && bit \"\$(readout idle TC)\" 6 1" ;;
   rxoff)
     # Adversarial B3: a byte arriving while the port's bus clock is off is not received (p470 USART1EN; p2019; p371): no
     # RXFNE, no IDLE, no request. The guard asks the RCC guard's query; the stock model would take the byte. TVI-WO-1300b (2):
