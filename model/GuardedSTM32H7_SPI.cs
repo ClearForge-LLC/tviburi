@@ -425,8 +425,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             // A start: SPE rising, or CSTART rising with SPE (TVI-WO-1300a (2); CSTART with SPE = 0 is TVI-SPI-ORDER's).
             var starts = (cr1 & Cr1Spe) == 0 || ((value & Cr1Cstart) != 0 && (base.ReadDoubleWord(Cr1Offset) & Cr1Cstart) == 0);
             fired |= records.Evaluates(fired) && starts && RefusedKernel(value);
-            // A transfer: CSTART rising with SPE (p2172). Its pins are judged after the clock, so an unclocked start has one record.
-            var transfer = (value & Cr1Cstart) != 0 && (base.ReadDoubleWord(Cr1Offset) & Cr1Cstart) == 0;
+            // A transfer: CSTART rising with SPE already set (p2172). CSTART written with SPE = 0 before the write is TVI-SPI-ORDER's, and
+            // starts nothing, even with SPE set in the same write (TVI-WO-1309 S5, the nit from #92's review). Its pins are judged after
+            // the clock, so an unclocked start has one record.
+            var transfer = (cr1 & Cr1Spe) != 0 && (value & Cr1Cstart) != 0 && (base.ReadDoubleWord(Cr1Offset) & Cr1Cstart) == 0;
             fired |= records.Evaluates(fired) && transfer && RefusedPins(value);
             return fired;
         }

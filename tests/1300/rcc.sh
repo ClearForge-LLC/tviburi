@@ -13,7 +13,7 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
 IMAGE=$(sed -n 's/^IMAGE=//p' "$here/tests/spike.sh")
-CASES="scar switch stuck clocked switched alias field pll divq pllref divm0 sw width read usart2 uncovered fields reset resetfwd spi1rst alias17c registrations hse16 recorded recordedfield recordedtwo hsesw ardupilot gen-s03 gen-hc16 oscclear oscsys rsrbyte misaligned ledger unenabled tim2 lost-pll lost-sel lost-en lost-osc lost-ckper stopped ckper-live blocked cfg2same sel5 divr pll1src kernelq spi1off cstart dma lost-alias adc3 unheld relost-sel relost-pll divr2rmw usart-lost usart-stopped usart-lost-en usart-othersel usart-unheld hse-none hse-declared adc rtcen rtcen-reset hse-zero onehome mco pllsrcon divmon f3 f3mux rangeonce f2spi f2spixfer pinsorder pinsorderrec pinsnoport"
+CASES="scar switch stuck clocked switched alias field pll divq pllref divm0 sw width read usart2 uncovered fields reset resetfwd spi1rst alias17c registrations hse16 recorded recordedfield recordedtwo hsesw ardupilot gen-s03 gen-hc16 oscclear oscsys rsrbyte misaligned ledger unenabled tim2 lost-pll lost-sel lost-en lost-osc lost-ckper stopped ckper-live blocked cfg2same sel5 divr pll1src kernelq spi1off cstart dma lost-alias adc3 unheld relost-sel relost-pll divr2rmw usart-lost usart-stopped usart-lost-en usart-othersel usart-unheld hse-none hse-declared adc rtcen rtcen-reset hse-zero onehome mco pllsrcon divmon f3 f3mux rangeonce f2spi f2spixfer pinsorder pinsorderrec pinsnoport pinsspe0"
 scratch=${TVIBURI_SCRATCH:-$HOME/.cache/tviburi}
 mkdir -p "$scratch"
 work=$(mktemp -d "$scratch/rcc.XXXXXX")
@@ -137,6 +137,17 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
     run_case f2spixfer f2spixfer "$run"
     check "f2spixfer (TVI-WO-1309 S4b, F2: the audit's planted transfer): f2spi, then a byte into TXDR and CSTART with SPE refuses at the CR1 write, TVI-SPI-PINS, unmodeled, naming SPI1_SCK, SPI1_MISO and SPI1_MOSI, Table 9 p89 and p2172, at the firmware's PC" \
       "[ \$rc = 3 ] && records f2spixfer 'len(recs) == 1 and recs[0][\"rule\"] == \"TVI-SPI-PINS\" and recs[0][\"kind\"] == \"unmodeled\" and recs[0][\"bit\"] == \"CR1.CSTART = 1\" and \"SPI1_SCK, SPI1_MISO, SPI1_MOSI on no pin\" in recs[0][\"condition\"] and \"Table 9 p89\" in recs[0][\"citation\"] and \"p2172\" in recs[0][\"citation\"] and recs[0][\"access\"][\"pc\"] != \"none\"'" ;;
+  pinsspe0)
+    # TVI-WO-1309 S5 (the nit from #92's review): recorded, SPE and CSTART set in one write from SPE = 0, clocked, pins unrouted.
+    # CSTART with SPE = 0 before the write is TVI-SPI-ORDER's and starts no transfer, so its pins are not judged: ORDER alone.
+    PLATFORM=/repo/tests/1300/recorded.repl run_case pinsspe0 - 'sysbus WriteDoubleWord 0x58024400 0x01000001' 'sysbus WriteDoubleWord 0x580244F0 0x00001000' \
+      'sysbus WriteDoubleWord 0x40013000 0x00001000' 'sysbus WriteDoubleWord 0x4001300C 0x04400000' 'sysbus WriteDoubleWord 0x40013000 0x00001201'
+    check "pinsspe0 (TVI-WO-1309 S5): recorded, SPE and CSTART in one write from SPE = 0 (pins unrouted) records TVI-SPI-ORDER alone: CSTART with SPE = 0 starts no transfer, so TVI-SPI-PINS does not judge it" \
+      "python3 -I -c '
+import json, re, sys
+recs = [json.loads(m.group(1)) for m in (re.search(r\"\\] spi1: (\\{\\\"tviburi\\\":\\\"(?:refusal|would-refuse)\\\".*)\$\", l.rstrip()) for l in open(sys.argv[1])) if m]
+sys.exit(0 if [r[\"rule\"] for r in recs] == [\"TVI-SPI-ORDER\"] else 1)
+' '$work/pinsspe0/renode-log.txt'" ;;
   pinsnoport)
     # TVI-WO-1309 S4b (ruled 2026-12-04T04:06Z item 7): f2spixfer on the board without its GPIO guards: nothing to ask which signal a
     # pin carries, so the transfer refuses, TVI-SPI-PINS, unmodeled, "no guarded GPIO port to ask": a pass that judged nothing is
