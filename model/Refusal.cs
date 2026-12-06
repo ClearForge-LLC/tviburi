@@ -184,7 +184,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         // set narrows) judges a field only when the write changes it. True when bits msb:lsb of `word` (the register as the write
         // leaves it) equal the register's value now, as its baseline reads it (Acknowledges: the twin's read, or 0 for a register
         // taken as 0), so the allow-list reads no register the baselines don't. A row of any other class, or a register that
-        // holds no audited row, is judged per value, as before (RUL-17).
+        // holds no audited row, is judged per value, as before (RUL-17). Six guards ask it; the GPIO guard does not: its only audited
+        // rows that allow less than any value are LCKR's, taken as 0 (unread), so no value they disallow is ever unchanged.
         public bool Unchanged(long b, string cls, int msb, int lsb, uint word)
         {
             if(AckClass(cls) == null || !ackRegisters.TryGetValue(b, out var a))

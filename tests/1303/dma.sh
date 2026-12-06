@@ -10,8 +10,8 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
 IMAGE=$(sed -n 's/^IMAGE=//p' "$here/tests/spike.sh")
-CASES="axi tcm itcm partcm below wrap unmapped ndt0 reload reassert sizes fth fthzero reloadtcm en enoff done same disable width read field msize16 route0 route54 mux shared sharedx request txother usart23 fields ledger registrations irq config recorded reset clock offset offsetndt reflect regen circ circoff circen circodd htie circm2p circm2m adc adcoff htien tcie circhi circrec usart6"
-MONITOR="fields ledger registrations irq config recorded reset clock offset offsetndt reflect regen circ circoff tcie circhi circrec"
+CASES="axi tcm itcm partcm below wrap unmapped ndt0 reload reassert sizes fth fthzero reloadtcm en enoff done same disable width read field msize16 route0 route54 mux shared sharedx request txother usart23 fields ledger registrations irq config recorded reset clock offset offsetndt reflect regen circ circoff circen circodd htie circm2p circm2m adc adcoff htien tcie circhi circrec usart6 recordedsame"
+MONITOR="fields ledger registrations irq config recorded reset clock offset offsetndt reflect regen circ circoff tcie circhi circrec recordedsame"
 # The planted firmware's paths: every case but the monitor-driven ones.
 PATHS=$(for c in $CASES; do case " $MONITOR " in *" $c "*) ;; *) printf '"%s",' "$c" ;; esac; done | sed 's/,$//')
 scratch=${TVIBURI_SCRATCH:-$HOME/.cache/tviburi}
@@ -260,6 +260,14 @@ tviburiDma2:\
     dmamux: empty' run_case config - "$clk" 'sysbus ReadDoubleWord 0x40020400'
     check "config: a DMA guard given no dmamux refuses every access, TVI-DMA-CONFIG, unmodeled" \
       "[ \$rc = 3 ] && first config 'r[\"rule\"] == \"TVI-DMA-CONFIG\" and r[\"kind\"] == \"unmodeled\" and r[\"peripheral\"] == \"sysbus.dma2\"'" ;;
+  recordedsame)
+    # TVI-WO-1309 S6a (ruled 2026-12-02T11:57Z Q4 (ii), 2026-12-06T15:41Z): an audited row judges a field only when a write changes
+    # it. Recorded, stream 0's FCR is written DMDIS = 1 (allowed only at 0), again unchanged, back to 0, and to 1 again.
+    PLATFORM_SED='/^tviburiDma1:$/{n;s/enforcing/recorded/}' run_case recordedsame - "$clk" \
+      'sysbus WriteDoubleWord 0x40020024 0x25' 'sysbus WriteDoubleWord 0x40020024 0x25' 'sysbus WriteDoubleWord 0x40020024 0x21' \
+      'sysbus WriteDoubleWord 0x40020024 0x25'
+    check "recordedsame (TVI-WO-1309 S6a): dma1 recorded: DMDIS = 1 written, again unchanged, then 0, then 1: a would-refuse (TVI-DMA-FIELD, DMA_SxFCR.DMDIS) at each change to 1 and none at the unchanged write" \
+      "[ \$rc = 1 ] && [ \"\$(grep -c '\"tviburi\":\"would-refuse\"' '$work/recordedsame/renode-log.txt')\" = 2 ] && [ \"\$(grep '\"tviburi\":\"would-refuse\"' '$work/recordedsame/renode-log.txt' | grep -c 'TVI-DMA-FIELD.*DMDIS')\" = 2 ]" ;;
   recorded)
     PLATFORM_SED='/^tviburiDma1:$/{n;s/enforcing/recorded/}' run_case recorded - "$clk" \
       'sysbus WriteDoubleWord 0x40020800 0x29' 'sysbus WriteDoubleWord 0x40020018 0x40011024' 'sysbus WriteDoubleWord 0x4002001C 0x38001900' \
