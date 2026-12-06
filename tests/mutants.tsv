@@ -753,7 +753,7 @@ S6a-03-timUnchanged	model/GuardedSTM32_Timer.cs	!records.Unchanged(b, f.Class, f
 S6a-04-dmaUnchanged	model/GuardedSTM32DMA.cs	!records.Unchanged(offset, f.Class, f.Msb, f.Lsb, word)	true	dma-recordedsame
 S6a-05-usartUnchanged	model/GuardedSTM32F7_USART.cs	records.Unchanged(offset, f.Class, f.Msb, f.Lsb, word)	false	usart-fields
 S6a-06-i2cUnchanged	model/GuardedSTM32F7_I2C.cs	records.Unchanged(offset, f.Class, f.Msb, f.Lsb, word)	false	i2c-recordedsame
-S6a-07-unchangedMask	model/Refusal.cs	return (((a.Twin == null ? 0 : a.Twin()) ^ word) & mask) == 0;	return ((a.Twin == null ? 0 : a.Twin()) ^ word) == 0;	timer-fields
+S6a-07-unchangedMask	model/Refusal.cs	return (((a.Twin == null ? 0 : a.Twin()) ^ word) & mask) == 0;	return ((a.Twin == null ? 0 : a.Twin()) ^ word) == 0;	usart-fields
 S6a-08-readSetCheck	tools/tviburi-release/src/main.rs	    check_read_sets(&rows)?;	    let _ = check_read_sets(&rows);	adv-release
 S6a-09-computedNamed	tools/tviburi-release/src/main.rs	                if !named {	                if false {	adv-release
 S6a-10-noReadForPin	tools/tviburi-release/src/main.rs	    if none != NO_READ_FOR {	    if false {	adv-release
