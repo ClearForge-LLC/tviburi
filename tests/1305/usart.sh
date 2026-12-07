@@ -129,7 +129,9 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
   if [ $mon = 0 ]; then
     # TVI-WO-1309 S2 (ruled 2026-12-02T19:27Z): hzrge, hzvcoh and idlenorule turn PLL2 on outside RM0433's ranges to reach a kernel clock
     # with no rule; the RCC recorded (hzpllon's sed) records TVI-RCC-PLL-RANGE at PLL2ON and lets the PLL on, so each keeps its subject.
-    PLATFORM_SED=$(case $t in (hzrge|hzvcoh|idlenorule) echo "$rccrec" ;; esac) run_case "$t" "$t" 'emulation RunFor "0.001"' "${marks[@]}"
+    # TVI-WO-1309 S6a (ruled 2026-12-06T20:47Z): disable runs usart1 recorded, as timer's cce0: its PS = 1 (narrowed to 0) is recorded
+    # and passed on, so the sdStop write clears a protected field outside the re-init pattern, and only its judgement as UE = 0 passes it.
+    PLATFORM_SED=$(case $t in (hzrge|hzvcoh|idlenorule) echo "$rccrec" ;; (disable) echo '/^tviburiUsart1:$/{n;s/enforcing/recorded/}' ;; esac) run_case "$t" "$t" 'emulation RunFor "0.001"' "${marks[@]}"
   fi
   case $t in
   config) check "config: the generated firmware's sequence (BRR, CR2 = 0, CR1 = FIFOEN|TE|RE, then with UE) passes, its kernel clock running; CR1 reads 0x2000000D (FIFOEN served from the guard's copy; the stock model drops it)" \
@@ -148,17 +150,17 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
     "refuses over8ue TVI-USART-UE unmodeled 'r[\"bit\"] == \"OVER8 (bit 15) changed with UE = 1\" and \"0 -> 1\" in r[\"condition\"]'" ;;
   psue) check "psue: CR1.PCE and PS changed with UE = 1 refuses TVI-USART-UE naming PS only: PCE alone is the acknowledged re-init pattern (p2069; ruled Q2 (c))" \
     "refuses psue TVI-USART-UE unmodeled 'r[\"bit\"] == \"PS (bit 9) changed with UE = 1\" and \"p2069\" in r[\"citation\"]'" ;;
-  psoff) check "psoff: the same PCE|PS change made with UE = 0, then UE, passes; CR1 reads 0x2000060D" \
-    "passes psoff && [ \"\$(readout psoff READ)\" = 0x2000060D ]" ;;
+  psoff) check "psoff: the PCE change made with UE = 0, then UE, passes; CR1 reads 0x2000040D (PCE alone: PS is narrowed, TVI-WO-1309 S6a)" \
+    "passes psoff && [ \"\$(readout psoff READ)\" = 0x2000040D ]" ;;
   stopue) check "stopue: CR2.STOP changed with UE = 1 refuses TVI-USART-UE (p2076)" \
     "refuses stopue TVI-USART-UE unmodeled 'r[\"access\"][\"offset\"] == \"0x4\" and r[\"bit\"] == \"STOP (13:12) changed with UE = 1\" and \"p2076\" in r[\"citation\"]'" ;;
   reinit) check "reinit: ChibiOS's usart_init on the enabled port (BRR, CR2.RXINV, CR1.M0|PCE, all with UE = 1) passes, acknowledged by name and taken (ruled Q2 (c)); BRR reads 0x2D0, CR2 0x10000" \
     "passes reinit && [ \"\$(readout reinit READ)\" = 0x000002D0 ] && [ \"\$(readout reinit READ2)\" = 0x00010000 ]" ;;
   reinitstop) check "reinitstop: the same re-init also changing STOP refuses TVI-USART-UE at the CR2 write, naming STOP only (outside the pattern)" \
     "refuses reinitstop TVI-USART-UE unmodeled 'r[\"access\"][\"offset\"] == \"0x4\" and r[\"bit\"] == \"STOP (13:12) changed with UE = 1\"'" ;;
-  disable) check "disable: CR1 = 0 from UE = 1 (ChibiOS's sdStop, clearing FIFOEN and the unacknowledged PS in the same write) passes, judged as with UE = 0 (ruled Q2); CR1 reads 0" \
-    "passes disable && [ \"\$(readout disable READ)\" = 0x00000000 ]" ;;
-  same) check "same: BRR, CR2 (STOP = 10) and CR1 (PCE|PS) written again unchanged with UE = 1 pass (RUL-18): STOP and PS are outside the acknowledged pattern" "passes same" ;;
+  disable) check "disable: CR1 = 0 from UE = 1 (ChibiOS's sdStop, clearing FIFOEN, PCE and the unacknowledged PS in the same write) is judged as with UE = 0 (ruled Q2): no TVI-USART-UE; CR1 reads 0; usart1 recorded, PS = 1 its one would-refuse, TVI-USART-FIELD at USART_CR1.PS (TVI-WO-1309 S6a)" \
+    "[ \$rc = 1 ] && after disable && [ \"\$(grep -c '\"tviburi\":\"would-refuse\"' '$work/disable/renode-log.txt')\" = 1 ] && grep '\"tviburi\":\"would-refuse\"' '$work/disable/renode-log.txt' | grep -q '\"rule\":\"TVI-USART-FIELD\".*USART_CR1.PS written 1' && ! grep -q '\"rule\":\"TVI-USART-UE\"' '$work/disable/renode-log.txt' && [ \"\$(readout disable READ)\" = 0x00000000 ]" ;;
+  same) check "same: BRR, CR2 (STOP = 10) and CR1 (PCE) written again unchanged with UE = 1 pass (RUL-18): STOP is outside the acknowledged pattern (PS is narrowed, TVI-WO-1309 S6a)" "passes same" ;;
   ap) check "ap: ArduPilot's USART1 sequence (BRR 0x271, CR2 0x40, CR3 0xC1, CR1 0x2000013D, ICR all ones, CR1's read-modify-write) passes, enforcing; CR1 reads 0x2000011D (FIFOEN and IDLEIE kept, as silicon: the stock model reads 0x10D) and CR2 0x40" \
     "passes ap && [ \"\$(readout ap READ)\" = 0x2000011D ] && [ \"\$(readout ap READ2)\" = 0x00000040 ]" ;;
   width) check "width: a byte write to CR1 refuses TVI-USART-WIDTH, unmodeled (p2067)" \
@@ -188,11 +190,12 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
       'sysbus WriteDoubleWord 0x40011020 0x10' 'echo "R-CLEARED"' 'sysbus ReadDoubleWord 0x4001101C' 'echo "R-IRQ2"' 'sysbus.usart1 IRQ' \
       'emulation RunFor "0.001"' 'echo "R-AGAIN"' 'sysbus ReadDoubleWord 0x4001101C' \
       'sysbus.usart1 WriteChar 0x43' 'emulation RunFor "0.0001"' 'sysbus WriteDoubleWord 0x40011000 0x2000001C' 'echo "R-OFF"' 'sysbus ReadDoubleWord 0x4001101C' \
-      'sysbus WriteDoubleWord 0x40011000 0x2000004D' 'sysbus WriteDoubleWord 0x40011028 0x44' 'echo "R-IRQ3"' 'sysbus.usart1 IRQ'
-    check "idle: no IDLE at a start with nothing received (ruled Q5); a byte, then IDLE only after one idle frame (31.25 us), a newer byte restarting it (clear at 20 us after each, set at 40 us after the last), raising the interrupt with IDLEIE; IDLECF clears it and it is not set again with no new byte (p2090); UE cleared resets IDLE and RXFNE (p2070); the stock model's own interrupt (TC with TCIE) passes through the guard's IRQ" \
+      'sysbus WriteDoubleWord 0x40011000 0x2000004D' 'sysbus WriteDoubleWord 0x40011028 0x44' 'echo "R-IRQ3"' 'sysbus.usart1 IRQ' \
+      'sysbus WriteDoubleWord 0x40011000 0x2000000D' 'echo "R-IRQ4"' 'sysbus.usart1 IRQ' 'echo "R-TC"' 'sysbus ReadDoubleWord 0x4001101C'
+    check "idle: no IDLE at a start with nothing received (ruled Q5); a byte, then IDLE only after one idle frame (31.25 us), a newer byte restarting it (clear at 20 us after each, set at 40 us after the last), raising the interrupt with IDLEIE; IDLECF clears it and it is not set again with no new byte (p2090); UE cleared resets IDLE and RXFNE (p2070); the stock model's own interrupt (TC with TCIE) passes through the guard's IRQ, and TCIE = 0 drops it with TC still set, so TCIE is the enable both ways (the probe TCIE is read on, TVI-WO-1309 S6a)" \
       "passed idle && bit \"\$(readout idle START)\" 4 0 && bit \"\$(readout idle EARLY)\" 4 0 && bit \"\$(readout idle EARLY)\" 5 1 && bit \"\$(readout idle RESTART)\" 4 0 && bit \"\$(readout idle IDLE)\" 4 1 \
        && [ \"\$(readout idle IRQ)\" = 'GPIO: set' ] && bit \"\$(readout idle CLEARED)\" 4 0 && [ \"\$(readout idle IRQ2)\" = 'GPIO: unset' ] \
-       && bit \"\$(readout idle AGAIN)\" 4 0 && bit \"\$(readout idle OFF)\" 4 0 && bit \"\$(readout idle OFF)\" 5 0 && [ \"\$(readout idle IRQ3)\" = 'GPIO: set' ]" ;;
+       && bit \"\$(readout idle AGAIN)\" 4 0 && bit \"\$(readout idle OFF)\" 4 0 && bit \"\$(readout idle OFF)\" 5 0 && [ \"\$(readout idle IRQ3)\" = 'GPIO: set' ] && [ \"\$(readout idle IRQ4)\" = 'GPIO: unset' ] && bit \"\$(readout idle TC)\" 6 1" ;;
   rxoff)
     # Adversarial B3: a byte arriving while the port's bus clock is off is not received (p470 USART1EN; p2019; p371): no
     # RXFNE, no IDLE, no request. The guard asks the RCC guard's query; the stock model would take the byte. TVI-WO-1300b (2):
@@ -276,8 +279,9 @@ for r in recs:
 missing = [(v, hex(k[0])) for k, v in cases.items() if (v[0] == 'refuse' or v[1] == 'USART_CR1.M0') and k not in seen]
 print(len(cases), 'cases;', len(recs), 'refusals;', 'bad', bad[:5], 'missing', missing[:5])
 # 394: the generator's '# CASE' lines from this table (counted in the full suite's run at 01eb773: 312 refuse-cases recorded,
-# none missing); a change to the table moves it, and this pin with it (ruled 2026-11-24T19:57Z).
-sys.exit(0 if not bad and not missing and len(cases) == 394 else 1)
+# none missing); a change to the table moves it, and this pin with it (ruled 2026-11-24T19:57Z). 398 from TVI-WO-1309 S6a: the
+# narrowed rows' cases (CR1 PS, TCIE, TXFNFIE, CR2 STOP, ICR's reserved ranges) and ICR.TCBGTCF's 0 as `.unchanged`, a pass.
+sys.exit(0 if not bad and not missing and len(cases) == 398 else 1)
 EOF" ;;
   ledger)
     mkdir -p "$work/ledger"

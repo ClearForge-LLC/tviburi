@@ -439,13 +439,60 @@ def csname(x):  # SPI's row names: a reserved range is ResM_L (ResM for one bit)
     return re.sub(r'\[.*', '', x['field'])
 
 
+# TVI-WO-1309 S6a (ruled 2026-12-02T11:57Z, Q4; spike/1309/RESULTS.md §7): the RCC's moving rows. Groups B and D narrow to what
+# TVI-WO-1206 read them for (B is judged only when a write changes it, model/Refusal.cs `Unchanged`; D refuses an unaudited block
+# turned on). Group A names the rules that compute its value (or the guard on the peripheral it enables), and never narrows.
+S6A_NARROW = {('RCC_AHB2ENR', 'SRAM1EN'): [1], ('RCC_AHB4ENR', 'GPIOAEN'): [1], ('RCC_APB4ENR', 'SYSCFGEN'): [1], ('RCC_RSR', 'RMVF'): [1]}
+S6A_NARROW.update({k: [0] for k in [
+    ('RCC_AHB1ENR', 'ETH1MACEN'), ('RCC_AHB1ENR', 'ETH1RXEN'), ('RCC_AHB1ENR', 'ETH1TXEN'), ('RCC_AHB1ENR', 'USB1OTGHSULPIEN'),
+    ('RCC_AHB1ENR', 'USB2OTGHSULPIEN'), ('RCC_AHB2ENR', 'CRYPTEN'), ('RCC_AHB2ENR', 'DCMIEN'), ('RCC_AHB2ENR', 'HASHEN'),
+    ('RCC_AHB3RSTR', 'FMCRST'), ('RCC_AHB4ENR', 'BKPRAMEN'), ('RCC_AHB4ENR', 'CRCEN'), ('RCC_AHB4ENR', 'HSEMEN'),
+    ('RCC_APB1LENR', 'DAC12EN'), ('RCC_APB1LENR', 'TIM12EN'), ('RCC_APB1LENR', 'TIM13EN'), ('RCC_APB1LENR', 'TIM14EN'),
+    ('RCC_APB1LENR', 'TIM3EN'), ('RCC_APB1LENR', 'TIM4EN'), ('RCC_APB1LENR', 'TIM6EN'), ('RCC_APB1LENR', 'TIM7EN'),
+    ('RCC_APB2ENR', 'HRTIMEN'), ('RCC_APB2ENR', 'TIM15EN'), ('RCC_APB2ENR', 'TIM16EN'), ('RCC_APB2ENR', 'TIM17EN'),
+    ('RCC_APB4ENR', 'COMP12EN'), ('RCC_APB4ENR', 'VREFEN'), ('RCC_APB4RSTR', 'SYSCFGRST'), ('RCC_CSR', 'LSION')]})
+_K = 'TVI-RCC-KERNEL, TVI-RCC-CLOCK'
+S6A_COMPUTED = {
+    ('RCC_PLL1DIVR', 'DIVN1'): 'TVI-RCC-PLL-RANGE, TVI-RCC-VOS', ('RCC_PLL2DIVR', 'DIVN2'): 'TVI-RCC-PLL-RANGE',
+    ('RCC_PLL3DIVR', 'DIVN3'): 'TVI-RCC-PLL-RANGE', ('RCC_PLL1DIVR', 'DIVP1'): 'TVI-RCC-VOS',
+    ('RCC_PLL1DIVR', 'DIVQ1'): _K, ('RCC_PLL1DIVR', 'DIVR1'): _K, ('RCC_PLL2DIVR', 'DIVP2'): _K, ('RCC_PLL2DIVR', 'DIVQ2'): _K,
+    ('RCC_PLL2DIVR', 'DIVR2'): _K, ('RCC_PLL3DIVR', 'DIVP3'): _K, ('RCC_PLL3DIVR', 'DIVQ3'): _K, ('RCC_PLL3DIVR', 'DIVR3'): _K,
+    ('RCC_D1CFGR', 'HPRE'): 'TVI-RCC-VOS', ('RCC_D1CFGR', 'D1CPRE'): 'TVI-RCC-VOS', ('RCC_D1CFGR', 'D1PPRE'): 'TVI-RCC-VOS',
+    ('RCC_D2CFGR', 'D2PPRE1'): 'TVI-RCC-VOS', ('RCC_D2CFGR', 'D2PPRE2'): 'TVI-RCC-VOS', ('RCC_D3CFGR', 'D3PPRE'): 'TVI-RCC-VOS',
+    ('RCC_CFGR', 'SW'): 'TVI-RCC-SW, TVI-RCC-VOS', ('RCC_CR', 'HSIDIV'): 'TVI-RCC-PLL-RANGE, TVI-RCC-VOS',
+    ('RCC_CR', 'HSION'): 'TVI-RCC-SW, TVI-RCC-PLL-REF, TVI-RCC-CLOCK', ('RCC_CR', 'CSION'): 'TVI-RCC-SW, TVI-RCC-PLL-REF, TVI-RCC-CLOCK',
+    ('RCC_APB2ENR', 'TIM8EN'): 'GuardedSTM32_Timer'}
+
+
+def s6a(rows):
+    for x in rows:
+        k = (x['reg'], csname(x))
+        if k in S6A_NARROW:
+            assert x['allowed'] is None, k   # each narrows from any value
+            x['allowed'] = S6A_NARROW[k]
+        x['computed'] = S6A_COMPUTED.get(k)
+    n = sum(1 for x in rows if (x['reg'], csname(x)) in S6A_NARROW), sum(1 for x in rows if x['computed'])
+    assert n == (len(S6A_NARROW), len(S6A_COMPUTED)), n
+    return rows
+
+
+def row_class(x):  # the class and behaves-as text the row carries: TVI-WO-1206's reading, else its own
+    own = (ledger_class(x), x['behaves'])
+    return own if (x['reg'], csname(x)) in QUERY_1300D else READ_1206.get((x['reg'], csname(x)), own)  # TVI-WO-1206; 1300d
+
+
+def audited(x):  # a row model/Refusal.cs `Unchanged` judges only when a write changes it
+    k = row_class(x)[0]
+    return k == 'acknowledged by name' or k.startswith('stock, wrong (')
+
+
 def emit_rows(rows, section):
     out = []
     for x in rows:
         a = 'Any' if x['allowed'] is None else ('Zero' if x['allowed'] == [0] else 'new uint[] { ' + ', '.join(str(v) for v in x['allowed']) + ' }')
-        own = (ledger_class(x), x['behaves'])
-        k, b = own if (x['reg'], csname(x)) in QUERY_1300D else READ_1206.get((x['reg'], csname(x)), own)  # TVI-WO-1206; 1300d
-        out.append(f"            R({cs(x['reg'])}, 0x{x['off']:03X}, {cs(section[x['reg']])}, {cs(csname(x))}, {x['msb']}, {x['lsb']}, {a}, {cs(k)}, {cs(b)}, {x['page']}),\n")
+        k, b = row_class(x)
+        c = f", {cs(x['computed'])}" if x['computed'] else ''
+        out.append(f"            R({cs(x['reg'])}, 0x{x['off']:03X}, {cs(section[x['reg']])}, {cs(csname(x))}, {x['msb']}, {x['lsb']}, {a}, {cs(k)}, {cs(b)}, {x['page']}{c}),\n")
     return ''.join(out)
 
 
@@ -469,10 +516,18 @@ def emit_resc(rows):
         bad = next((v for v in range(1 << min(width, 4)) if v not in x['allowed']), None)
         if bad is None:
             continue
+        if (x['reg'], csname(x)) == ('RCC_RSR', 'RMVF'):
+            continue   # TVI-WO-1309 S6a: RMVF reads 0 (write-one-to-clear), so its 0 is never a change, never judged (as the
+                       # generated sweeps' `.unchanged` write-only fields)
         mask = ((1 << width) - 1) << x['lsb']
         word = (reset_word[x['off']] & ~mask) | (bad << x['lsb'])
         bits = f"bit {x['lsb']}" if x['msb'] == x['lsb'] else f"{x['msb']}:{x['lsb']}"   # as Row.Bits formats it
         w(f"# FIELD {x['reg']}.{csname(x)} ({bits})\n")
+        if audited(x) and bad == (x['reset'] or 0):
+            # TVI-WO-1309 S6a: an audited row judges only a change, and its smallest value outside the set is its reset value:
+            # first an allowed value, so that the bad one changes the field
+            first = (reset_word[x['off']] & ~mask) | (x['allowed'][0] << x['lsb'])
+            w(f"sysbus WriteDoubleWord 0x{0x58024400 + x['off']:08X} 0x{first:08X}\n")
         w(f"sysbus WriteDoubleWord 0x{0x58024400 + x['off']:08X} 0x{word:08X}\n")
         w("machine Reset\n")
     return ''.join(out)
@@ -495,7 +550,7 @@ def main():
     mode = sys.argv[1] if len(sys.argv) == 2 else ''
     if mode not in ('check', 'write'):
         sys.exit('usage: python3 -I tests/1300/allowlist.py check|write')
-    rows = build()
+    rows = s6a(build())
     section = {r[0]: '§' + r[2] for r in tsv(H + 'rm/registers.tsv')}
     want = {MODEL: splice(read(MODEL), emit_rows(rows, section)), RESC: emit_resc(rows)}
     bad = 0

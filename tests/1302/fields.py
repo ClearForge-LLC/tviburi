@@ -46,6 +46,20 @@ HIZ = ('a channel output silicon does not drive (Hi-Z, Table 337 p1608) is drive
        'float, which the twin cannot see (' + RULED + ' Q4)')
 
 
+# TVI-WO-1309 S6a (ruled 2026-12-02T11:57Z, Q4; spike/1309/RESULTS.md §7): the moving rows, narrowed to what TVI-WO-1206 read
+# them for (an audited row is judged only when a write changes it: model/Refusal.cs `Unchanged`).
+S6A_NARROW = {
+    ('TIMx_EGR', 'UG'): 'new uint[] { 1 }',
+    ('TIMx_DIER', 'CC1IE'): 'new uint[] { 0 }',
+    ('TIMx_DIER', 'CC2IE'): 'new uint[] { 0 }',
+    ('TIMx_DIER', 'CC3IE'): 'new uint[] { 0 }',
+    ('TIMx_DIER', 'CC4IE'): 'new uint[] { 0 }',
+    ('TIMx_DIER', 'TIE'): 'new uint[] { 0 }',
+    ('TIMx_DIER', 'UIE'): 'new uint[] { 0 }',
+    ('TIMx_PSC', 'PSC[15:0]'): 'new uint[] { 0, 0x3f, 0xc7 }',
+}
+
+
 def sw(detail):
     return 'stock, wrong (' + detail + ')'
 
@@ -210,6 +224,7 @@ for reg, off, f, msb, lsb, acc, fv, page in rows:
     if allowed.startswith('{'):
         allowed = 'new uint[] ' + allowed.replace('{', '{ ').replace('}', ' }')
     name = f if f != 'Reserved' else f'Res{msb}_{lsb}'
+    allowed = S6A_NARROW.get((reg, name), allowed)  # TVI-WO-1309 S6a
     k, behaves = READ_1206.get((reg, name), (k, behaves))  # TVI-WO-1206
     esc = lambda s: s.replace('\\', '\\\\').replace('"', '\\"')
     out.append(f'            R("{reg}", 0x{off:02X}, "{SEC[off]}", "{name}", {msb}, {lsb}, {allowed}, "{esc(k)}", "{esc(behaves)}", {page}),')

@@ -12,8 +12,8 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
 IMAGE=$(sed -n 's/^IMAGE=//p' "$here/tests/spike.sh")
-CASES="config timingrpe timingrsame timingroff dnfpe anfoff clearfield ap absentnext absent icrres field width read kernel reset resetok startoff txdroff empty midstart midcr2 txdrread stopidle startstop stalestop blindclear softreset clock registrations recorded rccreset unheld clocklost absentname fields ledger regen nack nacktime nackpll nackirq nackstop nackpe nacktransfer nacktxdr nackclock isrmonwrite recnack mreset f2i2c"
-MONITOR="clock registrations recorded rccreset unheld clocklost absentname fields ledger regen nacktime nackpll isrmonwrite recnack mreset"
+CASES="config timingrpe timingrsame timingroff dnfpe anfoff clearfield ap absentnext absent icrres field width read kernel reset resetok startoff txdroff empty midstart midcr2 txdrread stopidle startstop stalestop blindclear softreset clock registrations recorded rccreset unheld clocklost absentname fields ledger regen nack nacktime nackpll nackirq nackstop nackpe nacktransfer nacktxdr nackclock isrmonwrite recnack mreset f2i2c recordedsame"
+MONITOR="clock registrations recorded rccreset unheld clocklost absentname fields ledger regen nacktime nackpll isrmonwrite recnack mreset recordedsame"
 CUSTOM="nackirq"   # a firmware case whose monitor lines are its own (TVI-WO-1306a)
 PATHS=$(for c in $CASES; do case " $MONITOR " in *" $c "*) ;; *) printf '"%s",' "$c" ;; esac; done | sed 's/,$//')
 scratch=${TVIBURI_SCRATCH:-$HOME/.cache/tviburi}
@@ -198,6 +198,13 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
       "passed registrations && grep -q 'i2c1 (GuardedSTM32F7_I2C)' '$work/registrations/renode.out' && grep -q 'i2c3 (GuardedSTM32F7_I2C)' '$work/registrations/renode.out' \
        && grep -q 'i2c4 (STM32F7_I2C)' '$work/registrations/renode.out' && grep -q 'bme (BME280)' '$work/registrations/renode.out' && [ \$(grep -c '(GuardedSTM32F7_I2C)' '$work/registrations/renode.out') = 3 ] \
        && grep -q 'i2c1: WriteUInt32 to 0x10 (Timing), value 0x10C7123C' '$work/registrations/renode-log.txt' && grep -q 'i2c1: ReadUInt32 from 0x0 (Control1), returned 0x0' '$work/registrations/renode-log.txt'" ;;
+  recordedsame)
+    # TVI-WO-1309 S6a (ruled 2026-12-02T11:57Z Q4 (ii), 2026-12-06T15:41Z): an audited row judges a field only when a write changes
+    # it. Recorded, CR1 is written ADDRIE = 1 (allowed only at 0: no target mode), again unchanged, back to 0, and to 1 again.
+    PLATFORM_SED=$rec run_case recordedsame - "${cfg[@]}" 'sysbus WriteDoubleWord 0x40005400 0x9' 'sysbus WriteDoubleWord 0x40005400 0x9' \
+      'sysbus WriteDoubleWord 0x40005400 0x1' 'sysbus WriteDoubleWord 0x40005400 0x9'
+    check "recordedsame (TVI-WO-1309 S6a): i2c1 recorded: ADDRIE = 1 written, again unchanged, then 0, then 1: a would-refuse (TVI-I2C-FIELD, ADDRIE) at each change to 1 and none at the unchanged write" \
+      "[ \$rc = 1 ] && logged recordedsame 'len(recs) == 2 and all(r[\"tviburi\"] == \"would-refuse\" and r[\"rule\"] == \"TVI-I2C-FIELD\" and \"ADDRIE\" in r[\"bit\"] for r in recs)'" ;;
   recorded)
     PLATFORM_SED=$rec run_case recorded - "${cfg[@]}" 'sysbus WriteDoubleWord 0x40005410 0x10C7123D' 'sysbus WriteDoubleWord 0x40005404 0x020020EC' \
       'sysbus WriteDoubleWord 0x40005400 0x2001' 'echo "R-TIM"' 'sysbus ReadDoubleWord 0x40005410' 'echo "R-CR1"' 'sysbus ReadDoubleWord 0x40005400' \
@@ -320,9 +327,12 @@ sys.exit(0 if ok else 1)
       'echo "R-ISPR"' 'sysbus ReadDoubleWord 0xE000E200' 'sysbus WriteDoubleWord 0x4000541C 0x10' 'echo "R-CLR"' 'sysbus.i2c1 EventInterrupt' \
       'sysbus WriteDoubleWord 0x4000541C 0x20' 'echo "R-CLR2"' 'sysbus.i2c1 EventInterrupt' \
       'sysbus WriteDoubleWord 0x40005404 0x00012062' 'emulation RunFor "0.0001"' 'sysbus WriteDoubleWord 0x4000541C 0x20' 'echo "R-CLR3"' 'sysbus.i2c1 EventInterrupt' \
-      'sysbus WriteDoubleWord 0x4000541C 0x10' 'echo "R-CLR4"' 'sysbus.i2c1 EventInterrupt' 'echo "TVIBURI-MARK-AFTER"' 'sysbus ReadDoubleWord 0x20000104'
-    check "nackirq: with NACKIE and STOPIE, a NACK raises I2C1's event line (unset 10 us after the START, set at 110 us; I2C1_EV pending in the NVIC, ISPR0 bit 31; p1999 Table 400); NACKCF leaves it set by the NACK's STOPF, and STOPCF drops it; a second NACK, cleared the other way round: STOPCF leaves it set by NACKF, and NACKCF drops it (p2012)" \
-      "passed nackirq && [ \"\$(readout nackirq PRE)\" = 'GPIO: unset' ] && [ \"\$(readout nackirq IRQ)\" = 'GPIO: set' ] && [ \"\$(readout nackirq ISPR)\" = 0x80000000 ] && [ \"\$(readout nackirq CLR)\" = 'GPIO: set' ] && [ \"\$(readout nackirq CLR2)\" = 'GPIO: unset' ] && [ \"\$(readout nackirq CLR3)\" = 'GPIO: set' ] && [ \"\$(readout nackirq CLR4)\" = 'GPIO: unset' ]" ;;
+      'sysbus WriteDoubleWord 0x4000541C 0x10' 'echo "R-CLR4"' 'sysbus.i2c1 EventInterrupt' \
+      'sysbus WriteDoubleWord 0x40005400 0x11' 'sysbus WriteDoubleWord 0x40005404 0x00012062' 'emulation RunFor "0.0001"' 'echo "R-NACK5"' 'sysbus.i2c1 EventInterrupt' \
+      'sysbus WriteDoubleWord 0x4000541C 0x10' 'echo "R-CLR5"' 'sysbus.i2c1 EventInterrupt' 'echo "R-ISR5"' 'sysbus ReadDoubleWord 0x40005418' \
+      'echo "TVIBURI-MARK-AFTER"' 'sysbus ReadDoubleWord 0x20000104'
+    check "nackirq: with NACKIE and STOPIE, a NACK raises I2C1's event line (unset 10 us after the START, set at 110 us; I2C1_EV pending in the NVIC, ISPR0 bit 31; p1999 Table 400); NACKCF leaves it set by the NACK's STOPF, and STOPCF drops it; a second NACK, cleared the other way round: STOPCF leaves it set by NACKF, and NACKCF drops it (p2012); then STOPIE = 0 (CR1 = PE | NACKIE) and a third NACK: NACKF raises it, NACKCF drops it with STOPF still set (ISR bit 5), so STOPIE is the enable both ways (the probe STOPIE is read on, TVI-WO-1309 S6a)" \
+      "passed nackirq && [ \"\$(readout nackirq PRE)\" = 'GPIO: unset' ] && [ \"\$(readout nackirq IRQ)\" = 'GPIO: set' ] && [ \"\$(readout nackirq ISPR)\" = 0x80000000 ] && [ \"\$(readout nackirq CLR)\" = 'GPIO: set' ] && [ \"\$(readout nackirq CLR2)\" = 'GPIO: unset' ] && [ \"\$(readout nackirq CLR3)\" = 'GPIO: set' ] && [ \"\$(readout nackirq CLR4)\" = 'GPIO: unset' ] && [ \"\$(readout nackirq NACK5)\" = 'GPIO: set' ] && [ \"\$(readout nackirq CLR5)\" = 'GPIO: unset' ] && [ \$(( \$(readout nackirq ISR5) >> 5 & 1 )) = 1 ]" ;;
   nackstop) check "nackstop: ChibiOS's NACK: ISR 0x11 at NACKF, ICR = ISR & 0xFE, CR2 |= STOP while the NACK's STOP is pending: absorbed (ISR 0x1, no STOPF yet: p2005), STOPF at its time (0x21), the driver restarted and the chip id read (0x60): passes (ruled Q4)" \
     "passes nackstop && [ \"\$(readout nackstop READ)\" = 0x00000011 ] && [ \"\$(readout nackstop READ2)\" = 0x00000001 ] && [ \"\$(readout nackstop READ3)\" = 0x00000021 ] && [ \"\$(readout nackstop READ4)\" = 0x00000060 ]" ;;
   nackpe) check "nackpe: PE cleared, checked and set while a NACK is pending cancels it (p1959: the state machines reset), and so does an I2C1RST pulse (p438, the guard's Reset): no NACKF comes either time (ISR 0x1, 0x1); passes" \

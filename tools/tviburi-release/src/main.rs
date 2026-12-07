@@ -236,9 +236,98 @@ fn field_rows(guard: &str, path: &str, rows: &[fields::Row]) -> Result<Vec<Row>,
             if let Some(a) = reason {
                 m.insert("reason".into(), s(&a));
             }
+            if let Some(c) = &r.computed {
+                m.insert("computed".into(), Value::Array(c.split(", ").map(s).collect()));
+            }
             Ok(m)
         })
         .collect()
+}
+
+/// The audited rows whose text says "read for every value" (TVI-WO-1206): exempt from `check_read_sets`, by name, so a row
+/// cannot join or leave them silently.
+const READ_FOR_EVERY: [&str; 3] = [
+    "Tviburi.GuardedSTM32F7_I2C I2C_TXDR.TXDATA",
+    "Tviburi.GuardedSTM32H7_SPI SPI_TXDR.TXDR",
+    "Tviburi.GuardedSTM32_GPIOPort GPIOx_OSPEEDR.OSPEEDR[15:0]",
+];
+/// The audited rows whose text names no read set (pre-1206 A-rows, the flash guard's, the inherited-unaudited): not judged by
+/// `check_read_sets`, since there is nothing to judge against, and held to this count, so deleting a row's "read for" fails.
+const NO_READ_FOR: usize = 231;
+
+/// What an audited row's text says TVI-WO-1206 read it for: `None` when it names no set, `Some(None)` for "every value".
+fn read_for(text: &str) -> Option<Option<Vec<u32>>> {
+    for (i, _) in text.match_indices("read for ") {
+        let rest = &text[i + "read for ".len()..];
+        if rest.starts_with("every value") {
+            return Some(None);
+        }
+        let list: String = rest.chars().take_while(|c| c.is_ascii_hexdigit() || *c == 'x' || *c == ',').collect();
+        let vals: Vec<Option<u32>> = list.split(',').filter(|v| !v.is_empty())
+            .map(|v| v.strip_prefix("0x").and_then(|h| u32::from_str_radix(h, 16).ok())).collect();
+        if !vals.is_empty() && vals.iter().all(Option::is_some) {
+            return Some(Some(vals.into_iter().flatten().collect()));
+        }
+    }
+    None
+}
+
+/// TVI-WO-1309 S6a (ruled 2026-12-02T11:57Z, Q4): no audited row (`stock-wrong`, `acknowledged`, `inherited-unaudited`)
+/// allows a value its read set lacks, unless it names the rules that compute it (group A). A read value that does not fit
+/// its field is refused too: the set is in the field's terms, not the register's. Every offending row is named.
+fn check_read_sets(rows: &[Row]) -> Result<(), String> {
+    let (mut wrong, every, none) = read_sets(rows);
+    let pinned: Vec<String> = READ_FOR_EVERY.iter().map(|s| s.to_string()).collect();
+    if every != pinned {
+        wrong.push(format!("the rows read for every value are {every:?}, not {pinned:?}"));
+    }
+    if none != NO_READ_FOR {
+        wrong.push(format!("{none} audited rows name no read set, not {NO_READ_FOR}"));
+    }
+    if wrong.is_empty() {
+        return Ok(());
+    }
+    Err(format!("{} audited rows allow more than TVI-WO-1206 read them for (narrow each to its read set, or name the rules that compute it; TVI-WO-1309 S6a): {}", wrong.len(), wrong.join("; ")))
+}
+
+/// The audited rows that allow more than their read set (or were read for a value wider than the field), the rows read for
+/// every value (sorted), and how many name no read set.
+fn read_sets(rows: &[Row]) -> (Vec<String>, Vec<String>, usize) {
+    let text = |r: &Row, k: &str| match r.get(k) {
+        Some(Value::Str(t)) => t.clone(),
+        _ => String::new(),
+    };
+    let (mut wrong, mut every, mut none) = (Vec::new(), Vec::new(), 0usize);
+    for r in rows {
+        if text(r, "row") != "field" || !["stock-wrong", "acknowledged", "inherited-unaudited"].contains(&text(r, "state").as_str()) {
+            continue;
+        }
+        let name = format!("{} {}.{}", text(r, "peripheral"), text(r, "register"), text(r, "field"));
+        let bits = text(r, "bits");
+        let (msb, lsb) = bits.split_once(':').map_or((bits.clone(), bits.clone()), |(a, b)| (a.into(), b.into()));
+        let width = msb.parse::<u32>().unwrap_or(0) - lsb.parse::<u32>().unwrap_or(0) + 1;
+        let max = if width >= 32 { u32::MAX } else { (1u32 << width) - 1 };
+        let allowed: Option<Vec<u32>> = match r.get("allowed") {
+            Some(Value::Array(v)) => Some(v.iter().filter_map(|x| if let Value::Number(n) = x { n.parse().ok() } else { None }).collect()),
+            _ => None,
+        };
+        match read_for(&(text(r, "behaves_as") + " " + &text(r, "detail"))) {
+            None => none += 1,
+            Some(None) => every.push(name),
+            Some(Some(read)) => {
+                let computed = r.contains_key("computed");
+                if let Some(v) = read.iter().find(|&&v| v > max) {
+                    wrong.push(format!("{name}: read for {v:#x}, which does not fit bits {bits}"));
+                } else if let (false, Some(v)) = (computed, allowed.as_ref().and_then(|a| a.iter().find(|v| !read.contains(v)))) {
+                    wrong.push(format!("{name}: allows {v:#x}, which it was not read for"));
+                } else if !computed && allowed.is_none() && (width > 16 || (0..=max).any(|v| !read.contains(&v))) {
+                    wrong.push(format!("{name}: allows any value, wider than it was read for"));
+                }
+            }
+        }
+    }
+    every.sort();
+    (wrong, every, none)
 }
 
 /// Is this canned stock instance one a class row restates onto its guard (a Python stub the chain declares only as canned,
@@ -636,7 +725,20 @@ fn build(repo: &Path, renode: &Path, out: &Path) -> Result<(String, String), Str
         if !t.contains("namespace Antmicro.Renode.Peripherals.Tviburi\n") || !fields::has_table(t) {
             return Err(format!("{}: {guard} is not in namespace Antmicro.Renode.Peripherals.Tviburi with a Fields table this release reads", home.path));
         }
-        rows.extend(field_rows(guard, &home.path, &fields::read(&home.path, t)?)?);
+        let table = fields::read(&home.path, t)?;
+        for r in &table {
+            for rule in r.computed.iter().flat_map(|c| c.split(", ")) {
+                let named = if rule.starts_with("TVI-") {
+                    t.contains(&format!("\"{rule}\""))
+                } else {
+                    pins.classes.iter().any(|(_, g)| g.strip_prefix("Tviburi.") == Some(rule))
+                };
+                if !named {
+                    return Err(format!("{}: {}.{} is computed by {rule:?}, neither a rule of this file nor a guard of the class map", home.path, r.register, r.name));
+                }
+            }
+        }
+        rows.extend(field_rows(guard, &home.path, &table)?);
     }
     rows.extend(stock_rows(&chain, &pins));
     let bench = model_files.iter().find(|f| f.path == BENCH).ok_or(format!("{BENCH}: missing"))?;
@@ -722,6 +824,7 @@ fn build(repo: &Path, renode: &Path, out: &Path) -> Result<(String, String), Str
         (f.len() == 3).then(|| (f[0].to_string(), f[1].to_string()))
     }).collect();
     check_guarded(&rows, &restates)?;
+    check_read_sets(&rows)?;
     // The ledger's rows never name the release, so the manifest can bind them without naming itself.
     let rows_text = ledger::rows(rows)?;
     m += &format!("ledger-rows {} {LEDGER}\n", sha256::hex(rows_text.as_bytes()));
@@ -820,7 +923,7 @@ fn verify(dir: &Path, pin: &str) -> Vec<(bool, String)> {
 /// Gate clause 6's cases for one guard, generated from its field rows in the ledger.
 /// With an enable (TVI-WO-1300a (1): the RCC's *ENR start at 0, as silicon), the enable is written first and after each reset.
 fn cases(ledger_text: &str, guard: &str, base: u32, size: u32, enable: Option<(u32, u32)>) -> Result<String, String> {
-    let mut regs: BTreeMap<u32, Vec<(String, u32, u32, Option<Vec<u32>>)>> = BTreeMap::new();
+    let mut regs: BTreeMap<u32, Vec<(String, u32, u32, Option<Vec<u32>>, bool)>> = BTreeMap::new();
     for line in ledger_text.lines().skip(1) {
         let Value::Object(r) = json::parse(line)? else { continue };
         let get = |k: &str| match r.get(k) {
@@ -848,7 +951,10 @@ fn cases(ledger_text: &str, guard: &str, base: u32, size: u32, enable: Option<(u
             }).collect::<Result<Vec<u32>, String>>()?),
             _ => return Err(format!("{name}: no allowed")),
         };
-        regs.entry(offset).or_default().push((name, msb, lsb, allowed));
+        // TVI-WO-1309 S6a: an audited row (stock-wrong, acknowledged) judges a field only when a write changes it (model/Refusal.cs
+        // `Unchanged`), so from reset its 0 is never judged in a register read as 0 (a write-only one: EGR, ICR, IFCR)
+        let audited = matches!(get("state").as_deref(), Some("stock-wrong") | Some("acknowledged"));
+        regs.entry(offset).or_default().push((name, msb, lsb, allowed, audited));
     }
     if regs.is_empty() {
         return Err(format!("no field rows for {guard}"));
@@ -863,10 +969,10 @@ fn cases(ledger_text: &str, guard: &str, base: u32, size: u32, enable: Option<(u
             let mask = (((1u64 << (msb + 1)) - 1) & !((1u64 << lsb) - 1)) as u32;
             (v & !mask) | ((x << lsb) & mask)
         };
-        let baseline = fields.iter().fold(0u32, |v, (_, msb, lsb, a)| put(v, *msb, *lsb, a.as_ref().map_or(0, |a| a[0])));
+        let baseline = fields.iter().fold(0u32, |v, (_, msb, lsb, a, _)| put(v, *msb, *lsb, a.as_ref().map_or(0, |a| a[0])));
         let register = fields[0].0.split('.').next().unwrap_or_default();
         case("pass", &format!("{register}.baseline"), *offset, baseline);
-        for (name, msb, lsb, allowed) in fields {
+        for (name, msb, lsb, allowed, audited) in fields {
             let ones = ((1u64 << (msb - lsb + 1)) - 1) as u32;
             let tried: Vec<u32> = allowed.clone().unwrap_or(vec![ones]);
             for &x in &tried {
@@ -876,8 +982,11 @@ fn cases(ledger_text: &str, guard: &str, base: u32, size: u32, enable: Option<(u
                 }
             }
             if let Some(a) = allowed {
-                let bad = std::iter::once(ones).chain(0..=ones).find(|x| !a.contains(x)).ok_or(format!("{name}: no value is disallowed"))?;
-                case("refuse", name, *offset, put(baseline, *msb, *lsb, bad));
+                match std::iter::once(ones).chain(0..=ones).find(|&x| !a.contains(&x) && !(*audited && x == 0)) {
+                    Some(bad) => case("refuse", name, *offset, put(baseline, *msb, *lsb, bad)),
+                    None if *audited && !a.contains(&0) => case("pass", &format!("{name}.unchanged"), *offset, put(baseline, *msb, *lsb, 0)),
+                    None => return Err(format!("{name}: no value is disallowed")),
+                }
             }
         }
     }
@@ -952,10 +1061,44 @@ fn main() -> ExitCode {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn read_sets_name_each_row_wider_than_read_and_spare_a_computed_one() {
+        let led = |field: &str, bits: &str, allowed: Option<Vec<u32>>, text: &str, computed: bool| {
+            let mut m = Row::new();
+            for (k, v) in [("row", "field"), ("state", "acknowledged"), ("peripheral", "G"), ("register", "R"), ("field", field), ("bits", bits), ("behaves_as", text)] {
+                m.insert(k.into(), s(v));
+            }
+            m.insert("allowed".into(), allowed.map_or(s("any"), |v| Value::Array(v.into_iter().map(n).collect())));
+            if computed {
+                m.insert("computed".into(), Value::Array(vec![s("TVI-X")]));
+            }
+            m
+        };
+        assert_eq!(read_for("x; read for 0x0,0x1: y"), Some(Some(vec![0, 1])));
+        assert_eq!(read_for("read for every value (A1)"), Some(None));
+        assert_eq!(read_for("read for the ruling; no set"), None);
+        let rows = vec![
+            led("ONE", "0", None, "read for 0x0,0x1: both", false),          // a 1-bit field read for both values: not wider
+            led("ANY", "3:2", None, "read for 0x0,0x1:", false),            // any of four values, read for two
+            led("SET", "1:0", Some(vec![0, 2]), "read for 0x0:", false),    // allows 2, read for 0 only
+            led("FIT", "2:1", Some(vec![0]), "read for 0x0,0x4:", false),   // 4 does not fit two bits
+            led("CMP", "8:0", None, "read for 0xf:", true),                 // computed: never narrowed
+            led("EVR", "31:0", None, "read for every value", false),
+            led("NON", "7:0", None, "no reading", false),
+        ];
+        let (wrong, every, none) = read_sets(&rows);
+        assert_eq!(wrong, vec![
+            "G R.ANY: allows any value, wider than it was read for".to_string(),
+            "G R.SET: allows 0x2, which it was not read for".to_string(),
+            "G R.FIT: read for 0x4, which does not fit bits 2:1".to_string(),
+        ]);
+        assert_eq!((every, none), (vec!["G R.EVR".to_string()], 1));
+    }
     use super::*;
 
     fn row(reg: &str, off: u32, name: &str, msb: u32, lsb: u32, allowed: Option<Vec<u32>>, class: &str) -> fields::Row {
-        fields::Row { register: reg.into(), offset: off, section: "§1".into(), name: name.into(), msb, lsb, allowed, class: class.into(), behaves_as: "x (A3)".into(), page: 1 }
+        fields::Row { register: reg.into(), offset: off, section: "§1".into(), name: name.into(), msb, lsb, allowed, class: class.into(), behaves_as: "x (A3)".into(), page: 1, computed: None }
     }
 
     #[test]
@@ -1019,6 +1162,26 @@ mod tests {
         }
         let bare = fields::Row { behaves_as: "no reason".into(), ..row("R", 0, "ALL", 31, 0, None, "acknowledged by name") };
         assert!(field_rows("G", "f", &[bare]).unwrap_err().contains("no (A<n>) reason"));
+    }
+
+    #[test]
+    fn an_audited_rows_zero_is_unchanged_from_reset() {
+        // TVI-WO-1309 S6a: an audited row whose only disallowed value is 0 passes it (unchanged from reset); one with another
+        // disallowed value refuses that one, never 0
+        let rows = field_rows("G", "f", &[
+            row("W", 0, "RES", 31, 2, Some(vec![0x103]), "acknowledged by name"),
+            row("W", 0, "CLR", 1, 1, Some(vec![1]), "acknowledged by name"),
+            row("W", 0, "TAG", 0, 0, Some(vec![1]), "tag"),
+        ]).unwrap();
+        let led = ledger::schema_line(&"0".repeat(64)).unwrap() + &ledger::rows(rows).unwrap();
+        let c = cases(&led, "G", 0x4000_0000, 0x4, None).unwrap();
+        let heads: Vec<&str> = c.lines().filter(|l| l.starts_with("# CASE")).collect();
+        assert_eq!(heads, [
+            "# CASE pass W.baseline 0x0 0x0000040F",
+            "# CASE pass W.CLR.unchanged 0x0 0x0000040D",
+            "# CASE refuse W.RES 0x0 0xFFFFFFFF",
+            "# CASE refuse W.TAG 0x0 0x0000040E",
+        ]);
     }
 
     #[test]

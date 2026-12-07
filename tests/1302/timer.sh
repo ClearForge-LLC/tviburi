@@ -105,15 +105,19 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
   pwm|moe0|cce0|force|polarity|ccrreset|ccr0|ossi|locksame|half|tim8|tim8on|reenable|lockbelow|lockbelow2|halfhigh|gen-pwm|ap-m)
     span='"0.001"'; [ "$t" = gen-pwm ] && span='"0.003"'; [ "$t" = ap-m ] && span='"0.04"'
     extra=(); [ "$t" = polarity ] && extra=("$stock")
-    run_case "$t" "$t" "emulation RunFor $span" "${marks[@]}" "${pins[@]}" "${extra[@]}"
+    # TVI-WO-1309 S6a (ruled 2026-12-06T16:46Z): cce0 runs timer1 recorded: its subject is CC1IE = 1, which DIER's narrowing to
+    # what TVI-WO-1206 read (0) refuses, so the write is recorded and passed on, and the pin is judged after it
+    ps=$observers; [ "$t" = cce0 ] && ps="$observers"'
+/^tviburiTimer1:$/{n;s/enforcing/recorded/}'
+    PLATFORM_SED=$ps run_case "$t" "$t" "emulation RunFor $span" "${marks[@]}" "${pins[@]}" "${extra[@]}"
     pa8=$(readout "$t" PA8); n=$(rises "$t")
     case $t in
     pwm) check "pwm: TIM1 CH1 PWM mode 1 with MOE = 1 drives PA8 as today (Table 337 p1608: OCx = OCxREF); CCMR1 reads 0x68 (OC1PE kept, p1602)" \
       "passes pwm && [ $n -gt 10 ] && [ \"\$(readmark pwm)\" = 0x00000068 ]" ;;
     moe0) check "moe0: the same PWM with MOE never set drives no pulse at PA8 or its observer: not driven (Hi-Z), shown low (Table 337 p1608; ruled Q4)" \
       "passes moe0 && [ $n = 0 ] && [ \"$pa8\" = False ]" ;;
-    cce0) check "cce0: CC1E = 0 with CC1IE = 1 (the stock channel still runs): no pulse at PA8 (Table 337 p1608)" \
-      "passes cce0 && [ $n = 0 ] && [ \"$pa8\" = False ]" ;;
+    cce0) check "cce0: CC1E = 0 with CC1IE = 1 (the stock channel still runs): no pulse at PA8 (Table 337 p1608); timer1 recorded, CC1IE = 1 its one would-refuse, TVI-TIM-FIELD at TIMx_DIER" \
+      "[ \$rc = 1 ] && after cce0 && [ \"\$(grep -c '\"tviburi\":\"would-refuse\"' '$work/cce0/renode-log.txt')\" = 1 ] && grep '\"tviburi\":\"would-refuse\"' '$work/cce0/renode-log.txt' | grep -q '\"rule\":\"TVI-TIM-FIELD\".*TIMx_DIER.CC1IE' && [ $n = 0 ] && [ \"$pa8\" = False ]" ;;
     force) check "force: CC1E = 0 with OC1M = force active (the stock model sets its line): PA8 low (Table 337 p1608)" \
       "passes force && [ $n = 0 ] && [ \"$pa8\" = False ]" ;;
     polarity) check "polarity: CC1P = 1 with OCxREF held 1 (CCR1 > ARR, p1558): the stock line is high and PA8 low, OCx = OCxREF xor CCxP (p1608), applied once" \

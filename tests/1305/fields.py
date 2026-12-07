@@ -13,7 +13,7 @@ READ_1206 = {
     ('USART_CR1', 'PS'): ("stock, wrong (the twin neither generates nor checks parity, and its RDR bit 8 reads 0, where silicon's reads the received parity bit (p2042, p2069); unaffected: as PEIE: parity is on only on ArduPilot's usart2, which receives no byte in the armed run)", 'the stock model stores it (its ParityBit); parity is not checked; protected under UE (p2069): changed with UE = 1 it is TVI-USART-UE, unmodeled (ruled 2026-11-24T18:55Z Q2); read for 0x0 (TVI-WO-1206; p2042, p2069, p2072, p2098; STM32F7_USART.cs L159; STM32F7_USART.cs L77-81)'),
     ('USART_CR1', 'RTOIE'): ('acknowledged by name', '0 only: the stock receiver timeout runs on RTOIE alone, ignoring RTOEN, at 8 times RTO bit times (STM32F7_USART.cs L118-131; U9), so it is not modeled; read for 0x0: written 0 only: oversampling by 16, no receiver-timeout, transfer-complete or TX-FIFO interrupt, alike on both sides (TVI-WO-1206 A9; p2068, p2075, p2088; STM32F7_USART.cs L318; STM32F7_USART.cs L118)'),
     ('USART_CR1', 'RXFNEIE'): ("stock, wrong (the twin never sets ORE, so the interrupt never fires on an overrun as silicon's does (p2090); unaffected: an overrunning byte with the FIFO off refuses TVI-USART-OVERRUN; with the FIFO on, FIFOEN's own stock-wrong row holds it)", "the stock model's RXNEIE: fires while a received byte waits; read for 0x0,0x1 (TVI-WO-1206; p2018, p2029, p2030, p2069, p2073, p2086, p2090; STM32F7_USART.cs L155; STM32F7_USART.cs L232)"),
-    ('USART_CR1', 'TCIE'): ('acknowledged by name', 'the stock model: TC set at each TDR write and when TE is cleared (U14); read for 0x0: written 0 only: oversampling by 16, no receiver-timeout, transfer-complete or TX-FIFO interrupt, alike on both sides (TVI-WO-1206 A9; p2026, p2069, p2073, p2085, p2089; STM32F7_USART.cs L156; STM32F7_USART.cs L398)'),
+    ('USART_CR1', 'TCIE'): ('acknowledged by name', 'the stock model: TC set at each TDR write and when TE is cleared (U14); read for 0x0,0x1 (0x1 on probe evidence (TVI-WO-1309 S6a, ruled 2026-12-06T16:46Z): usart `idle` observes the IRQ line both ways: with TCIE = 1 a TDR write\'s TC raises it, and TCIE = 0 drops it with TC still set; the interrupt is the flag AND the enable on both sides, as for I2C\'s TCIE); before S6a: written 0 only: oversampling by 16, no receiver-timeout, transfer-complete or TX-FIFO interrupt, alike on both sides (TVI-WO-1206 A9; p2026, p2069, p2073, p2085, p2089; STM32F7_USART.cs L156; STM32F7_USART.cs L398)'),
     ('USART_CR1', 'TXFNFIE'): ('acknowledged by name', "the stock model's TXEIE: TXFNF always reads 1 (U14), so it fires while set; read for 0x0: written 0 only: oversampling by 16, no receiver-timeout, transfer-complete or TX-FIFO interrupt, alike on both sides (TVI-WO-1206 A9; p2069, p2073, p2089, p2094; STM32F7_USART.cs L157; STM32F7_USART.cs L397)"),
     ('USART_CR2', 'STOP'): ("stock, wrong (silicon's frame and TC timing grow with the stop bits (p2021, p2076); the stock transmitter ignores them (the guard's IDLE frame time counts them); unaffected: STOP = 10 is written only on ArduPilot's usart2, which receives and sends no byte in the armed run (no RDR read; spike/1206/data: the armed run (main-8e15435/reads.tsv), the 14 generated boots and the fixture (gen-reads.tsv)))", "the stock model stores it (its StopBits); it enters IDLE's frame time; protected under UE (p2076): changed with UE = 1 it is TVI-USART-UE, unmodeled (ruled 2026-11-24T18:55Z Q2); read for 0x0,0x2 (TVI-WO-1206; p2021, p2024, p2026, p2034, p2076; STM32F7_USART.cs L175; STM32F7_USART.cs L57-65)"),
     ('USART_CR3', 'DMAT'): ("stock, wrong (the twin's memory-to-peripheral stream moves the whole transfer at EN, unpaced by any request, where silicon moves one byte per free transmit slot (p2059): the DMA guard's acknowledgement, ruled 2026-11-24T14:10Z Q5 (c) (requests 42, 46); unaffected: each stream's bytes go out in order; ArduPilot sees usart1's TX transfer-complete 2 us after EN where silicon would take about 1.8 ms for a 37-byte burst (computed: (NDT - 16) frames at 115,200 baud past the 16-entry FIFO), and 15 to 22 of the armed run's 102 usart1 bursts (by FIFO drain or by line idle) start before silicon's previous one would have finished, as do some of the fixture's 28; whether ArduPilot then chooses different bytes to send is not measured: this is what Q5 (c) accepts)", "the stock model stores it; a memory-to-peripheral stream moves its bytes at the DMA's EN, unpaced (TVI-WO-1303 Q5 (c)); read for 0x0,0x1 (TVI-WO-1206; p604, p2018, p2057, p2058, p2081; STM32F7_USART.cs L187; STM32F7_USART.cs L23-24)"),
@@ -49,6 +49,19 @@ REINIT = ('protected under UE (p%d): a change with UE = 1 confined to BRR, CR1.M
           'and change baud, field evidence, not a page (' + RULED + ' Q2 (c); bench row U1); any other change with UE = 1 is '
           'TVI-USART-UE, unmodeled')
 NO_LINE = 'the twin\'s line has no polarity, word length, parity or framing: bytes are delivered whole'
+
+
+# TVI-WO-1309 S6a (ruled 2026-12-02T11:57Z, Q4; spike/1309/RESULTS.md §7): the moving rows, narrowed to what TVI-WO-1206 read
+# them for (an audited row is judged only when a write changes it: model/Refusal.cs `Unchanged`).
+S6A_NARROW = {
+    ('USART_ICR', 'TCBGTCF'): 'new uint[] { 1 }',
+    ('USART_ICR', 'Res16_14'): 'new uint[] { 0, 7 }',
+    ('USART_ICR', 'Res19_18'): 'new uint[] { 0, 3 }',
+    ('USART_ICR', 'Res31_21'): 'new uint[] { 0x103, 0x7ff }',
+    ('USART_CR1', 'PS'): 'new uint[] { 0 }',
+    ('USART_CR1', 'TXFNFIE'): 'new uint[] { 0 }',
+    ('USART_CR2', 'STOP'): 'new uint[] { 0, 2 }',
+}
 
 
 def sw(what):
@@ -203,5 +216,6 @@ for reg, off, sec, f, msb, lsb, page, _ in rows:
 for reg, off, sec, f, msb, lsb, page, _ in rows:
     allowed, c, behaves = cls(reg, f, int(page))
     name = f if names[(reg, f)] == 1 else 'Res%s_%s' % (msb, lsb)
+    allowed = S6A_NARROW.get((reg, name), allowed)  # TVI-WO-1309 S6a
     c, behaves = READ_1206.get((reg, name), (c, behaves))  # TVI-WO-1206
     print('            R(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s),' % (cs(reg), off, cs(sec), cs(name), msb, lsb, allowed, cs(c), cs(behaves), page))

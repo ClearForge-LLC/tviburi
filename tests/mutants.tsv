@@ -49,7 +49,7 @@ S06-variantMustMatch	scripts/tviburi-spike	[ -n "$variant" ] ||	true ||	adv-bad-
 M31-cfg2ReadAfterHistory	model/GuardedSTM32H7_SPI.cs	if(doubt != null && records.Evaluates(fired))	if(false)	conditions
 M32-loadRefusalAtNaming	model/Refusal.cs	                Refuse("TVI-LOAD", "unmodeled", "none", "none"	                if(false) Refuse("TVI-LOAD", "unmodeled", "none", "none"	load
 N01-noteMasterStateAfterCr1	model/GuardedSTM32H7_SPI.cs	                cr1 = value;\n                NoteMasterState();	                cr1 = value;	conditions
-N02-fieldAllowList	model/GuardedSTM32H7_SPI.cs	if(f.Allowed != null && !f.Allowed.Contains(v))	if(false)	fields
+N02-fieldAllowList	model/GuardedSTM32H7_SPI.cs	if(f.Allowed != null && !f.Allowed.Contains(v) && !records.Unchanged(offset, f.Class, f.Msb, f.Lsb, value))	if(false)	fields
 N03-noRegister	model/GuardedSTM32H7_SPI.cs	if(rows.Length == 0)	if(false)	fields
 N04-dsizeAtEnable	model/GuardedSTM32H7_SPI.cs	if(dsize != DsizeModeled)	if(false)	conditions
 N05-masterUnknownAtEnable	model/GuardedSTM32H7_SPI.cs	var failure = masterUnknown ? new Branch(	var failure = false ? new Branch(	conditions
@@ -123,7 +123,7 @@ C08-pllLocked	model/GuardedSTM32H7_RCC.cs	if((old & mask) != (value & mask) && P
 C09-pllReference	model/GuardedSTM32H7_RCC.cs	if((cr & on) != 0 && !PllReference(n, cr))	if(false)	rcc-pllref rcc-oscclear
 C10-divmZero	model/GuardedSTM32H7_RCC.cs	return false;   // "000000: prescaler disabled" (p398-399)	return true;   // mutant	rcc-divm0
 C11-switch	model/GuardedSTM32H7_RCC.cs	if(ready)	if(true)	rcc-sw
-C12-allowList	model/GuardedSTM32H7_RCC.cs	if(f.Allowed != null && !f.Allowed.Contains(v))	if(false)	rcc-field rcc-fields
+C12-allowList	model/GuardedSTM32H7_RCC.cs	if(f.Allowed != null && !f.Allowed.Contains(v) && !records.Unchanged(b, f.Class, f.Msb, f.Lsb, value))	if(false)	rcc-field rcc-fields
 C13-alias	model/GuardedSTM32H7_RCC.cs	return offset >= 0x130 && offset <= 0x17C ? offset - 0x60 : offset;	return offset;	rcc-alias rcc-alias17c
 C14-width	model/GuardedSTM32H7_RCC.cs	Width(offset, value, width, "write");\n                if(!records.Recorded)	if(false)	rcc-width
 C15-noRegisterRead	model/GuardedSTM32H7_RCC.cs	if(!Fields.Any(f => f.Offset == b))	if(false)	rcc-read
@@ -221,7 +221,7 @@ TM15-lockSamePasses	model/GuardedSTM32_Timer.cs	var changed = (word ^ Served(b))
 TM16-resetUnlocks	model/GuardedSTM32_Timer.cs	ccmr3 = 0;\n            bdtrWritten = false;	ccmr3 = 0;	timer-reset
 TM17-dmar	model/GuardedSTM32_Timer.cs	if(b != DmarOffset)	if(true)	timer-dmar
 TM18-width	model/GuardedSTM32_Timer.cs	if(width != 8 && (offset & (width / 8 - 1)) == 0)	if((offset & (width / 8 - 1)) == 0)	timer-byte
-TM19-field	model/GuardedSTM32_Timer.cs	if(f.Allowed != null && !f.Allowed.Contains(v))	if(false)	timer-ccne timer-aoe
+TM19-field	model/GuardedSTM32_Timer.cs	if(f.Allowed != null && !f.Allowed.Contains(v) && !records.Unchanged(b, f.Class, f.Msb, f.Lsb, word))	if(false)	timer-ccne timer-aoe
 TM20-read	model/GuardedSTM32_Timer.cs	if(b == DmarOffset || !Fields.Any(f => f.Offset == b))	if(false)	timer-read
 TM21-config	model/GuardedSTM32_Timer.cs	if(limit != 0xFFFF)	if(false)	timer-config
 TM22-recordedAll	model/GuardedSTM32_Timer.cs	                fired |= RefusedField(offset, b, word, width);\n            }	            }	timer-recorded
@@ -253,7 +253,7 @@ DM13-tcieProtected	model/GuardedSTM32DMA.cs	private const uint CrProtected = 0x0
 DM14-crCopy	model/GuardedSTM32DMA.cs	return (cr[s] & ~EnBit) | (inner.ReadDoubleWord(offset) & EnBit);	return inner.ReadDoubleWord(offset);	dma-disable
 DM15-width	model/GuardedSTM32DMA.cs	if(width == 32 && (offset & 3) == 0)	if(true)	dma-width
 DM16-read	model/GuardedSTM32DMA.cs	if(RegisterOffset(offset) < 0)\n            {\n                records.Refuse("TVI-DMA-READ"	if(false)\n            {\n                records.Refuse("TVI-DMA-READ"	dma-read
-DM17-field	model/GuardedSTM32DMA.cs	if(f.Allowed != null && !f.Allowed.Contains(v))	if(false)	dma-field dma-fields
+DM17-field	model/GuardedSTM32DMA.cs	if(f.Allowed != null && !f.Allowed.Contains(v) && !records.Unchanged(offset, f.Class, f.Msb, f.Lsb, word))	if(false)	dma-field dma-fields
 DM18-sizes	model/GuardedSTM32DMA.cs	private static readonly uint[] Sizes = { 0, 1, 2 };	private static readonly uint[] Sizes = { 0, 2 };	dma-msize16
 DM19-noRequest	model/GuardedSTM32DMA.cs	if(id == 0 || id == 54 || id >= 116)	if(id == 54 || id >= 116)	dma-route0
 DM20-reserved	model/GuardedSTM32DMA.cs	if(id == 0 || id == 54 || id >= 116)	if(id == 0 || id >= 116)	dma-route54
@@ -319,7 +319,7 @@ US03-reinitAck	model/GuardedSTM32F7_USART.cs	            changed &= ~Acknowledge
 US04-reinitPce	model/GuardedSTM32F7_USART.cs	offset == Cr1Offset ? M0Bit | PceBit | FifoenBit :	offset == Cr1Offset ? M0Bit | FifoenBit :	usart-reinit
 US05-sameValue	model/GuardedSTM32F7_USART.cs	var changed = (Served(offset) ^ word) & mask;	var changed = word & mask;	usart-same
 US06-cr2Protected	model/GuardedSTM32F7_USART.cs	return 0x000FFF30 |	return 0x000FCF30 |	usart-stopue
-US07-field	model/GuardedSTM32F7_USART.cs	if(f.Offset != offset || f.Allowed == null || f.Allowed.Contains(f.Of(word)))	if(true)	usart-field
+US07-field	model/GuardedSTM32F7_USART.cs	if(f.Offset != offset || f.Allowed == null || f.Allowed.Contains(f.Of(word)) || records.Unchanged(offset, f.Class, f.Msb, f.Lsb, word))	if(true)	usart-field
 US08-nine	model/GuardedSTM32F7_USART.cs	(word & M0Bit) != 0 && (word & PceBit) == 0	false	usart-nine
 US09-kernelStart	model/GuardedSTM32F7_USART.cs	if(offset == Cr1Offset && !Running(cr1) && Running(value)	if(false && offset == Cr1Offset && !Running(cr1) && Running(value)	usart-kernel
 US10-kernelRunning	model/GuardedSTM32F7_USART.cs	if(k != null && k.Modeled && k.Running)	if(k != null && k.Modeled)	usart-kernel
@@ -747,3 +747,16 @@ S5-10-gpioGate	model/GuardedSTM32_GPIOPort.cs	records.Acknowledge(fired, b, word
 S5-11-timGate	model/GuardedSTM32_Timer.cs	records.Acknowledge(fired, b, word, offset, value, width);	records.Acknowledge(false, b, word, offset, value, width);	rcc-ackgate
 S5-12-lckrUnread	model/GuardedSTM32_GPIOPort.cs	o == LckrOffset ? (Func<uint>)null	false ? (Func<uint>)null	rcc-baselines
 S5-13-spiAckDropped	model/GuardedSTM32H7_SPI.cs	records.Acknowledge(fired, offset, value, offset, value, 32);	records.Acknowledge(true, offset, value, offset, value, 32);	identity
+S6a-01-rccUnchanged	model/GuardedSTM32H7_RCC.cs	!records.Unchanged(b, f.Class, f.Msb, f.Lsb, value)	true	rcc-fields
+S6a-02-spiUnchanged	model/GuardedSTM32H7_SPI.cs	!records.Unchanged(offset, f.Class, f.Msb, f.Lsb, value)	true	fields
+S6a-03-timUnchanged	model/GuardedSTM32_Timer.cs	!records.Unchanged(b, f.Class, f.Msb, f.Lsb, word)	true	timer-fields
+S6a-04-dmaUnchanged	model/GuardedSTM32DMA.cs	!records.Unchanged(offset, f.Class, f.Msb, f.Lsb, word)	true	dma-recordedsame
+S6a-05-usartUnchanged	model/GuardedSTM32F7_USART.cs	records.Unchanged(offset, f.Class, f.Msb, f.Lsb, word)	false	usart-fields
+S6a-06-i2cUnchanged	model/GuardedSTM32F7_I2C.cs	records.Unchanged(offset, f.Class, f.Msb, f.Lsb, word)	false	i2c-recordedsame
+S6a-07-unchangedMask	model/Refusal.cs	return (((a.Twin == null ? 0 : a.Twin()) ^ word) & mask) == 0;	return ((a.Twin == null ? 0 : a.Twin()) ^ word) == 0;	usart-fields
+S6a-08-readSetCheck	tools/tviburi-release/src/main.rs	    check_read_sets(&rows)?;	    let _ = check_read_sets(&rows);	adv-release
+S6a-09-computedNamed	tools/tviburi-release/src/main.rs	                if !named {	                if false {	adv-release
+S6a-10-noReadForPin	tools/tviburi-release/src/main.rs	    if none != NO_READ_FOR {	    if false {	adv-release
+S6a-11-readFits	tools/tviburi-release/src/main.rs	if let Some(v) = read.iter().find(|&&v| v > max) {	if let Some(v) = read.iter().find(|&&v| v > max && v == 0) {	adv-release
+S6a-12-computedSpared	tools/tviburi-release/src/main.rs	let computed = r.contains_key("computed");	let computed = false;	unit
+S6a-13-auditedZero	tools/tviburi-release/src/main.rs	find(|&x| !a.contains(&x) && !(*audited && x == 0))	find(|&x| !a.contains(&x))	timer-fields
