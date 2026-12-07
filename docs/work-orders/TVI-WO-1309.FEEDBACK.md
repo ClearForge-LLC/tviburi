@@ -493,6 +493,23 @@ Under `~/.cache/tvi-architect/suite.lock`, on `31c317a` (main `f2628dd`), 04:39Z
   - The budget fails `pinned` if a boot that ended did not run blocking GC.
   - `ci-enforcing.sh` plants the variable in its own environment and asserts that each enforcing boot's Renode runs concurrent GC with the variable unset. The consumer's GC is unchanged there.
 - **`budget-tests` still refuses the planted 256 MiB under the pin:** +213.9 MiB on Furnace, inside 128–512.
+- **`runs.tsv` carries each boot's VmHWM beside its peak** (`vmhwm_kib`, ruled 2026-12-07T02:41Z). The judge reads columns by name and ignores it: it's a column, not a filter. A peak well under VmHWM marks a sample the sampler missed. A peak equal to it means the boot's RSS really was that.
+
+### Backlog: the residual under the pin (ruled 2026-12-07T02:07Z and 02:41Z)
+
+- **2 of 90 uninstrumented pinned boots on Furnace were outliers:**
+  - one 44 MB high: branch boot 4 of a budget run, 836,648 KiB against 792–803 MB;
+  - one 130 MB low: a plant boot, 876,796 KiB against 1,007–1,012 MB.
+- **Both are real RSS:** VmHWM equals the peak in each. Neither run had a GC trace.
+- **0 of 40 instrumented boots were outliers.** That round put a Python sampler thread inside Renode, reading every 50 ms. It ran 4 runs at 1-minute loads of 8.6–15.9 at the peaks, which spans the outlier run's load.
+  - Under the pin, every boot peaks in the load phase, at virtual time 0, within about 0.1 s of full-blocking GC #7, about 4.5 s in.
+  - Load was not shown as the cause: boots at 13–16 sit in the same band as boots at 8–9.
+- **Caveat:** the sampler thread allocates inside the process, so it may perturb what it measures. 0 of 40 at a 2-in-90 rate has p ≈ 0.4.
+- **Next step, not taken (ruled):** a sampler reading from outside the process, over about 100–150 boots.
+- **What the next outlier will carry:** VmHWM and `TVIBURI-GC` on every row. A spread refusal under the pin remains a stop with its numbers.
+- **Evidence:**
+  - `/scratch/forge/tvi-1309/residual/` (each boot's `gctrace.tsv` and `2-accept.peak-at.txt`);
+  - the outlier runs: `/scratch/forge/tvi-1309/pin-gate/scr/memory.aSdWoV`, `memory.abER75`.
 
 ### For the steering documents (architecture; the architect carries it)
 
