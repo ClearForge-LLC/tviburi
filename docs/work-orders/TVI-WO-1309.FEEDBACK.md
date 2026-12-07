@@ -535,3 +535,55 @@ Measured: `all` on `9b48fcf` against `036dd154` (531 logs a side). Refusal recor
 - **Removed in the pass:** GPIO's `Unchanged` call (unreachable: its narrowed audited rows are LCKR's, taken as 0); the DMA generator's narrowing table (the rows were re-read instead); the scratch narrowing script (never committed: each table's generator carries its rows).
 - **Considered, not done:** one field-check helper for the six guards (their `Row` types and loops differ, as S5 found for registration); pinning the 231 no-read-set rows by name (backlog).
 
+## The budget pin: background GC off in the budget's boots (between S6a and S6b; ruled 2026-12-07T00:13Z and 01:07Z)
+
+### What happened, and the cause
+
+- **#95's `budget` was red twice on a Xeon 6975P-C**, on `spread` alone, both sides bimodal. The medians on the re-run were −0.2 MiB.
+- **The cause, measured on Furnace:** .NET's background (concurrent) gen2 GC.
+  - Renode is .NET 8.0.12, self-contained in the tools image, workstation GC.
+  - Whether a background gen2 overlaps the peak sample puts a boot in one of two RssAnon bands about 48 MB apart. RssFile stays flat, and AnonHugePages is 0, so THP is ruled out.
+  - **Reproduced** with `DOTNET_GCgen0size=0x1000000`: 3 of 3 runs bimodal, spreads 45–59 MB.
+  - **Gone** with `DOTNET_gcConcurrent=0`: 20 of 20 boots tight. Pinned, every boot runs the identical GC sequence.
+  - The GC indices at boot end: every high-band boot ran a background gen2 near collection #40.
+  - JIT tiering off also removed it. It was rejected as a fix: it moves the timing, not the cause.
+- **Not shown: that the runner's L3 causes it.**
+  - .NET's default gen0 budget is L3 × 4/5 × 5/8: Furnace measures 15 MiB per gen0 GC against its 30 MiB L3.
+  - A 6975P-C's 240 MiB was unimodal on Furnace.
+  - CI's spread failures by runner: 6975P-C 23 of 29, Xeon 8573C 2 of 8, EPYC 1 of 33. That is a correlation only.
+- **Where:**
+  - the measurement: `/scratch/forge/tvi-1309/gcexp` (`log.txt`, `log3.txt`, `log4.txt`);
+  - the CI history: `/scratch/forge/tvi-1309/cihist/table.txt`.
+
+### What changed
+
+- **`tests/1301/ci-memory.sh`** gives its boots `DOTNET_gcConcurrent=0`, both sides alike. `tests/1301/replay-1301.sh` forwards it through `env -i` only when it is set.
+- **The replay prints, from inside Renode after the boot, the GC mode it runs and the variable it was given** (`TVIBURI-GC …`).
+  - The budget fails `pinned` if a boot that ended did not run blocking GC.
+  - `ci-enforcing.sh` plants the variable in its own environment and asserts that each enforcing boot's Renode runs concurrent GC with the variable unset. The consumer's GC is unchanged there.
+- **`budget-tests` still refuses the planted 256 MiB under the pin:** +213.9 MiB on Furnace, inside 128–512.
+- **`runs.tsv` carries each boot's VmHWM beside its peak** (`vmhwm_kib`, ruled 2026-12-07T02:41Z). The judge reads columns by name and ignores it: it's a column, not a filter. A peak well under VmHWM marks a sample the sampler missed. A peak equal to it means the boot's RSS really was that.
+
+### Backlog: the residual under the pin (ruled 2026-12-07T02:07Z, 02:41Z and 03:51Z)
+
+- **3 of 100 uninstrumented pinned boots on Furnace were outliers:**
+  - one 44 MB high: branch boot 4 of a budget run, 836,648 KiB against 792–803 MB;
+  - one 130 MB low: a plant boot, 876,796 KiB against 1,007–1,012 MB;
+  - one 55 MB low: main's boot 1 of the budget run on `279b358` (02:42Z–02:45Z, start load 6.38), 738,056 KiB against 791–802 MB. It was that run's first and fastest boot (11.3 s against 13.6–14.3 s), with RssAnon 648,416 KiB. The run refused `spread` (63,624 KiB), with medians 0.5 MiB apart and every boot reporting blocking GC.
+- **All three are real RSS:** VmHWM equals the peak in each. None of those runs had a GC trace.
+- **0 of 40 instrumented boots were outliers.** That round put a Python sampler thread inside Renode, reading every 50 ms. It ran 4 runs at 1-minute loads of 8.6–15.9 at the peaks, which spans the outlier run's load.
+  - Under the pin, every boot peaks in the load phase, at virtual time 0, within about 0.1 s of full-blocking GC #7, about 4.5 s in.
+  - Load was not shown as the cause: boots at 13–16 sit in the same band as boots at 8–9.
+- **Caveat:** the sampler thread allocates inside the process, so it may perturb what it measures. 0 of 40 at a 3-in-100 rate has p ≈ 0.3.
+- **Low load does not prevent it:** the third outlier's run started at the lowest load of any run.
+- **Ruled 03:51Z:** the pin lands anyway, as a strict improvement on `main`'s gate; the residual stays open. A judge change was declined.
+- **First candidate when this project's turn comes back (ruled):** a sampler reading from outside the process, over about 100–150 boots.
+- **What the next outlier will carry:** VmHWM and `TVIBURI-GC` on every row. A spread refusal under the pin remains a stop with its numbers.
+- **Evidence:**
+  - `/scratch/forge/tvi-1309/residual/` (each boot's `gctrace.tsv` and `2-accept.peak-at.txt`);
+  - the outlier runs: `/scratch/forge/tvi-1309/pin-gate/scr/memory.aSdWoV`, `memory.abER75`, `memory.V1GpJ6`.
+
+### For the steering documents (architecture; the architect carries it)
+
+- **The budget compares both trees under blocking GC (background GC off). Its absolute peaks are not the consumer's.** On Furnace, peaks rise about 200 MB under the pin.
+- **Its known limit:** a branch whose extra allocation crosses a blocking gen2 trigger steps in all of its own boots. That step is deterministic, a real difference, and meant to be caught.

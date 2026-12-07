@@ -98,7 +98,7 @@ cp "$work/elf/sentinel-02/arducopter.elf" "$tool/firmware.elf"
 
 # Interleaved, and the order alternates each round (main first, then branch first), so a drift over the job or a
 # first boot's extra cost falls on both sides alike.
-printf '%s\t' side run peak_kib wall_s boot_end witnesses_own witnesses_other would_refuse rss_anon_kib rss_file_kib \
+printf '%s\t' side run peak_kib vmhwm_kib wall_s boot_end witnesses_own witnesses_other would_refuse rss_anon_kib rss_file_kib \
   rss_shmem_kib anon_huge_kib threads processes >"$work/runs.tsv"
 printf 'snapshot_sum_kib\n' >>"$work/runs.tsv"
 for r in $(seq 1 "$runs"); do
@@ -110,11 +110,16 @@ for r in $(seq 1 "$runs"); do
     # Sentinel-02's I2C1 lines are "open-drain, pulled up off-chip" (fixtures/…/boards/sentinel-02.hwdef.dat L24-25),
     # which the consumer's platform does not yet declare: declared here (TVI-WO-1301a, ruled 2026-11-23T23:52Z). The
     # harness gives it only to a tree whose guard takes it, so main before 1301a boots as it always has.
-    container -e ACCEPT_MODE=recorded -e ACCEPT_EXTERNAL="PB6:up PB7:up" -v "$work/cap:/cap:ro" -v "${tree[$s]}:/repo:ro" -v "$here/tests/1301:/h:ro" \
+    # Background GC off, both sides alike (TVI-WO-1309, ruled 2026-12-07T01:07Z; tests/1301/replay-1301.sh says why).
+    container -e DOTNET_gcConcurrent=0 -e ACCEPT_MODE=recorded -e ACCEPT_EXTERNAL="PB6:up PB7:up" -v "$work/cap:/cap:ro" -v "${tree[$s]}:/repo:ro" -v "$here/tests/1301:/h:ro" \
       -v "$work/rel-$s/release:/tmp/release:ro" -v "$out:/out" "$IMAGE" bash /h/replay-1301.sh 2 accept >"$out/replay.txt" 2>&1 || true
     con=$out/2-accept.console.txt cost=$(cat "$out/2-accept.cost.txt" 2>/dev/null || true)
     peak=$(sed -n 's/.*peak_tree_vmrss_kib=\([0-9]*\).*/\1/p' <<<"$cost")
     wall=$(sed -n 's/.*wall_s=\([0-9.]*\).*/\1/p' <<<"$cost")
+    # The kernel's own high-water mark beside the sampled peak (TVI-WO-1309, ruled 2026-12-07T02:41Z): a column, not judged. A peak
+    # well under it is a sample the sampler missed; equal to it, the boot's RSS really was that. Under the pin, 2 of 90 boots on
+    # Furnace were outliers (one 44 MB high, one 130 MB low), each with VmHWM equal to its peak.
+    hwm=$(sed -n 's/.*vmhwm_kib=\([0-9]*\).*/\1/p' <<<"$cost")
     end=$(grep -a -c '^AETHELGARD-BOOT-END' "$con" 2>/dev/null || true)
     mine=$(grep -a -c "\"tviburi\":\"witness\".*\"model_version\":\"${hash[$s]}\"" "$con" 2>/dev/null || true)
     other=$(grep -a '"tviburi":"witness"' "$con" 2>/dev/null | grep -a -c -v "\"model_version\":\"${hash[$s]}\"" || true)
@@ -125,14 +130,17 @@ for r in $(seq 1 "$runs"); do
     [ -s "$out/2-accept.peak-proc.txt" ] && parts=$(awk '/^(RssAnon|RssFile|RssShmem|AnonHugePages|Threads):/ {v[$1] = $2} /^pid / {v["n"] = $4; v["s"] = $7}
       END {printf "%s\t%s\t%s\t%s\t%s\t%s\t%s", v["RssAnon:"], v["RssFile:"], v["RssShmem:"], v["AnonHugePages:"], v["Threads:"], v["n"], v["s"]}' \
       "$out/2-accept.peak-proc.txt")
+    # The pin, shown from inside Renode: a boot that ended must report blocking GC and the variable it was given. The console's
+    # lines carry carriage returns on either side (Renode's terminal), dropped before the whole-line match.
+    [ "${end:-0}" -ge 1 ] && ! tr -d '\r' <"$con" | grep -a -qx 'TVIBURI-GC concurrent=False DOTNET_gcConcurrent=0' && unpinned="${unpinned:-} $s-$r"
     # TVI-WO-1204 (6): on the branch's boots, every instance its release restates or retypes has a witness, by name.
     if [ $s = branch ]; then
       bash "$here/tests/1301/witnessed.sh" "$con" "$work/rel-$s/release/MANIFEST" >"$out/witnessed.txt" 2>&1 || unwitnessed="${unwitnessed:-} $r"
       cat "$out/witnessed.txt"
     fi
-    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' $s $r "$peak" "${wall:-none}" "${end:-0}" "${mine:-0}" "${other:-0}" "${would:-0}" \
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' $s $r "$peak" "${hwm:-}" "${wall:-none}" "${end:-0}" "${mine:-0}" "${other:-0}" "${would:-0}" \
       "$parts" >> "$work/runs.tsv"
-    echo "$s boot $r: peak ${peak:-none} KiB, wall ${wall:-none} s, boot end ${end:-0}, witnesses of its release ${mine:-0}" \
+    echo "$s boot $r: peak ${peak:-none} KiB (VmHWM ${hwm:-none}), wall ${wall:-none} s, boot end ${end:-0}, witnesses of its release ${mine:-0}" \
       "and of another ${other:-0}, GPIO would-refuse ${would:-0}, host MemAvailable before $avail kB; at the peak" \
       "RssAnon/RssFile/RssShmem/AnonHugePages/Threads/processes/snapshot-sum $(tr '\t' / <<<"$parts")"
   done
@@ -141,6 +149,11 @@ done
 verdict=0
 echo "MEASURED main ${label[main]}; branch ${label[branch]}" >"$work/verdict.txt"
 container -v "$work:/w:ro" "$IMAGE" /w/judge/debug/tviburi-budget /w/runs.tsv >>"$work/verdict.txt" 2>&1 || verdict=$?
+if [ -n "${unpinned:-}" ]; then
+  echo "FAIL pinned: the boots$unpinned ended without reporting background GC off (TVIBURI-GC concurrent=False DOTNET_gcConcurrent=0)" \
+    | tee -a "$work/verdict.txt"
+  verdict=1
+fi
 if [ -n "${unwitnessed:-}" ]; then
   echo "FAIL witnessed: the branch's boots$unwitnessed lack a witness for an instance its release puts under a guard (tests/1301/witnessed.sh)" \
     | tee -a "$work/verdict.txt"
