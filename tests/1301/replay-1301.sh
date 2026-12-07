@@ -165,6 +165,9 @@ for i in "${!args[@]}"; do
   args[$((i + 1))]=${c/'mach create; '/'include @/tmp/release/Tviburi.cs; mach create; '}
   # ACCEPT_PLANT (TVI-WO-1300d F8's self-test): monitor commands before the ELF loads, so a planted access each guard refuses.
   [ -z "${ACCEPT_PLANT:-}" ] || args[$((i + 1))]=${args[$((i + 1))]/'sysbus LoadELF'/"$ACCEPT_PLANT; sysbus LoadELF"}
+  # TVI-WO-1309 (ruled 2026-12-07T01:07Z): after the boot, before its `quit`, the GC mode Renode runs and whether DOTNET_gcConcurrent
+  # reached it, from inside Renode, so ci-memory.sh shows its boots pinned and ci-enforcing.sh shows its own unpinned.
+  args[$((i + 1))]="${args[$((i + 1))]%quit}python \"from System import GC, Environment; print('TVIBURI-GC concurrent=' + str(GC.GetConfigurationVariables()['ConcurrentGC']) + ' DOTNET_gcConcurrent=' + (Environment.GetEnvironmentVariable('DOTNET_gcConcurrent') or 'unset'))\"; quit"
 done
 printf '%s\n' "${args[@]}" > /out/$n-$mode.argv.txt
 cp "$plat" /out/$n-$mode.platform-booted.repl
@@ -173,7 +176,15 @@ start=$(date +%s.%N)
 # Renode's stdin: a held pipe carrying `quit`, as scripts/renode-held makes it (TVI-WO-1300d F14), made here because this harness
 # runs on both sides' trees (tests/1301/ci-memory.sh), and main's may have no scripts/renode-held.
 held=/tmp/stdin.fifo; rm -f "$held"; mkfifo "$held"; ( printf 'quit\n'; exec sleep 100000 ) >"$held" 2>/dev/null &
-env -i HOME="$d" TMPDIR="$d" DOTNET_EnableDiagnostics=0 DOTNET_EnableWriteXorExecute=0 /opt/renode/renode "${args[@]}" < "$held" > /out/$n-$mode.console.txt 2>&1 &
+# The memory budget's boots (tests/1301/ci-memory.sh) set DOTNET_gcConcurrent=0, forwarded through env -i only when set
+# (TVI-WO-1309, ruled 2026-12-07T01:07Z). With .NET's background GC on, whether a background gen2 collection overlaps the peak
+# sample put each boot in one of two RssAnon bands about 48 MB apart, on main's tree and the branch's alike, so `spread` refused
+# a change that cost nothing (#95: a 6975P-C, twice). The budget compares both trees under blocking GC (background GC off);
+# absolute peaks are not the consumer's. Its known limit: a branch whose extra allocation crosses a blocking gen2 trigger steps
+# in all of its own boots; that step is deterministic, a real difference, and meant to be caught. The enforcing boots
+# (tests/1301/ci-enforcing.sh) pass nothing, so Renode runs the consumer's GC there.
+gc=(); [ "${DOTNET_gcConcurrent:-}" = 0 ] && gc=(DOTNET_gcConcurrent=0)
+env -i HOME="$d" TMPDIR="$d" "${gc[@]}" DOTNET_EnableDiagnostics=0 DOTNET_EnableWriteXorExecute=0 /opt/renode/renode "${args[@]}" < "$held" > /out/$n-$mode.console.txt 2>&1 &
 sleep 0.05
 peak=0; hwm=0
 while kill -0 $! 2>/dev/null; do

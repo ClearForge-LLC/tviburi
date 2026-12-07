@@ -465,3 +465,36 @@ Under `~/.cache/tvi-architect/suite.lock`, on `31c317a` (main `f2628dd`), 04:39Z
 
 - **Removed in the pass:** the narrow-write lanes mask (unobservable, so its mutant could not be killed); USART's RQR exclusion (RQR holds no such row); SPI's separate baseline reader (one `Served` serves the read and the baseline); seven `if(!fired)` blocks (the gate is the call's first argument, one line its mutant can name).
 - **Considered, not done:** one registration helper in `Records` taking each guard's rows. The guards' `Row` types are private and distinct, so it would need an interface on eleven classes to save a three-line loop in seven.
+
+## The budget pin: background GC off in the budget's boots (between S6a and S6b; ruled 2026-12-07T00:13Z and 01:07Z)
+
+### What happened, and the cause
+
+- **#95's `budget` was red twice on a Xeon 6975P-C**, on `spread` alone, both sides bimodal. The medians on the re-run were −0.2 MiB.
+- **The cause, measured on Furnace:** .NET's background (concurrent) gen2 GC.
+  - Renode is .NET 8.0.12, self-contained in the tools image, workstation GC.
+  - Whether a background gen2 overlaps the peak sample puts a boot in one of two RssAnon bands about 48 MB apart. RssFile stays flat, and AnonHugePages is 0, so THP is ruled out.
+  - **Reproduced** with `DOTNET_GCgen0size=0x1000000`: 3 of 3 runs bimodal, spreads 45–59 MB.
+  - **Gone** with `DOTNET_gcConcurrent=0`: 20 of 20 boots tight. Pinned, every boot runs the identical GC sequence.
+  - The GC indices at boot end: every high-band boot ran a background gen2 near collection #40.
+  - JIT tiering off also removed it. It was rejected as a fix: it moves the timing, not the cause.
+- **Not shown: that the runner's L3 causes it.**
+  - .NET's default gen0 budget is L3 × 4/5 × 5/8: Furnace measures 15 MiB per gen0 GC against its 30 MiB L3.
+  - A 6975P-C's 240 MiB was unimodal on Furnace.
+  - CI's spread failures by runner: 6975P-C 23 of 29, Xeon 8573C 2 of 8, EPYC 1 of 33. That is a correlation only.
+- **Where:**
+  - the measurement: `/scratch/forge/tvi-1309/gcexp` (`log.txt`, `log3.txt`, `log4.txt`);
+  - the CI history: `/scratch/forge/tvi-1309/cihist/table.txt`.
+
+### What changed
+
+- **`tests/1301/ci-memory.sh`** gives its boots `DOTNET_gcConcurrent=0`, both sides alike. `tests/1301/replay-1301.sh` forwards it through `env -i` only when it is set.
+- **The replay prints, from inside Renode after the boot, the GC mode it runs and the variable it was given** (`TVIBURI-GC …`).
+  - The budget fails `pinned` if a boot that ended did not run blocking GC.
+  - `ci-enforcing.sh` plants the variable in its own environment and asserts that each enforcing boot's Renode runs concurrent GC with the variable unset. The consumer's GC is unchanged there.
+- **`budget-tests` still refuses the planted 256 MiB under the pin:** +213.9 MiB on Furnace, inside 128–512.
+
+### For the steering documents (architecture; the architect carries it)
+
+- **The budget compares both trees under blocking GC (background GC off). Its absolute peaks are not the consumer's.** On Furnace, peaks rise about 200 MB under the pin.
+- **Its known limit:** a branch whose extra allocation crosses a blocking gen2 trigger steps in all of its own boots. That step is deterministic, a real difference, and meant to be caught.

@@ -82,12 +82,19 @@ boot() { # boot NAME FIXTURE BOARD ELF_SHA [env...]: build the ELF, replay the c
   fi
 }
 
+# TVI-WO-1309 (ruled 2026-12-07T01:07Z): the budget's pin, DOTNET_gcConcurrent=0, never reaches an enforcing boot. Planted in
+# this job's own environment, it must not be forwarded: each boot's Renode reports the consumer's GC (concurrent) and no variable.
+export DOTNET_gcConcurrent=0
 hsi=(-e ACCEPT_EXTERNAL="PB6:up PB7:up")
 hse=(-e ACCEPT_ADC_LEVELS="adcM1S2:10:1.40" -e ACCEPT_RETYPE=drop)
 ack=hsi boot hsi aet-1c32c8ea-ardupilot sentinel-02 a799dfb6633537e74a8c3b7d8b6a464f185c255e377a612b7f9fcf8378dab1ef "${hsi[@]}"
 check "hsi: Sentinel-02's HSI ELF, from the tarball, every guard enforcing, passes tviburi-check --expect" "grep -qx 'CHECK PASS' '$work/hsi/check.txt'"
 ack=hse boot hse aet-14357f4a-sentinel-03 sentinel-03 fc09d3d61187f830ebe546b6de221d5a073a7336109780c4d36c6696af8c8699 "${hse[@]}"
 check "hse: Sentinel-03's HSE ELF (MCO1 = hse_ck, USART6), from the tarball, every guard enforcing, passes tviburi-check --expect" "grep -qx 'CHECK PASS' '$work/hse/check.txt'"
+for b in hsi hse; do
+  check "$b: the budget's pin, planted in this job's environment, does not reach Renode: concurrent GC, DOTNET_gcConcurrent unset" \
+    "tr -d '\\r' <'$work/$b/2-accept.console.txt' | grep -a -qx 'TVIBURI-GC concurrent=True DOTNET_gcConcurrent=unset'"
+done
 # Each plant's bus clock first (the RCC guard locks an unclocked peripheral, and a locked write records nothing), each on an AHB
 # enable: an APB enable at reset is itself refused on this platform (TVI-RCC-VOS: its PWR guard holds VOS3, measured), and its
 # peripheral then stays locked. DMA1EN (p455), GPIOAEN (p461); then MCO1 = 101 (p391: reserved), DMA1 stream 0 FCR = 0x25,
