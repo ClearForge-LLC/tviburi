@@ -34,7 +34,7 @@
 >   - **Bench rows (F9):** a result format, and a release check that refuses a `predicted-fault` rule with no row. Which rows can be run on the Nucleo now (B1–B4)?
 >   - **Stop** with the table, the staging (each stage green alone, under about 600 lines) and your leans.
 > - **(2) Build to the ruling.** Each rule comes with a planted firmware, and each test with a mutant it kills.
-> - **(3) The release** (v0.1.2, or as `RUL-14` gives) by `TVI-WO-2100`'s path. Aethelgard re-pins in its own work order.
+> - **(3) The release** (v0.3.0, as ruled 2026-12-02; written "v0.1.2, or as `RUL-14` gives" before the rulings) by `TVI-WO-2100`'s path. Aethelgard re-pins in its own work order.
 >
 > It is NOT:
 > - the timer's DShot semantics (the next DShot work order) or the period convention (F27, coordinated with Aethelgard);
@@ -53,7 +53,7 @@
 
 ## 3. Fences
 
-- **Fence:** `model/`, `firmware/` (the board's planted firmware), `scripts/guards`, `tools/`, `tests/`, `spike/1309/`, `docs/releases/`, `docs/work-orders/TVI-WO-1309*`.
+- **Fence:** `model/`, `firmware/` (the board's planted firmware), `scripts/guards`, `tools/`, `tests/`, `spike/1309/`, `docs/releases/`, `docs/work-orders/TVI-WO-1309*`, and `scripts/renode-held` (added by the kickoff ruling of 2026-12-02T02:02Z).
 - **Not:** the timer guard's DShot semantics; Aethelgard; the steering documents.
 
 ## 7. Flag-and-stop conditions
