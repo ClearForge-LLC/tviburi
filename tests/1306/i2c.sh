@@ -199,19 +199,18 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
        && console registrations | grep -q 'i2c4 (STM32F7_I2C)' && console registrations | grep -q 'bme (BME280)' && [ \$(console registrations | grep -c '(GuardedSTM32F7_I2C)') = 3 ] \
        && grep -q 'i2c1: WriteUInt32 to 0x10 (Timing), value 0x10C7123C' '$work/registrations/renode-log.txt' && grep -q 'i2c1: ReadUInt32 from 0x0 (Control1), returned 0x0' '$work/registrations/renode-log.txt'" ;;
   timing)
-    # TVI-WO-1309 S8 F12.3 (ruled 2026-12-20T18:46Z item 4): PE set with a TIMINGR that breaks p1954's kernel-clock requirements,
-    # tI2CCLK < (tLOW - tfilters) / 4 and tI2CCLK < tHIGH, refuses TVI-I2C-TIMING, unmodeled. i2c1 recorded, its kernel clock
-    # rcc_pclk1 at 64 MHz (the reset tree). In kernel-clock periods: TIMINGR = 0 (tLOW 1); with ANFOFF = 1, tLOW 5 passes and 4
-    # refuses, tHIGH 1 refuses; DNF 1 with tLOW 6 passes and DNF 2 refuses; with ANFOFF = 0 the analog filter's 260 ns
-    # (DS12117 Table 94, 16.64 periods) lets tLOW 21 pass and refuses 20. Each PE clear is followed by a CR1 read (TVI-I2C-RESET).
+    # TVI-WO-1309 S8 F12.3 (ruled 2026-12-20T18:46Z item 4): PE set with (SCLL + 1) x (PRESC + 1) of 2 kernel-clock periods or
+    # fewer refuses TVI-I2C-TIMING, unmodeled: p1954's tI2CCLK < (tLOW - tfilters) / 4 then turns on the SCL slope and the sync
+    # (tSYNC1, p1971), which the twin cannot know; above 2 it holds for any slope, the filter delays being in tSYNC1 too. i2c1
+    # recorded. TIMINGR 0 (1 period), 0x1 (SCLL 1: 2), 0x10000000 (PRESC 1: 2) refuse; 0x2 (3), 0x10000001 (4), and 0x2 with
+    # DNF 15 and the analog filter on pass. Each PE clear is followed by a CR1 read (TVI-I2C-RESET).
     w() { printf 'sysbus WriteDoubleWord 0x%08X %s' $((0x40005400 + $1)) "$2"; }
     off=("$(w 0 0x0)" 'sysbus ReadDoubleWord 0x40005400')
-    ti=("${clkp[@]}" "$(w 0 0x1)" "${off[@]}" "$(w 0x10 0x104)" "$(w 0 0x1001)" "${off[@]}" "$(w 0x10 0x103)" "$(w 0 0x1001)"
-      "${off[@]}" "$(w 0x10 0x4)" "$(w 0 0x1001)" "${off[@]}" "$(w 0x10 0x105)" "$(w 0 0x1101)" "${off[@]}" "$(w 0 0x1201)"
-      "${off[@]}" "$(w 0x10 0x114)" "$(w 0 0x1)" "${off[@]}" "$(w 0x10 0x113)" "$(w 0 0x1)")
+    ti=("${clkp[@]}" "$(w 0 0x1)" "${off[@]}" "$(w 0x10 0x1)" "$(w 0 0x1)" "${off[@]}" "$(w 0x10 0x10000000)" "$(w 0 0x1)"
+      "${off[@]}" "$(w 0x10 0x2)" "$(w 0 0x1)" "${off[@]}" "$(w 0x10 0x10000001)" "$(w 0 0x1)" "${off[@]}" "$(w 0x10 0x2)" "$(w 0 0xF01)")
     PLATFORM_SED=$rec run_case timing - "${ti[@]}"
-    check "timing: i2c1 recorded: PE set with TIMINGR 0, tLOW 4, tHIGH 1, DNF 2 against tLOW 6, and tLOW 20 against the analog filter's 16.64 periods each records TVI-I2C-TIMING, unmodeled, at the CR1 write, and nothing else (tLOW 5, DNF 1 with tLOW 6, tLOW 21 pass; p1954, DS12117 Table 94 p188)" \
-      "[ \$rc = 1 ] && logged timing '[(r[\"rule\"], r[\"kind\"], r[\"bit\"]) for r in recs if r[\"tviburi\"] == \"would-refuse\"] == [(\"TVI-I2C-TIMING\", \"unmodeled\", \"PE (bit 0) = 1 with TIMINGR = 0x%08X\" % t) for t in (0, 0x103, 0x4, 0x105, 0x113)] and \"the filters 16.64 (DNF 0, the analog filter at 260 ns)\" in [r for r in recs if r[\"tviburi\"] == \"would-refuse\"][-1][\"condition\"]'" ;;
+    check "timing: i2c1 recorded: PE set with (SCLL + 1) x (PRESC + 1) of 1 (TIMINGR 0) or 2 (SCLL 1; PRESC 1) records TVI-I2C-TIMING, unmodeled, at the CR1 write, and nothing else (3; 4; 3 with DNF 15 and the analog filter on pass; p1954, p1971)" \
+      "[ \$rc = 1 ] && logged timing '[(r[\"rule\"], r[\"kind\"], r[\"bit\"]) for r in recs if r[\"tviburi\"] == \"would-refuse\"] == [(\"TVI-I2C-TIMING\", \"unmodeled\", \"PE (bit 0) = 1 with TIMINGR = 0x%08X\" % t) for t in (0, 0x1, 0x10000000)] and \"(SCLL + 1) x (PRESC + 1) = 1 \" in [r for r in recs if r[\"tviburi\"] == \"would-refuse\"][0][\"condition\"]'" ;;
   rxie)
     # TVI-WO-1309 S6b (ruled 2026-12-20T18:46Z item 2): RXIE's wrong path refuses, unmodeled. i2c1 recorded. A 1-byte read from the
     # BME280 leaves RXNE; RXIE set with RD_WRN = 1 (both sides raise it), cleared; STOP (the stock model's STOPF closes the transfer,

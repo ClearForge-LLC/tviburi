@@ -125,8 +125,9 @@ def cls(reg, f, msb, lsb, page):
             return ('Any', 'stock, wrong (the twin\'s bus has no data setup or hold time, where silicon times SDA\'s edges against SCL by '
                     'it (p2008); unaffected: the twin\'s devices take each byte whole; no path predicate: its valid range depends on the '
                     'bus mode and the device (pp1956-1958), which no register states)', kept + PE % page)
-        return ('Any', G, kept + 'the guard times a NACK by it (p1971; TVI-WO-1306a), and at PE 0 to 1 checks the kernel clock\'s '
-                'requirements against it: TVI-I2C-TIMING, unmodeled (p1954; TVI-WO-1309 S8); ' + PE % page)
+        timing = ('and at PE 0 to 1 checks the kernel clock\'s requirements against it: TVI-I2C-TIMING, unmodeled (p1954, p1971; '
+                  'TVI-WO-1309 S8); ') if f in ('PRESC', 'SCLL') else ''
+        return ('Any', G, kept + 'the guard times a NACK by it (p1971; TVI-WO-1306a)' + (', ' + timing if timing else '; ') + PE % page)
     if r == 'TIMEOUTR':
         return ('Zero', U, '0 only: the stock model has no register 0x14; SMBus timeouts are not modeled; reads 0')
     if r == 'ISR':

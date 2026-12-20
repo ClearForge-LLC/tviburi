@@ -623,29 +623,25 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             return true;
         }
 
-        // TVI-I2C-TIMING (TVI-WO-1309 S8 F12.3, ruled 2026-12-20T18:46Z item 4): PE set with a TIMINGR that breaks the kernel clock's
-        // requirements (§47.4.3 p1954): tI2CCLK < (tLOW - tfilters) / 4 and tI2CCLK < tHIGH, with tLOW = (SCLL + 1) x (PRESC + 1) x
-        // tI2CCLK and tHIGH = (SCLH + 1) x (PRESC + 1) x tI2CCLK (p2008), tfilters DNF x tI2CCLK plus, with ANFOFF = 0, the analog
-        // filter's delay at its maximum, 260 ns (DS12117 Rev 10 Table 94 p188). The stock model ignores TIMINGR; no page says what
-        // silicon's controller does with such a setting. Without a kernel-clock frequency the analog filter is left out (the start
-        // already refused TVI-I2C-KERNEL if the clock has no rule; with one but no frequency, a NACK is TVI-I2C-NACK's).
+        // TVI-I2C-TIMING (TVI-WO-1309 S8 F12.3, ruled 2026-12-20T18:46Z item 4): PE set with a TIMINGR under which silicon may break
+        // the kernel clock's requirements (§47.4.3 p1954): tI2CCLK < (tLOW - tfilters) / 4 and tI2CCLK < tHIGH. The bus's SCL low time
+        // is tSYNC1 + (SCLL + 1) x (PRESC + 1) x tI2CCLK, its high time tSYNC2 + (SCLH + 1) x (PRESC + 1) x tI2CCLK, and each tSYNC is
+        // the slope, the same analog and digital filter delays plus two to three kernel-clock periods (§47.4.9 p1971, Figure 552
+        // p1972). So tLOW - tfilters is at least (SCLL + 1) x (PRESC + 1) + 2 periods, and tHIGH always above one: the requirement
+        // holds for any slope once (SCLL + 1) x (PRESC + 1) > 2, and below that it turns on the slope and the sync, which the twin
+        // cannot know. The stock model ignores TIMINGR.
         private bool RefusedTiming(uint word)
         {
-            var hz = host.TryGetLocalName(this, out var name) && (Records.Named<GuardedSTM32H7_RCC>(host, RccName) is GuardedSTM32H7_RCC rcc)
-                ? rcc.KernelHz(name, out var _) : null;
-            var presc = ((timingr >> 28) & 0xF) + 1;
-            var low = ((timingr & 0xFF) + 1) * presc;
-            var high = (((timingr >> 8) & 0xFF) + 1) * presc;
-            var filters = ((word >> 8) & 0xF) + ((word & AnfoffBit) == 0 && hz != null ? AnalogFilterMax * hz.Value : 0);
-            if(low - filters > 4 && high > 1)
+            var low = ((timingr & 0xFF) + 1) * (((timingr >> 28) & 0xF) + 1);
+            if(low > 2)
             {
                 return false;
             }
+            host.TryGetLocalName(this, out var name);
             records.Refuse("TVI-I2C-TIMING", Unmodeled, "I2C_CR1", "PE (bit 0) = 1 with TIMINGR = 0x" + timingr.ToString("X8"),
-                (name ?? "an I2C port") + " started with a TIMINGR that breaks the kernel clock's requirements: tLOW " + low + " and tHIGH " + high
-                    + " kernel-clock periods, the filters " + filters.ToString("0.##") + " (DNF " + ((word >> 8) & 0xF) + (((word & AnfoffBit) == 0) ? (hz != null ? ", the analog filter at 260 ns" : ", the analog filter left out: no kernel-clock frequency") : ", ANFOFF = 1")
-                    + "); \"tI2CCLK < (tLOW - tfilters) / 4\" and \"tI2CCLK < tHIGH\"; the stock model ignores TIMINGR, and no page says what silicon does",
-                "RM0433 Rev 9 §47.4.3 p1954; §47.9.5 p2008; DS12117 Rev 10 Table 94 p188 (tAF); TVI-WO-1309 S8 F12.3, ruled 2026-12-20T18:46Z", State(), Cr1Offset, word, 32);
+                (name ?? "an I2C port") + " started with (SCLL + 1) x (PRESC + 1) = " + low + " kernel-clock periods: the SCL low time less the filters is then "
+                    + (low + 2) + " to " + (low + 3) + " periods plus the SCL falling slope, so \"tI2CCLK < (tLOW - tfilters) / 4\" turns on a slope the twin cannot know; the stock model ignores TIMINGR",
+                "RM0433 Rev 9 §47.4.3 p1954; §47.4.9 p1971 (tSYNC1); §47.9.5 p2008 (TIMINGR); TVI-WO-1309 S8 F12.3, ruled 2026-12-20T18:46Z", State(), Cr1Offset, word, 32);
             return true;
         }
 
@@ -831,8 +827,6 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private const long RxdrOffset = 0x24;
         private const long TxdrOffset = 0x28;
         private const uint PeBit = 1u << 0;
-        private const uint AnfoffBit = 1u << 12;
-        private const double AnalogFilterMax = 260e-9;   // tAF max, s (DS12117 Rev 10 Table 94 p188)
         private const uint Cr1Protected = 0x00021F00;   // NOSTRETCH (17), ANFOFF (12), DNF (11:8): p2002-2003
         private const uint TimingrMask = 0xF0FFFFFF;    // every TIMINGR field (p2008); 27:24 reserved
         private const uint Cr1Defined = 0x00FFDFFF;     // CR1 without its reserved 31:24 and 13 (p2001-2002)
@@ -979,12 +973,12 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             R("I2C_OAR2", 0x00C, "§47.9.4", "OA2MSK", 10, 8, Zero, "inherited, unaudited (acknowledged by name)", "0 only: the stock model stores it; target (slave) mode is not modeled", 2007),
             R("I2C_OAR2", 0x00C, "§47.9.4", "OA2", 7, 1, Zero, "inherited, unaudited (acknowledged by name)", "0 only: the stock model stores it; target (slave) mode is not modeled", 2007),
             R("I2C_OAR2", 0x00C, "§47.9.4", "Res0", 0, 0, Zero, "reserved", "reserved: must be kept at reset value", 2007),
-            R("I2C_TIMINGR", 0x010, "§47.9.5", "PRESC", 31, 28, Any, "modeled by the guard", "kept by the guard and served on read: the stock model has every TIMINGR field as a tag that reads 0 (measure.md §2.3 I2; ruled 2026-11-25T05:06Z Q5); the guard times a NACK by it (p1971; TVI-WO-1306a), and at PE 0 to 1 checks the kernel clock's requirements against it: TVI-I2C-TIMING, unmodeled (p1954; TVI-WO-1309 S8); protected under PE (p2008): changed with PE = 1 it is TVI-I2C-PE, unmodeled: RM0433 says it can be programmed only with PE = 0 and not what silicon does with such a write (ruled 2026-11-25T05:06Z Q2)", 2008),
+            R("I2C_TIMINGR", 0x010, "§47.9.5", "PRESC", 31, 28, Any, "modeled by the guard", "kept by the guard and served on read: the stock model has every TIMINGR field as a tag that reads 0 (measure.md §2.3 I2; ruled 2026-11-25T05:06Z Q5); the guard times a NACK by it (p1971; TVI-WO-1306a), and at PE 0 to 1 checks the kernel clock's requirements against it: TVI-I2C-TIMING, unmodeled (p1954, p1971; TVI-WO-1309 S8); protected under PE (p2008): changed with PE = 1 it is TVI-I2C-PE, unmodeled: RM0433 says it can be programmed only with PE = 0 and not what silicon does with such a write (ruled 2026-11-25T05:06Z Q2)", 2008),
             R("I2C_TIMINGR", 0x010, "§47.9.5", "Reserved", 27, 24, Zero, "reserved", "reserved: must be kept at reset value", 2008),
             R("I2C_TIMINGR", 0x010, "§47.9.5", "SCLDEL", 23, 20, Any, "stock, wrong (the twin's bus has no data setup or hold time, where silicon times SDA's edges against SCL by it (p2008); unaffected: the twin's devices take each byte whole; no path predicate: its valid range depends on the bus mode and the device (pp1956-1958), which no register states)", "kept by the guard and served on read: the stock model has every TIMINGR field as a tag that reads 0 (measure.md §2.3 I2; ruled 2026-11-25T05:06Z Q5); protected under PE (p2008): changed with PE = 1 it is TVI-I2C-PE, unmodeled: RM0433 says it can be programmed only with PE = 0 and not what silicon does with such a write (ruled 2026-11-25T05:06Z Q2)", 2008),
             R("I2C_TIMINGR", 0x010, "§47.9.5", "SDADEL", 19, 16, Any, "stock, wrong (the twin's bus has no data setup or hold time, where silicon times SDA's edges against SCL by it (p2008); unaffected: the twin's devices take each byte whole; no path predicate: its valid range depends on the bus mode and the device (pp1956-1958), which no register states)", "kept by the guard and served on read: the stock model has every TIMINGR field as a tag that reads 0 (measure.md §2.3 I2; ruled 2026-11-25T05:06Z Q5); protected under PE (p2008): changed with PE = 1 it is TVI-I2C-PE, unmodeled: RM0433 says it can be programmed only with PE = 0 and not what silicon does with such a write (ruled 2026-11-25T05:06Z Q2)", 2008),
-            R("I2C_TIMINGR", 0x010, "§47.9.5", "SCLH", 15, 8, Any, "modeled by the guard", "kept by the guard and served on read: the stock model has every TIMINGR field as a tag that reads 0 (measure.md §2.3 I2; ruled 2026-11-25T05:06Z Q5); the guard times a NACK by it (p1971; TVI-WO-1306a), and at PE 0 to 1 checks the kernel clock's requirements against it: TVI-I2C-TIMING, unmodeled (p1954; TVI-WO-1309 S8); protected under PE (p2008): changed with PE = 1 it is TVI-I2C-PE, unmodeled: RM0433 says it can be programmed only with PE = 0 and not what silicon does with such a write (ruled 2026-11-25T05:06Z Q2)", 2008),
-            R("I2C_TIMINGR", 0x010, "§47.9.5", "SCLL", 7, 0, Any, "modeled by the guard", "kept by the guard and served on read: the stock model has every TIMINGR field as a tag that reads 0 (measure.md §2.3 I2; ruled 2026-11-25T05:06Z Q5); the guard times a NACK by it (p1971; TVI-WO-1306a), and at PE 0 to 1 checks the kernel clock's requirements against it: TVI-I2C-TIMING, unmodeled (p1954; TVI-WO-1309 S8); protected under PE (p2008): changed with PE = 1 it is TVI-I2C-PE, unmodeled: RM0433 says it can be programmed only with PE = 0 and not what silicon does with such a write (ruled 2026-11-25T05:06Z Q2)", 2008),
+            R("I2C_TIMINGR", 0x010, "§47.9.5", "SCLH", 15, 8, Any, "modeled by the guard", "kept by the guard and served on read: the stock model has every TIMINGR field as a tag that reads 0 (measure.md §2.3 I2; ruled 2026-11-25T05:06Z Q5); the guard times a NACK by it (p1971; TVI-WO-1306a); protected under PE (p2008): changed with PE = 1 it is TVI-I2C-PE, unmodeled: RM0433 says it can be programmed only with PE = 0 and not what silicon does with such a write (ruled 2026-11-25T05:06Z Q2)", 2008),
+            R("I2C_TIMINGR", 0x010, "§47.9.5", "SCLL", 7, 0, Any, "modeled by the guard", "kept by the guard and served on read: the stock model has every TIMINGR field as a tag that reads 0 (measure.md §2.3 I2; ruled 2026-11-25T05:06Z Q5); the guard times a NACK by it (p1971; TVI-WO-1306a), and at PE 0 to 1 checks the kernel clock's requirements against it: TVI-I2C-TIMING, unmodeled (p1954, p1971; TVI-WO-1309 S8); protected under PE (p2008): changed with PE = 1 it is TVI-I2C-PE, unmodeled: RM0433 says it can be programmed only with PE = 0 and not what silicon does with such a write (ruled 2026-11-25T05:06Z Q2)", 2008),
             R("I2C_TIMEOUTR", 0x014, "§47.9.6", "TEXTEN", 31, 31, Zero, "undefined in the stock model", "0 only: the stock model has no register 0x14; SMBus timeouts are not modeled; reads 0", 2009),
             R("I2C_TIMEOUTR", 0x014, "§47.9.6", "Res30_28", 30, 28, Zero, "reserved", "reserved: must be kept at reset value", 2009),
             R("I2C_TIMEOUTR", 0x014, "§47.9.6", "TIMEOUTB", 27, 16, Zero, "undefined in the stock model", "0 only: the stock model has no register 0x14; SMBus timeouts are not modeled; reads 0", 2009),
