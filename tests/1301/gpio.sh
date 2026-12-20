@@ -264,8 +264,8 @@ sys.exit(0 if [(r[\"rule\"], r[\"kind\"], r[\"access\"][\"offset\"], r[\"bit\"])
 ' '$work/opendrain/renode-log.txt'"
     # Enforcing (the port as every CI boot runs it): OT0 set, then PB0 to output refuses at the MODER write.
     run_case opendrain-enf - "$clk" 'sysbus WriteDoubleWord 0x58020404 0x1' 'sysbus WriteDoubleWord 0x58020400 0xFFFFFEBD'
-    check "opendrain: port B enforcing: PB0 put in output mode with OT0 = 1 refuses TVI-GPIO-OPENDRAIN, unmodeled, at the MODER write; the run fails" \
-      "[ \$rc = 1 ] && grep -q '\"tviburi\":\"refusal\".*\"rule\":\"TVI-GPIO-OPENDRAIN\".*\"offset\":\"0x0\"' '$work/opendrain-enf/renode-log.txt'" ;;
+    check "opendrain: port B enforcing: PB0 put in output mode with OT0 = 1 refuses TVI-GPIO-OPENDRAIN, unmodeled, at the MODER write, its first record" \
+      "[ \$rc = 3 ] && first opendrain-enf 'r[\"rule\"] == \"TVI-GPIO-OPENDRAIN\" and r[\"kind\"] == \"unmodeled\" and r[\"register\"] == \"GPIOB_MODER\" and r[\"bit\"] == \"pin 0: MODER = 01 with OT = 1\"'" ;;
   twoaddr)
     PLATFORM_SED='$a\
 tviburiGpioA: @ {\
