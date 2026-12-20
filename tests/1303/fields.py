@@ -138,10 +138,23 @@ def q(s):
     return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
+# TVI-WO-1309 S6b (ruled 2026-12-20T18:46Z): a row judged where the stock model's wrong path is taken: its path's name (the
+# guard's), and the words its class gains before its "unaffected:" excuse, which stays as the reason the record does not fail.
+S6B_PATH = {
+    ('DMA_SxCR', 'MINC'): ("TVI-DMA-MINC", "recorded at that path only (TVI-DMA-MINC: at EN, with more than one item to move from memory to a peripheral, or to memory at a fixed address; the stock engine, DmaEngine.cs L66-74, L148-185), never for a value; non-failing, "),
+}
+
+
 def main():
     for r in rows():
         reg, off, sec, name, msb, lsb, allowed, cls, behaves, page = r
         cls, behaves = READ_1206.get((reg, name), (cls, behaves))  # TVI-WO-1206
+        path = S6B_PATH.get((reg, name))
+        if path:
+            assert cls.count("; unaffected:") == 1, (reg, name)
+            cls = cls.replace("; unaffected:", "; " + path[1] + "unaffected:")
+            print("            R(%s, %s, %s, %s, %d, %d, %s, %s, %s, %d, null, %s)," % (q(reg), lit(off), q(sec), q(name), msb, lsb, allowed, q(cls), q(behaves), page, q(path[0])))
+            continue
         print("            R(%s, %s, %s, %s, %d, %d, %s, %s, %s, %d)," % (q(reg), lit(off), q(sec), q(name), msb, lsb, allowed, q(cls), q(behaves), page))
 
 

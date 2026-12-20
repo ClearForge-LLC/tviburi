@@ -23,6 +23,9 @@
 //             reset differs from RM0433's, the first write recorded can move by one write. (A), a held, page-cited RM0433
 //             reset table, replaces it when it exists. With the row's class and text, its citation and the access.
 //             Logged at Info; it never refuses, pauses or changes a verdict. The end record counts them (`acknowledged=<n>`).
+//             A row with a `path` (TVI-WO-1309 S6b, ruled 2026-12-20T18:46Z item 1, amending Q3 for those rows) takes no value
+//             trigger: its guard records it where the stock model's wrong path is taken (AcknowledgePath), or refuses there by
+//             the rule the path names, and a value that takes no wrong path passes as modelled, with no record.
 //   end     - from Dispose, when Renode tears the machine down cleanly. A crash (an unhandled
 //             exception, SIGKILL) leaves none (measured). SIGTERM still disposes, so an end record
 //             shows a clean teardown, not that the consumer's script completed.
@@ -209,41 +212,65 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 var v = row.Of(word);
                 var r = row.Of(a.Reset);
-                if(v == r)
+                if(row.Path == null && v != r)
                 {
-                    continue;
+                    Record(a, row, v, r, offset, value, width);
                 }
-                var field = a.Register + "." + row.Name;
-                lock(sync)
+            }
+        }
+
+        // TVI-WO-1309 S6b (ruled 2026-12-20T18:46Z item 1): the record of a row with a `path`, from where its guard sees the stock
+        // model's wrong path taken (the guard's own predicate, never a value), unless a rule fired for the access; once per
+        // (instance, field), as any acknowledged record. `word` is the register as the access leaves it.
+        public void AcknowledgePath(bool fired, long b, string path, uint word, long offset, ulong value, int width)
+        {
+            if(fired || !ackRegisters.TryGetValue(b, out var a))
+            {
+                return;
+            }
+            var row = a.Rows.FirstOrDefault(x => x.Path == path);
+            if(row != null)
+            {
+                Record(a, row, row.Of(word), row.Of(a.Reset), offset, value, width);
+            }
+        }
+
+        private void Record(AckRegister a, AckRow row, uint v, uint r, long offset, ulong value, int width)
+        {
+            var field = a.Register + "." + row.Name;
+            lock(sync)
+            {
+                if(!acknowledged.Add(field))
                 {
-                    if(!acknowledged.Add(field))
-                    {
-                        continue;
-                    }
+                    return;
+                }
+                if(row.Path == null)
+                {
                     a.Left--;
                 }
-                var pc = "none";
-                if(machine.SystemBus.TryGetCurrentCPU(out var cpu))
-                {
-                    pc = "0x" + cpu.PC.RawValue.ToString("X8");
-                }
-                Emit(LogLevel.Info, "acknowledged", ",\"class\":" + Json(row.Class)
-                    + ",\"peripheral\":" + Json(machine.GetAnyNameOrTypeName(owner))
-                    + ",\"register\":" + Json(a.Register)
-                    + ",\"field\":" + Json(field)
-                    + ",\"value\":" + Json(row.Format(v))
-                    + ",\"reset\":" + Json(a.Twin == null ? TakenAsZero : Twin)
-                    + ",\"reset_value\":" + Json(row.Format(r))
-                    + ",\"row\":" + Json(row.Text)
-                    + ",\"behaves_as\":" + Json(row.BehavesAs)
-                    + ",\"citation\":" + Json(row.Citation)
-                    + ",\"model_version\":" + Json(version)
-                    + ",\"access\":{\"offset\":" + Json("0x" + offset.ToString("X"))
-                    + ",\"value\":" + Json("0x" + value.ToString("X"))
-                    + ",\"width\":" + width
-                    + ",\"pc\":" + Json(pc)
-                    + ",\"virtual_time\":" + Json(machine.ElapsedVirtualTime.TimeElapsed.ToString()) + "}");
             }
+            var pc = "none";
+            if(machine.SystemBus.TryGetCurrentCPU(out var cpu))
+            {
+                pc = "0x" + cpu.PC.RawValue.ToString("X8");
+            }
+            Emit(LogLevel.Info, "acknowledged", ",\"class\":" + Json(row.Class)
+                + ",\"peripheral\":" + Json(machine.GetAnyNameOrTypeName(owner))
+                + ",\"register\":" + Json(a.Register)
+                + ",\"field\":" + Json(field)
+                + ",\"value\":" + Json(row.Format(v))
+                + ",\"reset\":" + Json(a.Twin == null ? TakenAsZero : Twin)
+                + ",\"reset_value\":" + Json(row.Format(r))
+                + ",\"row\":" + Json(row.Text)
+                + (row.Path == null ? "" : ",\"path\":" + Json(row.Path))
+                + ",\"behaves_as\":" + Json(row.BehavesAs)
+                + ",\"citation\":" + Json(row.Citation)
+                + ",\"model_version\":" + Json(version)
+                + ",\"access\":{\"offset\":" + Json("0x" + offset.ToString("X"))
+                + ",\"value\":" + Json("0x" + value.ToString("X"))
+                + ",\"width\":" + width
+                + ",\"pc\":" + Json(pc)
+                + ",\"virtual_time\":" + Json(machine.ElapsedVirtualTime.TimeElapsed.ToString()) + "}");
         }
 
         // The registers named to Acknowledges, in offset order, each with how its value at reset is taken: `twin` (read) or `0`
@@ -370,7 +397,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 Register = register;
                 Rows = rows;
                 Twin = twin;
-                Left = rows.Length;
+                Left = rows.Count(r => r.Path == null);
             }
 
             public string Register { get; }
@@ -386,8 +413,9 @@ namespace Antmicro.Renode.Peripherals.Tviburi
     // allow-list row: its field and bits, its class (Records.AckClass), the row's class and behaves-as text, and its citation.
     public sealed class AckRow
     {
-        public AckRow(string register, string section, string name, int msb, int lsb, string cls, string behavesAs, int page)
+        public AckRow(string register, string section, string name, int msb, int lsb, string cls, string behavesAs, int page, string path = null)
         {
+            Path = path;
             Name = name;
             Lsb = lsb;
             Width = msb - lsb + 1;
@@ -409,5 +437,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         public string Text { get; }
         public string BehavesAs { get; }
         public string Citation { get; }
+        // TVI-WO-1309 S6b: the rule (or the record) that judges the row where its wrong path is taken; null for a row judged by value.
+        public string Path { get; }
     }
 }

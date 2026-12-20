@@ -125,6 +125,7 @@ using Antmicro.Renode.Core;
 using Antmicro.Renode.Core.Structure.Registers;
 using Antmicro.Renode.Peripherals.Bus;
 using Antmicro.Renode.Peripherals.DMA;
+using Antmicro.Renode.Peripherals.Memory;
 using Antmicro.Renode.Peripherals.Miscellaneous;
 
 namespace Antmicro.Renode.Peripherals.Tviburi
@@ -154,7 +155,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 {
                     var o = n < 0 ? r : StreamBase(n) + r;
                     var name = n < 0 ? g.First().Register : g.First().Register.Replace("_Sx", "_S" + n);
-                    records.Acknowledges(o, name, g.Select(f => new AckRow(name, f.Section, f.Name, f.Msb, f.Lsb, f.Class, f.BehavesAs, f.Page)),
+                    records.Acknowledges(o, name, g.Select(f => new AckRow(name, f.Section, f.Name, f.Msb, f.Lsb, f.Class, f.BehavesAs, f.Page, f.Path)),
                         r == LifcrOffset || r == HifcrOffset ? (Func<uint>)null : () => Served(o));
                 }
             }
@@ -285,9 +286,35 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 return;
             }
+            // MINC's path is judged before the stream runs: the stock model moves a memory-to-peripheral transfer at this write.
+            var minc = s >= 0 && r == CrOffset && (word & EnBit) != 0 && !Enabled(s) && MincPath(s, word);
             Pass(offset, s, r, word);
             records.Acknowledge(refused, offset, word, offset, value, width);
+            if(minc)
+            {
+                records.AcknowledgePath(refused, offset, MincPathName, word, offset, value, width);
+            }
         }
+
+        // TVI-WO-1309 S6b (ruled 2026-12-20T18:46Z item 1): MINC's wrong path, the row's predicate. With MINC = 0 and more than one
+        // item to move from memory, the stock engine reads the memory item once and leaves the rest of its buffer 0 (DmaEngine.cs
+        // L66-74), so a peripheral, or memory at a fixed address, receives the item and then zeros (L148-156, L159-185), where silicon
+        // sends the item at each request (RM0433 Rev 9 §15.5.5 p663, MINC; §15.3.7 p646). Memory written with PINC = 1 gets the item
+        // in every unit (L133-143), as silicon writes it. Taken, it records (non-failing: the row's text says why); untaken, MINC = 0
+        // passes as modelled, and MINC = 1 is the engine's increment, modelled, with no record either way.
+        private bool MincPath(int s, uint word)
+        {
+            if(((word >> 6) & 3) != MemoryToPeripheral || (word & MincBit) != 0)
+            {
+                return false;
+            }
+            var items = Items(s) == 0 && programmed[s] != 0 ? programmed[s] : Items(s);
+            var b = StreamBase(s);
+            return items > 1 && Memory(inner.ReadDoubleWord(b + M0arOffset))
+                && !((word & PincBit) != 0 && Memory(inner.ReadDoubleWord(b + ParOffset)));
+        }
+
+        private bool Memory(uint address) => machine.SystemBus.WhatIsAt(address)?.Peripheral is MappedMemory;
 
         private bool Unloaded(long offset, ulong value, int width)
         {
@@ -929,6 +956,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private const uint FcrEmpty = 0x20;
         private const uint FcrReset = 0x21;
         private const uint PeripheralToMemory = 0;
+        private const uint MemoryToPeripheral = 1;
+        private const string MincPathName = "TVI-DMA-MINC";   // the record MINC's row names as its path
         private const uint MemoryToMemory = 2;
         private const ulong Dma1Base = 0x40020000;
         private const ulong Dma2Base = 0x40020400;
@@ -991,8 +1020,9 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private sealed class Row
         {
             public Row(string register, long offset, string section, string name, int msb, int lsb, uint[] allowed,
-                string cls, string behavesAs, int page)
+                string cls, string behavesAs, int page, string path)
             {
+                Path = path;
                 Register = register;
                 Offset = offset;
                 Section = section;
@@ -1028,6 +1058,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             public string Class { get; }
             public string BehavesAs { get; }
             public int Page { get; }
+            public string Path { get; }   // TVI-WO-1309 S6b: the path's rule or record, or null
         }
 
         private static readonly uint[] Any = null;
@@ -1096,7 +1127,14 @@ namespace Antmicro.Renode.Peripherals.Tviburi
 
         private static Row R(string reg, long off, string sec, string name, int msb, int lsb, uint[] allowed, string cls, string behaves, int page)
         {
-            return new Row(reg, off, sec, name, msb, lsb, allowed, cls, behaves, page);
+            return new Row(reg, off, sec, name, msb, lsb, allowed, cls, behaves, page, null);
+        }
+
+        // TVI-WO-1309 S6b (ruled 2026-12-20T18:46Z): a row judged where its wrong path is taken names that path's rule or record
+        // (`path`), and takes no value trigger (Records.AcknowledgePath). The release checks the name is this file's.
+        private static Row R(string reg, long off, string sec, string name, int msb, int lsb, uint[] allowed, string cls, string behaves, int page, string computedBy, string path)
+        {
+            return new Row(reg, off, sec, name, msb, lsb, allowed, cls, behaves, page, path);
         }
 
         // Generated by tests/1303/fields.py from RM0433 Rev 9 §15.5 (pp. 659-667), with the classes ruled 2026-11-24T14:10Z and
@@ -1218,7 +1256,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             R("DMA_SxCR", 0x10, "§15.5.5", "PINCOS", 15, 15, Zero, "tag", "0 only: a stock tag; the fixed 4-byte peripheral increment is not modeled", 663),
             R("DMA_SxCR", 0x10, "§15.5.5", "MSIZE[1:0]", 14, 13, Sizes, "acknowledged by name", "the stock model: the memory data size, byte, half-word or word (probed: word D2, half-word msize16, byte ArduPilot); 11 is reserved; protected under EN; read for 0x0,0x1,0x2 (0x2, word, on probe evidence (TVI-WO-1309 S6a, ruled 2026-12-06T16:46Z): dma `axi`, a memory-to-memory stream of 4 words from 0x11111111, 0x22222222, 0x33333333, 0x44444444, reads its 4 destination words as those, in order, and dma `msize16`, the same of 4 half-words, reads its first 2 destination words as the source's and the next 2 as untouched (0): each item a word, stepped one word on both sides; p648, p663): for the values written each request moves one item of PSIZE from an address stepped as written (PINC 0; MSIZE equal to PSIZE on every enabled stream; direct mode with DMDIS 0), as silicon's peripheral-to-memory transfers do (TVI-WO-1206 A18; p648, p663; STM32DMA.cs L205; STM32DMA.cs L365)", 663),
             R("DMA_SxCR", 0x10, "§15.5.5", "PSIZE[1:0]", 12, 11, Sizes, "acknowledged by name", "the stock model: the peripheral data size, byte, half-word or word (probed: word D2, half-word msize16, byte ArduPilot); 11 is reserved; protected under EN; read for 0x0,0x1,0x2 (0x2, word, on probe evidence (TVI-WO-1309 S6a, ruled 2026-12-06T16:46Z): dma `axi`, a memory-to-memory stream of 4 words from 0x11111111, 0x22222222, 0x33333333, 0x44444444, reads its 4 destination words as those, in order, and dma `msize16`, the same of 4 half-words, reads its first 2 destination words as the source's and the next 2 as untouched (0): each item a word, stepped one word on both sides; p648, p663): for the values written each request moves one item of PSIZE from an address stepped as written (PINC 0; MSIZE equal to PSIZE on every enabled stream; direct mode with DMDIS 0), as silicon's peripheral-to-memory transfers do (TVI-WO-1206 A18; p648, p663; STM32DMA.cs L204; STM32DMA.cs L363)", 663),
-            R("DMA_SxCR", 0x10, "§15.5.5", "MINC", 10, 10, Any, "stock, wrong (on a memory-to-peripheral stream with MINC = 0 and NDT > 1 the stock model sends the memory item once and then zeros, where silicon sends the item NDT times (p663); unaffected: the armed run's 32 such streams (DMA1 stream 4, SPI1 TX, NDT 256, 0xFF) are the dummy bytes of Read commands to U4, the stock GenericSpiFlash, which ignores MOSI while it reads (8,192 Read bytes handled), as is the fixture's one (stream 1, request 38, NDT 256); a device that reads MOSI there would see the difference (a finding, TVI-WO-1206 FEEDBACK))", "the stock model: memory address increment (probed, D2); protected under EN; read for 0x0,0x1 (TVI-WO-1206; p646, p653, p657, p663; STM32DMA.cs L203; STM32DMA.cs L294)", 663),
+            R("DMA_SxCR", 0x10, "§15.5.5", "MINC", 10, 10, Any, "stock, wrong (on a memory-to-peripheral stream with MINC = 0 and NDT > 1 the stock model sends the memory item once and then zeros, where silicon sends the item NDT times (p663); recorded at that path only (TVI-DMA-MINC: at EN, with more than one item to move from memory to a peripheral, or to memory at a fixed address; the stock engine, DmaEngine.cs L66-74, L148-185), never for a value; non-failing, unaffected: the armed run's 32 such streams (DMA1 stream 4, SPI1 TX, NDT 256, 0xFF) are the dummy bytes of Read commands to U4, the stock GenericSpiFlash, which ignores MOSI while it reads (8,192 Read bytes handled), as is the fixture's one (stream 1, request 38, NDT 256); a device that reads MOSI there would see the difference (a finding, TVI-WO-1206 FEEDBACK))", "the stock model: memory address increment (probed, D2); protected under EN; read for 0x0,0x1 (TVI-WO-1206; p646, p653, p657, p663; STM32DMA.cs L203; STM32DMA.cs L294)", 663, null, "TVI-DMA-MINC"),
             R("DMA_SxCR", 0x10, "§15.5.5", "PINC", 9, 9, Any, "acknowledged by name", "the stock model: peripheral address increment (probed, D2); protected under EN; read for 0x0,0x1 (0x1 on probe evidence (TVI-WO-1309 S6a, ruled 2026-12-06T16:46Z): dma `axi`, a memory-to-memory stream of 4 words from 0x11111111, 0x22222222, 0x33333333, 0x44444444, reads its 4 destination words as those, in order, and dma `msize16`, the same of 4 half-words, reads its first 2 destination words as the source's and the next 2 as untouched (0): the source address steps one item per request, as p646 says; p648, p663): for the values written each request moves one item of PSIZE from an address stepped as written (PINC 0; MSIZE equal to PSIZE on every enabled stream; direct mode with DMDIS 0), as silicon's peripheral-to-memory transfers do (TVI-WO-1206 A18; p646, p663; STM32DMA.cs L202; STM32DMA.cs L295)", 663),
             R("DMA_SxCR", 0x10, "§15.5.5", "CIRC", 8, 8, Any, "modeled by the guard", "the guard (the stock model drops it): on a peripheral-to-memory stream, at the request that leaves NDT = 0, the programmed NDT is reloaded and requests go on being served (§15.3.10 p647; NDT p665); EN stays 1 and TCIF is set at each wrap (both inferred from p654 against p665: RM0433 states neither), HTIF at half (p657); at EN, refused on memory-to-peripheral (the twin moves it unpaced) and memory-to-memory (p645) (TVI-DMA-CIRC) and with an odd NDT (TVI-DMA-HALF); changed while the stream is enabled, TVI-DMA-CIRC (p664 states no rule; p665); ruled 2026-11-25T18:49Z Q1-Q5", 664),
             R("DMA_SxCR", 0x10, "§15.5.5", "DIR[1:0]", 7, 6, Directions, "stock, wrong (a memory-to-peripheral transfer completes at the EN write, unpaced by any request, where silicon moves one item per request: acknowledged for requests 38 spi1_tx_dma, 40 spi2_tx_dma, 42 usart1_tx_dma, 46 usart3_tx_dma and 72 usart6_tx_dma, as ArduPilot's recorded boot and armed run use them (72: Sentinel-03's WIFI MAVLink port); a peripheral-to-memory stream on request 41 usart1_rx_dma, 43 usart2_rx_dma, 45 usart3_rx_dma or 71 usart6_rx_dma moves the bytes the USART guard's ReceiveDmaRequest raises where the platform wires it, and nothing where it does not: acknowledged by name; any other request no model raises refuses TVI-DMA-REQUEST; ruled 2026-11-24T14:10Z Q5 (c); 43, 45, 46 ruled 2026-11-24T18:55Z Q6; 71, 72 ruled 2026-12-01T05:16Z Q2, TVI-WO-1300d)", "the stock model: 00 peripheral-to-memory, 01 memory-to-peripheral, 10 memory-to-memory (probed, D2, D9, D11); 11 is reserved; protected under EN", 664),

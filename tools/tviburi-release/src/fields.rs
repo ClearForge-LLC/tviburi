@@ -24,6 +24,9 @@ pub struct Row {
     /// The rules that compute the field's value (an 11th argument, TVI-WO-1309 S6a, Q4 group A): a row so marked is judged by
     /// them and never narrowed to what was read.
     pub computed: Option<String>,
+    /// The rule (or the record) that judges the row where the stock model's wrong path is taken (a 12th argument, TVI-WO-1309
+    /// S6b, ruled 2026-12-20T18:46Z): the row takes no value trigger. The 11th is then `null` unless the row is also computed.
+    pub path: Option<String>,
 }
 
 /// Does this file hold a `Fields` table?
@@ -101,9 +104,15 @@ fn split(s: &str, at: &str) -> Result<Vec<String>, String> {
 }
 
 fn row(a: &[String], sym: &Symbols, at: &str) -> Result<Row, String> {
-    if a.len() != 10 && a.len() != 11 {
-        return Err(format!("{at}: {} arguments, not the row's 10 (or 11, naming the rules that compute it)", a.len()));
+    if !(10..=12).contains(&a.len()) {
+        return Err(format!("{at}: {} arguments, not the row's 10 (11 naming the rules that compute it, 12 naming its path's rule)", a.len()));
     }
+    let opt = |i: usize| -> Result<Option<String>, String> {
+        match a.get(i).map(|c| c.trim()) {
+            None | Some("null") => Ok(None),
+            Some(c) => string(c, sym, at).map(Some),
+        }
+    };
     let row = Row {
         register: string(&a[0], sym, at)?,
         offset: number(&a[1], sym, at)?,
@@ -115,10 +124,14 @@ fn row(a: &[String], sym: &Symbols, at: &str) -> Result<Row, String> {
         class: string(&a[7], sym, at)?,
         behaves_as: string(&a[8], sym, at)?,
         page: number(&a[9], sym, at)?,
-        computed: a.get(10).map(|c| string(c, sym, at)).transpose()?,
+        computed: opt(10)?,
+        path: opt(11)?,
     };
     if row.computed.as_deref() == Some("") {
         return Err(format!("{at}: computed by no rule"));
+    }
+    if a.len() == 12 && row.path.as_deref().map_or(true, |p| !p.starts_with("TVI-")) {
+        return Err(format!("{at}: a path names no rule"));
     }
     if row.msb > 31 || row.lsb > row.msb {
         return Err(format!("{at}: bits {}:{} are not within 31:0", row.msb, row.lsb));

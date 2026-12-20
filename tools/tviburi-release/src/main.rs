@@ -239,6 +239,9 @@ fn field_rows(guard: &str, path: &str, rows: &[fields::Row]) -> Result<Vec<Row>,
             if let Some(c) = &r.computed {
                 m.insert("computed".into(), Value::Array(c.split(", ").map(s).collect()));
             }
+            if let Some(p) = &r.path {
+                m.insert("path".into(), s(p));
+            }
             Ok(m)
         })
         .collect()
@@ -737,6 +740,14 @@ fn build(repo: &Path, renode: &Path, out: &Path) -> Result<(String, String), Str
                     return Err(format!("{}: {}.{} is computed by {rule:?}, neither a rule of this file nor a guard of the class map", home.path, r.register, r.name));
                 }
             }
+            // TVI-WO-1309 S6b: a path names a rule (or record) of this file: named again outside its row, where the guard takes
+            // the path, on an audited row (the only rows Q3's value trigger records).
+            if let Some(p) = &r.path {
+                let audited = r.class.starts_with("stock, wrong") || (r.class.contains("acknowledged") && !r.class.starts_with("inherited"));
+                if t.matches(&format!("\"{p}\"")).count() < 2 || !audited {
+                    return Err(format!("{}: {}.{}'s path {p:?} is not a rule of this file on an audited row", home.path, r.register, r.name));
+                }
+            }
         }
         rows.extend(field_rows(guard, &home.path, &table)?);
     }
@@ -1098,7 +1109,7 @@ mod tests {
     use super::*;
 
     fn row(reg: &str, off: u32, name: &str, msb: u32, lsb: u32, allowed: Option<Vec<u32>>, class: &str) -> fields::Row {
-        fields::Row { register: reg.into(), offset: off, section: "§1".into(), name: name.into(), msb, lsb, allowed, class: class.into(), behaves_as: "x (A3)".into(), page: 1, computed: None }
+        fields::Row { register: reg.into(), offset: off, section: "§1".into(), name: name.into(), msb, lsb, allowed, class: class.into(), behaves_as: "x (A3)".into(), page: 1, computed: None, path: None }
     }
 
     #[test]
