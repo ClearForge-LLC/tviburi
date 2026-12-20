@@ -981,7 +981,7 @@ t_adv-release() {
       rel-renode:'Renode.dll is sha256 5734eb0cd95a[0-9a-f]*, not the pinned 5734eb0cd95b' rel-infra:'Infrastructure.dll is sha256 ddb19d7bf722[0-9a-f]*, not the pinned ddb19d7bf723' \
       rel-template:'exactly once' rel-bench:'not a guard' rel-wider:'SPI_CR2.TSIZE: allows any value, wider than it was read for' \
       rel-computed:'TIM8EN is computed by .GuardedSTM32_Tim., neither a rule of this file nor a guard' \
-      rel-readfor:'232 audited rows name no read set, not 231' rel-fit:'I2C_ICR.Res2_1: read for 0x4, which does not fit bits 2:1'; do
+      rel-readfor:'236 audited rows name no read set, not 235' rel-fit:'I2C_ICR.Res2_1: read for 0x4, which does not fit bits 2:1'; do
     why=${f#*:}; f=${f%%:*}
     pod "$f" "$work/$f.tree" -- /repo/scripts/build-release
     check "the release refuses ($f): $why" "[ \$rc -ne 0 ] && grep -q 'REFUSED: .*$why' '$work/$f.stdout' && [ ! -e '$work/$f/release/MANIFEST' ]"
