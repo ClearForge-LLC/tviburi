@@ -265,7 +265,9 @@ const READ_FOR_EVERY: [&str; 3] = [
 ];
 /// The audited rows whose text names no read set (pre-1206 A-rows, the flash guard's, the inherited-unaudited): not judged by
 /// `check_read_sets`, since there is nothing to judge against, and held to this count, so deleting a row's "read for" fails.
-const NO_READ_FOR: usize = 231;
+/// 231 at S6a; 235 with TVI-WO-1309 S8's four reclassed to stock-wrong (ruled 2026-12-20T18:46Z item 4): F12.3's I2C_TIMINGR
+/// SCLDEL and SDADEL, F12.5's DMA_SxCR.EN and DMA_SxNDTR.NDT, none of which TVI-WO-1206 read as an audited row.
+const NO_READ_FOR: usize = 235;
 
 /// What an audited row's text says TVI-WO-1206 read it for: `None` when it names no set, `Some(None)` for "every value".
 fn read_for(text: &str) -> Option<Option<Vec<u32>>> {
