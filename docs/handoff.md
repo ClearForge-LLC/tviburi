@@ -1,0 +1,72 @@
+# State at handover
+
+Written 2026-12-20 by the outgoing architect (Claude), for whoever drives this repository next. It is a snapshot: `docs/roadmap.md` stays the live record. The process is in `docs/process.md`.
+
+## Where the project is
+
+- **Phase 1** (the refusal contract on the STM32H7): gate met 2026-11-27 (roadmap, Phase 1).
+- **Phase 2** (consumer integration) is current. None of its five Aethelgard-side gate clauses has passed yet: no Aethelgard verdict is guarded, and Aethelgard's guarded opt-in (`AET-WO-4417` stage e) waits for `TVI-WO-1309`.
+- **Releases:** v0.1.0 (2026-11-28, `53478fa`) and v0.2.0 (2026-12-02, `d9e9c1a`, `TVI-WO-1300d`). Both are on GitHub.
+
+## What is in flight
+
+**`TVI-WO-1309`, a guarded pass that means what it says** (the 2026-11-30 audit, ruled by Scotty that day). It paused on 2026-12-07, when the one builder moved to Aethelgard.
+- **Merged:** S1–S5 (S4a #91, S4b #92, S5 #93); S6a (#95), the ledger's moving rows narrowed and a release read-set check; and #96, the memory budget's boots with background GC off.
+- **Still to do:**
+  - S6b, the predicates, `MINC` first;
+  - S7, the bench rows, which only the owner can run, on the Nucleo;
+  - S8, F12 and F23;
+  - then release v0.3.0.
+
+  The plan is in `spike/1309/RESULTS.md`, and the notes' items are in roadmap row `TVI-WO-1309` and `TVI-WO-1309.FEEDBACK.md`.
+- **Rulings 1309 relies on** (its staging and Q1–Q6) are cited in its FEEDBACK by their time on the build host's message file, not quoted. Quote them in before S6b starts (see below).
+
+## What is next
+
+1. **Finish `1309`.** S6b and S8 can run as one stage. S7 needs the owner at the bench. v0.3.0 follows `RUL-09` (f).
+2. **The DShot work order** (named, not written): "after `1300d`", which is now done (roadmap Phase 2).
+3. **The first CI and release work order after `1309`,** reserved for audit findings F15, F16, F18 and F24–F26 (`docs/reviews/2026-11-30-fable-audit.response.md`). Also F27, the timer period convention, coordinated with Aethelgard.
+4. **`AGENTS.md` and `GEMINI.md` as root documentation.** `tools/tviburi-route`'s `ROOT_DOCS` admits only five root files. Any other routes as code, and the inventory fails a code file that names a documentation path. Add the two names, with the route's tests, then move `CLAUDE.md`'s content to `AGENTS.md` as the other two projects have.
+
+## What is open, and whose
+
+- **`OQ-04`:** does a cited Tviburi model count as "observed" in Aethelgard? It is Aethelgard's architect's to answer, ratified by the owner, and it blocks Phase 4 (architecture).
+- **B4:** do Aethelgard's own sensor models come under the refusal contract? It is decided at Phase 2 (roadmap).
+- **The memory cap:** whether it goes from 1.5 GiB back toward 1 GiB. This is the architect's call with the owner, alongside Aethelgard `RUL-13` (`1300d` FEEDBACK).
+- **The owner's alone:**
+  - the bench rows (B1–B4 and Phase 4's);
+  - committing the GPL-3 ArduPilot ELF if its build stops reproducing;
+  - whether a required status check names `ci`.
+- **Audit F21 and F22, owed by the architect.** The roadmap rows were refreshed on 2026-12-20, but root `FEEDBACK.md` is still `TVI-WO-0100`'s.
+- **Owed to the steering documents** (`1309` FEEDBACK, "For the steering documents"): the memory budget runs under blocking GC (`DOTNET_gcConcurrent=0`).
+
+## Releases
+
+- **Cut under `RUL-09` (f),** with a standing go. Merge the release commit, dispatch `release.yml` on it, merge `docs/releases/vX.Y.Z.md`, then publish through the owner-approved release tool.
+- **The workflow's path and the artifact's name are fixed.** Changing either is a stop.
+- **The version follows `RUL-09` (e).** `release.yml` is read-only and never tags.
+
+## Traps specific to this repository
+
+- **Renode is the consumer's patched build, from the image pinned by digest.** Renode exits 0 even when a load fails, so its exit status is never a verdict (architecture).
+- **No network.** Containers run one at a time, through the host's capped runner.
+- **`tests/spike.sh` tests `git archive HEAD`,** so commit before you run.
+- **The pre-push order is:** route, then `shard.sh 1 1`, then the budget test.
+- **Mutant anchors must match exactly once.**
+- **`pgrep -f` matches its own command line.**
+- **Renode's stdin must be held on a pipe.** `/dev/null` inflates memory.
+- **The budget's spread check is noisy across runner CPUs.** `DOTNET_gcConcurrent=0` pins it.
+- **`tests/ci/citations.tsv` must list every document a code file cites.**
+- **RM0433 and DS12117 are held on the build host.** Their text never reaches CI, and every modeled behaviour cites them by revision and page.
+
+## First task for a new architect: the audit
+
+Before ordering any work, read the repository and write a dated audit, `docs/reviews/<date>-<auditor>.md`, in the shape of the earlier ones.
+
+**What it covers:**
+- where the code and the documents disagree;
+- what in the ledger is claimed but not guarded;
+- which rulings are cited but not recorded in the repository;
+- your view of `1309`'s remaining stages.
+
+**How it is done:** the audit is read-only. It changes nothing. The outgoing architect and the owner answer it beside it.
