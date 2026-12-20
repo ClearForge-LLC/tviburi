@@ -58,20 +58,28 @@ i2c1	I2C_TXDR	0	taken as 0, unread: a write-only or data register (ruled 2026-12
 dma1	DMA_LIFCR	0	taken as 0, unread: a write-only or data register (ruled 2026-12-06T04:17Z), RM0433 Rev 9 §15.5.3 p660 (LIFCR)
 dma1	DMA_HIFCR	0	taken as 0, unread: a write-only or data register (ruled 2026-12-06T04:17Z), RM0433 Rev 9 §15.5.4 p661 (HIFCR)
 dma1	DMA_S0CR	twin	the guard's copy (cr), with EN from the stock model: DMA/STM32DMA.cs L193 (stream configuration: flags, fields and tags, no provider)
+dma1	DMA_S0NDTR	twin	the stock model: DMA/STM32DMA.cs L215 (NDT: a value field, no provider; TVI-WO-1309 S8 F12.5)
 dma1	DMA_S0FCR	twin	the guard's copy (fcr); no stock read
 dma1	DMA_S1CR	twin	the guard's copy (cr), with EN from the stock model: DMA/STM32DMA.cs L193 (stream configuration: flags, fields and tags, no provider)
+dma1	DMA_S1NDTR	twin	the stock model: DMA/STM32DMA.cs L215 (NDT: a value field, no provider; TVI-WO-1309 S8 F12.5)
 dma1	DMA_S1FCR	twin	the guard's copy (fcr); no stock read
 dma1	DMA_S2CR	twin	the guard's copy (cr), with EN from the stock model: DMA/STM32DMA.cs L193 (stream configuration: flags, fields and tags, no provider)
+dma1	DMA_S2NDTR	twin	the stock model: DMA/STM32DMA.cs L215 (NDT: a value field, no provider; TVI-WO-1309 S8 F12.5)
 dma1	DMA_S2FCR	twin	the guard's copy (fcr); no stock read
 dma1	DMA_S3CR	twin	the guard's copy (cr), with EN from the stock model: DMA/STM32DMA.cs L193 (stream configuration: flags, fields and tags, no provider)
+dma1	DMA_S3NDTR	twin	the stock model: DMA/STM32DMA.cs L215 (NDT: a value field, no provider; TVI-WO-1309 S8 F12.5)
 dma1	DMA_S3FCR	twin	the guard's copy (fcr); no stock read
 dma1	DMA_S4CR	twin	the guard's copy (cr), with EN from the stock model: DMA/STM32DMA.cs L193 (stream configuration: flags, fields and tags, no provider)
+dma1	DMA_S4NDTR	twin	the stock model: DMA/STM32DMA.cs L215 (NDT: a value field, no provider; TVI-WO-1309 S8 F12.5)
 dma1	DMA_S4FCR	twin	the guard's copy (fcr); no stock read
 dma1	DMA_S5CR	twin	the guard's copy (cr), with EN from the stock model: DMA/STM32DMA.cs L193 (stream configuration: flags, fields and tags, no provider)
+dma1	DMA_S5NDTR	twin	the stock model: DMA/STM32DMA.cs L215 (NDT: a value field, no provider; TVI-WO-1309 S8 F12.5)
 dma1	DMA_S5FCR	twin	the guard's copy (fcr); no stock read
 dma1	DMA_S6CR	twin	the guard's copy (cr), with EN from the stock model: DMA/STM32DMA.cs L193 (stream configuration: flags, fields and tags, no provider)
+dma1	DMA_S6NDTR	twin	the stock model: DMA/STM32DMA.cs L215 (NDT: a value field, no provider; TVI-WO-1309 S8 F12.5)
 dma1	DMA_S6FCR	twin	the guard's copy (fcr); no stock read
 dma1	DMA_S7CR	twin	the guard's copy (cr), with EN from the stock model: DMA/STM32DMA.cs L193 (stream configuration: flags, fields and tags, no provider)
+dma1	DMA_S7NDTR	twin	the stock model: DMA/STM32DMA.cs L215 (NDT: a value field, no provider; TVI-WO-1309 S8 F12.5)
 dma1	DMA_S7FCR	twin	the guard's copy (fcr); no stock read
 gpioPortA	GPIOx_OSPEEDR	twin	the stock port: GPIOPort/STM32_GPIOPort.cs L185 (its provider returns outputSpeed[idx]; a read also refreshes the register's write cache, which the guard's Pass reads before every OSPEEDR write anyway)
 gpioPortA	GPIOx_LCKR	0	taken as 0, unread: the stock read has side effects, GPIOPort/STM32_GPIOPort.cs L211-224 (its provider moves lockSequenceState: Step2 to Armed, else to Idle)

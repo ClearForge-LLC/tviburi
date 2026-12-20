@@ -90,7 +90,9 @@ def cls(reg, f, msb, lsb, page):
             'RXIE': ('Any', I, 'the stock model: RXNE on a read raises the event interrupt'),
             'TXIE': ('Any', I, 'the stock model: TXIS raises the event interrupt'),
             'PE': ('Any', G, 'the stock model; set (0 -> 1), the RCC guard\'s kernel-clock query (TVI-I2C-KERNEL; ' + RULED + ' Q3), and set as '
-                   'the very next access after the one that cleared it is TVI-I2C-RESET, unmodeled (p1960: write 0, check, write 1; Q6); '
+                   'the very next access after the one that cleared it is TVI-I2C-RESET, unmodeled (p1960: write 0, check, write 1; Q6); any one '
+                   'access to the port between is taken as the three APB cycles p1960 asks: inferred, not a page (bench row I1; TVI-WO-1309 S8 '
+                   'F12.6); '
                    'cleared (1 -> 0), the software reset (p1959): the guard resets the owned stock instance (every ISR flag, TXE = 1, its '
                    'byte queues) and restores the configuration (CR1, OAR1, OAR2, CR2 but START and STOP; TIMINGR is its own) (Q6); '
                    'a write that clears it is judged as written with PE = 0 (Q2)'),
