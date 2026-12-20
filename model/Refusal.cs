@@ -26,6 +26,9 @@
 //             A row with a `path` (TVI-WO-1309 S6b, ruled 2026-12-20T18:46Z item 1, amending Q3 for those rows) takes no value
 //             trigger: its guard records it where the stock model's wrong path is taken (AcknowledgePath), or refuses there by
 //             the rule the path names, and a value that takes no wrong path passes as modelled, with no record.
+//   Every refusal, would-refuse and acknowledged record carries its access: `space`, the instance whose register map `offset`
+//   is in (the guard's own, except where a guard judges another's write: TVI-WO-1309 S8 F23), `offset`, `value`, `width`,
+//   `pc` and `virtual_time`.
 //   end     - from Dispose, when Renode tears the machine down cleanly. A crash (an unhandled
 //             exception, SIGKILL) leaves none (measured). SIGTERM still disposes, so an end record
 //             shows a clean teardown, not that the consumer's script completed.
@@ -127,8 +130,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         // mode only while none has (the contract in this file's header).
         public bool Evaluates(bool fired) => !fired || Recorded;
 
+        // `space` (TVI-WO-1309 S8 F23, ruled 2026-12-20T18:46Z item 4): the instance whose register map `offset` is in, when it is
+        // not this guard's own (the flash guard judging an RCC or PWR write; DMAMUX1's TVI-DMAMUX-PAIR at a DMA controller's write).
         public void Refuse(string rule, string kind, string register, string bit, string condition, string citation,
-            string state, long offset, ulong value, int width)
+            string state, long offset, ulong value, int width, string space = null)
         {
             var pc = "none";
             if(machine.SystemBus.TryGetCurrentCPU(out var cpu))
@@ -144,7 +149,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 + ",\"model_version\":" + Json(version)
                 + ",\"citation\":" + Json(citation)
                 + ",\"state\":" + Json(state)
-                + ",\"access\":{\"offset\":" + Json("0x" + offset.ToString("X"))
+                + ",\"access\":{\"space\":" + Json(space ?? OwnerName) + ",\"offset\":" + Json("0x" + offset.ToString("X"))
                 + ",\"value\":" + Json("0x" + value.ToString("X"))
                 + ",\"width\":" + width
                 + ",\"pc\":" + Json(pc)
@@ -266,7 +271,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 + ",\"behaves_as\":" + Json(row.BehavesAs)
                 + ",\"citation\":" + Json(row.Citation)
                 + ",\"model_version\":" + Json(version)
-                + ",\"access\":{\"offset\":" + Json("0x" + offset.ToString("X"))
+                + ",\"access\":{\"space\":" + Json(OwnerName) + ",\"offset\":" + Json("0x" + offset.ToString("X"))
                 + ",\"value\":" + Json("0x" + value.ToString("X"))
                 + ",\"width\":" + width
                 + ",\"pc\":" + Json(pc)
@@ -277,6 +282,9 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         // (unread). tests/1309/baselines.tsv holds every guard's list to the stock source line that shows its read has no
         // side effect but refreshing the stock cache to its provider's value (ruled 2026-12-06T04:17Z and 09:52Z, asserted in a test
         // that covers the list, with tests/1309/reach.py's reach).
+        // The guard's instance name, every record's default `access.space` (TVI-WO-1309 S8 F23).
+        public string OwnerName => machine.GetAnyNameOrTypeName(owner);
+
         public string Baselines => string.Join(" ", ackRegisters.OrderBy(k => k.Key).Select(k => k.Value.Register + "=" + (k.Value.Twin == null ? "0" : Twin)));
 
         // The record's `reset`: the baseline is the twin's value at reset, not silicon's (B). Where the stock model's reset

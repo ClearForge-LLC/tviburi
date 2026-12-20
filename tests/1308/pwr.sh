@@ -163,7 +163,7 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
   bdcrok) check "bdcrok: DBP = 1, then RCC_BDCR.RTCEN = 1 passes; BDCR reads 0x8000" \
       "passes bdcrok && [ \"\$(readout bdcrok READ)\" = 0x00008000 ]" ;;
   flashvos3) check "flashvos3 (ruled Q21): with VOS 00 (Scale 3, p310) the flash guard asks the PWR guard: LATENCY 1 at an AXI clock of 100 MHz (enough at VOS1) refuses TVI-FLASH-WAIT, predicted-fault, at RCC_CFGR, naming VOS3 (Table 17 p160 needs 2); the clocks are within VOS3's limits, so no TVI-RCC-VOS" \
-      "refuses flashvos3 TVI-FLASH-WAIT predicted-fault '\"100000000 Hz at VOS3: Table 17 needs 2\" in r[\"condition\"] and r[\"access\"][\"offset\"] == \"0x58024410\"' flashController" ;;
+      "refuses flashvos3 TVI-FLASH-WAIT predicted-fault '\"100000000 Hz at VOS3: Table 17 needs 2\" in r[\"condition\"] and r[\"access\"][\"space\"] == \"sysbus.rcc\" and r[\"access\"][\"offset\"] == \"0x10\"' flashController" ;;
   apbvos3) check "apbvos3: at Scale 3, APB4 (RTCAPBEN enabled from reset, p471) brought to 32 MHz by D3PPRE (passes), APB1 at 64 MHz with no APB1 peripheral enabled (not judged), then USART3EN refuses TVI-RCC-VOS, predicted-fault, at RCC_APB1LENR: VOS3's 50 MHz holds \"when at least one peripheral is enabled\" (DS12117 p210 note 6)" \
       "refuses apbvos3 TVI-RCC-VOS predicted-fault 'r[\"register\"] == \"RCC_APB1LENR\" and r[\"bit\"] == \"APB1 (rcc_pclk1) above VOS3\"' rcc" ;;
   vos0) check "vos0: at Scale 1, 480 MHz, AHB 240 and every APB 120 (above VOS1's limits, within VOS0's, p210) refuse TVI-RCC-VOS, unmodeled, at RCC_CFGR: VOS0 is VOS1 with SYSCFG_PWRCR.ODEN (p280-281, p561), which the twin cannot read" \
@@ -171,7 +171,7 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
   revy200) check "revy200: on revision Y at Scale 3, 200 MHz with AHB and every APB at 200 MHz passes: rev Y's datasheet states only a CPU limit per scale (DS12117 Rev 10 p129-130), so AHB and APB are not judged; CFGR reads SWS = PLL1 (0x1B)" \
       "passes revy200 && [ \"\$(readout revy200 READ)\" = 0x0000001B ]" ;;
   flashlow) check "flashlow: VOS lowered from Scale 1 to Scale 2 with LATENCY 0 at 64 MHz (Table 17 p160 needs 1 at VOS2) refuses TVI-FLASH-WAIT, predicted-fault, located at the PWR_D3CR write (p310), not at a later write" \
-      "refuses flashlow TVI-FLASH-WAIT predicted-fault 'r[\"access\"][\"offset\"] == \"0x58024818\" and \"64000000 Hz at VOS2: Table 17 needs 1\" in r[\"condition\"] and \"at the PWR_D3CR write\" in r[\"condition\"] and \"p310\" in r[\"citation\"]' flashController" ;;
+      "refuses flashlow TVI-FLASH-WAIT predicted-fault 'r[\"access\"][\"space\"] == \"sysbus.pwr\" and r[\"access\"][\"offset\"] == \"0x18\" and \"64000000 Hz at VOS2: Table 17 needs 1\" in r[\"condition\"] and \"at the PWR_D3CR write\" in r[\"condition\"] and \"p310\" in r[\"citation\"]' flashController" ;;
   clockearly) check "clockearly: sys_ck changed to 160 MHz before any supply configuration (ACTVOSRDY 0) refuses TVI-RCC-VOS, unmodeled, at RCC_CFGR, citing p308 and p262" \
       "refuses clockearly TVI-RCC-VOS unmodeled 'r[\"register\"] == \"RCC_CFGR\" and r[\"bit\"] == \"sys_ck before the supply configuration\" and \"p308\" in r[\"citation\"] and \"p262\" in r[\"citation\"]' rcc" ;;
   vos0byp) check "vos0byp: the LDO bypassed (CR3 0x01), Scale 1, 480/240/120 MHz refuse TVI-RCC-VOS, predicted-fault: VOS0 needs the LDO (DS12117 Rev 10 p210 note 4)" \
