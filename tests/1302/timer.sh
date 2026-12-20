@@ -225,7 +225,7 @@ sys.exit(0 if ok else 1)
   registrations)
     run_case registrations - "$clk" 'peripherals' 'python "g = self.Machine[\"sysbus.timer1\"]; print(\"OUT0 \" + str(g.Connections[0].Endpoints.Count) + \" STOCK0 \" + str(g.GetType().BaseType.GetProperty(\"Connections\").GetValue(g)[0].Endpoints.Count))"'
     check "registrations: peripherals lists timer1 and timer8 as the guard; TIM1 CH1's 7 routes (stm32h7.repl L584) and the observer's are on the guard's output, and the stock line feeds only the guard's tap" \
-      "passed registrations && grep -q 'timer1 (GuardedSTM32_Timer)' '$work/registrations/renode.out' && grep -q 'timer8 (GuardedSTM32_Timer)' '$work/registrations/renode.out' && console registrations | grep -qx 'OUT0 7 STOCK0 1'" ;;
+      "passed registrations && console registrations | grep -q 'timer1 (GuardedSTM32_Timer)' && console registrations | grep -q 'timer8 (GuardedSTM32_Timer)' && console registrations | grep -qx 'OUT0 7 STOCK0 1'" ;;
   config)
     PLATFORM_SED='$a\
 tviburiTimer8:\

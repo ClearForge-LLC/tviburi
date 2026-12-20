@@ -207,7 +207,7 @@ tviburiGpioA:\
   registrations)
     run_case registrations - "$clk" 'peripherals' 'include @/repo/tests/1301/checks.py' 'sysbus WriteDoubleWord 0x58020400 0xFFFFFEBD' 'sysbus WriteDoubleWord 0x58020418 0x1' 'echo "R-GREEN"' 'sysbus.gpioPortB.GreenLED State'
     check "registrations: the 11 ports are the guard, no stock port remains, the timers' AF routes reach the guards, and GreenLED follows BSRR with PB0 an output (TVI-WO-1301a)" \
-      "[ \$(grep -c 'gpioPort[A-K] (GuardedSTM32_GPIOPort)' '$work/registrations/renode.out') = 11 ] && grep -q 'TVICHK stock STM32_GPIOPort instances in the machine: 0' '$work/registrations/renode.out' && grep -q 'TVICHK timer1 out: .*sysbus.gpioPortA#8@1' '$work/registrations/renode.out' && console registrations | grep -A1 -x 'R-GREEN' | tail -n1 | grep -qx True" ;;
+      "[ \$(console registrations | grep -c 'gpioPort[A-K] (GuardedSTM32_GPIOPort)') = 11 ] && console registrations | grep -q 'TVICHK stock STM32_GPIOPort instances in the machine: 0' && console registrations | grep -q 'TVICHK timer1 out: .*sysbus.gpioPortA#8@1' && console registrations | grep -A1 -x 'R-GREEN' | tail -n1 | grep -qx True" ;;
   reset)
     run_case reset - "$clk" 'sysbus WriteDoubleWord 0x58020004 0xC0' 'sysbus WriteDoubleWord 0x58020000 0x0' 'machine Reset' "$clk" \
       'echo "R-MODER"' 'sysbus ReadDoubleWord 0x58020000' 'echo "R-OTYPER"' 'sysbus ReadDoubleWord 0x58020004' 'echo "R-PUPDR"' 'sysbus ReadDoubleWord 0x5802000C'

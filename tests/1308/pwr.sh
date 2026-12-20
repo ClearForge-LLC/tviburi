@@ -240,7 +240,7 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
   registrations)
     run_case registrations - 'peripherals'
     check "registrations (ruled Q13): peripherals lists pwr once, as the guard; its witness names revision V" \
-      "passed registrations && [ \$(grep -c '(GuardedSTM32H7_PWR)' '$work/registrations/renode.out') = 1 ] && grep -q ' pwr (GuardedSTM32H7_PWR)' '$work/registrations/renode.out' \
+      "passed registrations && [ \$(console registrations | grep -c '(GuardedSTM32H7_PWR)') = 1 ] && console registrations | grep -q ' pwr (GuardedSTM32H7_PWR)' \
        && grep -q 'pwr: {\"tviburi\":\"witness\".*\"guard\":\"GuardedSTM32H7_PWR\".*\"revision\":\"V\"' '$work/registrations/renode-log.txt'" ;;
   fields)
     # Gate clause 6 (RUL-17), the cases generated from the release's ledger, pwr recorded (every rule evaluated): each field row's

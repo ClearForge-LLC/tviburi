@@ -397,7 +397,7 @@ sys.exit(0 if len(f) == 677 and a and all(r[\"reason\"].startswith((\"TVI-WO-130
   registrations)
     run_case registrations - 'echo "R-APB4ENR"' 'sysbus ReadDoubleWord 0x580244F4' 'python "print(\"Q \" + str(self.Machine[\"sysbus.rcc\"].QueryKernelClock(\"spi1\")))"' 'python "import System; B = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance; g = self.Machine[\"sysbus.rcc\"]; i = g.GetType().GetField(\"inner\", B).GetValue(g); print(\"REGISTERED \" + str(i.GetType().GetField(\"RegisteredPeripherals\", B).GetValue(i).Count))"' 'peripherals'
     check "the 58 restated registrations, and the board's spi1, resolve on the guard; peripherals lists rcc as the guard" \
-      "grep -q 'REGISTERED 59' '$work/registrations/renode.out' && grep -q 'rcc (GuardedSTM32H7_RCC)' '$work/registrations/renode.out'"
+      "console registrations | grep -q 'REGISTERED 59' && console registrations | grep -q 'rcc (GuardedSTM32H7_RCC)'"
     check "registrations: at reset APB4ENR reads 0x00010000 (RTCAPBEN, p471), and SPI1 has no kernel clock because SPI1EN = 0 (Table 62 p376)" \
       "console registrations | grep -A1 -x 'R-APB4ENR' | tail -n1 | grep -qx '0x00010000' && console registrations | grep -q '^Q spi1: NOT running; RCC_APB2ENR.SPI1EN = 0'" ;;
   hse16)
@@ -405,9 +405,9 @@ sys.exit(0 if len(f) == 677 and a and all(r[\"reason\"].startswith((\"TVI-WO-130
     PLATFORM=/repo/tests/1300/hse16.repl run_case hse16 - "$hse"
     PLATFORM=/repo/tests/1300/hse16-trap.repl run_case hse16-trap - "$hse"
     check "hse16: hseFrequency set on the guard's entry reaches the owned stock RCC (16 MHz; ruled 14:35Z)" \
-      "grep -q 'HSE guard=16000000 stock=16000000' '$work/hse16/renode.out'"
+      "console hse16 | grep -q 'HSE guard=16000000 stock=16000000'"
     check "hse16-trap: an untyped rcc: update lands on the cancelled entry and the guard keeps 8 MHz (the consumer requirement, measured)" \
-      "grep -q 'HSE guard=8000000 stock=8000000' '$work/hse16-trap/renode.out'" ;;
+      "console hse16-trap | grep -q 'HSE guard=8000000 stock=8000000'" ;;
   unenabled)
     run_case unenabled unenabled "$run"
     check "unenabled: SPI1 written with SPI1EN never set refuses at SPI1, TVI-SPI-ENABLE, predicted-fault, naming the enable bit and p373, at the firmware's store; 'clocked' (the same with the enable) passes" \
@@ -591,7 +591,7 @@ sys.exit(0 if [(x[\"rule\"], x[\"access\"][\"value\"]) for x in r] == [(\"TVI-RC
     hse='python "import System; B = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance; g = self.Machine[\"sysbus.rcc\"]; i = g.GetType().GetField(\"inner\", B).GetValue(g); print(\"HSE guard=\" + str(g.HseFrequency) + \" stock=\" + str(i.GetType().GetField(\"hseFrequency\", B).GetValue(i)))"'
     PLATFORM_SED='s/^    hseFrequency: 8000000$/    hseFrequency: 16000000/' run_case hse-declared hse-on "$hse" "$run" 'echo "TVIBURI-MARK-AFTER"' "$after"
     check "hse-declared: with 16 MHz declared the same start passes, and 16 MHz reaches the guard and the owned stock RCC (usart-idlehse computes 64 MHz from it)" \
-      "[ \$rc = 0 ] && grep -qx 'CHECK PASS' '$work/hse-declared.stdout' && grep -q 'HSE guard=16000000 stock=16000000' '$work/hse-declared/renode.out' && console hse-declared | grep -A1 -x TVIBURI-MARK-AFTER | tail -n1 | grep -qx 0xAF7E0002" ;;
+      "[ \$rc = 0 ] && grep -qx 'CHECK PASS' '$work/hse-declared.stdout' && console hse-declared | grep -q 'HSE guard=16000000 stock=16000000' && console hse-declared | grep -A1 -x TVIBURI-MARK-AFTER | tail -n1 | grep -qx 0xAF7E0002" ;;
   adc)
     run_case adc adc "$run" 'echo "TVIBURI-MARK-AFTER"' "$after"
     check "adc: the armed Sentinel-03 run's refused RCC writes, in its values (ADC12EN, ADC3EN; ADC12LPEN, ADC3LPEN, USART2LPEN, TIM1LPEN cleared) pass with no record (TVI-WO-1300b (3), ruled Q1)" \

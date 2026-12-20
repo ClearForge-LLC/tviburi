@@ -246,7 +246,7 @@ sys.exit(0 if ok else 1)
       'sysbus WriteDoubleWord 0x4002004C 0x38001900' 'sysbus WriteDoubleWord 0x40020044 0x4' 'sysbus WriteDoubleWord 0x40020040 0x401' \
       "${pulse[@]}" 'echo "R-NDTR"' 'sysbus ReadDoubleWord 0x40020044'
     check "registrations: peripherals lists dma1 and dma2 as the guard; a request on DMAMUX1 input 41 routed to channel 2 moves one item on DMA1 stream 2 (NDTR 4 -> 3)" \
-      "passed registrations && grep -q 'dma1 (GuardedSTM32DMA)' '$work/registrations/renode.out' && grep -q 'dma2 (GuardedSTM32DMA)' '$work/registrations/renode.out' && [ \"\$(readout registrations NDTR)\" = 0x00000003 ]" ;;
+      "passed registrations && console registrations | grep -q 'dma1 (GuardedSTM32DMA)' && console registrations | grep -q 'dma2 (GuardedSTM32DMA)' && [ \"\$(readout registrations NDTR)\" = 0x00000003 ]" ;;
   irq)
     # A completed transfer with TCIE raises the stream's interrupt at the NVIC through the guard (DMA1 stream 0 is IRQ 11,
     # stm32h7.repl; NVIC_ISPR0 bit 11).

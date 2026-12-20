@@ -222,7 +222,7 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
     run_case registrations - 'peripherals' "$clk" 'sysbus LogPeripheralAccess sysbus.dmamux1 true' "$(f dma1 dmamux)" "$(f dma2 dmamux)" "$(f adcM1S2 dma)" "$(f adc3 dma)" \
       "$(e spi4 DMARecieve)" "$(e crypto OutDMA)" 'sysbus WriteDoubleWord 0x40020808 0x29' "${P[@]}" "${pulse[@]}" 'echo "R-NDTR"' 'sysbus ReadDoubleWord 0x40020044'
     check "registrations (ruled Q1): peripherals lists dmamux1 once, as the guard; the DMA guards' dmamux and the ADC guards' dma are the guard, spi4's DMARecieve reaches it at 83 and crypto's OutDMA at 77; the access log names CxCR as the stock model does; a request on input 41 moves one item (NDTR 4 -> 3)" \
-      "passed registrations && [ \$(grep -c '(GuardedSTM32H7_DMAMUX)' '$work/registrations/renode.out') = 1 ] && grep -q 'dmamux1 (GuardedSTM32H7_DMAMUX)' '$work/registrations/renode.out' \
+      "passed registrations && [ \$(console registrations | grep -c '(GuardedSTM32H7_DMAMUX)') = 1 ] && console registrations | grep -q 'dmamux1 (GuardedSTM32H7_DMAMUX)' \
        && haslines registrations 'F dma1 GuardedSTM32H7_DMAMUX' 'F dma2 GuardedSTM32H7_DMAMUX' 'F adcM1S2 GuardedSTM32H7_DMAMUX' 'F adc3 GuardedSTM32H7_DMAMUX' 'E spi4 GuardedSTM32H7_DMAMUX@83' 'E crypto GuardedSTM32H7_DMAMUX@77' \
        && grep -q 'dmamux1: WriteUInt32 to 0x8 (RequestLineMultiplexerChannelConfiguration+0x8), value 0x29' '$work/registrations/renode-log.txt' && [ \"\$(readout registrations NDTR)\" = 0x00000003 ]" ;;
   fields)

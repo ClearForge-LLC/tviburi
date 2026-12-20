@@ -735,10 +735,16 @@ t_splitline() { # TVI-WO-1309 S6b+S8 (ruled 2026-12-07T00:06Z): Renode logs from
   # monitor line; a check reads monitor lines through scripts/monitor-output, which removes it. On the host: no container.
   # The plant is S6a's gate's adc `query` console, cut to the split line (an RCC acknowledged record inside `Q adc3: …`).
   local f=$src/tests/1309/split-line.out q='^Q adc3: running; pll2_p_ck'
-  raw() { grep -rnE "grep -[a-z]+ '\^?Q[^']*' '[^']*renode\.out'|tr -d '\\\\r' < '[^']*renode\.out'" "$src"/tests/13*/*.sh; }
+  # The monitor's lines: a query (Q ...), the console with \r removed, a `peripherals` listing's "name (Class)", checks.py's
+  # REGISTERED, and the hse16 print (HSE guard=).
+  raw() { local fs=("$@"); [ $# -gt 0 ] || fs=("$src"/tests/13*/*.sh); grep -nE "grep -[a-z]+ '(\^?Q[^']*|[^']*\(\w+\)|REGISTERED[^']*|HSE guard=[^']*|TVICHK[^']*)' '[^']*renode\.out'|tr -d '\\\\r' < '[^']*renode\.out'" "${fs[@]}"; }
   check "splitline: in the plant, a raw read of renode.out misses the query line the log entry split" "! grep -q '$q' '$f'"
   check "splitline: read through scripts/monitor-output, the same line is whole" "'$src/scripts/monitor-output' '$f' | grep -q '$q'"
-  check "splitline: no case reads a monitor line from renode.out raw (a query line, or the console with \\r removed): $(raw | cut -d: -f1,2 | sed "s|^$src/||" | tr '\n' ' ')" '! raw | grep -q .'
+  # The lint is not vacuous: it finds the raw reads the suites made before this stage (usart.sh's registrations at main 38d4753).
+  local old=$work/splitline-raw.sh
+  printf '%s\n' "\"passed registrations && grep -q 'usart1 (GuardedSTM32F7_USART)' '\$work/registrations/renode.out'\"" > "$old"
+  check "splitline: the lint finds a raw read of a peripherals listing (usart.sh's, before TVI-WO-1309 S6b+S8)" "raw '$old' | grep -q ."
+  check "splitline: no case reads a monitor line from renode.out raw (a query line, a peripherals listing, REGISTERED, HSE guard=, or the console with \\r removed): $(raw | cut -d: -f1,2 | sed "s|^$src/||" | tr '\n' ' ')" '! raw | grep -q .'
 }
 
 t_held() { # TVI-WO-1300d F14: every line in scripts/ and tests/ that starts Renode gives it the held pipe, never /dev/null

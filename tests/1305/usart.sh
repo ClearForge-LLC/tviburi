@@ -313,8 +313,8 @@ sys.exit(0 if ok else 1)
   registrations)
     run_case registrations - "$clk" 'sysbus LogPeripheralAccess sysbus.usart1 true' 'sysbus WriteDoubleWord 0x4001100C 0x271' 'sysbus ReadDoubleWord 0x40011000' 'peripherals'
     check "registrations: peripherals lists the eight ports as the guard and lpuart1 as stock; the access log names their registers as the stock model's (BaudRate, ControlRegister1; TVI-WO-1305.measure.md §2.3)" \
-      "passed registrations && grep -q 'usart1 (GuardedSTM32F7_USART)' '$work/registrations/renode.out' && grep -q 'uart8 (GuardedSTM32F7_USART)' '$work/registrations/renode.out' \
-       && grep -q 'lpuart1 (STM32F7_USART)' '$work/registrations/renode.out' && [ \$(grep -c '(GuardedSTM32F7_USART)' '$work/registrations/renode.out') = 8 ] \
+      "passed registrations && console registrations | grep -q 'usart1 (GuardedSTM32F7_USART)' && console registrations | grep -q 'uart8 (GuardedSTM32F7_USART)' \
+       && console registrations | grep -q 'lpuart1 (STM32F7_USART)' && [ \$(console registrations | grep -c '(GuardedSTM32F7_USART)') = 8 ] \
        && grep -q 'usart1: WriteUInt32 to 0xC (BaudRate), value 0x271' '$work/registrations/renode-log.txt' && grep -q 'usart1: ReadUInt32 from 0x0 (ControlRegister1), returned 0x0' '$work/registrations/renode-log.txt'" ;;
   frame)
     # TVI-WO-1309 S6b (ruled 2026-12-20T18:46Z item 2): the wrong paths of CR2.STOP, CR1.PS and CR1.RXFNEIE refuse, unmodeled. usart1

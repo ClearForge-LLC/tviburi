@@ -195,8 +195,8 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
   registrations)
     run_case registrations - "$clk" 'sysbus LogPeripheralAccess sysbus.i2c1 true' 'sysbus WriteDoubleWord 0x40005410 0x10C7123C' 'sysbus ReadDoubleWord 0x40005400' 'peripherals'
     check "registrations: peripherals lists i2c1-i2c3 as the guard, the BME280 under i2c1, and i2c4 as stock; the access log names the registers as the stock model's (Timing, Control1; measure.md §2.4)" \
-      "passed registrations && grep -q 'i2c1 (GuardedSTM32F7_I2C)' '$work/registrations/renode.out' && grep -q 'i2c3 (GuardedSTM32F7_I2C)' '$work/registrations/renode.out' \
-       && grep -q 'i2c4 (STM32F7_I2C)' '$work/registrations/renode.out' && grep -q 'bme (BME280)' '$work/registrations/renode.out' && [ \$(grep -c '(GuardedSTM32F7_I2C)' '$work/registrations/renode.out') = 3 ] \
+      "passed registrations && console registrations | grep -q 'i2c1 (GuardedSTM32F7_I2C)' && console registrations | grep -q 'i2c3 (GuardedSTM32F7_I2C)' \
+       && console registrations | grep -q 'i2c4 (STM32F7_I2C)' && console registrations | grep -q 'bme (BME280)' && [ \$(console registrations | grep -c '(GuardedSTM32F7_I2C)') = 3 ] \
        && grep -q 'i2c1: WriteUInt32 to 0x10 (Timing), value 0x10C7123C' '$work/registrations/renode-log.txt' && grep -q 'i2c1: ReadUInt32 from 0x0 (Control1), returned 0x0' '$work/registrations/renode-log.txt'" ;;
   timing)
     # TVI-WO-1309 S8 F12.3 (ruled 2026-12-20T18:46Z item 4): PE set with a TIMINGR that breaks p1954's kernel-clock requirements,
