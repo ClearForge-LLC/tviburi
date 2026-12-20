@@ -10,9 +10,9 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
 IMAGE=$(sed -n 's/^IMAGE=//p' "$here/tests/spike.sh")
-CASES="pwm moe0 cce0 force polarity ccrreset ccr0 ossi ccne ccnp lock1 lock2 lock3 lockfrozen locksame dmar half byte aoe read tim8 tim8on reenable lockbelow lockbelow2 halfhigh gen-pwm ap-m fields ledger registrations config recorded reset rccreset regen gconce"
+CASES="pwm moe0 cce0 force polarity ccrreset ccr0 ossi ccne ccnp lock1 lock2 lock3 lockfrozen locksame dmar half byte aoe read tim8 tim8on reenable lockbelow lockbelow2 halfhigh gen-pwm ap-m fields ledger registrations config recorded reset rccreset regen gconce paths"
 # The planted firmware's paths: every case but the monitor-driven ones.
-PATHS=$(for c in $CASES; do case $c in fields|ledger|registrations|config|recorded|reset|rccreset|regen) ;; *) printf '"%s",' "$c" ;; esac; done | sed 's/,$//')
+PATHS=$(for c in $CASES; do case $c in fields|ledger|registrations|config|recorded|reset|rccreset|regen|paths) ;; *) printf '"%s",' "$c" ;; esac; done | sed 's/,$//')
 scratch=${TVIBURI_SCRATCH:-$HOME/.cache/tviburi}
 mkdir -p "$scratch"
 work=$(mktemp -d "$scratch/timer.XXXXXX")
@@ -77,6 +77,13 @@ sys.exit(0 if eval(sys.argv[2]) else 1)
 ' "$work/$1.stdout" "$2"
 }
 first() { records "$1" "len(recs) >= 1 and (lambda r: $2)(recs[0])"; }
+wouldrefuse() { # wouldrefuse <name>: the run's would-refuse records, in order, as rule/kind (TVI-WO-1309 S6b)
+  python3 -I -c '
+import json, sys
+recs = [json.loads(l[l.index("{\"tviburi\""):]) for l in open(sys.argv[1]) if "{\"tviburi\"" in l]
+print(" ".join(r["rule"] + "/" + r["kind"] for r in recs if r["tviburi"] == "would-refuse"))
+' "$work/$1/renode-log.txt"
+}
 console() { "$src/scripts/monitor-output" "$work/$1/renode.out"; }
 after() { console "$1" | grep -A1 -x 'TVIBURI-MARK-AFTER' | tail -n1 | grep -qx '0xAF7E0002'; }
 readout() { console "$1" | grep -A1 -x "R-$2" | tail -n1; }
@@ -230,6 +237,22 @@ tviburiTimer8:\
 /^tviburiTimer1:$/{n;s/enforcing/recorded/}' run_case recorded - "$clk" 'sysbus WriteDoubleWord 0x4001004C 0x0' 'sysbus WriteDoubleWord 0x40010044 0x4000' 'echo "R-BDTR"' 'sysbus ReadDoubleWord 0x40010044'
     check "recorded: timer1 recorded: a DMAR write and AOE = 1 each record a would-refuse and pass on (RUL-19); BDTR reads 0x4000; never a pass at the check" \
       "[ \$rc = 1 ] && grep -c '\"tviburi\":\"would-refuse\".*TVI-TIM-' '$work/recorded/renode-log.txt' | grep -qx 2 && [ \"\$(readout recorded BDTR)\" = 0x00004000 ]" ;;
+  paths)
+    # TVI-WO-1309 S6b (ruled 2026-12-20T18:46Z item 2): the stock model's wrong paths of the rows CC1-4IE, UIE, URS, UG, PSC and
+    # ARPE refuse where they are taken, unmodeled. timer1 recorded, so each refusal is recorded and the run goes on; a control
+    # before each: a UG with URS = 1, and one whose UIF software cleared, then SR read (no UIF); PSC loaded by UG before CEN.
+    t() { printf 'sysbus WriteDoubleWord 0x%08X %s' $((0x40010000 + $1)) "$2"; }
+    sr='sysbus ReadDoubleWord 0x40010010'
+    PLATFORM_SED='/^tviburiTimer1:$/{n;s/enforcing/recorded/}' run_case paths - "$clk" \
+      "$(t 0 0x4)" "$(t 0x14 0x1)" "$sr" "$(t 0 0x0)" "$(t 0x14 0x1)" "$(t 0x10 0x0)" "$sr" \
+      "$(t 0x14 0x1)" "$sr" \
+      "$(t 0x10 0x0)" "$(t 0x28 0x3F)" "$(t 0x14 0x1)" "$(t 0x10 0x0)" "$(t 0 0x1)" "$sr" \
+      "$(t 0x28 0xC7)" \
+      "$(t 0 0x0)" "$(t 0x28 0x0)" "$(t 0 0x1)" \
+      "$(t 0 0x80)" "$(t 0x2C 0x100)" "$(t 0x14 0x1)" \
+      "$(t 0 0x0)"
+    check "paths: timer1 recorded: a UG with UIE = 0 then an SR read records TVI-TIM-UIF; SR read with the counter run records TVI-TIM-CCIF; PSC changed with CEN = 1, and CEN set with PSC not loaded by a UG, each TVI-TIM-PSC; UG, then ARPE cleared, with ARR preloaded, each TVI-TIM-ARPE; all unmodeled, in that order, and nothing at the controls (URS = 1; UIF cleared; PSC loaded by UG)" \
+      "[ \$rc = 1 ] && [ \"\$(wouldrefuse paths)\" = 'TVI-TIM-UIF/unmodeled TVI-TIM-CCIF/unmodeled TVI-TIM-PSC/unmodeled TVI-TIM-PSC/unmodeled TVI-TIM-ARPE/unmodeled TVI-TIM-ARPE/unmodeled' ]" ;;
   reset)
     run_case reset - "$clk" 'sysbus WriteDoubleWord 0x40010044 0x8300' 'machine Reset' "$clk" 'sysbus WriteDoubleWord 0x40010018 0x58' 'sysbus WriteDoubleWord 0x40010044 0x8100' 'echo "R-BDTR"' 'sysbus ReadDoubleWord 0x40010044' 'echo "R-CCR1"' 'sysbus ReadDoubleWord 0x40010034'
     check "reset: LOCK 3, then machine Reset: LOCK clears (p1615: frozen until the next reset), so a CCMR1 change and a new LOCK pass; CCR1 reads 0 (p1610)" \
