@@ -369,14 +369,14 @@ tviburiDma2:\
     # TVI-WO-1309 S6b (ruled 2026-12-20T18:46Z item 1): MINC's row records only where the stock model's wrong path is taken
     # (TVI-DMA-MINC), never for a value. dma1 enforcing: S0 takes it (memory to a fixed memory address, MINC = 0, NDT = 4);
     # S1 (NDT = 1), S2 (MINC = 1) and S3 (PINC = 1 into memory) do not. dma2 recorded: S0 would take it, but its EN write
-    # refuses (TVI-DMA-HALF, HTIE = 1), so no record. M2P requests 46, 42 and 72 (usart23, usart6); S0 is disabled to free 46.
+    # refuses (TVI-DMA-HALF, HTIE = 1), so no record. M2P requests 46, 42 and 72 (usart23, usart6); S0 and S1 are disabled to free 46 and 42 (TVI-DMA-SHARED otherwise).
     st() { printf 'sysbus WriteDoubleWord 0x%08X %s' $(($1 + 0x10 + 0x18 * $2 + $3)) "$4"; }
     on() { # on <dma base> <stream> <dmamux channel> <request> <PAR> <NDT> <CR without EN>
       printf '%s\n' "sysbus WriteDoubleWord $(printf 0x%08X $((0x40020800 + 4 * $3))) $4" "$(st $1 $2 8 $5)" "$(st $1 $2 12 0x38001900)" \
         "$(st $1 $2 4 $6)" "$(st $1 $2 0 $7)" "$(st $1 $2 0 $(printf 0x%X $(($7 | 1))))"
     }
     mapfile -t m < <(on 0x40020000 0 0 46 0x38001000 4 0x40; echo "$(st 0x40020000 0 0 0x40)"; on 0x40020000 1 1 42 0x38001000 1 0x40
-      on 0x40020000 2 2 72 0x38001000 4 0x440; on 0x40020000 3 3 46 0x38001000 4 0x240; on 0x40020400 0 8 42 0x38001000 4 0x48)
+      echo "$(st 0x40020000 1 0 0x40)"; on 0x40020000 2 2 72 0x38001000 4 0x440; on 0x40020000 3 3 46 0x38001000 4 0x240; on 0x40020400 0 8 42 0x38001000 4 0x48)
     PLATFORM_SED='/^tviburiDma2:$/{n;s/enforcing/recorded/}' run_case minc - "$clk" "${m[@]}"
     mincs() { python3 -I -c '
 import json, sys
