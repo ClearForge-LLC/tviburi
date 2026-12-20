@@ -13,7 +13,7 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
 IMAGE=$(sed -n 's/^IMAGE=//p' "$here/tests/spike.sh")
-CASES="scar switch stuck clocked switched alias field pll divq pllref divm0 sw width read usart2 uncovered fields reset resetfwd spi1rst alias17c registrations hse16 recorded recordedfield recordedtwo hsesw ardupilot gen-s03 gen-hc16 oscclear oscsys rsrbyte misaligned ledger unenabled tim2 lost-pll lost-sel lost-en lost-osc lost-ckper stopped ckper-live blocked cfg2same sel5 divr pll1src kernelq spi1off cstart dma lost-alias adc3 unheld relost-sel relost-pll divr2rmw usart-lost usart-stopped usart-lost-en usart-othersel usart-unheld hse-none hse-declared adc rtcen rtcen-reset hse-zero onehome mco pllsrcon divmon f3 f3mux rangeonce f2spi f2spixfer pinsorder pinsorderrec pinsnoport pinsspe0 ackonce ackgate baselines hsidivf"
+CASES="scar switch stuck clocked switched alias field pll divq pllref divm0 sw width read usart2 uncovered fields reset resetfwd spi1rst alias17c registrations hse16 recorded recordedfield recordedtwo hsesw ardupilot gen-s03 gen-hc16 oscclear oscsys rsrbyte misaligned ledger unenabled tim2 lost-pll lost-sel lost-en lost-osc lost-ckper stopped ckper-live blocked cfg2same sel5 divr pll1src kernelq spi1off cstart dma lost-alias adc3 unheld relost-sel relost-pll divr2rmw usart-lost usart-stopped usart-lost-en usart-othersel usart-unheld hse-none hse-declared adc rtcen rtcen-reset hse-zero onehome mco pllsrcon divmon f3 f3mux rangeonce f2spi f2spixfer pinsorder pinsorderrec pinsnoport pinsspe0 ackonce ackgate baselines hsidivf rmvf"
 scratch=${TVIBURI_SCRATCH:-$HOME/.cache/tviburi}
 mkdir -p "$scratch"
 work=$(mktemp -d "$scratch/rcc.XXXXXX")
@@ -174,6 +174,16 @@ sys.exit(0 if [r[\"rule\"] for r in recs] == [\"TVI-SPI-ORDER\"] else 1)
       'sysbus WriteByte 0x40013020 0xA5' 'sysbus WriteDoubleWord 0x40013018 0x00000800'
     check "ackonce (TVI-WO-1309 S5): a field written with the twin's reset value records nothing; a field set records once (SPI_CFG1.TXDMAEN, reset twin 0), never again, not after SPI1RST; SPE, a TXDR byte and IFCR.SUSPC (write-only: 0, unread) record once each; spi1's end counts acknowledged=4" \
       "[ \$rc = 0 ] && grep -qx 'CHECK PASS' '$work/ackonce.stdout' && acks ackonce 'f(\"spi1\") == [\"SPI_CFG1.TXDMAEN\", \"SPI_CR1.SPE\", \"SPI_TXDR.TXDR\", \"SPI_IFCR.SUSPC\"] and [(r[\"value\"], r[\"reset\"], r[\"reset_value\"]) for r in a if r[\"field\"] == \"SPI_CFG1.TXDMAEN\"] == [(\"1\", \"twin\", \"0\")] and [(r[\"value\"], r[\"reset\"][:12]) for r in a if r[\"field\"] == \"SPI_TXDR.TXDR\"] == [(\"0xA5\", \"0, not read:\")] and live[\"spi1\"] == \"not started acknowledged=4\" and \"RCC_APB2RSTR.SPI1RST\" in f(\"rcc\") and live[\"rcc\"] == \"not started acknowledged=%d\" % len(f(\"rcc\"))'" ;;
+  rmvf)
+    # TVI-WO-1309 S6b (ruled 2026-12-20T18:46Z item 2): RSR read while software left RMVF at 1 refuses TVI-RCC-RMVF, unmodeled (the
+    # stock model reads it 0, silicon 1, p451). Recorded, so each refusal is recorded and the run goes on. Controls: RMVF written 0
+    # again, then read; a byte read of bits 7:0 and a byte write to them (RMVF kept); a read after a machine reset. Refused: the
+    # alias read, and a half-word of 31:16.
+    PLATFORM=/repo/tests/1300/recorded.repl run_case rmvf - 'sysbus WriteDoubleWord 0x580240D0 0x00010000' 'sysbus WriteDoubleWord 0x580240D0 0x0' 'sysbus ReadDoubleWord 0x580240D0' \
+      'sysbus WriteDoubleWord 0x580240D0 0x00010000' 'sysbus ReadByte 0x580240D0' 'sysbus ReadDoubleWord 0x58024130' \
+      'sysbus WriteByte 0x580240D0 0x00' 'sysbus ReadWord 0x580240D2' 'machine Reset' 'sysbus ReadDoubleWord 0x580240D0'
+    check "rmvf: recorded, RSR read with RMVF left at 1 records TVI-RCC-RMVF at the alias read and at the half-word read of bits 31:16, and at nothing else (RMVF cleared by software; a byte read of bits 7:0; a byte write that keeps RMVF; a read after a machine reset)" \
+      "[ \$rc = 1 ] && acks rmvf 'would == [\"TVI-RCC-RMVF\", \"TVI-RCC-RMVF\"]'" ;;
   ackgate)
     # TVI-WO-1309 S5: a write a rule refused records no acknowledged field, in recorded mode too, where it goes on to the stock
     # model: in each of the seven guards with stock-wrong or acknowledged rows, one would-refused write that also sets such a field.

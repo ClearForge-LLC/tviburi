@@ -240,7 +240,8 @@ tviburiTimer8:\
   paths)
     # TVI-WO-1309 S6b (ruled 2026-12-20T18:46Z item 2): the stock model's wrong paths of the rows CC1-4IE, UIE, URS, UG, PSC and
     # ARPE refuse where they are taken, unmodeled. timer1 recorded, so each refusal is recorded and the run goes on; a control
-    # before each: a UG with URS = 1, and one whose UIF software cleared, then SR read (no UIF); PSC loaded by UG before CEN.
+    # before each: a UG with URS = 1, and one whose UIF software cleared, then SR read (no UIF); PSC loaded by UG before CEN; and a
+    # machine reset after a UG that left UIF, CCxIF and PSC 0xC7 pending, then an SR read and CEN set (the reset clears all three).
     t() { printf 'sysbus WriteDoubleWord 0x%08X %s' $((0x40010000 + $1)) "$2"; }
     sr='sysbus ReadDoubleWord 0x40010010'
     PLATFORM_SED='/^tviburiTimer1:$/{n;s/enforcing/recorded/}' run_case paths - "$clk" \
@@ -250,8 +251,9 @@ tviburiTimer8:\
       "$(t 0x28 0xC7)" \
       "$(t 0 0x0)" "$(t 0x28 0x0)" "$(t 0 0x1)" \
       "$(t 0 0x80)" "$(t 0x2C 0x100)" "$(t 0x14 0x1)" \
-      "$(t 0 0x0)"
-    check "paths: timer1 recorded: a UG with UIE = 0 then an SR read records TVI-TIM-UIF; SR read with the counter run records TVI-TIM-CCIF; PSC changed with CEN = 1, and CEN set with PSC not loaded by a UG, each TVI-TIM-PSC; UG, then ARPE cleared, with ARR preloaded, each TVI-TIM-ARPE; all unmodeled, in that order, and nothing at the controls (URS = 1; UIF cleared; PSC loaded by UG)" \
+      "$(t 0 0x0)" \
+      "$(t 0x28 0xC7)" "$(t 0x14 0x1)" 'machine Reset' "$clk" "$sr" "$(t 0 0x1)"
+    check "paths: timer1 recorded: a UG with UIE = 0 then an SR read records TVI-TIM-UIF; SR read with the counter run records TVI-TIM-CCIF; PSC changed with CEN = 1, and CEN set with PSC not loaded by a UG, each TVI-TIM-PSC; UG, then ARPE cleared, with ARR preloaded, each TVI-TIM-ARPE; all unmodeled, in that order, and nothing at the controls (URS = 1; UIF cleared; PSC loaded by UG; after a machine reset, an SR read and CEN set)" \
       "[ \$rc = 1 ] && [ \"\$(wouldrefuse paths)\" = 'TVI-TIM-UIF/unmodeled TVI-TIM-CCIF/unmodeled TVI-TIM-PSC/unmodeled TVI-TIM-PSC/unmodeled TVI-TIM-ARPE/unmodeled TVI-TIM-ARPE/unmodeled' ]" ;;
   reset)
     run_case reset - "$clk" 'sysbus WriteDoubleWord 0x40010044 0x8300' 'machine Reset' "$clk" 'sysbus WriteDoubleWord 0x40010018 0x58' 'sysbus WriteDoubleWord 0x40010044 0x8100' 'echo "R-BDTR"' 'sysbus ReadDoubleWord 0x40010044' 'echo "R-CCR1"' 'sysbus ReadDoubleWord 0x40010034'

@@ -135,7 +135,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             foreach(var g in Fields.Where(f => Records.AckClass(f.Class) != null).GroupBy(f => f.Offset))
             {
                 var o = g.Key;
-                records.Acknowledges(o, g.First().Register, g.Select(f => new AckRow(f.Register, f.Section, f.Name, f.Msb, f.Lsb, f.Class, f.BehavesAs, f.Page)), () => Served(o));
+                records.Acknowledges(o, g.First().Register, g.Select(f => new AckRow(f.Register, f.Section, f.Name, f.Msb, f.Lsb, f.Class, f.BehavesAs, f.Page, f.Path)), () => Served(o));
             }
             muxes = new[] { PerMux, SpiMux, I2cMux, UsartMux, Usart2Mux, RngMux, AdcMux }.Select(m => new MuxState(m)).ToArray();
             ResetCopies();
@@ -570,6 +570,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                     return 0;
                 }
             }
+            else if(RefusedRmvf(offset, b, 32) && !records.Recorded)
+            {
+                return 0;
+            }
             return Served(b);
         }
 
@@ -581,6 +585,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 return;
             }
             Pass(Base(offset), value);
+            TrackRmvf(offset, value, 32);
             records.Acknowledge(fired, Base(offset), value, offset, value, 32);
         }
 
@@ -621,7 +626,37 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                     return 0;
                 }
             }
+            else if(RefusedRmvf(offset, b, width) && !records.Recorded)
+            {
+                return 0;
+            }
             return Served(b) >> (int)(8 * (offset & 3));
+        }
+
+        // TVI-WO-1309 S6b (ruled 2026-12-20T18:46Z item 2): RMVF is set and reset by software on silicon (p451), and reads back what was
+        // written; the stock model makes it write-one-to-clear, so it reads 0 (STM32H7_RCC.cs L689-702). A read of RSR, or its
+        // alias, that covers bit 16 while software left RMVF at 1 is the row's wrong path. The flags RMVF clears read 0 on both sides.
+        private bool RefusedRmvf(long offset, long b, int width)
+        {
+            var lo = 8 * (int)(offset & 3);
+            if(b != RsrOffset || !rmvfHeld || RmvfBit < lo || RmvfBit >= lo + width)
+            {
+                return false;
+            }
+            records.Refuse("TVI-RCC-RMVF", Unmodeled, RegisterAt(offset), "RCC_RSR.RMVF = 1 (written), read as 0",
+                "RCC_RSR read while software left RMVF at 1: silicon reads it back as 1 (set and reset by software), the stock model as 0 (write-one-to-clear), so the twin would serve RMVF = 0",
+                "RM0433 Rev 9 §8.7.39 p450-451 (RCC_RSR, RMVF)", State(), offset, 0, width);
+            return true;
+        }
+
+        // RMVF as silicon holds it, after a write that passed: kept by a byte or half-word that does not cover bit 16.
+        private void TrackRmvf(long offset, uint value, int width)
+        {
+            var lo = 8 * (int)(offset & 3);
+            if(Base(offset & ~3L) == RsrOffset && RmvfBit >= lo && RmvfBit < lo + width)
+            {
+                rmvfHeld = ((value >> (RmvfBit - lo)) & 1) != 0;
+            }
         }
 
         private void SubWrite(long offset, uint value, int width)
@@ -649,6 +684,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 }
             }
             Pass(b, word);
+            TrackRmvf(offset, value, width);
             records.Acknowledge(fired, b, word, offset, value, width);
         }
 
@@ -1264,6 +1300,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 copies[off] = ResetValue(off);
             }
+            rmvfHeld = false;
             divrUnkept = new bool[4];
             divrUnknown = new bool[4];
             cfgUnknown = new bool[4];
@@ -1439,6 +1476,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private const long BdcrOffset = 0x070;
         private const long CsrOffset = 0x074;
         private const long RsrOffset = 0x0D0;
+        private const int RmvfBit = 16;
         private const long PllckselrOffset = 0x028;
         private const long PllcfgrOffset = 0x02C;
         private const long Pll1divrOffset = 0x030;
@@ -1463,6 +1501,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         // RCC_PLLxDIVR as last written, at the reset value p403-410 give: TVI-RCC-PLL refuses a write that differs from it and
         // from what the stock model reads back, which drops the top bit of each PLL2/3 field (a read-modify-write is no change).
         private readonly Dictionary<long, uint> divr = new Dictionary<long, uint> { [Pll1divrOffset] = DivrReset, [Pll1divrOffset + 8] = DivrReset, [Pll1divrOffset + 16] = DivrReset };
+        private bool rmvfHeld;   // TVI-WO-1309 S6b: RMVF as silicon holds it (p451)
         // Per PLL (1-3): a write to RCC_PLLnDIVR the stock model did not keep; and divr no longer silicon's value (ruled Q2).
         private bool[] divrUnkept = new bool[4];
         private bool[] divrUnknown = new bool[4];
@@ -1486,8 +1525,9 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private sealed class Row
         {
             public Row(string register, long offset, string section, string name, int msb, int lsb, uint[] allowed,
-                string cls, string behavesAs, int page)
+                string cls, string behavesAs, int page, string path)
             {
+                Path = path;
                 Register = register;
                 Offset = offset;
                 Section = section;
@@ -1523,6 +1563,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             public string Class { get; }
             public string BehavesAs { get; }
             public int Page { get; }
+            public string Path { get; }   // TVI-WO-1309 S6b: the path's rule, or null
         }
 
         private static readonly uint[] Any = null;
@@ -1613,7 +1654,14 @@ namespace Antmicro.Renode.Peripherals.Tviburi
 
         private static Row R(string reg, long off, string sec, string name, int msb, int lsb, uint[] allowed, string cls, string behaves, int page)
         {
-            return new Row(reg, off, sec, name, msb, lsb, allowed, cls, behaves, page);
+            return new Row(reg, off, sec, name, msb, lsb, allowed, cls, behaves, page, null);
+        }
+
+        // TVI-WO-1309 S6b (ruled 2026-12-20T18:46Z): a row judged where its wrong path is taken names that path's rule (`path`), and
+        // takes no value trigger (Records.Acknowledge). The release checks the name is this file's.
+        private static Row R(string reg, long off, string sec, string name, int msb, int lsb, uint[] allowed, string cls, string behaves, int page, string computedBy, string path)
+        {
+            return new Row(reg, off, sec, name, msb, lsb, allowed, cls, behaves, page, path);
         }
 
         // TVI-WO-1309 S6a (ruled 2026-12-02T11:57Z, Q4, group A): a row whose value the guard computes names the rules that judge
@@ -2013,7 +2061,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             R("RCC_RSR", 0x0D0, "§8.7.39", "D1RSTF", 19, 19, Any, "read-only", "ignored (read-only; stock stored)", 451),
             R("RCC_RSR", 0x0D0, "§8.7.39", "Res18", 18, 18, new uint[] { 0, 1 }, "acknowledged by name", "reserved, reset 1 by the register's 0x00FE0000: written 0 with RMVF, ignored by both (TVI-WO-1300 A5)", 451),
             R("RCC_RSR", 0x0D0, "§8.7.39", "CPURSTF", 17, 17, Any, "read-only", "ignored (read-only; stock stored)", 451),
-            R("RCC_RSR", 0x0D0, "§8.7.39", "RMVF", 16, 16, new uint[] { 1 }, "stock, wrong (RMVF reads back 0 (write-one-to-clear) where silicon's is set and reset by software (p451); the flags it clears read 0 after on both sides; unaffected: RCC_RSR is read once, before the write, by the armed run and by the fixture, and never after (spike/1206/data: the armed run (main-8e15435/reads.tsv), the 14 generated boots and the fixture (gen-reads.tsv)))", "the stock model (write-only-action): FieldMode.WriteOneToClear: always reads 0; write 1 clears C1RSTF,C2RSTF,D1RSTF,D2RSTF,BORRSTF,PINRSTF,PORRSTF (not the t; read for 0x1 (TVI-WO-1206; p333, p450, p451; STM32H7_RCC.cs L672-679; STM32H7_RCC.cs L680-684)", 451),
+            R("RCC_RSR", 0x0D0, "§8.7.39", "RMVF", 16, 16, new uint[] { 1 }, "stock, wrong (RMVF reads back 0 (write-one-to-clear) where silicon's is set and reset by software (p451); the flags it clears read 0 after on both sides; refused where it is taken (TVI-RCC-RMVF, unmodeled; TVI-WO-1309 S6b), never recorded for a value; no firmware here takes it: RCC_RSR is read once, before the write, by the armed run and by the fixture, and never after (spike/1206/data: the armed run (main-8e15435/reads.tsv), the 14 generated boots and the fixture (gen-reads.tsv)))", "the stock model (write-only-action): FieldMode.WriteOneToClear: always reads 0; write 1 clears C1RSTF,C2RSTF,D1RSTF,D2RSTF,BORRSTF,PINRSTF,PORRSTF (not the t; read for 0x1 (TVI-WO-1206; p333, p450, p451; STM32H7_RCC.cs L672-679; STM32H7_RCC.cs L680-684)", 451, null, "TVI-RCC-RMVF"),
             R("RCC_RSR", 0x0D0, "§8.7.39", "Res15_0", 15, 0, Zero, "reserved", "reserved: dropped, reads its reset value", 451),
             R("RCC_AHB3ENR", 0x0D4, "§8.7.40", "Res31_17", 31, 17, Zero, "reserved", "reserved: dropped, reads its reset value", 452),
             R("RCC_AHB3ENR", 0x0D4, "§8.7.40", "SDMMC1EN", 16, 16, Zero, "inherited, unaudited (acknowledged by name)", "disabled: a kernel-clocked peripheral the query does not cover (TVI-WO-1300 (4))", 452),

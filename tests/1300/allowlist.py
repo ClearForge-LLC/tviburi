@@ -476,9 +476,19 @@ def s6a(rows):
     return rows
 
 
+# TVI-WO-1309 S6b (ruled 2026-12-20T18:46Z item 2): the rows whose wrong path the guard refuses, each with its rule. Their excuse
+# ("unaffected: ...") stays, as the evidence that no firmware here takes the path.
+S6B_PATH = {('RCC_RSR', 'RMVF'): 'TVI-RCC-RMVF'}
+
+
 def row_class(x):  # the class and behaves-as text the row carries: TVI-WO-1206's reading, else its own
     own = (ledger_class(x), x['behaves'])
-    return own if (x['reg'], csname(x)) in QUERY_1300D else READ_1206.get((x['reg'], csname(x)), own)  # TVI-WO-1206; 1300d
+    k, b = own if (x['reg'], csname(x)) in QUERY_1300D else READ_1206.get((x['reg'], csname(x)), own)  # TVI-WO-1206; 1300d
+    path = S6B_PATH.get((x['reg'], csname(x)))
+    if path:
+        assert k.count('; unaffected: ') == 1, x
+        k = k.replace('; unaffected: ', '; refused where it is taken (%s, unmodeled; TVI-WO-1309 S6b), never recorded for a value; no firmware here takes it: ' % path)
+    return k, b
 
 
 def audited(x):  # a row model/Refusal.cs `Unchanged` judges only when a write changes it
@@ -492,6 +502,9 @@ def emit_rows(rows, section):
         a = 'Any' if x['allowed'] is None else ('Zero' if x['allowed'] == [0] else 'new uint[] { ' + ', '.join(str(v) for v in x['allowed']) + ' }')
         k, b = row_class(x)
         c = f", {cs(x['computed'])}" if x['computed'] else ''
+        path = S6B_PATH.get((x['reg'], csname(x)))
+        if path:
+            c = (c or ', null') + f", {cs(path)}"
         out.append(f"            R({cs(x['reg'])}, 0x{x['off']:03X}, {cs(section[x['reg']])}, {cs(csname(x))}, {x['msb']}, {x['lsb']}, {a}, {cs(k)}, {cs(b)}, {x['page']}{c}),\n")
     return ''.join(out)
 

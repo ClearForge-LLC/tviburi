@@ -768,3 +768,19 @@ S6b-05-pathFired	model/Refusal.cs	if(fired || !ackRegisters.TryGetValue(b, out v
 S6b-06-pathNamedTwice	tools/tviburi-release/src/main.rs	.count() >= 2 && matches!(state(&r.class)	.count() >= 1 && matches!(state(&r.class)	unit
 S6b-07-pathAudited	tools/tviburi-release/src/main.rs	&& matches!(state(&r.class), Some(("stock-wrong" | "acknowledged", _)))	&& true	unit
 S6b-08-pathParse	tools/tviburi-release/src/fields.rs	row.path.as_deref().map_or(true, |p| !p.starts_with("TVI-"))	false	unit
+S6b-09-timUif	model/GuardedSTM32_Timer.cs	if(uifMissed && (sr & UifBit) == 0)	if(false)	timer-paths
+S6b-10-timCcif	model/GuardedSTM32_Timer.cs	var missed = ccMissed & ~sr & CcifBits;	var missed = 0u;	timer-paths
+S6b-11-timPscRun	model/GuardedSTM32_Timer.cs	if(b == PscOffset && (cr1 & CenBit) != 0 && (word & 0xFFFF) != pscActive)	if(false)	timer-paths
+S6b-12-timPscCen	model/GuardedSTM32_Timer.cs	else if(b == Cr1Offset && (word & CenBit) != 0 && (cr1 & CenBit) == 0 && psc != pscActive)	else if(false)	timer-paths
+S6b-13-timArpe	model/GuardedSTM32_Timer.cs	else if((cr1 & ArpeBit) != 0 && base.ReadDoubleWord(ArrOffset) != Limit	else if(false	timer-paths
+S6b-14-timArpeClear	model/GuardedSTM32_Timer.cs	|| (b == Cr1Offset && (word & ArpeBit) == 0)))	))	timer-paths
+S6b-15-timUifUrs	model/GuardedSTM32_Timer.cs	uifMissed |= (cr1 & UrsBit) == 0 && (dier & UifBit) == 0;	uifMissed |= (dier & UifBit) == 0;	timer-paths
+S6b-16-timUifClear	model/GuardedSTM32_Timer.cs	uifMissed &= (word & UifBit) != 0;	(empty)	timer-paths
+S6b-17-timPscLoad	model/GuardedSTM32_Timer.cs	pscActive = base.ReadDoubleWord(PscOffset);	(empty)	timer-paths
+S6b-18-rccRmvf	model/GuardedSTM32H7_RCC.cs	if(b != RsrOffset || !rmvfHeld || RmvfBit < lo || RmvfBit >= lo + width)	if(true)	rcc-rmvf
+S6b-19-rccRmvfCover	model/GuardedSTM32H7_RCC.cs	if(b != RsrOffset || !rmvfHeld || RmvfBit < lo || RmvfBit >= lo + width)	if(b != RsrOffset || !rmvfHeld)	rcc-rmvf
+S6b-20-rccRmvfTrack	model/GuardedSTM32H7_RCC.cs	if(Base(offset & ~3L) == RsrOffset && RmvfBit >= lo && RmvfBit < lo + width)	if(Base(offset & ~3L) == RsrOffset)	rcc-rmvf
+S6b-21-timResetUif	model/GuardedSTM32_Timer.cs	            uifMissed = false;\n	(empty)	timer-paths
+S6b-22-timResetCc	model/GuardedSTM32_Timer.cs	            ccMissed = 0;\n	(empty)	timer-paths
+S6b-23-timResetPsc	model/GuardedSTM32_Timer.cs	            pscActive = 0;\n	(empty)	timer-paths
+S6b-24-rccResetRmvf	model/GuardedSTM32H7_RCC.cs	            rmvfHeld = false;\n	(empty)	rcc-rmvf
