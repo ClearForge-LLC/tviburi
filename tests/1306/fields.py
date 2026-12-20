@@ -54,6 +54,10 @@ S6A_NARROW = {
 }
 
 
+# TVI-WO-1309 S6b (ruled 2026-12-20T18:46Z item 2): the rows whose wrong path the guard refuses, each with its rule. Their excuse
+# ("unaffected: ...") stays, as the evidence that no firmware here takes the path.
+S6B_PATH = {('I2C_CR1', 'RXIE'): 'TVI-I2C-RXIE'}
+
 def cls(reg, f, msb, lsb, page):
     """(allowed symbol, class, behaves) for one field."""
     r = reg[4:]
@@ -179,4 +183,9 @@ for reg, off, sec, f, msb, lsb, page, line in rows:
             allowed, c, behaves = cls(reg, 'Reserved' if name.startswith('Res') else name, a, b, page)
         allowed = S6A_NARROW.get((reg, name), allowed)  # TVI-WO-1309 S6a
         c, behaves = READ_1206.get((reg, name), (c, behaves))  # TVI-WO-1206
-        print('            R("%s", 0x%03X, "%s", "%s", %d, %d, %s, "%s", "%s", %d),' % (reg, int(off, 16), sec, name, a, b, allowed, esc(c), esc(behaves), page))
+        path = S6B_PATH.get((reg, name))  # TVI-WO-1309 S6b
+        if path:
+            assert c.count('; unaffected: ') == 1, (reg, name)
+            c = c.replace('; unaffected: ', '; refused where it is taken (%s, unmodeled; TVI-WO-1309 S6b), never recorded for a value; no firmware here takes it: ' % path)
+        tail = ', null, "%s"' % path if path else ''
+        print('            R("%s", 0x%03X, "%s", "%s", %d, %d, %s, "%s", "%s", %d%s),' % (reg, int(off, 16), sec, name, a, b, allowed, esc(c), esc(behaves), page, tail))

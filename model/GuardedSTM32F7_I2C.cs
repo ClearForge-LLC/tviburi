@@ -107,7 +107,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             foreach(var g in Fields.Where(f => Records.AckClass(f.Class) != null).GroupBy(f => f.Offset))
             {
                 var o = g.Key;
-                records.Acknowledges(o, g.First().Register, g.Select(f => new AckRow(f.Register, f.Section, f.Name, f.Msb, f.Lsb, f.Class, f.BehavesAs, f.Page)),
+                records.Acknowledges(o, g.First().Register, g.Select(f => new AckRow(f.Register, f.Section, f.Name, f.Msb, f.Lsb, f.Class, f.BehavesAs, f.Page, f.Path)),
                     o == IcrOffset || o == TxdrOffset ? (Func<uint>)null : () => Served(o));
             }
             EventInterrupt = new GPIO();
@@ -249,6 +249,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 {
                     refused |= RefusedPins(value);   // TVI-I2C-PINS, after the clock
                 }
+                if(!refused || records.Recorded)
+                {
+                    refused |= RefusedRxie(offset, value, width);
+                }
                 // An empty START (NBYTES = 0) never reaches the stock model, recorded or not: it hands the device an empty write.
                 var empty = offset == Cr2Offset && (value & StartBit) != 0 && ((value >> 16) & 0xFF) == 0;
                 if(!refused || records.Recorded)
@@ -273,6 +277,28 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 UpdateEvent();
                 records.Acknowledge(refused, offset, value, offset, value, width);
             }
+        }
+
+        // TVI-WO-1309 S6b (ruled 2026-12-20T18:46Z item 2): RXIE's wrong path. Silicon's receive interrupt is RXNE AND RXIE (p2003),
+        // and RXNE holds until RXDR is read or PE = 0 (p2011); the stock model's also needs RD_WRN = 1 (STM32F7_I2C.cs L463), and its
+        // START empties the receive queue (L344). So a CR1 or CR2 write that leaves RXIE = 1, PE = 1 and RD_WRN = 0 while a received
+        // byte is unread drops the twin's interrupt (or its RXNE) where silicon's holds. The row I2C_CR1.RXIE records no value.
+        private bool RefusedRxie(long offset, uint value, int width)
+        {
+            if(offset != Cr1Offset && offset != Cr2Offset)
+            {
+                return false;
+            }
+            var c1 = offset == Cr1Offset ? value : cr1;
+            var c2 = offset == Cr2Offset ? value : inner.ReadDoubleWord(Cr2Offset);
+            if((c1 & RxieBit) == 0 || (c1 & PeBit) == 0 || (c2 & RdWrnBit) != 0 || !inner.RxNotEmpty)
+            {
+                return false;
+            }
+            records.Refuse("TVI-I2C-RXIE", Unmodeled, offset == Cr1Offset ? "I2C_CR1" : "I2C_CR2", "CR1.RXIE = 1, CR2.RD_WRN = 0 with RXNE = 1",
+                "a write that leaves RXIE = 1 and RD_WRN = 0 while a received byte is unread: silicon's RXNE holds until RXDR is read, and its receive interrupt with it, while the stock model's interrupt needs a read transfer (and its START empties the queue)",
+                "RM0433 Rev 9 §47.9.1 p2003 (RXIE); §47.9.7 p2011 (RXNE); §47.9.2 p2005 (RD_WRN)", State(), offset, value, width);
+            return true;
         }
 
         private uint Served(long offset)
@@ -788,6 +814,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private const uint NackcfBit = 1u << 4;
         private const uint NackieBit = 1u << 4;
         private const uint StopieBit = 1u << 5;
+        private const uint RxieBit = 1u << 2;
         private const int AddressPeriods = 9;   // the address byte's nine SCL pulses, the ninth its acknowledge (p1955)
 
         // The stock model's register names, so the access log names them as it did (measure.md §2.4).
@@ -811,8 +838,9 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private sealed class Row
         {
             public Row(string register, long offset, string section, string name, int msb, int lsb, uint[] allowed,
-                string cls, string behavesAs, int page)
+                string cls, string behavesAs, int page, string path)
             {
+                Path = path;
                 Register = register;
                 Offset = offset;
                 Section = section;
@@ -849,6 +877,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             public string Class { get; }
             public string BehavesAs { get; }
             public int Page { get; }
+            public string Path { get; }   // TVI-WO-1309 S6b: the path's rule, or null
         }
 
         private static readonly uint[] Any = null;
@@ -856,7 +885,14 @@ namespace Antmicro.Renode.Peripherals.Tviburi
 
         private static Row R(string reg, long off, string sec, string name, int msb, int lsb, uint[] allowed, string cls, string behaves, int page)
         {
-            return new Row(reg, off, sec, name, msb, lsb, allowed, cls, behaves, page);
+            return new Row(reg, off, sec, name, msb, lsb, allowed, cls, behaves, page, null);
+        }
+
+        // TVI-WO-1309 S6b (ruled 2026-12-20T18:46Z): a row judged where its wrong path is taken names that path's rule (`path`), and
+        // takes no value trigger (Records.Acknowledge). The release checks the name is this file's.
+        private static Row R(string reg, long off, string sec, string name, int msb, int lsb, uint[] allowed, string cls, string behaves, int page, string computedBy, string path)
+        {
+            return new Row(reg, off, sec, name, msb, lsb, allowed, cls, behaves, page, path);
         }
 
         // Generated by tests/1306/fields.py from RM0433 Rev 9 §47.9 (pp. 2001-2014; tests/1306/data), with the classes ruled
@@ -882,7 +918,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             R("I2C_CR1", 0x000, "§47.9.1", "STOPIE", 5, 5, Any, "acknowledged by name", "the stock model: STOPF raises the event interrupt; and the guard's STOPF after a NACK (TVI-WO-1306a); read for 0x0,0x1 (0x1 on probe evidence (TVI-WO-1309 S6a, ruled 2026-12-06T16:46Z): i2c `nackirq` observes the event line both ways: with STOPIE = 1 a NACK's STOPF holds it set after NACKCF until STOPCF, and with STOPIE = 0 NACKCF drops it with STOPF still set; the interrupt is the flag AND the enable on both sides, as for TCIE (p1999 Table 400)); before S6a: written 0 only: no target mode, no clock-stretch disable, no receive DMA, no STOP interrupt, alike on both sides (TVI-WO-1206 A21; p2003; STM32F7_I2C.cs L126; STM32F7_I2C.cs L464)", 2003),
             R("I2C_CR1", 0x000, "§47.9.1", "NACKIE", 4, 4, Any, "modeled by the guard", "the guard: NACKF raises the event interrupt (Table 400 p1999; the stock model has NACKIE && false); the NACK: see I2C_CR2.START", 2003),
             R("I2C_CR1", 0x000, "§47.9.1", "ADDRIE", 3, 3, Zero, "acknowledged by name", "0 only: the stock model stores it; target (slave) mode is not modeled; read for 0x0: written 0 only: no target mode, no clock-stretch disable, no receive DMA, no STOP interrupt, alike on both sides (TVI-WO-1206 A21; p2003, p2011; STM32F7_I2C.cs L124; STM32F7_I2C.cs L466)", 2003),
-            R("I2C_CR1", 0x000, "§47.9.1", "RXIE", 2, 2, Any, "stock, wrong (the stock receive interrupt also requires a read transfer (STM32F7_I2C.cs L463: receiveInterruptEnabled && isReadTransfer && rxData.Count > 0), where silicon's is RXNE AND RXIE (p2003, p2011); unaffected: RXNE with RD_WRN = 0 never arises: the stock StartTransfer clears the receive queue (L344), and no run reads I2C_ISR in that state; that a read's NBYTES all arrive at START is the read transfer's matter (TVI-WO-1206 FEEDBACK R4), not this field's)", "the stock model: RXNE on a read raises the event interrupt; read for 0x0,0x1 (TVI-WO-1206; p1979, p2003, p2011; STM32F7_I2C.cs L123; STM32F7_I2C.cs L144)", 2003),
+            R("I2C_CR1", 0x000, "§47.9.1", "RXIE", 2, 2, Any, "stock, wrong (the stock receive interrupt also requires a read transfer (STM32F7_I2C.cs L463: receiveInterruptEnabled && isReadTransfer && rxData.Count > 0), where silicon's is RXNE AND RXIE (p2003, p2011); refused where it is taken (TVI-I2C-RXIE, unmodeled; TVI-WO-1309 S6b), never recorded for a value; no firmware here takes it: RXNE with RD_WRN = 0 never arises: the stock StartTransfer clears the receive queue (L344), and no run reads I2C_ISR in that state; that a read's NBYTES all arrive at START is the read transfer's matter (TVI-WO-1206 FEEDBACK R4), not this field's)", "the stock model: RXNE on a read raises the event interrupt; read for 0x0,0x1 (TVI-WO-1206; p1979, p2003, p2011; STM32F7_I2C.cs L123; STM32F7_I2C.cs L144)", 2003, null, "TVI-I2C-RXIE"),
             R("I2C_CR1", 0x000, "§47.9.1", "TXIE", 1, 1, Any, "acknowledged by name", "the stock model: TXIS raises the event interrupt; read for 0x0,0x1: the interrupt is the flag AND the enable on both sides; ArduPilot's i2c1 takes all three (CR1 0xD3, 0xD7; i2c2 writes 0xD3, 0x90, 0x91, so RXIE 0 there), each of the armed run's 12,750 handler entries with an enabled flag set; when the flags fire is I2C_TXDR.TXDATA's and I2C_CR2.AUTOEND's matter (TVI-WO-1206 A22; p1975, p2003, p2011; STM32F7_I2C.cs L122; STM32F7_I2C.cs L144)", 2003),
             R("I2C_CR1", 0x000, "§47.9.1", "PE", 0, 0, Any, "modeled by the guard", "the stock model; set (0 -> 1), the RCC guard's kernel-clock query (TVI-I2C-KERNEL; ruled 2026-11-25T05:06Z Q3), and set as the very next access after the one that cleared it is TVI-I2C-RESET, unmodeled (p1960: write 0, check, write 1; Q6); cleared (1 -> 0), the software reset (p1959): the guard resets the owned stock instance (every ISR flag, TXE = 1, its byte queues) and restores the configuration (CR1, OAR1, OAR2, CR2 but START and STOP; TIMINGR is its own) (Q6); a write that clears it is judged as written with PE = 0 (Q2)", 2003),
             R("I2C_CR2", 0x004, "§47.9.2", "Reserved", 31, 27, Zero, "reserved", "reserved: must be kept at reset value", 2004),

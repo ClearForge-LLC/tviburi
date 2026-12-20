@@ -790,3 +790,7 @@ S6b-27-spiEotcSent	model/GuardedSTM32H7_SPI.cs	eotcRewound = tsize != 0 && base.
 S6b-28-spiEotcRead	model/GuardedSTM32H7_SPI.cs	else if(offset == SrOffset && eotcRewound)	else if(false)	conditions
 S6b-29-spiEotcSpe	model/GuardedSTM32H7_SPI.cs	                    eotBySuspend = false;\n                    eotcRewound = false;\n	                    eotBySuspend = false;\n	conditions
 S6b-30-spiEotcReset	model/GuardedSTM32H7_SPI.cs	            eotBySuspend = false;\n            eotcRewound = false;\n	            eotBySuspend = false;\n	conditions
+S6b-31-i2cRxie	model/GuardedSTM32F7_I2C.cs	if((c1 & RxieBit) == 0 || (c1 & PeBit) == 0 || (c2 & RdWrnBit) != 0 || !inner.RxNotEmpty)	if(true)	i2c-rxie
+S6b-32-i2cRxieRdWrn	model/GuardedSTM32F7_I2C.cs	if((c1 & RxieBit) == 0 || (c1 & PeBit) == 0 || (c2 & RdWrnBit) != 0 || !inner.RxNotEmpty)	if((c1 & RxieBit) == 0 || (c1 & PeBit) == 0 || !inner.RxNotEmpty)	i2c-rxie
+S6b-33-i2cRxieRxne	model/GuardedSTM32F7_I2C.cs	if((c1 & RxieBit) == 0 || (c1 & PeBit) == 0 || (c2 & RdWrnBit) != 0 || !inner.RxNotEmpty)	if((c1 & RxieBit) == 0 || (c1 & PeBit) == 0 || (c2 & RdWrnBit) != 0)	i2c-rxie
+S6b-34-i2cRxieCr2	model/GuardedSTM32F7_I2C.cs	var c2 = offset == Cr2Offset ? value : inner.ReadDoubleWord(Cr2Offset);	var c2 = inner.ReadDoubleWord(Cr2Offset);	i2c-rxie
