@@ -142,7 +142,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             }
             Emit(LogLevel.Error, Recorded ? "would-refuse" : "refusal", ",\"rule\":" + Json(rule)
                 + ",\"kind\":" + Json(kind)
-                + ",\"peripheral\":" + Json(machine.GetAnyNameOrTypeName(owner))
+                + ",\"peripheral\":" + Json(OwnerName)
                 + ",\"register\":" + Json(register)
                 + ",\"bit\":" + Json(bit)
                 + ",\"condition\":" + Json(condition)
@@ -260,7 +260,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 pc = "0x" + cpu.PC.RawValue.ToString("X8");
             }
             Emit(LogLevel.Info, "acknowledged", ",\"class\":" + Json(row.Class)
-                + ",\"peripheral\":" + Json(machine.GetAnyNameOrTypeName(owner))
+                + ",\"peripheral\":" + Json(OwnerName)
                 + ",\"register\":" + Json(a.Register)
                 + ",\"field\":" + Json(field)
                 + ",\"value\":" + Json(row.Format(v))
@@ -278,13 +278,13 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 + ",\"virtual_time\":" + Json(machine.ElapsedVirtualTime.TimeElapsed.ToString()) + "}");
         }
 
+        // The guard's instance name: every record's `peripheral`, and its default `access.space` (TVI-WO-1309 S8 F23).
+        public string OwnerName => machine.GetAnyNameOrTypeName(owner);
+
         // The registers named to Acknowledges, in offset order, each with how its value at reset is taken: `twin` (read) or `0`
         // (unread). tests/1309/baselines.tsv holds every guard's list to the stock source line that shows its read has no
         // side effect but refreshing the stock cache to its provider's value (ruled 2026-12-06T04:17Z and 09:52Z, asserted in a test
         // that covers the list, with tests/1309/reach.py's reach).
-        // The guard's instance name, every record's default `access.space` (TVI-WO-1309 S8 F23).
-        public string OwnerName => machine.GetAnyNameOrTypeName(owner);
-
         public string Baselines => string.Join(" ", ackRegisters.OrderBy(k => k.Key).Select(k => k.Value.Register + "=" + (k.Value.Twin == null ? "0" : Twin)));
 
         // The record's `reset`: the baseline is the twin's value at reset, not silicon's (B). Where the stock model's reset
