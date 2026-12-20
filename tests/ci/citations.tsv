@@ -48,12 +48,10 @@ tests/1301/fixtures/aet-1c32c8ea-ardupilot/SOURCE.md	TVI-WO-1301.rm0433.md
 tests/1301/replay-1301.sh	TVI-WO-1302.measure.md
 tests/1302/fields.py	TVI-WO-1302.measure.md
 tests/1302/timer.sh	TVI-WO-1302.measure.md
-tools/tviburi-route/src/main.rs	AGENTS.md
 tools/tviburi-route/src/main.rs	CLAUDE.md
 tools/tviburi-release/src/main.rs	docs/
 tools/tviburi-route/src/main.rs	docs/
 tools/tviburi-route/src/main.rs	FEEDBACK.md
-tools/tviburi-route/src/main.rs	GEMINI.md
 tools/tviburi-route/src/main.rs	LICENSE-APACHE
 tools/tviburi-route/src/main.rs	LICENSE-MIT
 tools/tviburi-route/src/main.rs	README.md
@@ -137,3 +135,6 @@ spike/1309/RESULTS.md	docs/
 spike/1309/RESULTS.md	roadmap.md
 spike/1309/prelude.py	docs/
 spike/1309/prelude.py	roadmap.md
+# The handover sweep (2026-12-20): ROOT_DOCS names the entry point and its second pointer, and the route's tests name them as test paths and fixture text; none reads them. Checked by hand 2026-12-20.
+tools/tviburi-route/src/main.rs	AGENTS.md
+tools/tviburi-route/src/main.rs	GEMINI.md
