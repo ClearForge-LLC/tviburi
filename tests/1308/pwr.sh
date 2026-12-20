@@ -120,7 +120,9 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
     elif [ "$t" = revy200 ]; then
       PLATFORM_SED='/^tviburiPwr:$/,${s/^    revision: "V"$/    revision: "Y"/}' run_case revy200 revy200 'emulation RunFor "0.01"' "${marks[@]}"
     elif [ "$t" = noclock ]; then
-      PLATFORM_SED='/^tviburiFlash:$/{n;s/enforcing/recorded/}' run_case noclock noclock 'emulation RunFor "0.01"' "${marks[@]}" "${reads[@]}"
+      # TVI-WO-1309 S8 F12.2: the RCC recorded too, so its TVI-RCC-VOS at the CFGR write passes on and the PWR guard's own
+      # uncomputable-clocks verdict at D3CR is still reached.
+      PLATFORM_SED='/^tviburiFlash:$/{n;s/enforcing/recorded/};/^tviburiRcc:$/,/^    mode:/{s/enforcing/recorded/}' run_case noclock noclock 'emulation RunFor "0.01"' "${marks[@]}" "${reads[@]}"
     elif [ "$t" = nopwr ]; then
       NOPWR=1 PLATFORM_SED='$a pwr: @none' run_case nopwr nopwr 'emulation RunFor "0.01"' "${marks[@]}"
     elif [ "$t" = hse400 ] || [ "$t" = hse400v3 ]; then
@@ -176,8 +178,8 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
       "refuses vos0byp TVI-RCC-VOS predicted-fault '\"VOS0 is available only when the LDO regulator is ON\" in r[\"condition\"] and \"480000000 Hz, above 400 MHz at VOS1\" in r[\"condition\"]' rcc" ;;
   bdcrbyte) check "bdcrbyte: a byte write of RCC_BDCR's RTCEN byte with DBP = 0 refuses TVI-RCC-DBP, unmodeled, an 8-bit access" \
       "refuses bdcrbyte TVI-RCC-DBP unmodeled 'r[\"access\"][\"width\"] == 8 and r[\"access\"][\"offset\"] == \"0x71\"' rcc" ;;
-  noclock) check "noclock: (flash recorded) VOS lowered under a sys_ck the twin cannot compute (DIVP1 /3, p404) refuses TVI-PWR-VOS, unmodeled; D3CR keeps 0xE000" \
-      "[ \$rc = 3 ] && logged noclock 'len(recs) == 1 and recs[0][\"rule\"] == \"TVI-PWR-VOS\" and recs[0][\"kind\"] == \"unmodeled\" and \"cannot be computed\" in recs[0][\"condition\"] and recs[0][\"access\"][\"pc\"] != \"none\"' && [ \"\$(readout noclock D3CR)\" = 0x0000E000 ]" ;;
+  noclock) check "noclock: (flash and rcc recorded) the switch to a sys_ck the twin cannot compute (DIVP1 /3, p404) records TVI-RCC-VOS, unmodeled, at RCC_CFGR (TVI-WO-1309 S8 F12.2: enforcing, the run would stop there); VOS lowered under it then refuses TVI-PWR-VOS, unmodeled; D3CR keeps 0xE000" \
+      "[ \$rc = 3 ] && logged noclock '[(r[\"tviburi\"], r[\"rule\"], r[\"kind\"], r[\"access\"][\"offset\"]) for r in recs] == [(\"would-refuse\", \"TVI-RCC-VOS\", \"unmodeled\", \"0x10\")]' rcc && logged noclock 'len(recs) == 1 and recs[0][\"rule\"] == \"TVI-PWR-VOS\" and recs[0][\"kind\"] == \"unmodeled\" and \"cannot be computed\" in recs[0][\"condition\"] and recs[0][\"access\"][\"pc\"] != \"none\"' && [ \"\$(readout noclock D3CR)\" = 0x0000E000 ]" ;;
   nopwr) check "nopwr: with nothing at PWR_D3CR (no pwr at all), LATENCY 1 at 200 MHz refuses TVI-FLASH-WAIT, decided at VOS1, its record saying no peripheral is at PWR_D3CR (not that it reads VOS 00)" \
       "refuses nopwr TVI-FLASH-WAIT predicted-fault '\"no peripheral at PWR_D3CR\" in r[\"condition\"] and \"reads VOS 00\" not in r[\"condition\"]' flashController" ;;
   hse400) check "hse400 (B1): HSE 16 MHz / 7 x 350 / 2 = 400 MHz exactly at Scale 1, AHB 200, APB 100 (Scale 1's limits, p210) passes: each bus clock is compared in whole hertz; CFGR reads SWS = PLL1" \

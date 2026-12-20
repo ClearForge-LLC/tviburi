@@ -1038,8 +1038,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
 
         // TVI-RCC-VOS (TVI-WO-1308, ruled 2026-11-26T09:31Z Q9, 11:06Z Q20 (A)): a write after which the CPU, AHB or an APB clock is
         // above DS12117 Rev 10 p210's limit for the scale the PWR guard holds. Judged only on a platform with a PWR guard; with none,
-        // not judged at all. At a write that changes the verdict (a new excess, or the same with other clocks); a clock with no
-        // frequency rule (sys_ck's source gives none) is not judged here.
+        // not judged at all. At a write that changes the verdict (a new excess, or the same with other clocks); a write that takes
+        // the clocks from a known frequency to none refuses, unmodeled (TVI-WO-1309 S8 F12.2); one that leaves them unknown does not.
         private bool RefusedVos(long offset, long b, uint value)
         {
             if(!VosOffsets.Contains(b))
@@ -1055,7 +1055,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             var scale = p.Scale;
             var held = p.ScaleCitation;
             var c0 = Clocks(-1, 0, out var apb0, out var _, out var sys0);
-            var c1 = Clocks(b, value, out var apb1, out var _, out var sys1);
+            var c1 = Clocks(b, value, out var apb1, out var none, out var sys1);
             if(!p.ActvosReady && sys1 != sys0)
             {
                 // TVI-WO-1308 adversarial pass: sys_ck changed in Run* mode, before a valid supply configuration (p308, p262).
@@ -1063,6 +1063,17 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                     "sys_ck changed from " + (sys0?.ToString() ?? "no known frequency") + " to " + (sys1?.ToString() ?? "no known frequency") + " Hz while PWR_CSR1.ACTVOSRDY = 0 (no valid supply configuration written): "
                         + "PWR_CR3's lower byte \"shall be written before changing VOS level or ck_sys clock frequency\" (p308), and until ACTVOSRDY the system is in Run* mode (p262); no page says what silicon does with the change",
                     "RM0433 Rev 9 §6.8.4 p308; §6.4.1 p262; TVI-WO-1308 adversarial pass", State(), offset, value, 32);
+                return true;
+            }
+            if(c0 != null && c1 == null)
+            {
+                // TVI-WO-1309 S8 F12.2 (ruled 2026-12-20T18:46Z item 4): a write that leaves the bus clocks with no frequency the twin
+                // can compute, where before it they had one: the scale can no longer be judged against them, and no page says what
+                // silicon does at such a setting (a DIVP1 of /1 or odd, Figure 47 p346).
+                records.Refuse("TVI-RCC-VOS", Unmodeled, RegisterAt(offset), "sys_ck of no known frequency",
+                    "after this write the bus clocks cannot be computed (" + none + "), where before it they could: the scale (" + held + ") cannot be judged against the clocks it must hold",
+                    "RM0433 Rev 9 §6.8.6 p310; §8.5.5 Figure 47 p346; " + GuardedSTM32H7_PWR.LimitsCitation + "; TVI-WO-1309 S8 F12.2, ruled 2026-12-20T18:46Z",
+                    State(), offset, value, 32);
                 return true;
             }
             var before = GuardedSTM32H7_PWR.Exceeds(revision, c0, apb0, scale, p.LdoOn, out var _);

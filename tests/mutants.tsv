@@ -800,3 +800,4 @@ S6b-37-usartParityRdr	model/GuardedSTM32F7_USART.cs	if(offset == RdrOffset && Re
 S6b-38-usartRxfne	model/GuardedSTM32F7_USART.cs	if((cr1 & FifoenBit) == 0 || (cr1 & RxfneieBit) == 0)	if((cr1 & FifoenBit) == 0)	usart-frame
 S6b-39-usartRxfneDepth	model/GuardedSTM32F7_USART.cs	if(unread < FifoOverrunAt - 1)	if(unread < FifoOverrunAt - 2)	usart-frame
 S6b-40-usartRxfneOff	model/GuardedSTM32F7_USART.cs	refused |= RefusedFifoOverrun(value);	refused |= false;	usart-frame
+S6b-41-vosUnknown	model/GuardedSTM32H7_RCC.cs	if(c0 != null && c1 == null)	if(false)	flash-divp1zero flash-divp1odd pwr-noclock
