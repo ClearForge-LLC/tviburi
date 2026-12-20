@@ -179,9 +179,9 @@ sys.exit(0 if [r[\"rule\"] for r in recs] == [\"TVI-SPI-ORDER\"] else 1)
     # stock model reads it 0, silicon 1, p451). Recorded, so each refusal is recorded and the run goes on. Controls: RMVF written 0
     # again, then read; a byte read of bits 7:0 and a byte write to them (RMVF kept); a read after a machine reset. Refused: the
     # alias read, and a half-word of 31:16.
-    PLATFORM=/repo/tests/1300/recorded.repl run_case rmvf - 'sysbus WriteDoubleWord 0x580240D0 0x00010000' 'sysbus WriteDoubleWord 0x580240D0 0x0' 'sysbus ReadDoubleWord 0x580240D0' \
-      'sysbus WriteDoubleWord 0x580240D0 0x00010000' 'sysbus ReadByte 0x580240D0' 'sysbus ReadDoubleWord 0x58024130' \
-      'sysbus WriteByte 0x580240D0 0x00' 'sysbus ReadWord 0x580240D2' 'machine Reset' 'sysbus ReadDoubleWord 0x580240D0'
+    PLATFORM=/repo/tests/1300/recorded.repl run_case rmvf - 'sysbus WriteDoubleWord 0x580244D0 0x00010000' 'sysbus WriteDoubleWord 0x580244D0 0x0' 'sysbus ReadDoubleWord 0x580244D0' \
+      'sysbus WriteDoubleWord 0x580244D0 0x00010000' 'sysbus ReadByte 0x580244D0' 'sysbus ReadDoubleWord 0x58024530' \
+      'sysbus WriteByte 0x580244D0 0x00' 'sysbus ReadWord 0x580244D2' 'machine Reset' 'sysbus ReadDoubleWord 0x580244D0'
     check "rmvf: recorded, RSR read with RMVF left at 1 records TVI-RCC-RMVF at the alias read and at the half-word read of bits 31:16, and at nothing else (RMVF cleared by software; a byte read of bits 7:0; a byte write that keeps RMVF; a read after a machine reset)" \
       "[ \$rc = 1 ] && acks rmvf 'would == [\"TVI-RCC-RMVF\", \"TVI-RCC-RMVF\"]'" ;;
   ackgate)
