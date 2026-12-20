@@ -743,7 +743,8 @@ fn build(repo: &Path, renode: &Path, out: &Path) -> Result<(String, String), Str
             // TVI-WO-1309 S6b: a path names a rule (or record) of this file: named again outside its row, where the guard takes
             // the path, on an audited row (the only rows Q3's value trigger records).
             if let Some(p) = &r.path {
-                let audited = r.class.starts_with("stock, wrong") || (r.class.contains("acknowledged") && !r.class.starts_with("inherited"));
+                // The ledger's states Records.AckClass registers at run time: a path on any other row would never record.
+                let audited = matches!(state(&r.class), Some(("stock-wrong" | "acknowledged", _)));
                 if t.matches(&format!("\"{p}\"")).count() < 2 || !audited {
                     return Err(format!("{}: {}.{}'s path {p:?} is not a rule of this file on an audited row", home.path, r.register, r.name));
                 }

@@ -297,11 +297,13 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         }
 
         // TVI-WO-1309 S6b (ruled 2026-12-20T18:46Z item 1): MINC's wrong path, the row's predicate. With MINC = 0 and more than one
-        // item to move from memory, the stock engine reads the memory item once and leaves the rest of its buffer 0 (DmaEngine.cs
-        // L66-74), so a peripheral, or memory at a fixed address, receives the item and then zeros (L148-156, L159-185), where silicon
-        // sends the item at each request (RM0433 Rev 9 §15.5.5 p663, MINC; §15.3.7 p646). Memory written with PINC = 1 gets the item
-        // in every unit (L133-143), as silicon writes it. Taken, it records (non-failing: the row's text says why); untaken, MINC = 0
-        // passes as modelled, and MINC = 1 is the engine's increment, modelled, with no record either way.
+        // item to move from memory, the stock engine reads the memory item once into a buffer otherwise 0 (DmaEngine.cs L66-74), so a
+        // peripheral receives the item and then zeros (L159-185), and memory at a fixed address ends holding the last, zero, unit
+        // (L148-156), where silicon sends the item at each request (RM0433 Rev 9 §15.5.5 p663, MINC; §15.3.7 p646). Memory written
+        // with PINC = 1 gets the item in every unit (L133-143), as silicon writes it. Taken, it records (non-failing: the row's text
+        // says why); untaken, MINC = 0 passes as modelled, and MINC = 1 is the engine's increment, modelled, with no record either
+        // way. "Memory" is the engine's own test (L50-51, L113-114): nothing mapped, or MappedMemory; its step clause holds in
+        // direct mode, where PSIZE = MSIZE (TVI-DMA-SIZE refuses otherwise).
         private bool MincPath(int s, uint word)
         {
             if(((word >> 6) & 3) != MemoryToPeripheral || (word & MincBit) != 0)
@@ -314,7 +316,11 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 && !((word & PincBit) != 0 && Memory(inner.ReadDoubleWord(b + ParOffset)));
         }
 
-        private bool Memory(uint address) => machine.SystemBus.WhatIsAt(address)?.Peripheral is MappedMemory;
+        private bool Memory(uint address)
+        {
+            var at = machine.SystemBus.WhatIsAt(address);
+            return at == null || at.Peripheral is MappedMemory;
+        }
 
         private bool Unloaded(long offset, ulong value, int width)
         {

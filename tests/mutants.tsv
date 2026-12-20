@@ -735,7 +735,7 @@ S4b-06-usartNewDir	model/GuardedSTM32F7_USART.cs	~((cr1 & UeBit) != 0 ? cr1 & (T
 S4b-07-i2cRule	model/GuardedSTM32F7_I2C.cs	refused |= RefusedPins(value);   // TVI-I2C-PINS, after the clock	(empty)	i2c-f2i2c
 S4b-08-noPort	model/GuardedSTM32_GPIOPort.cs	if(ports.Length == 0)	if(false)	rcc-pinsnoport
 S5-01-speGate	model/GuardedSTM32H7_SPI.cs	var transfer = (cr1 & Cr1Spe) != 0 && (value & Cr1Cstart) != 0	var transfer = (value & Cr1Cstart) != 0	rcc-pinsspe0
-S5-02-baseline	model/Refusal.cs	if(v == r)	if(false)	rcc-ackonce
+S5-02-baseline	model/Refusal.cs	if(row.Path == null && v != r)	if(row.Path == null)	rcc-ackonce
 S5-03-once	model/Refusal.cs	if(!acknowledged.Add(field))	if(!acknowledged.Add(field) && false)	rcc-ackonce
 S5-04-count	model/Refusal.cs	"acknowledged=" + AcknowledgedCount	"acknowledged=0"	rcc-ackonce
 S5-05-spiGate	model/GuardedSTM32H7_SPI.cs	records.Acknowledge(fired, offset, value, offset, value, 32);	records.Acknowledge(false, offset, value, offset, value, 32);	rcc-ackgate
