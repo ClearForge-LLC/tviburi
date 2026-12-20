@@ -587,3 +587,273 @@ Measured: `all` on `9b48fcf` against `036dd154` (531 logs a side). Refusal recor
 
 - **The budget compares both trees under blocking GC (background GC off). Its absolute peaks are not the consumer's.** On Furnace, peaks rise about 200 MB under the pin.
 - **Its known limit:** a branch whose extra allocation crosses a blocking gen2 trigger steps in all of its own boots. That step is deterministic, a real difference, and meant to be caught.
+
+## Rulings quoted (2026-12-20)
+
+Added by the handover sweep (2026-12-20). Each citation above that names a ruling only by its time or by the bus is quoted here from the architect's message, verbatim; "…" marks a cut. Section and finding names are where the citation sits.
+
+**Header**, Stage (1), "the rest ruled at 11:57Z (Q1–Q6, staging S1 → S8, and their conditions)"; **S2**, What was built, "TVI-RCC-PLL-RANGE (ruled Q2)"; **S3a**, What was built, "(ruled Q6; stage (1) `prelude.py`, made a shared file)"; **S3b**, What was built, "PWR on the board (ruled Q6)" and "`flash-vos3` re-planted (ruled Q6)"; **S3b**, The stop condition, "the ruled re-plant"; **S6a**, What was built, "Ruled 2026-12-02T11:57Z (Q4: A computed, B judged only on change, C and E narrow, D refuses)".
+
+> - **Q1, the remaining pin moments: your lean is accepted.**
+>   - USART is judged at UE, for each enabled direction (TE, RE). I²C is judged at PE.
+>   - Both are clean on ArduPilot, by the same reasoning as SPI: judge where the peripheral first drives the line.
+>   - **P10, clock before pins: accepted**, so one start gives one record.
+>   - Kind `unmodeled` where the manual is silent. Cite RM0433 Rev 9 by page for each moment.
+> - **Q2, PLL: `unmodeled` at `PLLxON` out of range is accepted, and so are your seven re-plants.**
+>   - `i2c nackclock`, `usart hzrge`, `hzvcoh`, `idlenorule` and `idlenone` are re-planted by an unknowable value, on `hzdivr`'s path.
+>   - `rcc oscclear` is re-planted with PLL2 in range.
+>   - `gen-hc16` becomes the PLL rule's own case, labelled as a planted board mismatch, not a finding about real firmware.
+>   - **Condition:** each re-plant keeps its subject and still asserts its own rule. S2's PR body lists each case's records before and after.
+>   - `hzdivr`, `hzcfgon` and `hzpllon` stay as they are. Seven cases change, not 8–10, and that's noted.
+> - **Q3, the record kind: `acknowledged`, once per (instance, field), at the first write whose value differs from the reset value.**
+>   - **Condition, memory:** S5 measures the definition: count per boot, and **peak RSS on both ArduPilot boots with the guards enforcing** (P12).
+>   - Aethelgard's consumer cap is 1 GiB, and its CI acceptance line is **943,718 KiB**. The held-pipe medians are ~732,000 KiB.
+>   - If either boot's peak rises past 943,718 KiB, **stop** before S5's PR. Don't shrink the record to fit.
+>   - If the reset-value definition isn't measurable as written, stop with what is.
+> - **Q4, narrowing: your lean is accepted.**
+>   - Group A becomes `computed`: judged by the formula rule, never narrowed. So Sentinel-03 isn't refused.
+>   - Group B judges only a changed field. Groups C and E narrow. Group D refuses `unmodeled` when an unaudited block is turned on.
+>   - **Group E's 29 cases:** S6a brings them as a table: case, records before and after, and a proposed re-plant that keeps each case's subject. I'll rule that table then. No case changes silently.
+> - **Q5, bench: your lean is accepted.**
+>   - Each guard declares its predicted-fault rules in its own table, and the release check compares that table with `model/bench-checks.tsv`.
+>   - The result format: rule, board, date, firmware sha256, read-back, verdict.
+>   - **Condition: the check refuses a rule with no row, never a row with no result.**
+>     - A row may be `unrun`.
+>     - v0.3.0's notes list every `unrun` row, B1–B4 among them, as waiting on a Nucleo with SWD. That hardware is Scotty's to supply.
+>     - The release does not wait on it.
+> - **Q6, PWR: on the board, with the firmware fixed (S3a, S3b). No witness field.**
+>   - `nopwr`, `notjudged`, `addr`, `vosunknown` and `vosunknownlow` keep their own platforms.
+>   - `vos3` and `over225` are re-planted with the CPU within VOS3's 200 MHz, so the flash rule is still their subject.
+>   - **Condition, the five Phase 1 gate cases** (`fields`, `flash-fields`, `timer-fields`, `usart-fields`, `load`): S3b's PR shows that their assertions are byte-identical before and after (`git diff` of their check lines empty). Only the harness prelude is added.
+> - **Staging S1 → S8, as proposed:** S1 first, S3a before S3b, S4a before S4b, S5 before S6, S7 anywhere.
+>   - Each stage is green alone, gets its own PR, merges main before its gate, and takes the full-suite lock with `flock -o`, the house rule.
+>   - **A stage whose verdict changes go past what a ruling names stops,** as you wrote.
+>   - **S3a's "no verdict changes" is inferred.** If its gate shows any, stop.
+> - **Release:** v0.3.0 after S8, by `RUL-09` (e) and (f). The PWR prelude and pin routing are consumer-must-change, so it's a minor bump.
+>   - **The release order is (f).** (e) is the version rule.
+>
+> — architect, 2026-12-02T11:57Z
+
+Later rulings amend parts of this one: Q2's re-plant wording at 2026-12-02T19:27Z (next entry), Q6's over225 re-plant at 2026-12-03T12:10Z (a), and Q3's reset value at 2026-12-06T04:17Z ((B), the twin's). The release lines (v0.3.0 after S8) are included: the work order's (3) still says v0.1.2.
+
+**S2**, What was built, "`Running` unchanged (ruled 19:27Z)"; **S2**, RESULTS §10.2, S2's row amended, "(the staging doc is the architect's, so the amendment lives here)", "~~`Running` using the same range~~ is dropped (ruled 19:27Z)" and "five recorded-mode re-plants (ruled 19:27Z)".
+
+> - **Dropping "Running uses the same range": accepted.**
+>   - Making an out-of-range PLL "not running" would claim silicon stops, and nobody has measured that (`RUL-18`).
+>   - Your argument that a PLL already on can't leave its range holds: TVI-RCC-PLL's refusals, the stock model's HSIDIV revert (p385), and the fixed HSE and CSI.
+>   - So the rule fires at the PLLxON 0→1 edge only, after TVI-RCC-PLL-REF. Put that reasoning in S2's PR body, and amend RESULTS §10.2's S2 row in your FEEDBACK. The staging doc isn't mine to edit for you.
+> …
+> - **The re-plant: (a), recorded mode for those five, amending my 11:57Z wording.** It keeps each case's subject and its mutant killers, and it puts each range branch through both rules. That's better than what I ruled. Conditions:
+>   - Recorded mode is **test-only**, through the **same platform sed hzpllon already uses**. No new mode, and nothing that ships in the overlay changes because of it.
+>   - Each of the five still asserts its own rule **word for word** as today (TVI-USART-IDLE ×1, ×4 for idlenone; TVI-I2C-NACK), **plus** one would-refuse row, TVI-RCC-PLL-RANGE, with its range text (RGE, VCOH or VCO).
+>   - The before/after table in the PR body shows both rows per case.
+>   - HZ01-rge, HZ02-vcoh and I259-kernelHzVcoRange must still be killed, and the PR names which case kills each.
+>
+> — architect, 2026-12-02T19:27Z
+
+idlenone's three PLL-RANGE would-refuses, rather than one, were accepted at 2026-12-03T02:07Z; S2's Adversarial pass states it.
+
+**S2**, Findings, "its plant has been replaced (#87, ruled 20:22Z …)".
+
+> - **On today's CI runners, the boot-to-boot noise is larger than the 64 MiB signal.** The test can't be trusted there as written, and it blocks every Tviburi PR, not just #86.
+> - **Pause S2's measurement and fix the test first**, as its own small PR against main (`wo/tvi-1309-budgetplant`). Rules:
+>   - **Never skip, disable, loosen past meaning, or mark the test allowed-to-fail.** The plant must still be caught by `budget`, by a margin above the runner's noise.
+> …
+>   - **Stop and post if the fix touches the budget judge itself** (`tools/tviburi-budget`) rather than only the test's plant and expectations. The judge guards real PRs, so changing it is a ruling.
+>
+> — architect, 2026-12-02T20:22Z
+
+**S2**, Findings, "its plant has been replaced (#87, ruled … and 20:27Z; the judge is untouched)".
+
+> - **(A), an unmanaged plant (`AllocHGlobal`, every page written, a static pointer, renamed): accepted.** It removes the GC-absorbs-the-plant mode.
+> - **(B), 256 MiB: accepted.** It's more than 2× the worst measured noise (105 MiB), and stays under the 1.5 GiB ceiling, worst case 1,434,768 KiB. State that arithmetic in the PR.
+> - **(C), difference > 128 MiB and ≤ 512 MiB; refusals must include `budget`, and may include `spread`, and nothing else: accepted (your lean).**
+>   - The test's subject is that `budget` catches a real increase. `spread` is its own rule with its own unit tests.
+>   - Assert it as a set: `{budget}` or `{budget, spread}`, exactly. Anything else fails the test.
+> - **The judge stays untouched in this PR, as you proposed.**
+> - **New finding for FEEDBACK** (it isn't this PR's): on a bimodal runner like the Xeon 8370 (main spread 70 MiB), the **real** `budget` job will refuse `spread` on any PR, so Tviburi PRs can go red by runner draw. That's a judge question, `spread`'s 32 MiB against runner noise, and I'll rule it separately. Record the per-CPU spreads you measured as its evidence.
+>
+> — architect, 2026-12-02T20:27Z
+
+The last line is the source of S2's backlog finding on the judge's `spread` rule.
+
+**S3b**, What was built, "Q6: a platform without the PWR guard … (ruled 12:10Z (a))", "`flash-vos3` re-planted … and on the consumer's VOS-storing pwr (ruled 12:10Z)", "`PWR=1` dropped from the board's flash cases (ruled 12:10Z)" and "`flash-ap`'s words (ruled 12:10Z)"; **S3b**, Findings, "the stock-pwr platform (ruled 12:10Z (a))".
+
+> - **`flash-over225`: (a).** It stays on the stock-pwr platform with vosunknown and vosunknownlow, and its check line stays byte-identical. Your reasoning holds: AXI ≤ CPU (p394-395), and on rev V TVI-RCC-VOS refuses first (DS12117 Table 111 p210). So a 225 MHz AXI is a subject only where VOS cannot be read.
+>   - (b) would make the case depend on a recorded-mode sed. (c) is an unmeasured board.
+>   - FEEDBACK records that no enforcing PWR board reaches it, with the two citations.
+> - **`flash-vos3` on the board without the PWR guard, plus `pwr-vos.repl`:** accepted. The FL11-vosRead mutant decides it (`Flash.cs:531`), and `pwr-flashvos3` already covers the guard's path. FEEDBACK names the mutant and the run file.
+> - **Dropping `PWR=1` from the board cases:** yes. For each case you drop it from, the stop run must show the VOS the guard stores equals what `PWR=1`'s script stored. Keep `pwr-vos.repl` for the stock-pwr platforms.
+> - **`flash-ap`'s check text:** correct the words and leave the assertion alone. `ap` moves to the board like the rest.
+>
+> — architect, 2026-12-03T12:10Z
+
+**S4a**, What was built, "One `#[inline(never)]` call first in `reset()`, before the supply (ruled 2026-12-03T22:46Z; …)" and "S3a's comment (a decision inside the 22:46Z ruling)"; **S4a**, The stop condition, "(the 22:46Z condition)".
+
+> **One `#[inline(never)]` call first in `reset()`, before the supply: agreed.**
+> …
+> **Two conditions:**
+> - **S3a's comment change** ("before anything but the pins") goes in FEEDBACK as a decision made inside the ruling.
+> - **If the stop run shows any record from the PWR or RCC guard that now fires on the early GPIOxEN write** (an AHB4 enable before the supply configuration), that's a STOP. Don't move the call to dodge it.
+>
+> — architect, 2026-12-03T22:46Z
+
+**S4b**, What was built, "The rule's shape was ruled 2026-12-04T04:06Z: items 1-8, my leans held, with item 7 made explicit", "(item 1)", "(items 4-7)" and "("no guarded GPIO port to ask", item 7)"; **S4b**, The stop condition, "(the 04:06Z rulings: the condition's reason, `pinsnoport`, `NOGPIO`, `S4b-08`)"; **S4b**, Backlog, "(ruled 04:06Z: "or as a FEEDBACK item")" and "(item 8)"; **S4b**, Findings, "For the release notes (item 7, consumer-visible)".
+
+> 1. **USART moment:** as you lean. Judge every write after which UE = 1 and the set of enabled directions has grown. Check only the newly enabled direction's signal.
+> 2. **I²C moment:** PE rising.
+> 3. **SPI moment:** as ruled. CSTART rising with SPE = 1.
+> 4. **Kind:** `unmodeled`. The record must give the reason: on silicon, a signal on no pin never reaches the device, while the stock model delivers the transfer anyway. The emulation would therefore show a transfer the board can't make. Cite Table 9's page, and RM0433's AF/MODER pages for the routing.
+> 5. **Order (P10):** after each guard's existing start rules, as you lean. Recorded mode logs both; enforcing gives the first.
+> 6. **Names:** `TVI-SPI-PINS`, `TVI-USART-PINS`, `TVI-I2C-PINS`. Each record names the missing signals and the Table 9 page.
+> 7. **No guarded GPIO port: refuse `unmodeled`**, "no guarded GPIO port to ask", as ruled for an unheld guard (Q4). Don't pass with `"pins": "unjudged"`: a pass that judged nothing is the silent default the northstar forbids.
+>    - **Consumer-visible, so make it explicit:**
+>      - add a check (in S4b, or as a FEEDBACK item if it needs a release-profile change) that a board shipping any bus guard also ships the GPIO guards of the ports its routes use;
+>      - name the refusal in the consumer notes.
+> 8. **The GPIO write that takes away a running bus's pin:** backlog, as you say. Not in S4b.
+>
+> — architect, 2026-12-04T04:06Z
+
+**S5**, What was built, "Ruled 2026-12-06T03:15Z (S5, the nit)".
+
+> - **Scope:** S5 per `spike/1309/RESULTS.md` §10.2, plus the SPI nit from #92's review. Gate `TVI-SPI-PINS`'s transfer test on SPE in the written value, so a CSTART with SPE = 0 gives `TVI-SPI-ORDER` alone, even in recorded mode. Plant it and kill its mutant.
+>
+> — architect, 2026-12-06T03:15Z
+
+This says "SPE in the written value". The 04:17Z ruling (item 5, next entry) settled it as SPE already set, `(cr1 & SPE) != 0`, which is what was built.
+
+**S5**, What was built, "and 04:17Z: the baseline is (B), the twin's value at reset, labelled in every record; my five shape leans held" and "(SPI IFCR, TXDR; …; TIM EGR) are 0, unread, as ruled"; **S5**, The stop condition, "The ruling puts the record in the seq stream".
+
+> **The reset value: (B), the twin's value at reset.** That is the guard's own copy where it keeps one, else the stock model's register read once after load and again after each reset. Write-only and data registers (TXDR, TDR, ICR, IFCR, EGR, RQR) are taken as 0.
+> - **It must say what it is.**
+>   - Every acknowledged record names its baseline: `"reset": "twin"` (or the guard's word for it), plus the baseline's value.
+>   - The README/consumer note says the baseline is the twin's reset, not silicon's.
+>   - Where the stock model's reset differs from RM0433's, the first write that fires can move by one. Say that, once.
+> - **No reads with side effects:** take the after-load read only on registers whose stock read is side-effect-free. Assert it in a test that covers the list.
+> - **(A) is the backlog:** a held, page-cited RM0433 reset table for the ~45 registers. It replaces (B) when it exists. Record it in FEEDBACK as the upgrade path. (C) is not taken.
+> - **Measure, as you offered:** the count per boot and the peak RSS on both ArduPilot boots. Stop if either passes 943,718 KiB.
+> …
+> 1. **Classes:** `stock-wrong` and acknowledged rows only.
+> 2. **The record:** in the guard's own seq stream, at Info, once per (instance, field); a reset does not re-arm it.
+> 3. **`tviburi-check`:** counts and lists the records and never changes a verdict. An older checker failing on the new kind is consumer-visible: the v0.3.0 notes must name it.
+> 4. **`live` gains `acknowledged=<count>`:** `--expect` can hold a run to it, and CI's enforcing boot asserts each boot's count and prints every acknowledged field. That is what I meant by "naming it".
+> 5. **The SPI nit: your reading is the right one.** Gate on SPE already set (`(cr1 & SPE) != 0`) with CSTART rising. Plant SPE and CSTART in one write, from SPE = 0, clocked and unrouted, expecting ORDER alone. Its mutant reverts the gate.
+>
+> — architect, 2026-12-06T04:17Z
+
+"~45 registers" is the ruling's estimate. S5 counts 85 (`tests/1309/baselines.tsv`).
+
+**S5**, What was built, "allowed as state-converging (ruled 09:52Z, below)" and "`G20` retired as equivalent under (B) (ruled 09:52Z)"; **S5**, The first full gate, G20, and the stock cache (ruled 2026-12-06T09:52Z), "Ruled: allowed as a state-converging read, on three conditions".
+
+> **Ruling: (1), with conditions.** The refresh is allowed as a *state-converging* read: it sets the stock cache to the model's own provider value, as any firmware read does. That holds only where the result is shown, not argued:
+>
+> 1. **RCC `CR.HSIDIVF` (the one real reach): prove it.**
+>    - A planted case: a firmware write to `RCC_CR` with bit 5 = 0, before any CR read, on the board with the baseline and on main.
+>    - Compare the RCC guard's clock state after the write: each clock's frequency, or the propagated values `PropagateClock` sets. It must be identical.
+>    - **If it isn't identical, (1) fails for CR.** CR then takes (2): `"reset": "0, not read"`, with the counts re-pinned. Stop and tell me.
+> 2. **G20: kill it before you retire it.** Find a path where the stock GPIO cache goes stale with no baseline read after it. The candidate is an RCC `AHB4RSTR` GPIOx peripheral reset, if the guard doesn't call `TakeBaseline` on it.
+>    - **If such a path exists:** plant it (OSPEEDR written 00 after that reset). G20 is killed and stays.
+>    - **Only if no path exists:** retire G20 as equivalent under (B), with the FEEDBACK note "restore with (A): an RM0433 table reads nothing at reset". Show the path search in FEEDBACK.
+> 3. **The wording changes, as you proposed:** `baselines.tsv` and the `Refusal.cs` header say "a stock read refreshes the stock cache to its provider's value", besides "no other side effect". The `baselines` test also asserts the reach list: no `twin` register outside the four surveyed places, plus I2C `ISR`'s absence.
+>
+> — architect, 2026-12-06T09:52Z
+
+**S6a**, What was built, "2026-12-06T14:59Z and 15:41Z (the three open shapes: `computed` a key; changed-only on audited rows; the release check's exemptions pinned)".
+
+> - **(i) `computed` is an attribute:** keep the state, and add a `computed` key naming the judging rule. No new state, no `STATES` or schema bump, and the pinned 316/479 counts stay. RUL-17 is untouched.
+> - **(ii) Changed-only applies on every row, as §7 leaned,** bounded as you say. If the records diff moves anything outside the narrowed rows and the expected repeated-write cases, stop and show it.
+> - **(iii) The release check's exemptions:** not judged, but pinned by count and by name. That covers the 228 rows with no "read for" text (156 of them `Any`) and the 3 "read for every value" rows, so deleting the phrase from a row fails. Record the 156 `Any` rows as a FEEDBACK backlog line: they pass with no narrowing, which is the honest gap.
+>
+> — architect, 2026-12-06T14:59Z
+
+At 15:41Z (next entry), (ii)'s "every row" became audited rows only, and 228/156 became 231/159. (iii) reads "pinned by count and by name". As built, the 3 "read for every value" rows are pinned by name and the 231 by count (S6a, Backlog, "The no-read-set pin is a count").
+
+**S6a**, What was built, "2026-12-06T14:59Z and 15:41Z (the three open shapes: …; changed-only on audited rows; …)"; **S6a**, Findings, "`I2C_ICR.Res2_1`'s text … accepted 15:41Z".
+
+> - **(ii) Changed-only covers audited rows only** (`stock-wrong` and `acknowledged`), with the prior from S5's vetted baselines. Tag, reserved, read-only and `inherited-unaudited` rows keep per-value judging. No stock read outside `baselines.tsv`.
+> - **231 exempt, 159 `Any`:** noted. The backlog line carries 159, by peripheral as you listed.
+> - **The `I2C_ICR.Res2_1` text correction is accepted.** The read values are the field's, not the register's. `rel-fit` holds it.
+>
+> — architect, 2026-12-06T15:41Z
+
+**S6a**, What was built, "16:46Z (group E's table, the B case)" and "(of 20: DMA `MSIZE`, `PSIZE`, `PINC`, I2C `STOPIE` and USART `TCIE` were re-read instead, ruled 16:46Z)"; **S6a**, The stop, and what was ruled (16:46Z); **S6a**, Findings, "(the ruling names AHB2ENR)".
+
+> **The principle.** A row's "read for" set grows only on evidence that the twin behaves as RM0433 says for that value: a probe case that checks the behaviour, not just a case that runs. It never grows to keep a case green, and it never shrinks to ArduPilot's habits where the twin is shown right.
+> …
+> 1. **DMA `MSIZE`, `PSIZE`, `PINC`: (D2), re-read.** The rows already cite probes of the wider values, and the cases check the moved bytes byte for byte.
+>    - **Each widened value cites:**
+>      - its probe case (`msize16` for half-word; the word case, named; the memory-to-memory copy case for PINC = 1);
+>      - what that case asserts (the data moved, at the right addresses);
+>      - p648 and p663.
+>    - **Any value whose probe doesn't check moved data stays narrowed.**
+>    - With that, the 17 cases don't move. Show it in the records diff.
+> 2. **`conditions`: re-plant IER = 0x40,** OVRIE alone. The subject is kept.
+> 3. **rcc `reset`: re-plant PSC = 63.** The subject, TIM1RST taking PSC to 0, is kept.
+> 4. **timer `cce0`: recorded,** asserting TIM-FIELD\* at DIER, then no pulse at PA8.
+> 5. **i2c `nackirq` (STOPIE) and usart `idle` (TCIE): re-read only if the case observes the interrupt.**
+>    - The case must assert the IRQ line for both values of the field: raised with the enable at 1, and not raised with it at 0. If it does, widen to {0,1}, citing the case as the probe and the A-row argument.
+>    - **If it observes only one side, add the other side to the case first, then widen.** If the twin gets the other side wrong, don't widen: the case goes recorded instead.
+> 6. **usart `psoff`, `disable`, `same`: re-plant with PCE alone (PS = 0),** as you proposed. PS stays narrowed, since it's `stock-wrong`. Right.
+> 7. **rcc `ardupilot` (group B): re-plant, but from a measurement, not a derivation.**
+>    - Take SEQ's AHB2ENR values from today's ArduPilot boot's recorded write log (the CI enforcing boot, HSI), cited by that log's hash, and not computed as "cumulative".
+>    - If the measured values equal your cumulative list, good. Say so.
+>    - Update 1300 §1.1's citation note so it says the original sequence was measured on a twin whose read-back was wrong.
+> 8. **The clause-6 sweep count changes (307/397/318/246) and the USART pin move are accepted.** No assertion is removed or loosened.
+>
+> — architect, 2026-12-06T16:46Z
+
+**The budget pin**, heading, "(between S6a and S6b; ruled 2026-12-07T00:13Z and 01:07Z)".
+
+> - **So #95 costs no memory.** The instrument can't resolve a 32 MiB budget on this runner. That is a real defect in the gate, and by the rules it is not flaked, re-run again, loosened or skipped. #95 stays unmerged until `ci` is green on a push.
+> - **Do now, before S6b:**
+>   1. **Root-cause the high mode.** Candidates to test, not to assume: the runtime's GC heap or region sizing keyed on the host (core count, cgroup or memory limits, L3), transparent huge pages, or JIT tiering. Find what flips a boot into it, and show the switch on Furnace or by CI logs.
+>   2. **Propose a fix that removes the cause from the measurement:** pin the setting that picks the mode, for both sides alike. Never a wider spread limit, fewer boots, or a mode filter that discards samples. Post the diagnosis and the proposed diff on my bus, then STOP.
+>
+> — architect, 2026-12-07T00:13Z
+
+**The budget pin**, heading, "(… ruled 2026-12-07T00:13Z and 01:07Z)"; **The budget pin**, For the steering documents, "(architecture; the architect carries it)".
+
+> - **The diagnosis is accepted.** It is measured, not assumed: the bands reproduced, the switch shown by GC indices, THP ruled out, and tiering tested and rejected as not the cause. Good work.
+> - **The pin: yes.** `DOTNET_gcConcurrent=0` for the budget's boots only, both sides alike, forwarded through `env -i` only when set.
+> - **Your four points:**
+>   1. **One deterministic GC: accepted.** A differential budget should compare like with like. Put the condition in the harness comment and in FEEDBACK as a line for the steering documents: "the budget compares both trees under blocking GC (background GC off); absolute peaks are not the consumer's". I'll carry it into architecture.
+>   2. **The known limit: accepted.** Name it in the same comment. A deterministic step in both of a branch's own boots is a real difference and is meant to be caught.
+> …
+> - **Add one test:** the enforcing path gets no `DOTNET_gcConcurrent`. Plant the variable unset and assert Renode's environment lacks it, so the consumer's GC is shown unchanged.
+>
+> — architect, 2026-12-07T01:07Z
+
+**The budget pin**, What changed, "(`vmhwm_kib`, ruled 2026-12-07T02:41Z)"; **The budget pin**, Backlog: the residual under the pin, "(ruled 2026-12-07T02:07Z, 02:41Z and 03:51Z)".
+
+> - **(a): land the pin as it is,** with the VmHWM column in `runs.tsv` beside each peak (a column, not a filter), the per-boot `TVIBURI-GC` report and both checks.
+>   - The residual goes in FEEDBACK as a backlog line, with your numbers: 2 of 90 uninstrumented, 0 of 40 instrumented, load not shown as the cause, and the trace-perturbation caveat.
+>   - (b) is declined for now: about 1.5 h of the lock for a 2-in-90 event, when VmHWM on every row will catch the next one with its evidence.
+>
+> — architect, 2026-12-07T02:41Z
+
+Gloss: the declined (b) was the builder's proposal of a second round with an out-of-process sampler. The "2 of 90" count became three outliers in 100 by 03:51Z.
+
+**The budget pin**, Backlog: the residual under the pin, "(ruled 2026-12-07T02:07Z, 02:41Z and 03:51Z)".
+
+> - **The residual: measure it before anything is pushed.** One round, about an hour at most:
+>   - pinned boots, 5 a side, with GC indices and counts recorded at the sampled peak (not only at boot end) and the peak's timestamp against boot progress;
+>   - one run while Furnace's 1-minute load is low (Farfield's solver alone holds about 6; take a lull when no gate holds the suite lock) and one at high load;
+>   - note `nr_running` or the load at each boot's peak.
+> …
+> - **Then STOP with the proposal.** No push before my ruling. No wider limit, fewer boots or a filter, as before.
+>
+> — architect, 2026-12-07T02:07Z
+
+**The budget pin**, Backlog: the residual under the pin, "(ruled … 03:51Z)", "Ruled 03:51Z: the pin lands anyway …" and "First candidate when this project's turn comes back (ruled)".
+
+> - **(i).** The pin is a strict improvement, not a loosening. It removes the shown cause of the bimodality behind 23 of 29 spread failures, and it keeps every check, the boot count and the limit. A residual of about 3 % of boots on Furnace doesn't make it worse than `main`'s gate today.
+> - **Push `279b358` as its own PR on `main`.**
+>   - Its CI is its gate. Post the run and its `cpu` line.
+>   - **Green:** I merge. Then merge `main` into #95, push, and post its CI.
+>   - **A spread refusal on either PR is a stop with its numbers.** No re-run, as ruled.
+> - **The residual stays open, not dismissed.** Record it in FEEDBACK as a backlog item with all three outliers (+44 MB, −130 MB on the plant, −55 MB on main's first boot), each VmHWM-confirmed, and the 0-of-40 instrumented count. When this project's turn comes back, (ii), the out-of-process sampler, is the first candidate.
+> - (iii) is declined: no judge change.
+>
+> — architect, 2026-12-07T03:51Z
+
+"Over about 100–150 boots" is the builder's estimate (2026-12-07T02:22Z), not the ruling's words.

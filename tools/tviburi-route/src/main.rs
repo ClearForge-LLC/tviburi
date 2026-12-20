@@ -17,9 +17,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::ExitCode;
 
-/// The documentation at the repository's root (ruled 2026-11-24T10:30Z, Q3). Everything else outside `docs/**/*.md`
-/// is code.
-const ROOT_DOCS: [&str; 5] = ["README.md", "FEEDBACK.md", "CLAUDE.md", "LICENSE-MIT", "LICENSE-APACHE"];
+/// The documentation at the repository's root (ruled 2026-11-24T10:30Z, Q3), with `AGENTS.md`, the entry point every
+/// agent reads, and `GEMINI.md`, a pointer to it, as in the other two ClearForge projects (the handover sweep,
+/// 2026-12-20). Everything else outside `docs/**/*.md` is code.
+const ROOT_DOCS: [&str; 7] = ["README.md", "FEEDBACK.md", "AGENTS.md", "CLAUDE.md", "GEMINI.md", "LICENSE-MIT", "LICENSE-APACHE"];
 /// The three Markdown files the release reads (the acknowledgements' homes, whose A-rows `tviburi-release` checks):
 /// a document the release reads is a source, so each routes as code (ruled 2026-11-27T00:10Z, TVI-WO-1206 (A)).
 const READ_DOCS: [&str; 3] = [
@@ -338,6 +339,36 @@ mod tests {
     #[test]
     fn inventory_passes_the_good_tree() {
         assert_eq!(inventory(&tree(), &[], &cites(), is_docs, &BUDGET), Vec::<String>::new());
+    }
+
+    /// The handover sweep (2026-12-20): `AGENTS.md`, `CLAUDE.md` and `GEMINI.md` at the root are documentation,
+    /// each alone and together.
+    #[test]
+    fn the_entry_point_and_its_pointers_route_as_documentation() {
+        for p in ["AGENTS.md", "CLAUDE.md", "GEMINI.md"] {
+            assert!(is_docs(p), "{p}");
+            assert_eq!(classify(&[p]), (true, false), "{p} alone skips the suite");
+        }
+        assert_eq!(classify(&["AGENTS.md", "CLAUDE.md", "GEMINI.md", "docs/a.md"]), (true, false));
+    }
+
+    /// Only the listed names: any other root file, Markdown or not, a near miss in case or place, is code.
+    #[test]
+    fn an_unlisted_root_file_still_routes_as_code() {
+        for p in ["CODEX.md", "agents.md", "AGENTS.MD", "AGENTS.md.bak", "docs/AGENTS", "sub/AGENTS.md", "./AGENTS.md"] {
+            assert!(!is_docs(p), "{p}");
+            assert_eq!(classify(&[p]), (false, false), "{p} runs the suite");
+        }
+    }
+
+    /// The pointer files the sweep writes: `CLAUDE.md` and `GEMINI.md` name `AGENTS.md`, documentation naming
+    /// documentation, which the inventory passes.
+    #[test]
+    fn the_inventory_passes_a_pointer_file() {
+        let mut t = tree();
+        let pointer = "Read `AGENTS.md`. It is this repository's entry point for every agent, and it points to everything else.\n";
+        t.extend([f("AGENTS.md", "# AGENTS.md\nRead `README.md` first.\n"), f("CLAUDE.md", pointer), f("GEMINI.md", pointer)]);
+        assert_eq!(inventory(&t, &[], &cites(), is_docs, &BUDGET), Vec::<String>::new());
     }
 
     #[test]
