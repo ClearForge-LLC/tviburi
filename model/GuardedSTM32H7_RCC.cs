@@ -72,7 +72,9 @@
 //                   SYSCFG_PWRCR.ODEN, p280-281, which the twin cannot read) would hold the clocks and the LDO is on (VOS0 "is
 //                   available only when the LDO regulator is ON", DS12117 p210 note 4). Also unmodeled: a write that changes sys_ck
 //                   while the PWR guard's ACTVOSRDY = 0 (CR3 "shall be written before changing ... ck_sys clock frequency", p308;
-//                   Run*, p262). Judged only on a platform with a PWR guard: with none, not judged at all.
+//                   Run*, p262); and a write that leaves the bus clocks with no computable frequency where they had one (TVI-WO-1309
+//                   S8 F12.2). On revision Y only the CPU clock is judged: DS12117 states no rev Y AHB or APB limit (Table 39
+//                   p129-130; F12.1). Judged only on a platform with a PWR guard: with none, not judged at all.
 //   TVI-RCC-CLOCK   (TVI-WO-1300a (3); 1300b (2)) a write after which a guarded peripheral that runs (an SPI with SPE = 1, or a
 //                   USART guard with UE = 1, ruled 2026-11-25T03:03Z Q2) loses the
 //                   kernel clock it had, by the query on the state the write leaves: a source oscillator or PLLxON cleared,
@@ -1037,7 +1039,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         }
 
         // TVI-RCC-VOS (TVI-WO-1308, ruled 2026-11-26T09:31Z Q9, 11:06Z Q20 (A)): a write after which the CPU, AHB or an APB clock is
-        // above DS12117 Rev 10 p210's limit for the scale the PWR guard holds. Judged only on a platform with a PWR guard; with none,
+        // above DS12117 Rev 10 p210's limit for the scale the PWR guard holds (revision Y: the CPU clock only, DS12117 stating no rev Y
+        // AHB or APB limit, Table 39 p129-130; TVI-WO-1309 S8 F12.1). Judged only on a platform with a PWR guard; with none,
         // not judged at all. At a write that changes the verdict (a new excess, or the same with other clocks); a write that takes
         // the clocks from a known frequency to none refuses, unmodeled (TVI-WO-1309 S8 F12.2); one that leaves them unknown does not.
         private bool RefusedVos(long offset, long b, uint value)
