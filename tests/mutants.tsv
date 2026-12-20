@@ -784,3 +784,9 @@ S6b-21-timResetUif	model/GuardedSTM32_Timer.cs	            uifMissed = false;\n	
 S6b-22-timResetCc	model/GuardedSTM32_Timer.cs	            ccMissed = 0;\n	(empty)	timer-paths
 S6b-23-timResetPsc	model/GuardedSTM32_Timer.cs	            pscActive = 0;\n	(empty)	timer-paths
 S6b-24-rccResetRmvf	model/GuardedSTM32H7_RCC.cs	            rmvfHeld = false;\n	(empty)	rcc-rmvf
+S6b-25-spiEotcCstart	model/GuardedSTM32H7_SPI.cs	if(offset != IfcrOffset || (value & IfcrEotc) == 0 || (base.ReadDoubleWord(Cr1Offset) & Cr1Cstart) == 0)	if(offset != IfcrOffset || (value & IfcrEotc) == 0)	conditions
+S6b-26-spiEotcArm	model/GuardedSTM32H7_SPI.cs	eotcRewound = tsize != 0 && base.ReadDoubleWord(SrOffset) >> 16 != tsize;	eotcRewound = false;	conditions
+S6b-27-spiEotcSent	model/GuardedSTM32H7_SPI.cs	eotcRewound = tsize != 0 && base.ReadDoubleWord(SrOffset) >> 16 != tsize;	eotcRewound = tsize != 0;	conditions
+S6b-28-spiEotcRead	model/GuardedSTM32H7_SPI.cs	else if(offset == SrOffset && eotcRewound)	else if(false)	conditions
+S6b-29-spiEotcSpe	model/GuardedSTM32H7_SPI.cs	                    eotBySuspend = false;\n                    eotcRewound = false;\n	                    eotBySuspend = false;\n	conditions
+S6b-30-spiEotcReset	model/GuardedSTM32H7_SPI.cs	            eotBySuspend = false;\n            eotcRewound = false;\n	            eotBySuspend = false;\n	conditions

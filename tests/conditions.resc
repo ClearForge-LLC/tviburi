@@ -413,5 +413,45 @@ sysbus WriteDoubleWord 0x40013000 0x1000
 sysbus WriteDoubleWord 0x4001300C 0x04400000
 include @/repo/tests/1309/pins-spi1.resc
 sysbus WriteDoubleWord 0x40013000 0x1001
+machine Reset
+include @/repo/tests/1309/scale1.resc
+# 35 (TVI-SPI-EOTC; TVI-WO-1309 S6b, ruled 2026-12-20T18:46Z). TSIZE = 4, CSTART: EOTC while CSTART = 1 refuses (silicon's EOTC
+# clears EOT only, p2227; the stock model's also clears CSTART and stops the transfer). The four frames sent, the stock model ends
+# the transfer (CSTART 0): EOTC passes, and moves the stock model's CTSIZE back to 4, so the SR read after it refuses. SPE falls
+# (both sides reset the count), and the SR read passes. Then TSIZE = 4 again, EOTC with no frame sent (the count does not move)
+# and the SR read passes; the four frames, EOTC, a machine reset, and the SR read passes.
+sysbus WriteDoubleWord 0x58024400 0x01000001
+sysbus WriteDoubleWord 0x580244F0 0x00001000
+sysbus WriteDoubleWord 0x40013000 0x1000
+sysbus WriteDoubleWord 0x4001300C 0x04400000
+include @/repo/tests/1309/pins-spi1.resc
+sysbus WriteDoubleWord 0x40013004 0x4
+sysbus WriteDoubleWord 0x40013000 0x1001
+sysbus WriteDoubleWord 0x40013000 0x1201
+sysbus WriteDoubleWord 0x40013018 0x8
+sysbus WriteByte 0x40013020 0xAA
+sysbus WriteByte 0x40013020 0xAA
+sysbus WriteByte 0x40013020 0xAA
+sysbus WriteByte 0x40013020 0xAA
+sysbus ReadDoubleWord 0x40013014
+sysbus WriteDoubleWord 0x40013018 0x8
+sysbus ReadDoubleWord 0x40013014
+sysbus WriteDoubleWord 0x40013000 0x1000
+sysbus ReadDoubleWord 0x40013014
+sysbus WriteDoubleWord 0x40013004 0x4
+sysbus WriteDoubleWord 0x40013000 0x1001
+sysbus WriteDoubleWord 0x40013018 0x8
+sysbus ReadDoubleWord 0x40013014
+sysbus WriteDoubleWord 0x40013000 0x1201
+sysbus WriteByte 0x40013020 0xAA
+sysbus WriteByte 0x40013020 0xAA
+sysbus WriteByte 0x40013020 0xAA
+sysbus WriteByte 0x40013020 0xAA
+sysbus WriteDoubleWord 0x40013018 0x8
+machine Reset
+include @/repo/tests/1309/scale1.resc
+sysbus WriteDoubleWord 0x58024400 0x01000001
+sysbus WriteDoubleWord 0x580244F0 0x00001000
+sysbus ReadDoubleWord 0x40013014
 echo "TVIBURI-END"
 quit
