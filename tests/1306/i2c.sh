@@ -200,13 +200,13 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
        && grep -q 'i2c1: WriteUInt32 to 0x10 (Timing), value 0x10C7123C' '$work/registrations/renode-log.txt' && grep -q 'i2c1: ReadUInt32 from 0x0 (Control1), returned 0x0' '$work/registrations/renode-log.txt'" ;;
   rxie)
     # TVI-WO-1309 S6b (ruled 2026-12-20T18:46Z item 2): RXIE's wrong path refuses, unmodeled. i2c1 recorded. A 1-byte read from the
-    # BME280 leaves RXNE; RXIE set with RD_WRN = 1 (both sides raise it), cleared, CR2 rewritten RD_WRN = 0, then RXIE set: refused at
-    # CR1 (silicon's RXNE holds until RXDR is read, p2011; the stock interrupt needs a read transfer). RXDR read: RXIE set again
-    # passes. A second read with RXIE = 1, then CR2 rewritten RD_WRN = 0: refused at CR2.
-    i2=("${cfg[@]}" 'sysbus WriteDoubleWord 0x40005404 0x020124EC' 'sysbus WriteDoubleWord 0x40005400 0x5' 'sysbus WriteDoubleWord 0x40005400 0x1'
-      'sysbus WriteDoubleWord 0x40005404 0x020100EC' 'sysbus WriteDoubleWord 0x40005400 0x5' 'sysbus ReadDoubleWord 0x40005424'
-      'sysbus WriteDoubleWord 0x40005400 0x1' 'sysbus WriteDoubleWord 0x40005400 0x5' 'sysbus WriteDoubleWord 0x40005404 0x020124EC'
-      'sysbus WriteDoubleWord 0x40005404 0x020100EC')
+    # BME280 leaves RXNE; RXIE set with RD_WRN = 1 (both sides raise it), cleared; STOP (the stock model's STOPF closes the transfer,
+    # its byte unread) and STOPCF; CR2 rewritten RD_WRN = 0, then RXIE set: refused at CR1 (silicon's RXNE holds until RXDR is read,
+    # p2011; the stock interrupt needs a read transfer). RXDR read: RXIE set again passes. A second read with RXIE = 1, STOP, STOPCF,
+    # then CR2 rewritten RD_WRN = 0: refused at CR2.
+    w() { printf 'sysbus WriteDoubleWord 0x%08X %s' $((0x40005400 + $1)) "$2"; }
+    i2=("${cfg[@]}" "$(w 4 0x000124EC)" "$(w 0 0x5)" "$(w 0 0x1)" "$(w 4 0x000144EC)" "$(w 0x1C 0x20)" "$(w 4 0x000100EC)" "$(w 0 0x5)"
+      'sysbus ReadDoubleWord 0x40005424' "$(w 0 0x1)" "$(w 0 0x5)" "$(w 4 0x000124EC)" "$(w 4 0x000144EC)" "$(w 0x1C 0x20)" "$(w 4 0x000100EC)")
     PLATFORM_SED=$rec run_case rxie - "${i2[@]}"
     check "rxie: i2c1 recorded: RXIE = 1 with RD_WRN = 0 while a received byte is unread records TVI-I2C-RXIE, unmodeled, at the CR1 write and at the CR2 write that make it so, and nowhere else (RXIE with RD_WRN = 1; RXIE after RXDR was read)" \
       "[ \$rc = 1 ] && logged rxie '[(r[\"rule\"], r[\"kind\"], r[\"register\"]) for r in recs if r[\"tviburi\"] == \"would-refuse\"] == [(\"TVI-I2C-RXIE\", \"unmodeled\", \"I2C_CR1\"), (\"TVI-I2C-RXIE\", \"unmodeled\", \"I2C_CR2\")]'" ;;
