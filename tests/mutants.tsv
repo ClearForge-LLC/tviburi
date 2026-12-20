@@ -801,3 +801,8 @@ S6b-38-usartRxfne	model/GuardedSTM32F7_USART.cs	if((cr1 & FifoenBit) == 0 || (cr
 S6b-39-usartRxfneDepth	model/GuardedSTM32F7_USART.cs	if(unread < FifoOverrunAt - 1)	if(unread < FifoOverrunAt - 2)	usart-frame
 S6b-40-usartRxfneOff	model/GuardedSTM32F7_USART.cs	refused |= RefusedFifoOverrun(value);	refused |= false;	usart-frame
 S6b-41-vosUnknown	model/GuardedSTM32H7_RCC.cs	if(c0 != null && c1 == null)	if(false)	flash-divp1zero flash-divp1odd pwr-noclock
+S6b-42-i2cTimingLow	model/GuardedSTM32F7_I2C.cs	if(low - filters > 4 && high > 1)	if(low - filters >= 4 && high > 1)	i2c-timing
+S6b-43-i2cTimingHigh	model/GuardedSTM32F7_I2C.cs	if(low - filters > 4 && high > 1)	if(low - filters > 4)	i2c-timing
+S6b-44-i2cTimingAnalog	model/GuardedSTM32F7_I2C.cs	(word & AnfoffBit) == 0 && hz != null ? AnalogFilterMax * hz.Value : 0	0	i2c-timing
+S6b-45-i2cTimingDnf	model/GuardedSTM32F7_I2C.cs	var filters = ((word >> 8) & 0xF) + 	var filters = 	i2c-timing
+S6b-46-i2cTimingOff	model/GuardedSTM32F7_I2C.cs	refused |= RefusedTiming(value);	refused |= false;	i2c-timing

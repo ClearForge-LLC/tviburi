@@ -117,8 +117,14 @@ def cls(reg, f, msb, lsb, page):
     if r in ('OAR1', 'OAR2'):
         return ('Zero', I, '0 only: the stock model stores it; ' + TARGET)
     if r == 'TIMINGR':
-        return ('Any', G, 'kept by the guard and served on read: the stock model has every TIMINGR field as a tag that reads 0 (measure.md '
-                '§2.3 I2; ' + RULED + ' Q5); the guard times a NACK by it (p1971; TVI-WO-1306a), and nothing else; ' + PE % page)
+        kept = ('kept by the guard and served on read: the stock model has every TIMINGR field as a tag that reads 0 (measure.md '
+                '§2.3 I2; ' + RULED + ' Q5); ')
+        if f in ('SCLDEL', 'SDADEL'):  # TVI-WO-1309 S8 F12.3 (ruled 2026-12-20T18:46Z item 4): reclassed
+            return ('Any', 'stock, wrong (the twin\'s bus has no data setup or hold time, where silicon times SDA\'s edges against SCL by '
+                    'it (p2008); unaffected: the twin\'s devices take each byte whole; no path predicate: its valid range depends on the '
+                    'bus mode and the device (pp1956-1958), which no register states)', kept + PE % page)
+        return ('Any', G, kept + 'the guard times a NACK by it (p1971; TVI-WO-1306a), and at PE 0 to 1 checks the kernel clock\'s '
+                'requirements against it: TVI-I2C-TIMING, unmodeled (p1954; TVI-WO-1309 S8); ' + PE % page)
     if r == 'TIMEOUTR':
         return ('Zero', U, '0 only: the stock model has no register 0x14; SMBus timeouts are not modeled; reads 0')
     if r == 'ISR':
