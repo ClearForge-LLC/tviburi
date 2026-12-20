@@ -175,9 +175,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 if((value & IfcrEotc) != 0)
                 {
                     eotBySuspend = false;
-                    // the stock model's count moves only when frames were sent (CTSIZE = TSIZE - sent, STM32H7_SPI.cs L247)
+                    // the stock model's count moves only when frames were sent (CTSIZE = TSIZE - sent, STM32H7_SPI.cs L247); a second
+                    // EOTC finds it rewound already and keeps the flag (silicon's count still has not moved back)
                     var tsize = base.ReadDoubleWord(Cr2Offset) & Cr2Tsize;
-                    eotcRewound = tsize != 0 && base.ReadDoubleWord(SrOffset) >> 16 != tsize;
+                    eotcRewound |= tsize != 0 && base.ReadDoubleWord(SrOffset) >> 16 != tsize;
                 }
                 if((value & IfcrModfc) != 0 && history != null)
                 {

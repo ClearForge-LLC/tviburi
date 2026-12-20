@@ -417,7 +417,8 @@ machine Reset
 include @/repo/tests/1309/scale1.resc
 # 35 (TVI-SPI-EOTC; TVI-WO-1309 S6b, ruled 2026-12-20T18:46Z). TSIZE = 4, CSTART: EOTC while CSTART = 1 refuses (silicon's EOTC
 # clears EOT only, p2227; the stock model's also clears CSTART and stops the transfer). The four frames sent, the stock model ends
-# the transfer (CSTART 0): EOTC passes, and moves the stock model's CTSIZE back to 4, so the SR read after it refuses. SPE falls
+# the transfer (CSTART 0): EOTC passes, and moves the stock model's CTSIZE back to 4; a second EOTC passes and finds it moved
+# already, so the SR read after both refuses. SPE falls
 # (both sides reset the count), and the SR read passes. Then TSIZE = 4 again, EOTC with no frame sent (the count does not move)
 # and the SR read passes; the four frames, EOTC, a machine reset, and the SR read passes.
 sysbus WriteDoubleWord 0x58024400 0x01000001
@@ -434,6 +435,7 @@ sysbus WriteByte 0x40013020 0xAA
 sysbus WriteByte 0x40013020 0xAA
 sysbus WriteByte 0x40013020 0xAA
 sysbus ReadDoubleWord 0x40013014
+sysbus WriteDoubleWord 0x40013018 0x8
 sysbus WriteDoubleWord 0x40013018 0x8
 sysbus ReadDoubleWord 0x40013014
 sysbus WriteDoubleWord 0x40013000 0x1000
