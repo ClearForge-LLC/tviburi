@@ -760,3 +760,11 @@ S6a-10-noReadForPin	tools/tviburi-release/src/main.rs	    if none != NO_READ_FOR
 S6a-11-readFits	tools/tviburi-release/src/main.rs	if let Some(v) = read.iter().find(|&&v| v > max) {	if let Some(v) = read.iter().find(|&&v| v > max && v == 0) {	adv-release
 S6a-12-computedSpared	tools/tviburi-release/src/main.rs	let computed = r.contains_key("computed");	let computed = false;	unit
 S6a-13-auditedZero	tools/tviburi-release/src/main.rs	find(|&x| !a.contains(&x) && !(*audited && x == 0))	find(|&x| !a.contains(&x))	timer-fields
+S6b-01-mincPath	model/GuardedSTM32DMA.cs	var minc = s >= 0 && r == CrOffset	var minc = false && r == CrOffset	dma-minc
+S6b-02-mincItems	model/GuardedSTM32DMA.cs	return items > 1 && Memory(	return items > 0 && Memory(	dma-minc
+S6b-03-mincPinc	model/GuardedSTM32DMA.cs	&& !((word & PincBit) != 0 && Memory(	&& !(false && Memory(	dma-minc
+S6b-04-pathSkip	model/Refusal.cs	if(row.Path == null && v != r)	if(v != r)	dma-minc
+S6b-05-pathFired	model/Refusal.cs	if(fired || !ackRegisters.TryGetValue(b, out var a))\n            {\n                return;\n            }\n            var row	if(!ackRegisters.TryGetValue(b, out var a))\n            {\n                return;\n            }\n            var row	dma-minc
+S6b-06-pathNamedTwice	tools/tviburi-release/src/main.rs	.count() >= 2 && matches!(state(&r.class)	.count() >= 1 && matches!(state(&r.class)	unit
+S6b-07-pathAudited	tools/tviburi-release/src/main.rs	&& matches!(state(&r.class), Some(("stock-wrong" | "acknowledged", _)))	&& true	unit
+S6b-08-pathParse	tools/tviburi-release/src/fields.rs	row.path.as_deref().map_or(true, |p| !p.starts_with("TVI-"))	false	unit

@@ -278,6 +278,8 @@ mod tests {
         assert_eq!((rows[1].offset, rows[1].allowed.clone(), rows[1].behaves_as.as_str()), (0x40, Some(vec![0x107]), "a \"q\""));
         assert_eq!(rows[2].allowed, Some(vec![7, 0]));
         assert_eq!(rows[3].allowed, None);
+        let path = read("f", &FILE.replace("Any, Guard, \"y\", 1),", "Any, Guard, \"y\", 1, null, \"TVI-X-P\"),")).unwrap();
+        assert_eq!((path[3].computed.as_deref(), path[3].path.as_deref()), (None, Some("TVI-X-P")));
     }
 
     #[test]
@@ -292,6 +294,8 @@ mod tests {
             ("4, 0, new uint[] { 7, 0 }", "1, 0, new uint[] { 7, 0 }", "does not fit"),
             ("            R(\"SPI_Y\"", "            // a comment\n            R(\"SPI_Y\"", "not one `R(...),` row"),
             ("\"a \\\"q\\\"\"", "\"a \\n\"", "cannot read"),
+            ("Any, Guard, \"y\", 1),", "Any, Guard, \"y\", 1, null, \"X-P\"),", "a path names no rule"),
+            ("Any, Guard, \"y\", 1),", "Any, Guard, \"y\", 1, null, null),", "a path names no rule"),
         ] {
             assert_eq!(FILE.matches(from).count(), 1, "{from}");
             let e = read("f", &FILE.replace(from, to)).err().unwrap_or_default();

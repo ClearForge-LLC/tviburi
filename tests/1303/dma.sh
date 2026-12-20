@@ -10,8 +10,8 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
 IMAGE=$(sed -n 's/^IMAGE=//p' "$here/tests/spike.sh")
-CASES="axi tcm itcm partcm below wrap unmapped ndt0 reload reassert sizes fth fthzero reloadtcm en enoff done same disable width read field msize16 route0 route54 mux shared sharedx request txother usart23 fields ledger registrations irq config recorded reset clock offset offsetndt reflect regen circ circoff circen circodd htie circm2p circm2m adc adcoff htien tcie circhi circrec usart6 recordedsame"
-MONITOR="fields ledger registrations irq config recorded reset clock offset offsetndt reflect regen circ circoff tcie circhi circrec recordedsame"
+CASES="axi tcm itcm partcm below wrap unmapped ndt0 reload reassert sizes fth fthzero reloadtcm en enoff done same disable width read field msize16 route0 route54 mux shared sharedx request txother usart23 fields ledger registrations irq config recorded reset clock offset offsetndt reflect regen circ circoff circen circodd htie circm2p circm2m adc adcoff htien tcie circhi circrec usart6 recordedsame minc"
+MONITOR="fields ledger registrations irq config recorded reset clock offset offsetndt reflect regen circ circoff tcie circhi circrec recordedsame minc"
 # The planted firmware's paths: every case but the monitor-driven ones.
 PATHS=$(for c in $CASES; do case " $MONITOR " in *" $c "*) ;; *) printf '"%s",' "$c" ;; esac; done | sed 's/,$//')
 scratch=${TVIBURI_SCRATCH:-$HOME/.cache/tviburi}
@@ -365,6 +365,28 @@ tviburiDma2:\
       'echo "R-CR"' 'sysbus ReadDoubleWord 0x40020010'
     check "circrec: dma1 recorded: CIRC cleared on a running circular stream records one would-refuse (TVI-DMA-CIRC) and CR keeps CIRC (reads 0x501); never a pass at the check" \
       "[ \$rc = 1 ] && [ \"\$(grep -c '\"tviburi\":\"would-refuse\".*TVI-DMA-CIRC' '$work/circrec/renode-log.txt')\" = 1 ] && [ \"\$(readout circrec CR)\" = 0x00000501 ]" ;;
+  minc)
+    # TVI-WO-1309 S6b (ruled 2026-12-20T18:46Z item 1): MINC's row records only where the stock model's wrong path is taken
+    # (TVI-DMA-MINC), never for a value. dma1 enforcing: S0 takes it (memory to a fixed memory address, MINC = 0, NDT = 4);
+    # S1 (NDT = 1), S2 (MINC = 1) and S3 (PINC = 1 into memory) do not. dma2 recorded: S0 would take it, but its EN write
+    # refuses (TVI-DMA-HALF, HTIE = 1), so no record. M2P requests 46, 42 and 72 (usart23, usart6); S0 is disabled to free 46.
+    st() { printf 'sysbus WriteDoubleWord 0x%08X %s' $(($1 + 0x10 + 0x18 * $2 + $3)) "$4"; }
+    on() { # on <dma base> <stream> <dmamux channel> <request> <PAR> <NDT> <CR without EN>
+      printf '%s\n' "sysbus WriteDoubleWord $(printf 0x%08X $((0x40020800 + 4 * $3))) $4" "$(st $1 $2 8 $5)" "$(st $1 $2 12 0x38001900)" \
+        "$(st $1 $2 4 $6)" "$(st $1 $2 0 $7)" "$(st $1 $2 0 $(printf 0x%X $(($7 | 1))))"
+    }
+    mapfile -t m < <(on 0x40020000 0 0 46 0x38001000 4 0x40; echo "$(st 0x40020000 0 0 0x40)"; on 0x40020000 1 1 42 0x38001000 1 0x40
+      on 0x40020000 2 2 72 0x38001000 4 0x440; on 0x40020000 3 3 46 0x38001000 4 0x240; on 0x40020400 0 8 42 0x38001000 4 0x48)
+    PLATFORM_SED='/^tviburiDma2:$/{n;s/enforcing/recorded/}' run_case minc - "$clk" "${m[@]}"
+    mincs() { python3 -I -c '
+import json, sys
+recs = [json.loads(l[l.index("{\"tviburi\""):]) for l in open(sys.argv[1]) if "{\"tviburi\"" in l]
+a = [(r["peripheral"], r["field"], r.get("path")) for r in recs if r["tviburi"] == "acknowledged" and r["field"].endswith(".MINC")]
+w = [r["rule"] for r in recs if r["tviburi"] in ("would-refuse", "refusal")]
+sys.exit(0 if len(a) == 1 and "dma1" in a[0][0].lower() and a[0][1:] == ("DMA_S0CR.MINC", "TVI-DMA-MINC") and w == ["TVI-DMA-HALF"] else 1)
+' "$work/minc/renode-log.txt"; }
+    check "minc: MINC records at its path only: dma1 S0 (M2P, MINC = 0, NDT = 4, to memory at a fixed address) records one acknowledged DMA_S0CR.MINC naming TVI-DMA-MINC; NDT = 1, MINC = 1 and PINC = 1 into memory record none; on recorded dma2 an EN write that refuses (TVI-DMA-HALF, the run's only would-refuse) records none" \
+      "[ \$rc = 1 ] && mincs" ;;
   reflect)
     # TVI-WO-1305 (ruled 2026-11-24T19:13Z): the suspension reaches the stock STM32DMA's private members by reflection; a
     # Renode build without one must refuse by name, never pass silently. Planted: a copy of the tree whose guard asks for a

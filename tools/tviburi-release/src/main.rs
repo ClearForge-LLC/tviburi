@@ -247,6 +247,15 @@ fn field_rows(guard: &str, path: &str, rows: &[fields::Row]) -> Result<Vec<Row>,
         .collect()
 }
 
+/// TVI-WO-1309 S6b (ruled 2026-12-20T18:46Z): a row's path names a rule (or record) of its guard's file, named again outside the
+/// row, where the guard takes the path; and the row is audited, a state Records.AckClass registers at run time (a path on any
+/// other row would never record). A row with no path passes.
+fn path_named(file: &str, r: &fields::Row) -> bool {
+    r.path.as_ref().map_or(true, |p| {
+        file.matches(&format!("\"{p}\"")).count() >= 2 && matches!(state(&r.class), Some(("stock-wrong" | "acknowledged", _)))
+    })
+}
+
 /// The audited rows whose text says "read for every value" (TVI-WO-1206): exempt from `check_read_sets`, by name, so a row
 /// cannot join or leave them silently.
 const READ_FOR_EVERY: [&str; 3] = [
@@ -740,14 +749,8 @@ fn build(repo: &Path, renode: &Path, out: &Path) -> Result<(String, String), Str
                     return Err(format!("{}: {}.{} is computed by {rule:?}, neither a rule of this file nor a guard of the class map", home.path, r.register, r.name));
                 }
             }
-            // TVI-WO-1309 S6b: a path names a rule (or record) of this file: named again outside its row, where the guard takes
-            // the path, on an audited row (the only rows Q3's value trigger records).
-            if let Some(p) = &r.path {
-                // The ledger's states Records.AckClass registers at run time: a path on any other row would never record.
-                let audited = matches!(state(&r.class), Some(("stock-wrong" | "acknowledged", _)));
-                if t.matches(&format!("\"{p}\"")).count() < 2 || !audited {
-                    return Err(format!("{}: {}.{}'s path {p:?} is not a rule of this file on an audited row", home.path, r.register, r.name));
-                }
+            if let Some(p) = r.path.as_ref().filter(|_| !path_named(t, r)) {
+                return Err(format!("{}: {}.{}'s path {p:?} is not a rule of this file on an audited row", home.path, r.register, r.name));
             }
         }
         rows.extend(field_rows(guard, &home.path, &table)?);
@@ -1111,6 +1114,19 @@ mod tests {
 
     fn row(reg: &str, off: u32, name: &str, msb: u32, lsb: u32, allowed: Option<Vec<u32>>, class: &str) -> fields::Row {
         fields::Row { register: reg.into(), offset: off, section: "§1".into(), name: name.into(), msb, lsb, allowed, class: class.into(), behaves_as: "x (A3)".into(), page: 1, computed: None, path: None }
+    }
+
+    #[test]
+    fn a_path_names_a_rule_of_the_file_on_an_audited_row() {
+        let with = |class: &str, p: &str| fields::Row { path: Some(p.into()), ..row("R", 0, "F", 0, 0, None, class) };
+        let file = r#"R("R", 0, "§1", "F", 0, 0, Any, "stock, wrong (x)", "y", 1, null, "TVI-X-P"), Refuse("TVI-X-P", "#;
+        assert!(path_named(file, &row("R", 0, "F", 0, 0, None, "tag")));
+        assert!(path_named(file, &with("stock, wrong (x)", "TVI-X-P")));
+        assert!(path_named(file, &with("acknowledged by name", "TVI-X-P")));
+        assert!(!path_named(file, &with("stock, wrong (x)", "TVI-X-Q")), "a name the file never uses");
+        assert!(!path_named(&file.replace(r#"Refuse("TVI-X-P", "#, ""), &with("stock, wrong (x)", "TVI-X-P")), "named only in its row");
+        assert!(!path_named(file, &with("modeled by the guard", "TVI-X-P")), "a row Records.AckClass never registers");
+        assert!(!path_named(file, &with("inherited, unaudited (acknowledged by name)", "TVI-X-P")), "inherited");
     }
 
     #[test]
