@@ -794,3 +794,9 @@ S6b-31-i2cRxie	model/GuardedSTM32F7_I2C.cs	if((c1 & RxieBit) == 0 || (c1 & PeBit
 S6b-32-i2cRxieRdWrn	model/GuardedSTM32F7_I2C.cs	if((c1 & RxieBit) == 0 || (c1 & PeBit) == 0 || (c2 & RdWrnBit) != 0 || !inner.RxNotEmpty)	if((c1 & RxieBit) == 0 || (c1 & PeBit) == 0 || !inner.RxNotEmpty)	i2c-rxie
 S6b-33-i2cRxieRxne	model/GuardedSTM32F7_I2C.cs	if((c1 & RxieBit) == 0 || (c1 & PeBit) == 0 || (c2 & RdWrnBit) != 0 || !inner.RxNotEmpty)	if((c1 & RxieBit) == 0 || (c1 & PeBit) == 0 || (c2 & RdWrnBit) != 0)	i2c-rxie
 S6b-34-i2cRxieCr2	model/GuardedSTM32F7_I2C.cs	var c2 = offset == Cr2Offset ? value : inner.ReadDoubleWord(Cr2Offset);	var c2 = inner.ReadDoubleWord(Cr2Offset);	i2c-rxie
+S6b-35-usartStop	model/GuardedSTM32F7_USART.cs	if(offset == TdrOffset && stop != 0)	if(false)	usart-frame
+S6b-36-usartParity	model/GuardedSTM32F7_USART.cs	else if((offset == TdrOffset || offset == RdrOffset) && (cr1 & PceBit) != 0)	else if(false)	usart-frame
+S6b-37-usartParityRdr	model/GuardedSTM32F7_USART.cs	if(offset == RdrOffset && RefusedFrame(offset, 0, width) && !records.Recorded)	if(false)	usart-frame
+S6b-38-usartRxfne	model/GuardedSTM32F7_USART.cs	if((cr1 & FifoenBit) == 0 || (cr1 & RxfneieBit) == 0)	if((cr1 & FifoenBit) == 0)	usart-frame
+S6b-39-usartRxfneDepth	model/GuardedSTM32F7_USART.cs	if(unread < FifoOverrunAt - 1)	if(unread < FifoOverrunAt - 2)	usart-frame
+S6b-40-usartRxfneOff	model/GuardedSTM32F7_USART.cs	refused |= RefusedFifoOverrun(value);	refused |= false;	usart-frame
