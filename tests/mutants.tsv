@@ -814,7 +814,7 @@ S6b-51-gpioOdRecorded	model/GuardedSTM32_GPIOPort.cs	                fired |= Re
 S6b-52-flashSpace	model/GuardedSTM32H7_Flash.cs	State(), Local(offset), value, width, Space(offset));\n            }	State(), Local(offset), value, width);\n            }	flash-clockfirst
 S6b-53-flashLocal	model/GuardedSTM32H7_Flash.cs	return offset == (long)PwrD3cr ? offset - (long)PwrBase : offset >= RccBase ? offset - RccBase : offset;	return offset;	flash-clockfirst pwr-flashlow
 S6b-54-pairSpace	model/GuardedSTM32H7_DMAMUX.cs	State(), crOffset, crValue, 32, space);	State(), crOffset, crValue, 32);	dmamux-pair
-S6b-55-spaceDefault	model/Refusal.cs	Json(space ?? OwnerName)	Json(space)	dmamux-read
+S6b-55-spaceDefault	model/Refusal.cs	Access(space ?? OwnerName, 	Access(space, 	dmamux-read
 S6b-56-spiEotcTwice	model/GuardedSTM32H7_SPI.cs	eotcRewound |= tsize != 0	eotcRewound = tsize != 0	conditions
 S6b-57-timSrHalfRead	model/GuardedSTM32_Timer.cs	else if(offset == SrOffset && RefusedFlags	else if(b == SrOffset && RefusedFlags	timer-paths
 S6b-58-timSrHalfWrite	model/GuardedSTM32_Timer.cs	if(offset == SrOffset)   // a write at 0x12	if(b == SrOffset)   // a write at 0x12	timer-paths

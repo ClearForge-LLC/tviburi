@@ -135,11 +135,6 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         public void Refuse(string rule, string kind, string register, string bit, string condition, string citation,
             string state, long offset, ulong value, int width, string space = null)
         {
-            var pc = "none";
-            if(machine.SystemBus.TryGetCurrentCPU(out var cpu))
-            {
-                pc = "0x" + cpu.PC.RawValue.ToString("X8");
-            }
             Emit(LogLevel.Error, Recorded ? "would-refuse" : "refusal", ",\"rule\":" + Json(rule)
                 + ",\"kind\":" + Json(kind)
                 + ",\"peripheral\":" + Json(OwnerName)
@@ -149,15 +144,12 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 + ",\"model_version\":" + Json(version)
                 + ",\"citation\":" + Json(citation)
                 + ",\"state\":" + Json(state)
-                + ",\"access\":{\"space\":" + Json(space ?? OwnerName) + ",\"offset\":" + Json("0x" + offset.ToString("X"))
-                + ",\"value\":" + Json("0x" + value.ToString("X"))
-                + ",\"width\":" + width
-                + ",\"pc\":" + Json(pc)
-                + ",\"virtual_time\":" + Json(machine.ElapsedVirtualTime.TimeElapsed.ToString()) + "}");
+                + Access(space ?? OwnerName, offset, value, width));
             if(Recorded)
             {
                 return;
             }
+            machine.SystemBus.TryGetCurrentCPU(out var cpu);
             (cpu as TranslationCPU)?.RequestReturn();
             machine.PauseAndRequestEmulationPause(true);
         }
@@ -254,11 +246,6 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                     a.Left--;
                 }
             }
-            var pc = "none";
-            if(machine.SystemBus.TryGetCurrentCPU(out var cpu))
-            {
-                pc = "0x" + cpu.PC.RawValue.ToString("X8");
-            }
             Emit(LogLevel.Info, "acknowledged", ",\"class\":" + Json(row.Class)
                 + ",\"peripheral\":" + Json(OwnerName)
                 + ",\"register\":" + Json(a.Register)
@@ -271,11 +258,19 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 + ",\"behaves_as\":" + Json(row.BehavesAs)
                 + ",\"citation\":" + Json(row.Citation)
                 + ",\"model_version\":" + Json(version)
-                + ",\"access\":{\"space\":" + Json(OwnerName) + ",\"offset\":" + Json("0x" + offset.ToString("X"))
+                + Access(OwnerName, offset, value, width));
+        }
+
+        // Every record's `access`: the space, the offset in it, the value and width, the CPU's PC (none outside a CPU access) and
+        // the virtual time.
+        private string Access(string space, long offset, ulong value, int width)
+        {
+            var pc = machine.SystemBus.TryGetCurrentCPU(out var cpu) ? "0x" + cpu.PC.RawValue.ToString("X8") : "none";
+            return ",\"access\":{\"space\":" + Json(space) + ",\"offset\":" + Json("0x" + offset.ToString("X"))
                 + ",\"value\":" + Json("0x" + value.ToString("X"))
                 + ",\"width\":" + width
                 + ",\"pc\":" + Json(pc)
-                + ",\"virtual_time\":" + Json(machine.ElapsedVirtualTime.TimeElapsed.ToString()) + "}");
+                + ",\"virtual_time\":" + Json(machine.ElapsedVirtualTime.TimeElapsed.ToString()) + "}";
         }
 
         // The guard's instance name: every record's `peripheral`, and its default `access.space` (TVI-WO-1309 S8 F23).

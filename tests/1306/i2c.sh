@@ -124,6 +124,7 @@ clkp=("$clk" "${pins_i2c1[@]}")   # TVI-WO-1309 S4a: I2C1EN, then I2C1's pins (t
 cfg=("${clkp[@]}" 'sysbus WriteDoubleWord 0x40005410 0x10C7123C' 'sysbus WriteDoubleWord 0x40005400 0x1')   # config, from the monitor
 rec='/^tviburiI2c1:$/{n;s/enforcing/recorded/}'
 
+w() { printf 'sysbus WriteDoubleWord 0x%08X %s' $((0x40005400 + $1)) "$2"; }   # a monitor write to i2c1 at offset $1
 for t in ${TVIBURI_TESTS:-$CASES}; do
   case " $MONITOR $CUSTOM " in *" $t "*) mon=1 ;; *) mon=0 ;; esac
   if [ $mon = 0 ]; then
@@ -204,7 +205,6 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
     # (tSYNC1, p1971), which the twin cannot know; above 2 it holds for any slope, the filter delays being in tSYNC1 too. i2c1
     # recorded. TIMINGR 0 (1 period), 0x1 (SCLL 1: 2), 0x10000000 (PRESC 1: 2) refuse; 0x2 (3), 0x10000001 (4), and 0x2 with
     # DNF 15 and the analog filter on pass. Each PE clear is followed by a CR1 read (TVI-I2C-RESET).
-    w() { printf 'sysbus WriteDoubleWord 0x%08X %s' $((0x40005400 + $1)) "$2"; }
     off=("$(w 0 0x0)" 'sysbus ReadDoubleWord 0x40005400')
     ti=("${clkp[@]}" "$(w 0 0x1)" "${off[@]}" "$(w 0x10 0x1)" "$(w 0 0x1)" "${off[@]}" "$(w 0x10 0x10000000)" "$(w 0 0x1)"
       "${off[@]}" "$(w 0x10 0x2)" "$(w 0 0x1)" "${off[@]}" "$(w 0x10 0x10000001)" "$(w 0 0x1)" "${off[@]}" "$(w 0x10 0x2)" "$(w 0 0xF01)")
@@ -217,7 +217,6 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
     # its byte unread) and STOPCF; CR2 rewritten RD_WRN = 0, then RXIE set: refused at CR1 (silicon's RXNE holds until RXDR is read,
     # p2011; the stock interrupt needs a read transfer). RXDR read: RXIE set again passes. A second read with RXIE = 1, STOP, STOPCF,
     # then CR2 rewritten RD_WRN = 0: refused at CR2.
-    w() { printf 'sysbus WriteDoubleWord 0x%08X %s' $((0x40005400 + $1)) "$2"; }
     i2=("${cfg[@]}" "$(w 4 0x000124EC)" "$(w 0 0x5)" "$(w 0 0x1)" "$(w 4 0x000144EC)" "$(w 0x1C 0x20)" "$(w 4 0x000100EC)" "$(w 0 0x5)"
       'sysbus ReadDoubleWord 0x40005424' "$(w 0 0x1)" "$(w 0 0x5)" "$(w 4 0x000124EC)" "$(w 4 0x000144EC)" "$(w 0x1C 0x20)" "$(w 4 0x000100EC)")
     PLATFORM_SED=$rec run_case rxie - "${i2[@]}"
