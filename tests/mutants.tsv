@@ -811,3 +811,7 @@ S6b-48-gpioOdOtyper	model/GuardedSTM32_GPIOPort.cs	if(b != ModerOffset && b != O
 S6b-49-gpioOdAdded	model/GuardedSTM32_GPIOPort.cs	 & ~OpenDrainOutputs(moder, otyper);	;	gpio-opendrain
 S6b-50-gpioOdMode	model/GuardedSTM32_GPIOPort.cs	v |= ((moder >> (2 * pin)) & 3) == 1 && 	v |= ((moder >> (2 * pin)) & 1) == 1 && 	gpio-opendrain
 S6b-51-gpioOdRecorded	model/GuardedSTM32_GPIOPort.cs	                fired |= RefusedOpenDrain(offset, b, word, width);\n	(empty)	gpio-opendrain
+S6b-52-flashSpace	model/GuardedSTM32H7_Flash.cs	State(), Local(offset), value, width, Space(offset));\n            }	State(), Local(offset), value, width);\n            }	flash-clockfirst
+S6b-53-flashLocal	model/GuardedSTM32H7_Flash.cs	return offset == (long)PwrD3cr ? offset - (long)PwrBase : offset >= RccBase ? offset - RccBase : offset;	return offset;	flash-clockfirst pwr-flashlow
+S6b-54-pairSpace	model/GuardedSTM32H7_DMAMUX.cs	State(), crOffset, crValue, 32, space);	State(), crOffset, crValue, 32);	dmamux-pair
+S6b-55-spaceDefault	model/Refusal.cs	Json(space ?? OwnerName)	Json(space)	dmamux-read
