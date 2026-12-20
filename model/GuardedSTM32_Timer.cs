@@ -186,7 +186,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                     return 0;
                 }
             }
-            else if(b == SrOffset && RefusedFlags(offset, width) && !records.Recorded)
+            else if(offset == SrOffset && RefusedFlags(offset, width) && !records.Recorded)   // an access at 0x12 holds neither flag
             {
                 return 0;
             }
@@ -251,7 +251,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 fired = false;
             }
             Pass(b, word);
-            Track(b, word);
+            Track(offset, b, word);
             records.Acknowledge(fired, b, word, offset, value, width);
         }
 
@@ -293,7 +293,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         }
 
         // The state the path rules read, after a write passed: what silicon has that the stock model does not.
-        private void Track(long b, uint word)
+        private void Track(long offset, long b, uint word)
         {
             var cr1 = base.ReadDoubleWord(Cr1Offset);
             var dier = base.ReadDoubleWord(DierOffset);
@@ -302,7 +302,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 pscActive = base.ReadDoubleWord(PscOffset);
                 uifMissed |= (cr1 & UrsBit) == 0 && (dier & UifBit) == 0;
             }
-            if(b == SrOffset)
+            if(offset == SrOffset)   // a write at 0x12 leaves UIF and CCxIF as they were (rc_w0, p1597)
             {
                 uifMissed &= (word & UifBit) != 0;
                 ccMissed &= word;

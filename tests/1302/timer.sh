@@ -242,11 +242,13 @@ tviburiTimer8:\
     # ARPE refuse where they are taken, unmodeled. timer1 recorded, so each refusal is recorded and the run goes on; a control
     # before each: a UG with URS = 1, and one whose UIF software cleared, then SR read (no UIF); PSC loaded by UG before CEN; and a
     # machine reset after a UG that left UIF, CCxIF and PSC 0xC7 pending, then an SR read and CEN set (the reset clears all three).
+    # Between the UG that leaves UIF and its SR read, a half-word read and a half-word write of 0 at 0x12 (SR's bits 31:16): the
+    # read holds neither flag and passes, and the write leaves UIF set, so the word read still records TVI-TIM-UIF.
     t() { printf 'sysbus WriteDoubleWord 0x%08X %s' $((0x40010000 + $1)) "$2"; }
     sr='sysbus ReadDoubleWord 0x40010010'
     PLATFORM_SED='/^tviburiTimer1:$/{n;s/enforcing/recorded/}' run_case paths - "$clk" \
       "$(t 0 0x4)" "$(t 0x14 0x1)" "$sr" "$(t 0 0x0)" "$(t 0x14 0x1)" "$(t 0x10 0x0)" "$sr" \
-      "$(t 0x14 0x1)" "$sr" \
+      "$(t 0x14 0x1)" 'sysbus ReadWord 0x40010012' 'sysbus WriteWord 0x40010012 0x0' "$sr" \
       "$(t 0x10 0x0)" "$(t 0x28 0x3F)" "$(t 0x14 0x1)" "$(t 0x10 0x0)" "$(t 0 0x1)" "$sr" \
       "$(t 0x28 0xC7)" \
       "$(t 0 0x0)" "$(t 0x28 0x0)" "$(t 0 0x1)" \
