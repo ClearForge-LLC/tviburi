@@ -224,6 +224,9 @@ for reg, off, sec, f, msb, lsb, page, _ in rows:
     name = f if names[(reg, f)] == 1 else 'Res%s_%s' % (msb, lsb)
     allowed = S6A_NARROW.get((reg, name), allowed)  # TVI-WO-1309 S6a
     c, behaves = READ_1206.get((reg, name), (c, behaves))  # TVI-WO-1206
+    if (reg, name) == ('USART_CR1', 'PEIE'):  # TVI-WO-1309 S6b, item 3: it keeps the value trigger
+        assert c.startswith('stock, wrong (') and c.endswith(')')
+        c = c[:-1] + '; no path predicate (TVI-WO-1309 S6b, ruled 2026-12-20T18:46Z item 3): ' + "the path is a parity error on a received frame, which arises off-chip: the twin's line carries no parity to fail" + ')'
     path = S6B_PATH.get((reg, name))  # TVI-WO-1309 S6b
     if path:
         old, new = S6B_TEXT.get((reg, name), ('; unaffected: ', '; refused where it is taken (%s, unmodeled; TVI-WO-1309 S6b), never recorded for a value; no firmware here takes it: ' % path))

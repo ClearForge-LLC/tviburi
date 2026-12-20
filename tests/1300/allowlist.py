@@ -479,11 +479,30 @@ def s6a(rows):
 # TVI-WO-1309 S6b (ruled 2026-12-20T18:46Z item 2): the rows whose wrong path the guard refuses, each with its rule. Their excuse
 # ("unaffected: ...") stays, as the evidence that no firmware here takes the path.
 S6B_PATH = {('RCC_RSR', 'RMVF'): 'TVI-RCC-RMVF'}
+# ... and the rows that keep Q3's value trigger (item 3), each with why no predicate of its wrong path is observable.
+S6B_WHY = {
+    ('RCC_AHB2ENR', 'SRAM1EN'): 'the path is a CPU or DMA access to SRAM1 before its enable, and a memory access never reaches the RCC guard',
+    ('RCC_AHB2ENR', 'SRAM2EN'): 'the path is a CPU or DMA access to SRAM2 before its enable, and a memory access never reaches the RCC guard',
+    ('RCC_AHB2ENR', 'SRAM3EN'): 'the path is a CPU or DMA access to SRAM3 before its enable, and a memory access never reaches the RCC guard',
+    ('RCC_CSR', 'LSION'): 'the path is the IWDG forcing LSI on, and no guard models the IWDG',
+    ('RCC_D3CFGR', 'D3PPRE'): 'the path needs an LPTIM2-5 kernel clock, and LPTIM2EN-LPTIM5EN are rows allowed only at 0, so an enforcing run never reaches it',
+    ('RCC_CR', 'HSEON'): 'the path is a read of the ready flag before the oscillator or PLL is ready, and DS12117 bounds that time only by typical and maximum values, with no minimum, so no read can be judged too early',
+    ('RCC_CR', 'HSI48ON'): 'the path is a read of the ready flag before the oscillator or PLL is ready, and DS12117 bounds that time only by typical and maximum values, with no minimum, so no read can be judged too early',
+    ('RCC_CR', 'PLL1ON'): 'the path is a read of the ready flag before the oscillator or PLL is ready, and DS12117 bounds that time only by typical and maximum values, with no minimum, so no read can be judged too early',
+    ('RCC_CR', 'PLL2ON'): 'the path is a read of the ready flag before the oscillator or PLL is ready, and DS12117 bounds that time only by typical and maximum values, with no minimum, so no read can be judged too early',
+    ('RCC_CR', 'PLL3ON'): 'the path is a read of the ready flag before the oscillator or PLL is ready, and DS12117 bounds that time only by typical and maximum values, with no minimum, so no read can be judged too early',
+    ('RCC_CFGR', 'SW'): "the path is a read of SWS before the switch completes, and DS12117 bounds the oscillators' times only by typical and maximum values, with no minimum, so no read can be judged too early",
+}
+S6B_NO_PATH = '; no path predicate (TVI-WO-1309 S6b, ruled 2026-12-20T18:46Z item 3): '
 
 
 def row_class(x):  # the class and behaves-as text the row carries: TVI-WO-1206's reading, else its own
     own = (ledger_class(x), x['behaves'])
     k, b = own if (x['reg'], csname(x)) in QUERY_1300D else READ_1206.get((x['reg'], csname(x)), own)  # TVI-WO-1206; 1300d
+    why = S6B_WHY.get((x['reg'], csname(x)))
+    if why:
+        assert k.startswith('stock, wrong (') and k.endswith(')'), x
+        k = k[:-1] + S6B_NO_PATH + why + ')'
     path = S6B_PATH.get((x['reg'], csname(x)))
     if path:
         assert k.count('; unaffected: ') == 1, x
