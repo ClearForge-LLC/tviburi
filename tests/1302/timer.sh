@@ -218,7 +218,7 @@ sys.exit(0 if ok else 1)
   registrations)
     run_case registrations - "$clk" 'peripherals' 'python "g = self.Machine[\"sysbus.timer1\"]; print(\"OUT0 \" + str(g.Connections[0].Endpoints.Count) + \" STOCK0 \" + str(g.GetType().BaseType.GetProperty(\"Connections\").GetValue(g)[0].Endpoints.Count))"'
     check "registrations: peripherals lists timer1 and timer8 as the guard; TIM1 CH1's 7 routes (stm32h7.repl L584) and the observer's are on the guard's output, and the stock line feeds only the guard's tap" \
-      "passed registrations && grep -q 'timer1 (GuardedSTM32_Timer)' '$work/registrations/renode.out' && grep -q 'timer8 (GuardedSTM32_Timer)' '$work/registrations/renode.out' && tr -d '\\r' < '$work/registrations/renode.out' | grep -qx 'OUT0 7 STOCK0 1'" ;;
+      "passed registrations && grep -q 'timer1 (GuardedSTM32_Timer)' '$work/registrations/renode.out' && grep -q 'timer8 (GuardedSTM32_Timer)' '$work/registrations/renode.out' && console registrations | grep -qx 'OUT0 7 STOCK0 1'" ;;
   config)
     PLATFORM_SED='$a\
 tviburiTimer8:\
@@ -247,7 +247,7 @@ tviburiTimer8:\
     n='python "print(\"R-GC %d %d\" % (self.Machine[\"sysbus.timer1\"].Collections, self.Machine[\"sysbus.timer8\"].Collections))"'
     run_case gconce pwm "$n" 'emulation RunFor "0.0001"' "$n" 'emulation RunFor "0.0001"' "$n" 'machine Reset' 'emulation RunFor "0.0001"' "$n"
     check "gconce: each timer guard forces one full collection, at the machine's first start: 0 0 before it, 1 1 after it, after a pause and resume, and after a reset and a start" \
-      "[ \"\$(tr -d '\\r' < '$work/gconce/renode.out' | grep -o '^R-GC [0-9]* [0-9]*' | tr '\\n' ,)\" = 'R-GC 0 0,R-GC 1 1,R-GC 1 1,R-GC 1 1,' ]" ;;
+      "[ \"\$(console gconce | grep -o '^R-GC [0-9]* [0-9]*' | tr '\\n' ,)\" = 'R-GC 0 0,R-GC 1 1,R-GC 1 1,R-GC 1 1,' ]" ;;
   regen)
     rc=0; python3 -I "$src/tests/1302/fields.py" "$src/tests/1302/data/rm0433-rev9-tim18-fields.tsv" > "$work/fields.cs" || rc=$?
     check "regen: the guard's Fields table regenerates from tests/1302/data by tests/1302/fields.py, byte for byte (RUL-16)" \

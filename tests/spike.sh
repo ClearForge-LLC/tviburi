@@ -15,7 +15,7 @@
 set -euo pipefail
 
 IMAGE=ghcr.io/clearforge-llc/aethelgard-tools@sha256:1e0ab105ec42bdba66b773464f0b6679d622e4afdafef30ec4931e4326f49c63
-ACCEPTANCE="unit modf modeled ardupilot generated field stable cfg2first iolock rmw forge stock-forge stock-modf modf-page removed-console crash-console crash-runner nomark conditions fields load crash identity verify reproducible manifest lognames guards teardown witnessed recorded allowlist held"
+ACCEPTANCE="unit modf modeled ardupilot generated field stable cfg2first iolock rmw forge stock-forge stock-modf modf-page removed-console crash-console crash-runner nomark conditions fields load crash identity verify reproducible manifest lognames guards teardown witnessed recorded allowlist held splitline"
 ADVERSARIAL="adv-removed adv-extra-arg adv-bad-variant adv-hook adv-loglevel adv-spray adv-noend adv-version adv-recorded adv-noname adv-release adv-cache"
 # TVI-WO-1300: the RCC guard's cases live in tests/1300/rcc.sh; each is a test here, rcc-<case>, run as part of the
 # acceptance group, so CI and tests/mutants.sh reach them.
@@ -727,6 +727,16 @@ t_teardown() {
   pod teardown "$src" -- bash /repo/tests/1204/teardown.sh
   check "the runner's quit and three held quits each write every guard's witness and end record, in the log file and on the console (TVI-WO-1204 (2))" \
     "[ \$rc -eq 0 ] && grep -q '^teardown: 0 of 4 clean quits lost' '$work/teardown.stdout' && [ \"\$(awk 'NR > 1' '$work/teardown/teardown.tsv' | wc -l)\" = 3 ]"
+}
+
+t_splitline() { # TVI-WO-1309 S6b+S8 (ruled 2026-12-07T00:06Z): Renode logs from another thread, so an entry can land inside a
+  # monitor line; a check reads monitor lines through scripts/monitor-output, which removes it. On the host: no container.
+  # The plant is S6a's gate's adc `query` console, cut to the split line (an RCC acknowledged record inside `Q adc3: …`).
+  local f=$src/tests/1309/split-line.out q='^Q adc3: running; pll2_p_ck'
+  raw() { grep -rnE "grep -[a-z]+ '\^?Q[^']*' '[^']*renode\.out'|tr -d '\\\\r' < '[^']*renode\.out'" "$src"/tests/13*/*.sh; }
+  check "splitline: in the plant, a raw read of renode.out misses the query line the log entry split" "! grep -q '$q' '$f'"
+  check "splitline: read through scripts/monitor-output, the same line is whole" "'$src/scripts/monitor-output' '$f' | grep -q '$q'"
+  check "splitline: no case reads a monitor line from renode.out raw (a query line, or the console with \\r removed): $(raw | cut -d: -f1,2 | sed "s|^$src/||" | tr '\n' ' ')" '! raw | grep -q .'
 }
 
 t_held() { # TVI-WO-1300d F14: every line in scripts/ and tests/ that starts Renode gives it the held pipe, never /dev/null

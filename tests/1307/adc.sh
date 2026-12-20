@@ -274,7 +274,7 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
     run_case query - "$clk" "$(q adc12)" "$pll2" "$(q adc12)" 'sysbus WriteDoubleWord 0x580244E0 0x1000000' "$(q adc3)" \
       'sysbus WriteDoubleWord 0x58024458 0x20000' "$(q adc12)"
     check "query (granted Q3): adc12 with ADCSEL = 00 (pll2_p_ck, PLL2 off) is modeled and not running; with PLL2 on, running; adc3 the same mux with ADC3EN; ADCSEL = 10 with both inputs running switches to per_ck (p419, p371)" \
-      "passed query && grep -q '^Q adc12: NOT running; .*RCC_D3CCIPR.ADCSEL = 00' '$work/query/renode.out' && grep -q '^Q adc12: running; pll2_p_ck' '$work/query/renode.out' && grep -q '^Q adc3: running; pll2_p_ck' '$work/query/renode.out' && grep -q '^Q adc12: running; per_ck: CKPERSEL = 00' '$work/query/renode.out'" ;;
+      "passed query && console query | grep -q '^Q adc12: NOT running; .*RCC_D3CCIPR.ADCSEL = 00' && console query | grep -q '^Q adc12: running; pll2_p_ck' && console query | grep -q '^Q adc3: running; pll2_p_ck' && console query | grep -q '^Q adc12: running; per_ck: CKPERSEL = 00'" ;;
   fields)
     # The allow-list (RUL-17) by enumeration, recorded: every field the table allows only at 0, written its widest value with the
     # ADC disabled, records one TVI-ADC-FIELD naming that field; each write is undone by its register's reset value.
