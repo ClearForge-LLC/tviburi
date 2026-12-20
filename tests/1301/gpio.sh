@@ -9,7 +9,7 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
 IMAGE=$(sed -n 's/^IMAGE=//p' "$here/tests/spike.sh")
-CASES="valid blank blankfirst afterwards afrh package packageinput pk8af pk8out pc2 nopackage pupdr lckr brr read bsrr bsrrhalf otyper ardupilot gen-s03 recorded config query registrations reset misaligned fields ledger adv-monitor resetwrite recordedtwo twoaddr analogled analogout odrfirst moderfirst analoghold afodr afenter afenterhigh afout afentern inputidr button externalbad resetodr odrhalf exti afswitch afnosrc mco1 mco2"
+CASES="valid blank blankfirst afterwards afrh package packageinput pk8af pk8out pc2 nopackage pupdr lckr brr read bsrr bsrrhalf otyper ardupilot gen-s03 recorded config query registrations reset misaligned fields ledger adv-monitor resetwrite recordedtwo twoaddr analogled analogout odrfirst moderfirst analoghold afodr afenter afenterhigh afout afentern inputidr button externalbad resetodr odrhalf exti afswitch afnosrc mco1 mco2 opendrain"
 PATHS='"valid","blank","blankfirst","afterwards","twice","afrh","package","packageinput","pk8af","pk8out","pc2","pupdr","lckr","brr","read","bsrr","bsrrhalf","otyper","ardupilot","gen-s03","analogled","analogout","odrfirst","moderfirst","analoghold","afodr","afenter","afenterhigh","afout","afentern","inputidr","odrhalf","afswitch","afnosrc","idle","mco1","mco2"'
 scratch=${TVIBURI_SCRATCH:-$HOME/.cache/tviburi}
 mkdir -p "$scratch"
@@ -249,6 +249,19 @@ sys.exit(0 if len(f) == 31 and len({r[\"register\"] for r in f}) == 10 and pairs
     PLATFORM_SED='s/^    mode: "enforcing"$/    mode: "recorded"/' run_case recordedtwo - "$clk" 'sysbus WriteDoubleWord 0x58020020 0x06600000' 'sysbus WriteDoubleWord 0x58020000 0xABFFEBFF' 'sysbus WriteDoubleWord 0x58021C00 0xFFFFFFEF'
     check "recordedtwo: in recorded mode every pin and every rule is recorded: PA5 and PA6 on AF6 give two TVI-GPIO-AF; PH2 in AF mode on AF0 gives TVI-GPIO-AF and TVI-GPIO-PACKAGE" \
       "l='$work/recordedtwo/renode-log.txt'; [ \$(grep -c 'would-refuse.*TVI-GPIO-AF.*\"bit\":\"PA[56] AF6\"' \$l) = 2 ] && grep -q 'would-refuse.*TVI-GPIO-AF.*\"bit\":\"PH2 AF0\"' \$l && grep -q 'would-refuse.*TVI-GPIO-PACKAGE.*\"bit\":\"PH2 MODER = 10\"' \$l" ;;
+  opendrain)
+    # TVI-WO-1309 S8 F12.4 (ruled 2026-12-20T18:46Z item 4): a pin put in output mode (MODER = 01) with OT = 1 refuses
+    # TVI-GPIO-OPENDRAIN, unmodeled, at the write that makes it so (p537). Port B recorded: OT0-1 set on analog pins; PB0 to output,
+    # PB1 to input (PB0 refused at MODER); OT0 cleared; OT0 set again (PB0 refused at OTYPER); PB1 to output (PB1 refused at MODER).
+    PLATFORM_SED='s/^    mode: "enforcing"$/    mode: "recorded"/' run_case opendrain - "$clk" 'sysbus WriteDoubleWord 0x58020404 0x3' \
+      'sysbus WriteDoubleWord 0x58020400 0xFFFFFEB1' 'sysbus WriteDoubleWord 0x58020404 0x2' 'sysbus WriteDoubleWord 0x58020404 0x3' \
+      'sysbus WriteDoubleWord 0x58020400 0xFFFFFEB5'
+    check "opendrain: port B recorded: PB0 put in output mode with OT0 = 1, by MODER then again by OTYPER, and PB1 by MODER, each records TVI-GPIO-OPENDRAIN, unmodeled, naming the pin, and nothing else (OT on analog and input pins; OT0 cleared)" \
+      "python3 -I -c '
+import json, sys
+recs = [json.loads(l.split(\"gpioPortB: \", 1)[1]) for l in open(sys.argv[1]) if \"gpioPortB: {\\\"tviburi\\\":\\\"would-refuse\" in l]
+sys.exit(0 if [(r[\"rule\"], r[\"kind\"], r[\"access\"][\"offset\"], r[\"bit\"]) for r in recs] == [(\"TVI-GPIO-OPENDRAIN\", \"unmodeled\", o, \"pin %d: MODER = 01 with OT = 1\" % p) for o, p in ((\"0x0\", 0), (\"0x4\", 0), (\"0x0\", 1))] else 1)
+' '$work/opendrain/renode-log.txt'" ;;
   twoaddr)
     PLATFORM_SED='$a\
 tviburiGpioA: @ {\

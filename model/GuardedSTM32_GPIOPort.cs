@@ -335,9 +335,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 fired |= RefusedAf(offset, b, word, width);
                 fired |= RefusedMco(offset, b, word, width);
                 fired |= RefusedPackage(offset, b, word, width);
+                fired |= RefusedOpenDrain(offset, b, word, width);
             }
             else if(RefusedField(offset, b, word, width) || RefusedAf(offset, b, word, width) || RefusedMco(offset, b, word, width)
-                || RefusedPackage(offset, b, word, width))
+                || RefusedPackage(offset, b, word, width) || RefusedOpenDrain(offset, b, word, width))
             {
                 return;
             }
@@ -587,6 +588,40 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 }
             }
             return false;
+        }
+
+        // TVI-GPIO-OPENDRAIN (TVI-WO-1309 S8 F12.4, ruled 2026-12-20T18:46Z item 4): a MODER or OTYPER write that puts a pin in output
+        // mode (MODER = 01) with OT = 1. Silicon's open-drain output drives a 0 and leaves a 1 to the line (Hi-Z), and IDR reads the
+        // line (p537); the twin drives ODR push-pull and its IDR reads ODR back (TVI-WO-1301 A1). Alternate-function open drain is
+        // the peripheral's and passes. At the write that makes it so, for the pins it adds.
+        private bool RefusedOpenDrain(long offset, long b, uint word, int width)
+        {
+            if(b != ModerOffset && b != OtyperOffset)
+            {
+                return false;
+            }
+            var moder = base.ReadDoubleWord(ModerOffset);
+            var added = OpenDrainOutputs(b == ModerOffset ? word : moder, b == OtyperOffset ? word : otyper) & ~OpenDrainOutputs(moder, otyper);
+            if(added == 0)
+            {
+                return false;
+            }
+            var pins = string.Join(", ", Enumerable.Range(0, 16).Where(p => (added >> p & 1) != 0));
+            records.Refuse("TVI-GPIO-OPENDRAIN", Unmodeled, Register(b), "pin " + pins + ": MODER = 01 with OT = 1",
+                "pin " + pins + " in output mode, open drain: silicon drives a 0 and leaves a 1 to the line (Hi-Z), and IDR reads the line, while the twin drives ODR push-pull and IDR reads ODR back",
+                "RM0433 Rev 9 §11.3.10 p537 (\"Open drain mode\"; \"A read access to the input data register gets the I/O state\"); §11.4.2 p541 (OTYPER); TVI-WO-1309 S8 F12.4, ruled 2026-12-20T18:46Z",
+                State(), offset, word, width);
+            return true;
+        }
+
+        private static uint OpenDrainOutputs(uint moder, uint ot)
+        {
+            uint v = 0;
+            for(var pin = 0; pin < 16; pin++)
+            {
+                v |= ((moder >> (2 * pin)) & 3) == 1 && (ot >> pin & 1) != 0 ? 1u << pin : 0;
+            }
+            return v;
         }
 
         private bool RefusedAf(long offset, long b, uint word, int width)
@@ -1001,7 +1036,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private static readonly Row[] Fields =
         {
             R("GPIOx_MODER", 0x00, "§11.4.1", "MODER[15:0]", 31, 0, Any, "modeled by the guard", "stored by the stock port; the guard drives each pin by it (§11.3.9-11.3.13 p537-539): output from ODR, AF from the peripheral routed to the pin's AFSEL (a timer, through the platform's routes; its level taken at the switch), input and analog from nothing (the pin takes a sender's level, the board's declared level or PUPDR's pull, else it is low; an AF pin no Renode model drives holds); 10 is checked against DS12117 Table 9 and the declared package; 11 has nothing analog behind it (TVI-WO-1301 A4)", 541),
-            R("GPIOx_OTYPER", 0x04, "§11.4.2", "OT[15:0]", 15, 0, Any, "modeled by the guard", "kept by the guard and served on read (the stock port drops it, a tag); no open-drain electrical behaviour (TVI-WO-1301 A1)", 541),
+            R("GPIOx_OTYPER", 0x04, "§11.4.2", "OT[15:0]", 15, 0, Any, "modeled by the guard", "kept by the guard and served on read (the stock port drops it, a tag); no open-drain electrical behaviour (TVI-WO-1301 A1): a pin put in output mode with OT = 1 is TVI-GPIO-OPENDRAIN, unmodeled (p537; TVI-WO-1309 S8); alternate-function open drain passes", 541),
             R("GPIOx_OTYPER", 0x04, "§11.4.2", "Res31_16", 31, 16, Zero, "reserved", "reserved: dropped, reads 0", 541),
             R("GPIOx_OSPEEDR", 0x08, "§11.4.3", "OSPEEDR[15:0]", 31, 0, Any, "stock, wrong (the speed sets the output driver's edge rate on silicon (p542, figures in DS12117); the stock port stores it with no effect; unaffected: the twin's pins carry logic levels only, which the speed does not change; the field reads back as written on both sides)", "the stock port: stored, with no effect on timing (TVI-WO-1301 A2); read for every value (11 distinct written) (TVI-WO-1206; p542; STM32_GPIOPort.cs L185-188; STM32_GPIOPort.cs L396-403)", 542),
             R("GPIOx_PUPDR", 0x0C, "§11.4.4", "PUPDR15", 31, 30, NotReserved, "modeled by the guard", "stored by the stock port; on an input or AF pin the port does not drive, its pull sets the pin and IDR, unless a sender or the board's declared level does (p537-538); none in analog mode (p539); 11 is reserved (TVI-WO-1301 A3)", 542),
