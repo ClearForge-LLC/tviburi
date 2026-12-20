@@ -32,7 +32,7 @@ Read at Aethelgard `main` `f42a0c88` on 2026-11-23. Paths are in that repository
 **How Renode is run:**
 - **Only the CLI runs Renode** (`crates/aethelgard-cli/src/main.rs` `simulate`, `src/renode.rs`, `src/renode/foreign.rs`). `campaign` and `verify` reuse that path. `aethelgard-twin` never runs Renode; it emits the `.repl` and holds the judge's expectations.
 - **The build is pinned.** It is Renode 1.17.0's portable release, checked by sha256, with `Infrastructure.dll` and `Renode.dll` rebuilt with three upstream NVIC patches. The build string is `1.17.0+20260907gitf1dd1b4af.aet1605` (`twin/src/platform.rs` L25, L33). The CLI refuses any other version or build by name (`main.rs` L1871-1890). The stock `.repl` include chain is pinned by sha256 (`platform.rs` L36-49).
-- **The sandbox:** Landlock, seccomp (no sockets), dropped capabilities, uid 65534, and an empty environment (`run.rs` L1-19, `main.rs` L1840-1862). A boot is bounded at 30 s wall and 1.5 GiB (1 GiB until Aethelgard's `RUL-13` was amended on 2026-11-23, Scotty, on `TVI-WO-1301`'s CI measurements).
+- **The sandbox:** Landlock, seccomp (no sockets), dropped capabilities, uid 65534, and an empty environment (`run.rs` L1-19, `main.rs` L1840-1862). A boot is bounded at 30 s wall and 1 GiB (1.5 GiB from 2026-11-23, Scotty, on `TVI-WO-1301`'s CI measurements, until Aethelgard tightened it back on 2026-12-01 after measuring its boots, `AET-WO-4417`; `BOOT_BOUNDS.rss_kib` = 1,048,576 KiB).
 
 **What it loads and reads:**
 - **The platform is Aethelgard's,** emitted from its solved topology, and it includes stock `platforms/cpus/stm32h753.repl`.
@@ -169,6 +169,7 @@ There is no governing standard to trace against. The reference manual is the sta
 | 2026-11-27 | §3 | `RUL-09` amended: (b) binds every live reference to a cancelled variable; (c) the manifest's `property` lines (format 2). `RUL-10` amended: (h) the `build` lines carry each assembly's sha256 | `TVI-WO-2100` Q23, Q25 and its rehearsal; #69 |
 | 2026-12-01 | §3 | `RUL-09` amended: (d) the restatements ship as tarball members bound by `file` lines in load order (format 3); (e) the release-version rule (0.x: a consumer-must-change release bumps the minor) | `TVI-WO-1300d` Q4 (#80); the builder found no version rule (bus 2026-12-01T08:30Z) |
 | 2026-12-01 | §3 | `RUL-09` amended: (f) the release procedure (standing go; commit → run → notes → `s25_create_release`; the notes carry the full target sha and every asset's sha256; the workflow path and artifact name are fixed) | Scotty, 2026-12-01; the S25 architect's `S25-WO-0760` |
+| 2026-12-20 | §2 | The boot's memory bound is 1 GiB again: Aethelgard tightened it on 2026-12-01 (`AET-WO-4417`). The line said 1.5 GiB | the handover sweep (#98), architect |
 
 ## 7. Provenance
 

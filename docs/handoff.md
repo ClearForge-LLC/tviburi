@@ -14,25 +14,25 @@ Written 2026-12-20 by the outgoing architect (Claude), for whoever drives this r
 - **Merged:** S1–S5 (S4a #91, S4b #92, S5 #93); S6a (#95), the ledger's moving rows narrowed and a release read-set check; and #96, the memory budget's boots with background GC off.
 - **Still to do:**
   - S6b, the predicates, `MINC` first;
-  - S7, the bench rows, which only the owner can run, on the Nucleo;
   - S8, F12 and F23;
+  - S7, the bench rows' result format and a release check that refuses a `predicted-fault` rule with no row. It is builder work: rows may ship `unrun`, and the release does not wait on the owner's bench (ruled 2026-12-02T11:57Z, Q5);
   - then release v0.3.0.
 
   The plan is in `spike/1309/RESULTS.md`, and the notes' items are in roadmap row `TVI-WO-1309` and `TVI-WO-1309.FEEDBACK.md`.
-- **Rulings 1309 relies on** (its staging and Q1–Q6) are cited in its FEEDBACK by their time on the build host's message file, not quoted. Quote them in before S6b starts (see below).
+- **Rulings 1309 relies on** (its staging, Q1–Q6 and every later one) are quoted in its FEEDBACK, under `## Rulings quoted (2026-12-20)` (#98).
 
 ## What is next
 
-1. **Finish `1309`.** S6b and S8 can run as one stage. S7 needs the owner at the bench. v0.3.0 follows `RUL-09` (f).
+1. **Finish `1309`.** S6b and S8 run as one stage (approved by the owner 2026-12-20). Then S7, builder work. Then v0.3.0, by `RUL-09` (f). The bench rows themselves are the owner's, whenever he runs them; the release does not wait.
 2. **The DShot work order** (named, not written): "after `1300d`", which is now done (roadmap Phase 2).
 3. **The first CI and release work order after `1309`,** reserved for audit findings F15, F16, F18 and F24–F26 (`docs/reviews/2026-11-30-fable-audit.response.md`). Also F27, the timer period convention, coordinated with Aethelgard.
-4. **`AGENTS.md` and `GEMINI.md` as root documentation.** `tools/tviburi-route`'s `ROOT_DOCS` admits only five root files. Any other routes as code, and the inventory fails a code file that names a documentation path. Add the two names, with the route's tests, then move `CLAUDE.md`'s content to `AGENTS.md` as the other two projects have.
+4. **The spread judge's sensitivity to one outlier boot** (`1309` FEEDBACK, for the backlog; queued after `1309` on 2026-12-03). Not written.
 
 ## What is open, and whose
 
 - **`OQ-04`:** does a cited Tviburi model count as "observed" in Aethelgard? It is Aethelgard's architect's to answer, ratified by the owner, and it blocks Phase 4 (architecture).
 - **B4:** do Aethelgard's own sensor models come under the refusal contract? It is decided at Phase 2 (roadmap).
-- **The memory cap:** whether it goes from 1.5 GiB back toward 1 GiB. This is the architect's call with the owner, alongside Aethelgard `RUL-13` (`1300d` FEEDBACK).
+- **The memory cap:** the consumer's is 1 GiB again since 2026-12-01 (Aethelgard `AET-WO-4417`, quoted in `1309`'s FEEDBACK). Whether Tviburi's own CI ceiling (1,572,864 KiB) follows is for the first CI work order after `1309`.
 - **The owner's alone:**
   - the bench rows (B1–B4 and Phase 4's);
   - committing the GPL-3 ArduPilot ELF if its build stops reproducing;

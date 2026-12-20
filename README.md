@@ -17,7 +17,7 @@ The supported entry points are Tviburi's runner (`scripts/tviburi-spike`) and th
 | What it is and how it is shaped | [`docs/architecture.md`](docs/architecture.md) |
 | What order it gets built in, and what "done" means | [`docs/roadmap.md`](docs/roadmap.md) |
 | The state of the work, and what is next | [`docs/handoff.md`](docs/handoff.md) |
-| How work is done here, and how a build session works | [`docs/process.md`](docs/process.md), [`CLAUDE.md`](CLAUDE.md) |
+| How work is done here, and how a build session works | [`docs/process.md`](docs/process.md), [`AGENTS.md`](AGENTS.md) |
 | Past reviews and the blind comparison | [`docs/reviews/`](docs/reviews/) |
 
 ## Relationship to Aethelgard
