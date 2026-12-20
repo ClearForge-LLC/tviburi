@@ -89,10 +89,10 @@ N29-readWriteOnly	model/GuardedSTM32H7_SPI.cs	else if(offset == TxdrOffset || of
 N30-readRxdrEmpty	model/GuardedSTM32H7_SPI.cs	else if(offset == RxdrOffset && (base.ReadDoubleWord(SrOffset) & SrRxp) == 0)	else if(false)	conditions
 N31-readSrAfterSuspend	model/GuardedSTM32H7_SPI.cs	else if(offset == SrOffset && eotBySuspend)	else if(false)	conditions
 N32-suspendSetsFlag	model/GuardedSTM32H7_SPI.cs	if((value & Cr1Csusp) != 0 && ((stockSr & SrEot) == 0 || cstartRises))	if(false)	conditions
-N33-eotcClearsFlag	model/GuardedSTM32H7_SPI.cs	                if((value & IfcrEotc) != 0)\n                {\n                    eotBySuspend = false;\n                }\n	(empty)	conditions
+N33-eotcClearsFlag	model/GuardedSTM32H7_SPI.cs	                    eotBySuspend = false;\n                    // the stock model's count moves	                    // the stock model's count moves	conditions
 N34-orderCsusp	model/GuardedSTM32H7_SPI.cs	else if(offset == Cr1Offset && !enabled && (value & Cr1Csusp) != 0)	else if(false)	conditions
 R19-unframedRecord	tools/tviburi-check/src/main.rs	if line.contains("{\\"tviburi\\"") {	if false {	unit
-M35-resetEotBySuspend	model/GuardedSTM32H7_SPI.cs	            eotBySuspend = false;\n        }	        }	conditions
+M35-resetEotBySuspend	model/GuardedSTM32H7_SPI.cs	            eotBySuspend = false;\n            eotcRewound = false;\n        }	            eotcRewound = false;\n        }	conditions
 T01-modeChecked	model/Refusal.cs	if(mode != Enforcing && mode != RecordedMode)	if(false)	load
 T02-recordedKind	model/Refusal.cs	Recorded ? "would-refuse" : "refusal"	"refusal"	recorded
 T03-witnessMode	model/Refusal.cs	+ ",\\"mode\\":" + Json(mode) + witness);	+ ",\\"mode\\":" + Json(Enforcing) + witness);	recorded
@@ -224,7 +224,7 @@ TM18-width	model/GuardedSTM32_Timer.cs	if(width != 8 && (offset & (width / 8 - 1
 TM19-field	model/GuardedSTM32_Timer.cs	if(f.Allowed != null && !f.Allowed.Contains(v) && !records.Unchanged(b, f.Class, f.Msb, f.Lsb, word))	if(false)	timer-ccne timer-aoe
 TM20-read	model/GuardedSTM32_Timer.cs	if(b == DmarOffset || !Fields.Any(f => f.Offset == b))	if(false)	timer-read
 TM21-config	model/GuardedSTM32_Timer.cs	if(limit != 0xFFFF)	if(false)	timer-config
-TM22-recordedAll	model/GuardedSTM32_Timer.cs	                fired |= RefusedField(offset, b, word, width);\n            }	            }	timer-recorded
+TM22-recordedAll	model/GuardedSTM32_Timer.cs	                fired |= RefusedField(offset, b, word, width);\n                fired |= RefusedLoad	                fired |= RefusedLoad	timer-recorded
 TM23-ccmrCopy	model/GuardedSTM32_Timer.cs	            case Ccmr1Offset: return ccmr1;\n	(empty)	timer-pwm
 TM24-restateTim1	model/stm32h7-timer-restate.repl	tviburiTimer1:\n    0 -> tviburiGpioA#07@01	timer1:\n    0 -> tviburiGpioA#07@01	gpio-afenterhigh
 TM25-lock2NotAt1	model/GuardedSTM32_Timer.cs	return lockLevel >= 2 ? 0xAAAAu : 0;	return lockLevel >= 1 ? 0xAAAAu : 0;	timer-lockbelow
@@ -544,11 +544,11 @@ HZ19-adcSclkHpre	model/GuardedSTM32H7_ADC.cs	bus = (rcc.ReadDoubleWord(0x18) & 8
 HZ20-adcHclk	model/GuardedSTM32H7_ADC.cs	bus = rcc.BusHz("rcc_hclk", out why);	bus = rcc.BusHz("sys_ck", out why);	adc-rccchange
 HZ21-flashJudged	model/GuardedSTM32H7_Flash.cs	var now = c.Hz + " " + c.Note;	var now = "";	flash-clockfirst
 HZ22-flashBus	model/GuardedSTM32H7_Flash.cs	var hz = rcc.BusHz("rcc_hclk", out var why);	var hz = rcc.BusHz("sys_ck", out var why);	flash-prescaler
-HZ23-cfgOn	model/GuardedSTM32H7_RCC.cs	cfgUnknown[n] |= src || (PllOn(n) && ((old ^ value) & mask) != 0);	cfgUnknown[n] |= src;	usart-hzcfgon
+HZ23-cfgOn	model/GuardedSTM32H7_RCC.cs	after[n] |= src || (PllOn(n) && ((old ^ value) & mask) != 0);	after[n] |= src;	usart-hzcfgon
 HZ24-cfgUse	model/GuardedSTM32H7_RCC.cs	if(cfgUnknown[n])	if(false)	usart-hzcfgon
 # TVI-WO-1308: the DMAMUX1 guard (tests/1308/dmamux.sh), one mutant per rule and per restated reference.
 DX01-pairOff	model/GuardedSTM32H7_DMAMUX.cs	if(p != null && p.Address == par && leaves == null)	if(true)	dmamux-pair dmamux-pairtx
-DX02-pairCall	model/GuardedSTM32DMA.cs	refused |= raised.Contains(id) && dmamux is GuardedSTM32H7_DMAMUX g && g.RefusedPair(ch, inner.ReadDoubleWord(StreamBase(s) + ParOffset), p2m, offset, word, inner.ReadDoubleWord(StreamBase(s) + NdtrOffset));	refused |= false && dmamux is GuardedSTM32H7_DMAMUX g && g.RefusedPair(ch, inner.ReadDoubleWord(StreamBase(s) + ParOffset), p2m, offset, word, inner.ReadDoubleWord(StreamBase(s) + NdtrOffset));	dmamux-pair
+DX02-pairCall	model/GuardedSTM32DMA.cs	refused |= raised.Contains(id) && dmamux is GuardedSTM32H7_DMAMUX g && g.RefusedPair(ch, inner.ReadDoubleWord(StreamBase(s) + ParOffset), p2m, offset, word, inner.ReadDoubleWord(StreamBase(s) + NdtrOffset), records.OwnerName);	refused |= false && dmamux is GuardedSTM32H7_DMAMUX g && g.RefusedPair(ch, inner.ReadDoubleWord(StreamBase(s) + ParOffset), p2m, offset, word, inner.ReadDoubleWord(StreamBase(s) + NdtrOffset), records.OwnerName);	dmamux-pair
 DX03-pairAddress	model/GuardedSTM32H7_DMAMUX.cs	new Pair(41, "usart1_rx_dma", true, 0x40011024,	new Pair(41, "usart1_rx_dma", true, 0x40011028,	dmamux-routes
 DX04-pairDirection	model/GuardedSTM32H7_DMAMUX.cs	new Pair(38, "spi1_tx_dma", false,	new Pair(38, "spi1_tx_dma", true,	dmamux-pairs
 DX05-liveOff	model/GuardedSTM32H7_DMAMUX.cs	var state = StreamState(ch);\n            if(state == 0)	var state = StreamState(ch);\n            if(true)	dmamux-live
@@ -626,7 +626,7 @@ PW34-vosNoClocks	model/GuardedSTM32H7_PWR.cs	why = clocks == null ? "the running
 PW35-pwrAddr	model/GuardedSTM32H7_PWR.cs	if(start != PwrBase)	if(false)	pwr-addr
 PW36-noPwrNamed	model/GuardedSTM32H7_Flash.cs	return -1;   // nothing at PWR_D3CR: unknown, and named so	return 0;	pwr-nopwr
 DX31-dmamuxAddr	model/GuardedSTM32H7_DMAMUX.cs	if(start != Dmamux1Base)	if(false)	dmamux-addr
-DX32-pairAccess	model/GuardedSTM32H7_DMAMUX.cs	State(), crOffset, crValue, 32);	State(), 4 * channel, id, 32);	dmamux-pair
+DX32-pairAccess	model/GuardedSTM32H7_DMAMUX.cs	State(), crOffset, crValue, 32, space);	State(), 4 * channel, id, 32, space);	dmamux-pair
 PW37-wholeHertz	model/GuardedSTM32H7_PWR.cs	            clocks = clocks.Select(c => Math.Round(c, MidpointRounding.AwayFromZero)).ToArray();\n	(empty)	pwr-hse400 pwr-hse400v3 pwr-hse25
 DX33-pairSpan	model/GuardedSTM32H7_DMAMUX.cs	&& step != 0 && items > 1 ? par + step : (uint?)null;	&& false ? par + step : (uint?)null;	dmamux-pinc
 TD01-endFlush	model/Refusal.cs	                Logger.Flush();\n	(empty)	teardown
