@@ -12,8 +12,8 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
 IMAGE=$(sed -n 's/^IMAGE=//p' "$here/tests/spike.sh")
-CASES="second same ap gen order clockfirst invalid vosearly voslow cr2dbp bdcr bdcrok flashvos3 apbvos3 vos0 revy200 hse400 hse400v3 hse25 bothrec flashlow clockearly vos0byp bdcrbyte noclock nopwr notjudged reset recorded locked nibble norev revy byte misaligned read addr norcc registrations fields ledger regen"
-MONITOR="reset recorded locked nibble norev revy byte misaligned read addr norcc registrations fields ledger regen"
+CASES="second same ap gen order clockfirst invalid vosearly voslow cr2dbp bdcr bdcrok flashvos3 apbvos3 vos0 revy200 hse400 hse400v3 hse25 bothrec flashlow clockearly vos0byp bdcrbyte noclock pllrge nopwr notjudged reset recorded locked nibble norev revy byte misaligned read addr norcc registrations fields ledger regen"
+MONITOR="pllrge reset recorded locked nibble norev revy byte misaligned read addr norcc registrations fields ledger regen"
 PATHS=$(for c in $CASES; do case " $MONITOR " in *" $c "*) ;; *) printf '"%s",' "$c" ;; esac; done | sed 's/,$//')
 scratch=${TVIBURI_SCRATCH:-$HOME/.cache/tviburi}
 mkdir -p "$scratch"
@@ -192,6 +192,16 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
       "[ \$rc = 1 ] && logged bothrec '[r[\"rule\"] for r in recs if r[\"access\"][\"offset\"] == \"0xE8\" and r[\"access\"][\"value\"] == \"0x0\"] == [\"TVI-RCC-VOS\", \"TVI-RCC-CLOCK\"] and all(r[\"tviburi\"] == \"would-refuse\" for r in recs)' rcc" ;;
   notjudged) check "notjudged (ruled Q20 (A)): on the board with no PWR guard, sys_ck 400 MHz, AHB 200 and every APB 200 MHz (above every scale's limit, p210) are not judged: no TVI-RCC-VOS, no record; CFGR reads SWS = PLL1 (0x1B), D1CFGR 0x08 (read by the firmware, not a record)" \
       "passes notjudged && logged notjudged 'len(recs) == 0' rcc && [ \"\$(readout notjudged READ)\" = 0x0000001B ] && [ \"\$(readout notjudged READ2)\" = 0x00000008 ]" ;;
+  pllrge)
+    # TVI-WO-1309 S8 F12.2, the adversarial pass: a PLLCFGR write that changes PLL1RGE while PLL1 runs passes TVI-RCC-PLL, and
+    # silicon keeps the old value (p347), so sys_ck on PLL1 has no known frequency from it on: TVI-RCC-VOS refuses it, unmodeled,
+    # at the write. rcc recorded. The reset PLL1 (HSI / 32 = 2 MHz, x 129, / 2: 129 MHz), the buses halved to Scale 3's limits
+    # (AHB 64.5, every APB 32.25 MHz, p210), PLL1 on and sys_ck switched to it: no record; then RGE 00 to 01.
+    r() { printf 'sysbus WriteDoubleWord 0x%08X %s' $((0x58024400 + $1)) "$2"; }
+    PLATFORM_SED='/^tviburiRcc:$/,/^    mode:/{s/enforcing/recorded/}' run_case pllrge - "$(r 0x18 0x48)" "$(r 0x1C 0x440)" "$(r 0x20 0x40)" \
+      "$(r 0 0x01000001)" "$(r 0x10 0x3)" "$(r 0x2C 0x01FF0004)"
+    check "pllrge: (rcc recorded) sys_ck on PLL1 at 129 MHz inside Scale 3, then PLL1RGE changed while PLL1 runs records TVI-RCC-VOS, unmodeled, at RCC_PLLCFGR, the clocks no longer computable (p347), and nothing else" \
+      "logged pllrge '[(r[\"tviburi\"], r[\"rule\"], r[\"kind\"], r[\"access\"][\"offset\"]) for r in recs] == [(\"would-refuse\", \"TVI-RCC-VOS\", \"unmodeled\", \"0x2C\")] and \"written while it ran\" in recs[0][\"condition\"]' rcc" ;;
   reset)
     run_case reset - 'sysbus WriteDoubleWord 0x5802480C 0x2' 'machine Reset' "${reads[@]}" 'sysbus WriteDoubleWord 0x5802480C 0x6' 'echo "R-AFTER"' 'sysbus ReadDoubleWord 0x5802480C'
     check "reset (ruled Q6): CR3 = 0x02, then machine Reset: CR3 still 0x02 and ACTVOSRDY 1 (\"reset only by POR\", p307), D3CR back to Scale 3 (0x6000, p280); CR3 = 0x06 then refuses TVI-PWR-SUPPLY, predicted-fault, and CR3 stays 0x02" \

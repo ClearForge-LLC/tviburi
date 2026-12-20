@@ -442,12 +442,35 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         // The bus clocks as BusClocks gives them, after a write of `value` at `b` (none for b = -1): the write's copy, RCC_PLLxDIVR
         // and RCC_CR (as the stock model keeps it) taken for the trial and restored, as TVI-RCC-CLOCK's trial does; CFGR's SW as the
         // new SWS (TVI-RCC-SW has passed: its target runs); D1CFGR, D2CFGR and D3CFGR as written.
+        // TVI-WO-1300c adversarial pass: "The following PLL parameters cannot be changed once the PLL is enabled: DIVNx, PLLxRGE,
+        // PLLxVCOSEL, ..." (p347), nor DIVMx and PLLSRC (p398-399). A write that changes one under a running PLL passes TVI-RCC-PLL
+        // for RGE and VCOSEL (and reaches Pass after it, recorded, for DIVM and PLLSRC); silicon keeps the old value, so that PLL's
+        // frequency is no longer known (as Q2's PLL-on write), until a machine reset. The PLLs so unknown after a write to `b`: Pass
+        // keeps it, and Clocks' trial takes it (TVI-WO-1309 S8 F12.2, the adversarial pass: TVI-RCC-VOS missed such a write).
+        private bool[] CfgUnknownAfter(long b, uint value)
+        {
+            var after = (bool[])cfgUnknown.Clone();
+            if(b == PllckselrOffset || b == PllcfgrOffset)
+            {
+                var old = Copy(b);
+                var src = b == PllckselrOffset && ((old ^ value) & 0x3) != 0 && AnyPllOn();   // PLLSRC, "only when all PLLs are disabled" (p399)
+                for(var n = 1; n <= 3; n++)
+                {
+                    var mask = b == PllckselrOffset ? 0x3Fu << DivmShift[n] : 0xEu << 4 * (n - 1);   // DIVMn; PLLnRGE, PLLnVCOSEL
+                    after[n] |= src || (PllOn(n) && ((old ^ value) & mask) != 0);
+                }
+            }
+            return after;
+        }
+
         private double[] Clocks(long b, uint value, out bool[] apbEnabled, out string why, out double? sysHz)
         {
             var savedCopy = b >= 0 && copies.TryGetValue(b, out var c) ? c : (uint?)null;
             var savedDivr = b >= 0 && divr.TryGetValue(b, out var d) ? d : (uint?)null;
+            var savedCfg = cfgUnknown;
             try
             {
+                cfgUnknown = CfgUnknownAfter(b, value);
                 if(savedCopy != null)
                 {
                     copies[b] = value;
@@ -484,6 +507,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                     divr[b] = sd;
                 }
                 crAfter = default(uint?);
+                cfgUnknown = savedCfg;
             }
         }
 
@@ -752,20 +776,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 rtcen = value & BdcrRtcen;   // the copy; the stock model's RTCEN is kept at 1, so `rtc` stays unlocked (p471)
                 value |= BdcrRtcen;
             }
-            if(b == PllckselrOffset || b == PllcfgrOffset)
-            {
-                // TVI-WO-1300c adversarial pass: "The following PLL parameters cannot be changed once the PLL is enabled: DIVNx, PLLxRGE,
-                // PLLxVCOSEL, ..." (p347), nor DIVMx and PLLSRC (p398-399). A write that changes one under a running PLL passes TVI-RCC-PLL
-                // for RGE and VCOSEL (and reaches here after it, recorded, for DIVM and PLLSRC); silicon keeps the old value, so that
-                // PLL's frequency is no longer known (as Q2's PLL-on write), until a machine reset.
-                var old = Copy(b);
-                var src = b == PllckselrOffset && ((old ^ value) & 0x3) != 0 && AnyPllOn();   // PLLSRC, "only when all PLLs are disabled" (p399)
-                for(var n = 1; n <= 3; n++)
-                {
-                    var mask = b == PllckselrOffset ? 0x3Fu << DivmShift[n] : 0xEu << 4 * (n - 1);   // DIVMn; PLLnRGE, PLLnVCOSEL
-                    cfgUnknown[n] |= src || (PllOn(n) && ((old ^ value) & mask) != 0);
-                }
-            }
+            cfgUnknown = CfgUnknownAfter(b, value);
             if(copies.ContainsKey(b))
             {
                 copies[b] = value;
