@@ -9,7 +9,7 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
 IMAGE=$(sed -n 's/^IMAGE=//p' "$here/tests/spike.sh")
-CASES="valid blank blankfirst afterwards afrh package packageinput pk8af pk8out pc2 nopackage pupdr lckr brr read bsrr bsrrhalf otyper ardupilot gen-s03 recorded config query registrations reset misaligned fields ledger adv-monitor resetwrite recordedtwo twoaddr analogled analogout odrfirst moderfirst analoghold afodr afenter afenterhigh afout afentern inputidr button externalbad resetodr odrhalf exti afswitch afnosrc mco1 mco2"
+CASES="valid blank blankfirst afterwards afrh package packageinput pk8af pk8out pc2 nopackage pupdr lckr brr read bsrr bsrrhalf otyper ardupilot gen-s03 recorded config query registrations reset misaligned fields ledger adv-monitor resetwrite recordedtwo twoaddr analogled analogout odrfirst moderfirst analoghold afodr afenter afenterhigh afout afentern inputidr button externalbad resetodr odrhalf exti afswitch afnosrc mco1 mco2 opendrain"
 PATHS='"valid","blank","blankfirst","afterwards","twice","afrh","package","packageinput","pk8af","pk8out","pc2","pupdr","lckr","brr","read","bsrr","bsrrhalf","otyper","ardupilot","gen-s03","analogled","analogout","odrfirst","moderfirst","analoghold","afodr","afenter","afenterhigh","afout","afentern","inputidr","odrhalf","afswitch","afnosrc","idle","mco1","mco2"'
 scratch=${TVIBURI_SCRATCH:-$HOME/.cache/tviburi}
 mkdir -p "$scratch"
@@ -203,11 +203,11 @@ tviburiGpioA:\
     q() { echo "python \"print('Q$1 ' + str(self.Machine['sysbus.gpioPortA'].$2($1)))\""; }
     run_case query valid "$run" "$(q 5 WhichSignal)" "$(q 5 WhichSignalCitation)" "$(q 0 WhichSignal)" "$(q 13 WhichSignal)"
     check "query: PA5 carries SPI1_SCK/I2S1_CK (p89); PA0 is analog (silicon's reset, p541); PA13 is AF0 JTMS-SWDIO" \
-      "q=\$(tr -d '\\r' < '$work/query/renode.out') && grep -qx 'Q5 SPI1_SCK/I2S1_CK' <<<\"\$q\" && grep -q '^Q5 DS12117 Rev 10 Table 9 p89' <<<\"\$q\" && grep -qx 'Q0 analog' <<<\"\$q\" && grep -qx 'Q13 JTMS-SWDIO' <<<\"\$q\"" ;;
+      "q=\$(console query) && grep -qx 'Q5 SPI1_SCK/I2S1_CK' <<<\"\$q\" && grep -q '^Q5 DS12117 Rev 10 Table 9 p89' <<<\"\$q\" && grep -qx 'Q0 analog' <<<\"\$q\" && grep -qx 'Q13 JTMS-SWDIO' <<<\"\$q\"" ;;
   registrations)
     run_case registrations - "$clk" 'peripherals' 'include @/repo/tests/1301/checks.py' 'sysbus WriteDoubleWord 0x58020400 0xFFFFFEBD' 'sysbus WriteDoubleWord 0x58020418 0x1' 'echo "R-GREEN"' 'sysbus.gpioPortB.GreenLED State'
     check "registrations: the 11 ports are the guard, no stock port remains, the timers' AF routes reach the guards, and GreenLED follows BSRR with PB0 an output (TVI-WO-1301a)" \
-      "[ \$(grep -c 'gpioPort[A-K] (GuardedSTM32_GPIOPort)' '$work/registrations/renode.out') = 11 ] && grep -q 'TVICHK stock STM32_GPIOPort instances in the machine: 0' '$work/registrations/renode.out' && grep -q 'TVICHK timer1 out: .*sysbus.gpioPortA#8@1' '$work/registrations/renode.out' && console registrations | grep -A1 -x 'R-GREEN' | tail -n1 | grep -qx True" ;;
+      "[ \$(console registrations | grep -c 'gpioPort[A-K] (GuardedSTM32_GPIOPort)') = 11 ] && console registrations | grep -q 'TVICHK stock STM32_GPIOPort instances in the machine: 0' && console registrations | grep -q 'TVICHK timer1 out: .*sysbus.gpioPortA#8@1' && console registrations | grep -A1 -x 'R-GREEN' | tail -n1 | grep -qx True" ;;
   reset)
     run_case reset - "$clk" 'sysbus WriteDoubleWord 0x58020004 0xC0' 'sysbus WriteDoubleWord 0x58020000 0x0' 'machine Reset' "$clk" \
       'echo "R-MODER"' 'sysbus ReadDoubleWord 0x58020000' 'echo "R-OTYPER"' 'sysbus ReadDoubleWord 0x58020004' 'echo "R-PUPDR"' 'sysbus ReadDoubleWord 0x5802000C'
@@ -244,11 +244,28 @@ sys.exit(0 if len(f) == 31 and len({r[\"register\"] for r in f}) == 10 and pairs
       'echo "R-OSPEEDR"' 'sysbus ReadDoubleWord 0x58020008' 'echo "R-PUPDR"' 'sysbus ReadDoubleWord 0x5802000C' 'echo "R-MODER"' 'sysbus ReadDoubleWord 0x58020400' \
       "python \"print('Q3 ' + str(self.Machine['sysbus.gpioPortB'].WhichSignal(3)))\""
     check "resetwrite: after a reset, writes of 0 to PUPDR A, MODER B and OSPEEDR A take (the stock register's cache is refreshed first): they read 0, and PB3 is an input" \
-      "[ \$rc = 0 ] && [ \"\$(readout resetwrite OSPEEDR)\" = 0x00000000 ] && console resetwrite | grep -A1 -x 'R-PUPDR' | tail -n1 | grep -qx 0x00000000 && console resetwrite | grep -A1 -x 'R-MODER' | tail -n1 | grep -qx 0x00000000 && tr -d '\\r' < '$work/resetwrite/renode.out' | grep -qx 'Q3 input'" ;;
+      "[ \$rc = 0 ] && [ \"\$(readout resetwrite OSPEEDR)\" = 0x00000000 ] && console resetwrite | grep -A1 -x 'R-PUPDR' | tail -n1 | grep -qx 0x00000000 && console resetwrite | grep -A1 -x 'R-MODER' | tail -n1 | grep -qx 0x00000000 && console resetwrite | grep -qx 'Q3 input'" ;;
   recordedtwo)
     PLATFORM_SED='s/^    mode: "enforcing"$/    mode: "recorded"/' run_case recordedtwo - "$clk" 'sysbus WriteDoubleWord 0x58020020 0x06600000' 'sysbus WriteDoubleWord 0x58020000 0xABFFEBFF' 'sysbus WriteDoubleWord 0x58021C00 0xFFFFFFEF'
     check "recordedtwo: in recorded mode every pin and every rule is recorded: PA5 and PA6 on AF6 give two TVI-GPIO-AF; PH2 in AF mode on AF0 gives TVI-GPIO-AF and TVI-GPIO-PACKAGE" \
       "l='$work/recordedtwo/renode-log.txt'; [ \$(grep -c 'would-refuse.*TVI-GPIO-AF.*\"bit\":\"PA[56] AF6\"' \$l) = 2 ] && grep -q 'would-refuse.*TVI-GPIO-AF.*\"bit\":\"PH2 AF0\"' \$l && grep -q 'would-refuse.*TVI-GPIO-PACKAGE.*\"bit\":\"PH2 MODER = 10\"' \$l" ;;
+  opendrain)
+    # TVI-WO-1309 S8 F12.4 (ruled 2026-12-20T18:46Z item 4): a pin put in output mode (MODER = 01) with OT = 1 refuses
+    # TVI-GPIO-OPENDRAIN, unmodeled, at the write that makes it so (p537). Port B recorded: OT0-1 set on analog pins; PB0 to output,
+    # PB1 to input (PB0 refused at MODER); OT0 cleared; OT0 set again (PB0 refused at OTYPER); PB1 to output (PB1 refused at MODER).
+    PLATFORM_SED='s/^    mode: "enforcing"$/    mode: "recorded"/' run_case opendrain - "$clk" 'sysbus WriteDoubleWord 0x58020404 0x3' \
+      'sysbus WriteDoubleWord 0x58020400 0xFFFFFEB1' 'sysbus WriteDoubleWord 0x58020404 0x2' 'sysbus WriteDoubleWord 0x58020404 0x3' \
+      'sysbus WriteDoubleWord 0x58020400 0xFFFFFEB5'
+    check "opendrain: port B recorded: PB0 put in output mode with OT0 = 1, by MODER then again by OTYPER, and PB1 by MODER, each records TVI-GPIO-OPENDRAIN, unmodeled, naming the pin, and nothing else (OT on analog and input pins; OT0 cleared)" \
+      "python3 -I -c '
+import json, sys
+recs = [json.loads(l.split(\"gpioPortB: \", 1)[1]) for l in open(sys.argv[1]) if \"gpioPortB: {\\\"tviburi\\\":\\\"would-refuse\" in l]
+sys.exit(0 if [(r[\"rule\"], r[\"kind\"], r[\"access\"][\"offset\"], r[\"bit\"]) for r in recs] == [(\"TVI-GPIO-OPENDRAIN\", \"unmodeled\", o, \"pin %d: MODER = 01 with OT = 1\" % p) for o, p in ((\"0x0\", 0), (\"0x4\", 0), (\"0x0\", 1))] else 1)
+' '$work/opendrain/renode-log.txt'"
+    # Enforcing (the port as every CI boot runs it): OT0 set, then PB0 to output refuses at the MODER write.
+    run_case opendrain-enf - "$clk" 'sysbus WriteDoubleWord 0x58020404 0x1' 'sysbus WriteDoubleWord 0x58020400 0xFFFFFEBD'
+    check "opendrain: port B enforcing: PB0 put in output mode with OT0 = 1 refuses TVI-GPIO-OPENDRAIN, unmodeled, at the MODER write, its first record" \
+      "[ \$rc = 3 ] && first opendrain-enf 'r[\"rule\"] == \"TVI-GPIO-OPENDRAIN\" and r[\"kind\"] == \"unmodeled\" and r[\"register\"] == \"GPIOB_MODER\" and r[\"bit\"] == \"pin 0: MODER = 01 with OT = 1\"'" ;;
   twoaddr)
     PLATFORM_SED='$a\
 tviburiGpioA: @ {\

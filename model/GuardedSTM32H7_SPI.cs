@@ -82,7 +82,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             foreach(var g in Fields.Where(f => Records.AckClass(f.Class) != null).GroupBy(f => f.Offset))
             {
                 var o = g.Key;
-                records.Acknowledges(o, g.First().Register, g.Select(f => new AckRow(f.Register, f.Section, f.Name, f.Msb, f.Lsb, f.Class, f.BehavesAs, f.Page)),
+                records.Acknowledges(o, g.First().Register, g.Select(f => new AckRow(f.Register, f.Section, f.Name, f.Msb, f.Lsb, f.Class, f.BehavesAs, f.Page, f.Path)),
                     o == TxdrOffset || o == IfcrOffset ? (Func<uint>)null : () => Served(o, base.ReadDoubleWord(o)));
             }
             host = machine;
@@ -110,6 +110,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             history = null;
             masterUnknown = false;
             eotBySuspend = false;
+            eotcRewound = false;
         }
 
         public void Dispose()
@@ -122,6 +123,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             var fired = RefusedAccess(offset, value, 32, "write");
             fired |= records.Evaluates(fired) && RefusedOrder(offset, value, 32);
             fired |= records.Evaluates(fired) && RefusedWrite(offset, value);
+            fired |= records.Evaluates(fired) && RefusedEotc(offset, value);
             if(fired && !records.Recorded)
             {
                 return;
@@ -149,6 +151,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 if((value & Cr1Spe) == 0 || cstartRises)
                 {
                     eotBySuspend = false;
+                    eotcRewound = false;
                 }
                 if((value & Cr1Csusp) != 0 && ((stockSr & SrEot) == 0 || cstartRises))
                 {
@@ -172,6 +175,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 if((value & IfcrEotc) != 0)
                 {
                     eotBySuspend = false;
+                    // the stock model's count moves only when frames were sent (CTSIZE = TSIZE - sent, STM32H7_SPI.cs L247); a second
+                    // EOTC finds it rewound already and keeps the flag (silicon's count still has not moved back)
+                    var tsize = base.ReadDoubleWord(Cr2Offset) & Cr2Tsize;
+                    eotcRewound |= tsize != 0 && base.ReadDoubleWord(SrOffset) >> 16 != tsize;
                 }
                 if((value & IfcrModfc) != 0 && history != null)
                 {
@@ -281,10 +288,27 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             return fired && !records.Recorded ? (byte)0 : base.ReadByte(offset);
         }
 
+        // TVI-WO-1309 S6b (ruled 2026-12-20T18:46Z item 2): EOTC's wrong path. Silicon's EOTC clears EOT only (p2227); the
+        // stock model's also clears CSTART and its frame count (STM32H7_SPI.cs L251-257, L408-414). So EOTC while CSTART = 1 stops the
+        // twin's transfer where silicon's runs on (here), and after an EOTC that moved the twin's CTSIZE (TSIZE != 0, frames sent) it
+        // reads TSIZE again, where silicon's does not (RefusedRead, until SPE falls or CSTART rises; CR2 refuses while SPE = 1, and
+        // SPE falling zeroes the stock model's count). The row SPI_IFCR.EOTC records no value.
+        private bool RefusedEotc(long offset, uint value)
+        {
+            if(offset != IfcrOffset || (value & IfcrEotc) == 0 || (base.ReadDoubleWord(Cr1Offset) & Cr1Cstart) == 0)
+            {
+                return false;
+            }
+            records.Refuse("TVI-SPI-EOTC", Unmodeled, "SPI_IFCR", "SPI_IFCR.EOTC = 1 with CR1.CSTART = 1",
+                "EOTC written while a transfer is started: silicon clears EOT and the transfer goes on, while the stock model also clears CSTART and its frame count, so its transfer stops",
+                "RM0433 Rev 9 §50.11.7 p2227 (EOTC); §50.11.1 p2216 (CSTART)", State(), offset, value, 32);
+            return true;
+        }
+
         // TVI-SPI-READ, after TVI-SPI-WIDTH and before the model is read: true if the read was refused.
         private bool RefusedRead(long offset, int width)
         {
-            string bit = null, condition = null, citation = null;
+            string rule = "TVI-SPI-READ", bit = null, condition = null, citation = null;
             if(!Fields.Any(f => f.Offset == offset))
             {
                 bit = "no register at offset 0x" + offset.ToString("X");
@@ -309,11 +333,18 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 condition = "SR read after CR1.CSUSP: silicon sets SUSP at a suspend and EOT only when TSIZE frames are done, while the stock model sets EOT too, so the value cannot be given";
                 citation = "RM0433 Rev 9 §50.11.1 p2216 (CSUSP); §50.11.6 p2225 (SUSP), p2226 (EOT)";
             }
+            else if(offset == SrOffset && eotcRewound)
+            {
+                rule = "TVI-SPI-EOTC";
+                bit = "SR.CTSIZE after EOTC with TSIZE = " + (base.ReadDoubleWord(Cr2Offset) & Cr2Tsize);
+                condition = "SR read after EOTC with TSIZE != 0: the stock model's EOTC resets its frame count, so its CTSIZE reads TSIZE again, where silicon's EOTC clears EOT only (p2227) and leaves the count";
+                citation = "RM0433 Rev 9 §50.11.7 p2227 (EOTC); §50.11.6 p2224 (CTSIZE)";
+            }
             if(bit == null)
             {
                 return false;
             }
-            records.Refuse("TVI-SPI-READ", Unmodeled, RegisterAt(offset), bit, condition, citation, State(), offset, 0, width);
+            records.Refuse(rule, Unmodeled, RegisterAt(offset), bit, condition, citation, State(), offset, 0, width);
             return true;
         }
 
@@ -712,8 +743,9 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private sealed class Row
         {
             public Row(string register, long offset, string section, string name, int msb, int lsb, uint[] allowed,
-                string cls, string behavesAs, int page)
+                string cls, string behavesAs, int page, string path)
             {
+                Path = path;
                 Register = register;
                 Offset = offset;
                 Section = section;
@@ -749,6 +781,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             public string Class { get; }
             public string BehavesAs { get; }
             public int Page { get; }
+            public string Path { get; }   // TVI-WO-1309 S6b: the path's rule, or null
         }
 
         private static readonly uint[] Any = null;
@@ -761,7 +794,14 @@ namespace Antmicro.Renode.Peripherals.Tviburi
 
         private static Row R(string reg, long off, string sec, string name, int msb, int lsb, uint[] allowed, string cls, string behaves, int page)
         {
-            return new Row(reg, off, sec, name, msb, lsb, allowed, cls, behaves, page);
+            return new Row(reg, off, sec, name, msb, lsb, allowed, cls, behaves, page, null);
+        }
+
+        // TVI-WO-1309 S6b (ruled 2026-12-20T18:46Z): a row judged where its wrong path is taken names that path's rule (`path`), and
+        // takes no value trigger (Records.Acknowledge). The release checks the name is this file's.
+        private static Row R(string reg, long off, string sec, string name, int msb, int lsb, uint[] allowed, string cls, string behaves, int page, string computedBy, string path)
+        {
+            return new Row(reg, off, sec, name, msb, lsb, allowed, cls, behaves, page, path);
         }
 
         private static readonly Row[] Fields =
@@ -773,7 +813,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             R("SPI_CR1", 0x00, "§50.11.1", "CRC33_17", 13, 13, Zero, Tag, "0 (no CRC)", 2215),
             R("SPI_CR1", 0x00, "§50.11.1", "SSI", 12, 12, Any, Guard, "the guard's copy", 2215),
             R("SPI_CR1", 0x00, "§50.11.1", "HDDIR", 11, 11, Zero, Tag, "0", 2215),
-            R("SPI_CR1", 0x00, "§50.11.1", "CSUSP", 10, 10, Any, "stock, wrong (the stock model sets SR.EOT at a suspend, where silicon sets only SUSP (p2216); unaffected: only ArduPilot suspends, and it never reads SPI_SR (0 reads in the armed run and the fixture); the generated boards read SR but never write CSUSP (gen-writes.tsv); EOTIE is always 0; chip selects are untouched (the multiplexer drops the stock FinishTransmission))", "the stock model; read for 0x0,0x1 (TVI-WO-1206; p2175, p2216, p2225, p2226; STM32H7_SPI.cs L116-127; STM32H7_SPI.cs L391-396)", 2216),
+            R("SPI_CR1", 0x00, "§50.11.1", "CSUSP", 10, 10, Any, "stock, wrong (the stock model sets SR.EOT at a suspend, where silicon sets only SUSP (p2216); unaffected: only ArduPilot suspends, and it never reads SPI_SR (0 reads in the armed run and the fixture); the generated boards read SR but never write CSUSP (gen-writes.tsv); EOTIE is always 0; chip selects are untouched (the multiplexer drops the stock FinishTransmission); no path predicate (TVI-WO-1309 S6b, ruled 2026-12-20T18:46Z item 3): its path's observation, an SR read after the suspend, already refuses TVI-SPI-READ, so a predicate adds none)", "the stock model; read for 0x0,0x1 (TVI-WO-1206; p2175, p2216, p2225, p2226; STM32H7_SPI.cs L116-127; STM32H7_SPI.cs L391-396)", 2216),
             R("SPI_CR1", 0x00, "§50.11.1", "CSTART", 9, 9, Any, "acknowledged by name", "the stock model; read for 0x0,0x1: by the architect's ruling, 2026-11-27T01:37Z, on field evidence: p2216 says \"the SUSP flag has to be cleared and the SPI disabled and re-enabled before any next transaction starts\" and p2175 \"SPI must always be disabled after such software suspension\"; spi1 restarts a transfer straight after a suspend with SPE kept at 1 679 times in the armed run (CR1 0x701 then 0x301). RM0433 gives no behaviour for that; the twin restarts the transfer. ArduPilot flies this sequence on silicon, which is field evidence, not the manual. Bench row BR3 (TVI-WO-1206 FEEDBACK §5): spi1's restart after a suspend without an SPE toggle, on the Nucleo (TVI-WO-1206 A25; p2175, p2176, p2216, p2218, p2226; STM32H7_SPI.cs L108-115; STM32H7_SPI.cs L343-346)", 2216),
             R("SPI_CR1", 0x00, "§50.11.1", "MASRX", 8, 8, Any, Acked, "a FIFO that never fills, served from the guard's copy (A4)", 2217),
             R("SPI_CR1", 0x00, "§50.11.1", "Res7_1", 7, 1, Zero, Reserved, "0", 2217),
@@ -832,7 +872,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             R("SPI_IFCR", 0x18, "§50.11.7", "OVRC", 6, 6, Any, Acked, "clears a flag the model never sets (A8)", 2227),
             R("SPI_IFCR", 0x18, "§50.11.7", "UDRC", 5, 5, Any, Acked, "clears a flag the model never sets (A8)", 2227),
             R("SPI_IFCR", 0x18, "§50.11.7", "TXTFC", 4, 4, Any, Acked, "clears a flag the model never sets (A8)", 2227),
-            R("SPI_IFCR", 0x18, "§50.11.7", "EOTC", 3, 3, new uint[] { 1 }, "stock, wrong (the stock model also clears CSTART and resets its frame counter, where silicon clears EOT and TXTF only (p2227); unaffected: CSTART is already 0 at every IFCR write, and SR is never read between EOTC and the disable)", "the stock model; read for 0x1 (TVI-WO-1206; p2216, p2225, p2226, p2227; STM32H7_SPI.cs L251-257; STM32H7_SPI.cs L408-414)", 2227),
+            R("SPI_IFCR", 0x18, "§50.11.7", "EOTC", 3, 3, new uint[] { 1 }, "stock, wrong (the stock model also clears CSTART and resets its frame counter, where silicon clears EOT and TXTF only (p2227); refused where it is taken (TVI-SPI-EOTC, unmodeled; TVI-WO-1309 S6b), never recorded for a value; no firmware here takes it: CSTART is already 0 at every IFCR write, and SR is never read between EOTC and the disable)", "the stock model; read for 0x1 (TVI-WO-1206; p2216, p2225, p2226, p2227; STM32H7_SPI.cs L251-257; STM32H7_SPI.cs L408-414)", 2227, null, "TVI-SPI-EOTC"),
             R("SPI_IFCR", 0x18, "§50.11.7", "Res2_0", 2, 0, Any, Acked, "ignored; acknowledged for IFCR only, unmodeled (A9)", 2227),
             R("SPI_TXDR", 0x20, "§50.11.8", "TXDR", 31, 0, Any, "stock, wrong (TXP always reads 1 and RXP, EOT and TXC are set at the write, with no bus time (p2226-2227); unaffected: the frames and their order are those silicon shifts; 16- and 32-bit writes refuse TVI-SPI-WIDTH; only flag timing and bus time differ)", "the stock model, one frame per access; read for every value (46 distinct written) (TVI-WO-1206; p2178, p2216, p2226, p2227; STM32H7_SPI.cs L276-281; STM32H7_SPI.cs L53-56)", 2227),
             R("SPI_RXDR", 0x30, "§50.11.9", "RXDR", 31, 0, Any, "read-only", "a write is ignored, as on silicon", 2228),
@@ -867,6 +907,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private string history;
         private bool masterUnknown;
         private bool eotBySuspend;
+        private bool eotcRewound;   // TVI-WO-1309 S6b: the stock model's EOTC moved its CTSIZE back to TSIZE
         private readonly Records records;
         private readonly IMachine host;
         private const string RccName = "sysbus.rcc";
@@ -904,6 +945,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private const uint Cfg2Ssoe = 1u << 29;
         private const uint IfcrModfc = 1u << 9;
         private const uint IfcrEotc = 1u << 3;
+        private const uint Cr2Tsize = 0xFFFF;
         private const uint SrRxp = 1u << 0;
         private const uint SrEot = 1u << 3;
         private const uint CrcPolyReset = 0x107; // p2228

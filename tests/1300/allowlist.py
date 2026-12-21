@@ -183,7 +183,7 @@ READ_1206 = {
     ('RCC_BDCR', 'LSEON'): ('acknowledged by name', "its reset value only: the RTC's kernel clock (RTCSEL) is not modeled; RCC_BDCR is write-protected after a system reset until PWR_CR1.DBP = 1 (p427): with a PWR guard on the platform, a write that changes RCC_BDCR while its DBP = 0 refuses TVI-RCC-DBP, unmodeled (TVI-WO-1308, ruled 2026-11-26T09:31Z Q10); with none, the stock pwr stub reads DBP = 1; read for 0x0: its reset value, written 0: stored and read back alike; with RTCSEL = 00 the RTC has no clock on either side (p427) (TVI-WO-1206 A4; p305, p427, p428; STM32H7_RCC.cs L484-485)"),
     ('RCC_BDCR', 'RTCEN'): ('acknowledged by name', 'the guard\'s copy, served on read: 0 from construction (a backup domain reset, p427, p334), kept across a machine reset (p427); it gates rtc_ck only (p366), which has no source while RTCSEL = 00 ("No clock", p427), and the RTC\'s registers follow RCC_APB4ENR.RTCAPBEN (p471), so `rtc` is never locked by it; RCC_BDCR\'s write protection (PWR_CR1.DBP, p427): with a PWR guard on the platform, a write that changes RCC_BDCR while its DBP = 0 refuses TVI-RCC-DBP, unmodeled (TVI-WO-1308, ruled 2026-11-26T09:31Z Q10); with none, the stock pwr stub reads DBP = 1 and the write is taken (acknowledged by name) (TVI-WO-1300b, ruled 2026-11-25T03:03Z Q4); read for 0x0,0x1: written 0, then 1 at 4.93 s (BDCR 0x8000), and read back 1 every 100 ms (90 reads): silicon\'s register holds it and the guard serves its copy (the guard keeps rtc on the bus itself); with RTCSEL = 00 rtc_ck has no source on either side (p427), and the firmware uses only the RTC\'s backup registers, which follow RCC_APB4ENR.RTCAPBEN (p366): no time register is read (TVI-WO-1206 A3; p305, p366, p427, p471; STM32H7_RCC.cs L493-495; STM32H7_RCC.cs L1364)'),
     ('RCC_BDCR', 'RTCSEL'): ('acknowledged by name', "its reset value only: the RTC's kernel clock (RTCSEL) is not modeled; RCC_BDCR is write-protected after a system reset until PWR_CR1.DBP = 1 (p427): with a PWR guard on the platform, a write that changes RCC_BDCR while its DBP = 0 refuses TVI-RCC-DBP, unmodeled (TVI-WO-1308, ruled 2026-11-26T09:31Z Q10); with none, the stock pwr stub reads DBP = 1; read for 0x0: its reset value, written 0: stored and read back alike; with RTCSEL = 00 the RTC has no clock on either side (p427) (TVI-WO-1206 A4; p305, p427; STM32H7_RCC.cs L491; STM32F4_RTC.cs L32)"),
-    ('RCC_CFGR', 'SW'): ("stock, wrong (the stock SWS follows SW at once, where silicon switches once the new clock is selected (p392); unaffected: the switch is to a clock already ready (HSI, or PLL1 after PLL1RDY) and the guard's TVI-RCC-SW judges its readiness; ArduPilot's ChibiOS (Aethelgard 4400h's tree, ~/.cache/aet-4400h/src/ap/modules/ChibiOS/os/hal/ports/STM32/STM32H7xx/hal_lld.c, sha256 33372d9fb751) waits on SWS unbounded (L266, L465) and the generated firmware with SWS_POLLS (main.rs L53), whose next step is the same: only the polls and the time differ)", 'the stock model (stored+callback); 100-111 are reserved (p393), and the stock model keeps the old value; read for 0x0,0x3 (TVI-WO-1206; p350, p393; STM32H7_RCC.cs L219-225; STM32H7_RCC.cs L226)'),
+    ('RCC_CFGR', 'SW'): ("stock, wrong (the stock SWS follows SW at once, where silicon switches only once the target clock is ready (p350); unaffected: the switch is to a clock already ready (HSI, or PLL1 after PLL1RDY) and the guard's TVI-RCC-SW judges its readiness; ArduPilot's ChibiOS (Aethelgard 4400h's tree, ~/.cache/aet-4400h/src/ap/modules/ChibiOS/os/hal/ports/STM32/STM32H7xx/hal_lld.c, sha256 33372d9fb751) waits on SWS unbounded (L266, L465) and the generated firmware with SWS_POLLS (main.rs L53), whose next step is the same: only the polls and the time differ)", 'the stock model (stored+callback); 100-111 are reserved (p393), and the stock model keeps the old value; read for 0x0,0x3 (TVI-WO-1206; p350, p393; STM32H7_RCC.cs L219-225; STM32H7_RCC.cs L226)'),
     ('RCC_CFGR', 'TIMPRE'): ('acknowledged by name', 'the stock model (stored): stored; selects timer kernel clock divisor (LookupHclkDivisorForTimersKernelClock); read for 0x0,0x1: TIMPRE with every APB prescaler written /1 or /2 gives the timers the AHB clock either way (Table 57, p393), on both sides (TVI-WO-1206 A16; p351, p392; STM32H7_RCC.cs L231; STM32H7_RCC.cs L1484-1494)'),
     ('RCC_CR', 'CSION'): ('acknowledged by name', 'the stock model (stored+callback): stored; write 0 reverted if SW==CSI or PLL1 selected with PLLSRC==CSI; read for 0x0: written its reset value, or to a state both sides take at once: HSI on (HSIRDY), HSIDIV /1 (hsi_ck 64 MHz), CSI off, and HSECSSON a set-only bit kept on both, with no HSE failure in the twin to detect (TVI-WO-1206 A15; p342, p385; STM32H7_RCC.cs L160-168; STM32H7_RCC.cs L169)'),
     ('RCC_CR', 'HSECSSON'): ('acknowledged by name', 'the stock model (stored): FieldMode Read|Set: write 1 sets, write 0 cannot clear; no CSS behaviour; read for 0x0,0x1: written its reset value, or to a state both sides take at once: HSI on (HSIRDY), HSIDIV /1 (hsi_ck 64 MHz), CSI off, and HSECSSON a set-only bit kept on both, with no HSE failure in the twin to detect (TVI-WO-1206 A15; p384; STM32H7_RCC.cs L187)'),
@@ -476,9 +476,38 @@ def s6a(rows):
     return rows
 
 
+# TVI-WO-1309 S6b (ruled 2026-12-20T18:46Z item 2): the rows whose wrong path the guard refuses, each with its rule. Their excuse
+# ("unaffected: ...") stays, as the evidence that no firmware here takes the path.
+S6B_PATH = {('RCC_RSR', 'RMVF'): 'TVI-RCC-RMVF'}
+# ... and the rows that keep Q3's value trigger (item 3), each with why no predicate of its wrong path is observable.
+S6B_WHY = {
+    ('RCC_AHB2ENR', 'SRAM1EN'): 'the path is a CPU or DMA access to SRAM1 before its enable, and a memory access never reaches the RCC guard',
+    ('RCC_AHB2ENR', 'SRAM2EN'): 'the path is a CPU or DMA access to SRAM2 before its enable, and a memory access never reaches the RCC guard',
+    ('RCC_AHB2ENR', 'SRAM3EN'): 'the path is a CPU or DMA access to SRAM3 before its enable, and a memory access never reaches the RCC guard',
+    ('RCC_CSR', 'LSION'): 'the path is the IWDG forcing LSI on, and no guard models the IWDG',
+    ('RCC_D3CFGR', 'D3PPRE'): 'the path needs an LPTIM2-5 kernel clock, and LPTIM2EN-LPTIM5EN are rows allowed only at 0, so an enforcing run never reaches it',
+    ('RCC_CR', 'HSEON'): 'the path is a read of the ready flag before the oscillator or PLL is ready, and DS12117 bounds that time only by typical and maximum values, with no minimum, so no read can be judged too early',
+    ('RCC_CR', 'HSI48ON'): 'the path is a read of the ready flag before the oscillator or PLL is ready, and DS12117 bounds that time only by typical and maximum values, with no minimum, so no read can be judged too early',
+    ('RCC_CR', 'PLL1ON'): 'the path is a read of the ready flag before the oscillator or PLL is ready, and DS12117 bounds that time only by typical and maximum values, with no minimum, so no read can be judged too early',
+    ('RCC_CR', 'PLL2ON'): 'the path is a read of the ready flag before the oscillator or PLL is ready, and DS12117 bounds that time only by typical and maximum values, with no minimum, so no read can be judged too early',
+    ('RCC_CR', 'PLL3ON'): 'the path is a read of the ready flag before the oscillator or PLL is ready, and DS12117 bounds that time only by typical and maximum values, with no minimum, so no read can be judged too early',
+    ('RCC_CFGR', 'SW'): "the path is a read of SWS before the switch completes, and DS12117 bounds the oscillators' times only by typical and maximum values, with no minimum, so no read can be judged too early",
+}
+S6B_NO_PATH = '; no path predicate (TVI-WO-1309 S6b, ruled 2026-12-20T18:46Z item 3): '
+
+
 def row_class(x):  # the class and behaves-as text the row carries: TVI-WO-1206's reading, else its own
     own = (ledger_class(x), x['behaves'])
-    return own if (x['reg'], csname(x)) in QUERY_1300D else READ_1206.get((x['reg'], csname(x)), own)  # TVI-WO-1206; 1300d
+    k, b = own if (x['reg'], csname(x)) in QUERY_1300D else READ_1206.get((x['reg'], csname(x)), own)  # TVI-WO-1206; 1300d
+    why = S6B_WHY.get((x['reg'], csname(x)))
+    if why:
+        assert k.startswith('stock, wrong (') and k.endswith(')'), x
+        k = k[:-1] + S6B_NO_PATH + why + ')'
+    path = S6B_PATH.get((x['reg'], csname(x)))
+    if path:
+        assert k.count('; unaffected: ') == 1, x
+        k = k.replace('; unaffected: ', '; refused where it is taken (%s, unmodeled; TVI-WO-1309 S6b), never recorded for a value; no firmware here takes it: ' % path)
+    return k, b
 
 
 def audited(x):  # a row model/Refusal.cs `Unchanged` judges only when a write changes it
@@ -492,6 +521,9 @@ def emit_rows(rows, section):
         a = 'Any' if x['allowed'] is None else ('Zero' if x['allowed'] == [0] else 'new uint[] { ' + ', '.join(str(v) for v in x['allowed']) + ' }')
         k, b = row_class(x)
         c = f", {cs(x['computed'])}" if x['computed'] else ''
+        path = S6B_PATH.get((x['reg'], csname(x)))
+        if path:
+            c = (c or ', null') + f", {cs(path)}"
         out.append(f"            R({cs(x['reg'])}, 0x{x['off']:03X}, {cs(section[x['reg']])}, {cs(csname(x))}, {x['msb']}, {x['lsb']}, {a}, {cs(k)}, {cs(b)}, {x['page']}{c}),\n")
     return ''.join(out)
 

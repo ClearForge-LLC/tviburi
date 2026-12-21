@@ -857,3 +857,273 @@ Gloss: the declined (b) was the builder's proposal of a second round with an out
 > — architect, 2026-12-07T03:51Z
 
 "Over about 100–150 boots" is the builder's estimate (2026-12-07T02:22Z), not the ruling's words.
+
+## S6b+S8 — the wrong paths as predicates (MINC + 15), the 13 that cannot have one, F12's six fields, F23's address space
+
+One stage, one PR (`docs/process.md` §3), ordered 2026-12-20 (the brief, `~/.cache/tvi-1309-s6b-from-architect.md`, owner's go the same day). Branch `wo/tvi-1309-s6b-s8` off main `38d4753`. Predictions committed first (`spike/1309/PREDICTIONS-S6b-S8.md`, `f94c314`); the stop they raised is quoted below with its ruling.
+
+### What this stage is for
+
+The 2026-11-30 audit (`docs/reviews/2026-11-30-fable-audit.md`) found three kinds of quiet pass:
+
+- **F6:** a `stock, wrong` row passes every value, on an "unaffected" excuse that only one firmware's run supports. S5 gave such rows a non-failing `acknowledged` record at the first non-reset value (Q3's value trigger). S6b goes further where it can: the guard watches for the wrong path itself.
+- **F12:** six fields the ledger calls judged that are only stored.
+- **F23:** a record that names an offset in another instance's register map, with no way to tell.
+
+### What was built
+
+| Item | Where | What it does |
+|---|---|---|
+| **A row's `path`** (item 1) | `model/Refusal.cs` (`AckRow.Path`, `Records.AcknowledgePath`); a 12th `R(...)` argument; `tools/tviburi-release` (`path_named`) | A row with a path takes no value trigger. It records, or refuses, only where its guard sees the wrong path taken. The release checks that each path names a rule the guard's file uses outside the row, on an audited row |
+| **MINC** (records) | `GuardedSTM32DMA.cs` `MincPath`; plant `dma-minc` | At EN, a memory-to-peripheral stream (or memory-to-memory to a fixed address) with MINC = 0 and more than one item records `TVI-DMA-MINC`: the stock engine sends the item once, then zeros, where silicon repeats it (DmaEngine.cs L66-74, L148-185). Non-failing, as Q3's record, because silicon's behaviour is known and the firmware may want it |
+| **The 15 rows that refuse** (item 2) | timer, RCC, SPI, I2C, USART guards; plants `timer-paths`, `rcc-rmvf`, `conditions` case 35, `i2c-rxie`, `usart-frame` | Each refuses `unmodeled` at its path, citing RM0433 Rev 9 by page (table below) |
+| **The 13 that keep the value trigger** (item 3) | the generators; SPI by hand | Each row's text gains one line: "no path predicate (…): " and why |
+| **F12.2, a rule** | `GuardedSTM32H7_RCC.cs` `RefusedVos` | `TVI-RCC-VOS`, `unmodeled`, at a write that leaves the bus clocks with no computable frequency where they had one |
+| **F12.3, a rule** | `GuardedSTM32F7_I2C.cs` `RefusedTiming`; plant `i2c-timing` | `TVI-I2C-TIMING`, `unmodeled`, at PE 0 → 1 with a TIMINGR that breaks p1954's kernel-clock requirements |
+| **F12.4, a rule** | `GuardedSTM32_GPIOPort.cs` `RefusedOpenDrain`; plant `gpio-opendrain` | `TVI-GPIO-OPENDRAIN`, `unmodeled`, at the MODER or OTYPER write that puts a pin in output mode with OT = 1 |
+| **F12.1, .5, .6, reclassed** | PWR and RCC headers, the PWR_D3CR.VOS row; DMA EN and NDT rows; the I2C header, PE row, bench row I1 | Below |
+| **F23** | `Records.Refuse(…, space)`; the flash guard's `Space`/`Local`; `RefusedPair(…, space)` | Every refusal, would-refuse and acknowledged record's `access` gains `space`, the instance whose map `offset` is in |
+| **The adc `query` race** (00:06Z) | `scripts/monitor-output` through each suite's `console`; `t_splitline` | Below |
+
+#### The 15 refusals
+
+| Row(s) | Rule | The path | Pages |
+|---|---|---|---|
+| TIMx_DIER.CC1IE–CC4IE | TVI-TIM-CCIF | an SR read serving CCxIF = 0 after the counter ran with CCxIE = 0: the stock model sets CCxIF at a match only with its enable (STM32_Timer.cs L132-136), silicon whatever the enable | p1597, p1595 |
+| TIMx_DIER.UIE, CR1.URS, EGR.UG | TVI-TIM-UIF | an SR read serving UIF = 0 after a UG with UDIS = 0, URS = 0 and UIE = 0: the stock model sets UIF at UG only with UIE = 1 (L283-287) | p1597, p1599, p1588 |
+| TIMx_PSC.PSC | TVI-TIM-PSC | PSC changed while the counter runs, or CEN set with a PSC no update event loaded: the stock model applies PSC at once (L349-356), silicon at the next update | p1609, p1531 |
+| TIMx_CR1.ARPE | TVI-TIM-ARPE | with ARPE = 1 and ARR not yet loaded: a UG with UDIS = 0, or a CR1 write clearing ARPE, where silicon loads it and the stock model waits for the overflow (L62, L363-368) | p1588, p1531, p1533 |
+| RCC_RSR.RMVF | TVI-RCC-RMVF | an RSR read covering bit 16 while software left RMVF at 1 | §8.7.39 p450-451 |
+| SPI_IFCR.EOTC | TVI-SPI-EOTC | EOTC written with CSTART = 1; an SR read after an EOTC that rewound the stock CTSIZE | p2227, p2224, p2216 |
+| I2C_CR1.RXIE | TVI-I2C-RXIE | a CR1 or CR2 write leaving RXIE = 1, PE = 1 and RD_WRN = 0 with a received byte unread | p2003, p2011, p2005 |
+| USART_CR2.STOP | TVI-USART-STOP | a TDR write with STOP ≠ 00 | p2076, p2021 |
+| USART_CR1.PS | TVI-USART-PARITY | a TDR write or an RDR read with PCE = 1 | p2042, p2069 |
+| USART_CR1.RXFNEIE | TVI-USART-RXFNE | in FIFO mode with RXFNEIE = 1, a byte arriving with 17 unread | p2030, p2086, p2066-2067 |
+
+### Rulings quoted
+
+> - **adc `query`:** record it in S6b's FEEDBACK. This head stays the gated one. In S6b, make the case's read immune to the logger's interleave, with a test that plants the split line and shows it passes after the fix and failed before. Never by loosening the check.
+>
+> — architect, 2026-12-07T00:06Z
+
+> - **Scope:** yes, as you read it. S6b: MINC, then the 28 rows. F12: its six items. F23: the flash offset's address space and `TVI-DMAMUX-PAIR`'s instance.
+> - **F23's other two clauses** (clock-off access, the blocked oscillator clear) go to FEEDBACK as backlog. For the clock-off one, bring the RUL-18 question to me in § S6b+S8 with your lean; don't stop for it.
+> - **The adc `query` interleave: include it,** its own commit, with the planted split-line test failing before the fix, and quote the 2026-12-07T00:06Z ruling in § S6b+S8.
+> - **The out-of-process sampler** stays out.
+>
+> — architect, 2026-12-20T17:50Z
+
+> Quote this note in § S6b+S8 (it amends 11:57Z Q3 for the rows that move).
+>
+> 1. **Replace, per row.** For each row that gets a predicate, the predicate replaces Q3's value trigger: the row records only when its wrong path is taken. Rows without one keep Q3's trigger. That is the WO's "make each 'unaffected' precondition a guard predicate". Re-pin the CI counts (P4) and list every moved count in the PR. Re-plant `rcc-ackgate`'s TIM1 leg on a path so S5-11 still dies; a vacuous leg is not acceptable.
+> 2. **The 16 rows: refuse `unmodeled` at the path.** Where the predicate is true only when the excuse is false, the firmware sees the twin's error. A non-failing record there would be the softer refusal the WO forbids (and a false pass, invariant 1). Each refusal cites RM0433 by revision and page, each gets a planted case and a mutant. **Stop** if any suite case or either CI ArduPilot boot takes one (your P3).
+> 3. **The 12 rows keep the value trigger,** each row's text saying why no predicate is observable (your reasons, one line each). The 28 becomes MINC + 16; accepted, as an honest narrowing short of the WO's words. Name the 12 in FEEDBACK as a finding, not backlog: nothing is owed unless a source appears.
+> 4. **F12 and F23, your table, accepted:**
+>    - F12.2 as a rule (TVI-RCC-VOS, `unmodeled`): `flash-divp1zero`, `flash-divp1odd` and `pwr-noclock` move rule as you list. Each case's expectation moves deliberately, listed in the PR.
+>    - F12.1 reclassed, no rule: a rev Y bus limit needs a value no source states. One backlog line in FEEDBACK naming the source that would close it (a rev Y datasheet maximum); not the owner's.
+>    - F12.3 TVI-I2C-TIMING (p1954, p2008); `i2c-fields` re-planted to write TIMINGR before PE, its subject unchanged. Say so in the case's comment.
+>    - F12.4 TVI-GPIO-OPENDRAIN at MODER = 01 with OT = 1. **Stop** if either CI ArduPilot boot passes through that state: that would refuse real firmware, and it's a ruling, not a re-plant.
+>    - F23 as scoped at 17:50Z.
+> 5. **Go on:** take the baseline, then build. One adversarial pass and one reduction pass at the end.
+>
+> — architect, 2026-12-20T18:46Z ("S6b+S8 STOP ruled: your leans, with conditions")
+
+> Agreed: the ruling stands on your named sets, 15 refuse at the path and 13 keep the value trigger. No row moves. FEEDBACK says "MINC + 15" and names the miscount, as you propose. Your context is near auto-compact: keep your notes current so the rulings (18:46Z, this one) survive it.
+>
+> — architect, 2026-12-20T19:48Z ("15 and 13, as named")
+
+> I read g1/budget.txt and g2/budget.txt. Everything else in g2 passed: route, shard, budget-tests, ENFORCING PASS.
+>
+> - **b3 is the one re-run.** Whatever b3 shows, run the budget job no more times for this PR.
+>   - If b3 passes, cite all three runs, not b3 alone.
+>   - If b3 refuses on spread on both sides again, open the PR anyway. State the refusal in the PR body, and let CI's budget job decide.
+> - **No change to the 32768 KiB spread limit, the boot count or the pin.** Not in this PR.
+> - **New FEEDBACK line (not 1309-F21).** The spread residual of the 12-07T02:07Z ruling, measured again, with your numbers:
+>   - g1: main spans 758072-793328 KiB, refused; medians -9.6 MiB.
+>   - g2: main spans 792596-846056 KiB and the branch 791440-850468 KiB, both refused; medians +4.6 MiB.
+>   - In g2, 3 of 10 boots sit in a low mode around 792 MB, against about 3 % of boots in December.
+>   - The whole level moved about 85 MB between g1 and g2, on both sides.
+>   - The load average at g2's budget step and at b3's start (8.9).
+>   - The finding: both sides show it on the same commit, so the branch doesn't cause it. The residual looks larger than the 12-07 count, and it lifts the priority of the backlog's out-of-process sampler. Don't build the sampler here; it stays out of scope (ruled 17:50Z).
+> - Then go on: FEEDBACK, then the PR.
+>
+> — architect, 2026-12-20T23:51Z ("the budget spread, one re-run (b3) and no more")
+
+### Where the build differs from the ruling's words
+
+- **15 and 13** (1309-F2), ruled at 19:48Z.
+- **`rcc-ackgate`'s TIM1 leg on a value, not a path** (1309-F3): for the architect.
+- **The timer's "path" is the SR read** where the firmware would see UIF or CCxIF. The UG's CNT reload and the update event's other effects are not observed.
+
+### F12, field by field
+
+| Item | Done | Cases that moved |
+|---|---|---|
+| 1. PWR rev Y: no AHB/APB limit | **Reclassed:** the PWR and RCC headers and PWR_D3CR.VOS's row say rev Y judges the CPU clock only: its limit is DS12117 Rev 10 Table 39's PLL P output maximum per scale (p129-130, 400/300/200 MHz), and no rev Y table states an AHB or APB maximum | none |
+| 2. sys_ck of unknown frequency | **Rule:** `TVI-RCC-VOS`, `unmodeled`, at the write that takes the bus clocks from a computed frequency to none. Judged with a PWR guard, as the rest of TVI-RCC-VOS (Q20 (A)) | `flash-divp1zero`, `flash-divp1odd`: TVI-FLASH-WAIT at RCC_CFGR → **TVI-RCC-VOS** at RCC_CFGR (the flash guard records nothing: the write is refused before it passes). `pwr-noclock`: re-planted with the RCC recorded too, so it shows TVI-RCC-VOS (would-refuse, CFGR) **then** its own TVI-PWR-VOS at D3CR, and PW34 keeps its killer |
+| 3. I2C TIMINGR | **Rule:** `TVI-I2C-TIMING`, `unmodeled`, at PE 0 → 1 with (SCLL + 1) × (PRESC + 1) ≤ 2 kernel-clock periods. p1954 asks tI2CCLK < (tLOW − tfilters) / 4 and tI2CCLK < tHIGH. p1971 puts the bus's tLOW at tSYNC1 + (SCLL + 1)(PRESC + 1) periods, where tSYNC1 holds the same filter delays, 2–3 sync periods and the slope. So above 2 the requirement holds for any slope, and at 2 or below it turns on a slope the twin cannot know. As built first, the rule subtracted the filters (with DS12117's rev Y 260 ns) from a count that never held them; the adversarial pass corrected it (below). **SCLDEL, SDADEL reclassed** `stock, wrong`: their range depends on the bus mode and the device (pp1956-1958), which no register states | `i2c-fields`: re-planted, TIMINGR (0x10C7123C) written before PE, its subject unchanged, the comment says so |
+| 4. GPIO open drain | **Rule:** `TVI-GPIO-OPENDRAIN`, `unmodeled`, at the MODER or OTYPER write that adds a pin in output mode with OT = 1 (§11.3.10 p537). AF open drain passes | none |
+| 5. DMA EN, NDTR in the completed state | **Reclassed** `stock, wrong`: EN and NDT. NDTR's eight baselines in `tests/1309/baselines.tsv` | none; acknowledged counts below |
+| 6. `TVI-I2C-RESET` by any access | **Reclassed:** the header and PE row say any one access is taken as p1960's three cycles, inferred; bench row **I1** | none |
+
+**F12 counts:** three rules (2, 3, 4), three reclassed (1, 5, 6), two more rows reclassed inside 3 (SCLDEL, SDADEL).
+
+### F23
+
+- Every refusal, would-refuse and acknowledged record's `access` has `space` first: the instance whose register map `offset` is in. It is the guard's own name except where a guard judges another's write.
+- **The flash guard at an RCC or PWR write:** `space` `sysbus.rcc` (offset in RCC's map, e.g. `0x10` for RCC_CFGR, was `0x58024410`) or `sysbus.pwr` (`0x18` for PWR_D3CR, was `0x58024818`). The condition text still names the absolute address.
+- **`TVI-DMAMUX-PAIR`:** `space` `sysbus.dma1` or `sysbus.dma2`; `offset` stays the DMA_SxCR write's (`0x10`). The record is still the dmamux1 guard's.
+- Asserted in `flash.sh` (4 checks), `pwr.sh` (2), `dmamux.sh` (`pair`, `pinc`, and `read` for the default). `tviburi-check` does not read `access`, so an older checker passes the new key.
+
+### The adc `query` race (ruled 00:06Z)
+
+- **The race:** S6a's second gate failed `adc-query` once, 5 of 5 re-runs passing. Renode logs from another thread, so an RCC acknowledged record landed inside the monitor line `Q adc3: running; pll2_p_ck…`, and the case grepped `renode.out` raw.
+- **The fix (`dfa46cc`):** every monitor line is read through the suites' `console` helper (`scripts/monitor-output`, which strips a log entry wherever it lands). No assertion changed.
+- **The test, `splitline`:** plants S6a's gate's console cut to the split line (`tests/1309/split-line.out`). A raw read misses the line; `monitor-output`'s read finds it whole; and a lint finds no suite reading a monitor line raw. On main's checks the lint failed (naming rcc.sh:303 onward); on the branch it passes.
+- **`dfa46cc`'s message overstated it.** It said "no suite reads a monitor line raw", but its lint covered only `Q …` lines and the `tr -d '\r'` form. Ten suites still read `peripherals` listings, `REGISTERED`, `HSE guard=` and `TVICHK` lines raw. `5fc265e` routes those through `console` too, widens the lint to them, and adds a check that the lint finds such a read (so it is not vacuous). Log lines (`Tried to write a locked peripheral`, exceptions) stay on the raw file: `monitor-output` removes them by design.
+
+### Measured
+
+- **The full suite** (`all`, 19:26-20:10Z on `5fc265e`): 5 failures, all from the F12.3 reclass making I2C_TIMINGR an audited register. `rcc-baselines` (I2C_TIMINGR's baseline row was missing: added, the guard's copy), `i2c-ledger` (it asserted SCLDEL and SDADEL `guard`: now `stock-wrong`), and `adv-release`'s `rel-readfor` (its planted message named the old pin: 236 against 235). Re-run on the fix: ALL PASS. No other case failed.
+- **Every case's refusal and would-refuse records, main (`38d4753`) against the branch** (533 and 540 cases):
+  - Moved only where expected: `flash-divp1zero`, `flash-divp1odd`, `pwr-noclock`, `rcc-ackgate` (TIM1's leg on ARR), and `conditions` (case 35, new). `load` repeats the SPI sequence, case 35 included. The seven new plants: `dma-minc`, `timer-paths`, `rcc-rmvf`, `i2c-rxie`, `i2c-timing`, `usart-frame`, `gpio-opendrain`.
+  - **Two moves the ruling does not name:** `rcc-hsesw-rec` (1) and `usart-idlenone` (2) now also carry a TVI-RCC-VOS would-refuse at RCC_CFGR, with their assertions unchanged. Both run the RCC recorded. hsesw-rec's switch is to an HSE with no `hseFrequency`; idlenone's PLL1 is out of p404's ranges, then its DIVP1 is odd. Both are the F12.2 clause working as ruled; they are listed in the PR.
+- **CI's two enforcing ArduPilot boots** (HSI, HSE; every guard enforcing, from the tarball):
+  - No rule this stage adds fires, so neither item 2's stop nor item 4's (F12.4) is reached. "CHECK FAIL" came only from the acknowledged counts, re-pinned in `4bb86d9`, with every move traced to a field:
+
+| Boot | Instance | Main | Here | Fields out | Fields in |
+|---|---|---|---|---|---|
+| hsi | dma1 | 43 | 49 | S0, S2, S3, S4 CR.MINC | S0-S4 CR.EN, NDTR.NDT |
+| hsi | dma2 | 8 | 9 | S1CR.MINC | S1CR.EN, S1NDTR.NDT |
+| hsi | i2c1 | — | (same) | CR1.RXIE | TIMINGR.SCLDEL |
+| hsi | rcc | 174 | 173 | RSR.RMVF | |
+| hsi | spi1, spi2 | 22 | 21 | IFCR.EOTC | |
+| hsi | usart1 | 26 | 25 | CR1.RXFNEIE | |
+| hse | dma1 | 60 | 67 | S0-S5, S7 CR.MINC | S0-S5, S7 CR.EN, NDTR.NDT |
+| hse | dma2 | 43 | 49 | S0, S1, S4, S5 CR.MINC | S0, S1, S2, S4, S5 CR.EN, NDTR.NDT |
+| hse | i2c1 | — | (same) | CR1.RXIE | TIMINGR.SCLDEL |
+| hse | i2c2 | 5 | 6 | | TIMINGR.SCLDEL |
+| hse | rcc | 183 | 182 | RSR.RMVF | |
+| hse | spi1, spi2 | 22 | 21 | IFCR.EOTC | |
+| hse | timer1 | 16 | 12 | CR1.ARPE, CR1.URS, EGR.UG, PSC | |
+| hse | usart1, usart3, usart6 | 26 | 25 | CR1.RXFNEIE | |
+| hse | usart2 | 29 | 27 | CR1.RXFNEIE, CR2.STOP | |
+
+  The firmware does take the configuration each "out" row names, but never the wrong path. For example, usart2 sets CR2.STOP ≠ 00 at some point and writes no TDR while it is set; timer1 writes UG, URS and ARPE, and never reads SR at a missed UIF or leaves an ARR preload unloaded. SDADEL takes no record: ArduPilot writes it at its reset value.
+- **The counts measured twice:** `/scratch/forge/tvi-1309c/enf.sh e2` on `4bb86d9`, and `e3` on `05f5db2` (after the adversarial fixes and the reduction), both pass `tviburi-check --expect` against the re-pinned counts: ENFORCING PASS, identical counts. The script builds the release in the pinned image under `capped-run`, then runs `tests/1301/ci-enforcing.sh TAR HASH`, as CI's `enforcing` job does.
+- **The records diff:** `python3 -I /scratch/forge/tvi-1309c/recdiff.py <main's spike dir> <the branch's spike dir>` compares each case's refusal and would-refuse records by suite and case. Main's `all` ran on `38d4753` (ALL PASS, 18:09-18:53Z); the branch's as above.
+
+### Findings
+
+Numbered `1309-F1` onward, as `docs/process.md` §6 asks (the first numbered list in this file: a bare `F<n>` here is the 2026-11-30 audit's). Each: the finding · where · type · recommendation · decision.
+
+- **1309-F1 · The 13 rows that keep Q3's value trigger** (18:46Z item 3: a finding, not backlog) · the RCC, USART and SPI ledgers · limit · none: nothing is owed unless a source appears · none. Each row's text gives its reason in one line:
+  - **SRAM1EN, SRAM2EN, SRAM3EN:** the path is a CPU or DMA access to that SRAM before its enable, and a memory access never reaches the RCC guard.
+  - **LSION:** the path is the IWDG forcing LSI on, and no guard models the IWDG.
+  - **D3PPRE:** the path needs an LPTIM2–5 kernel clock, and LPTIM2EN–LPTIM5EN are allowed only at 0, so an enforcing run never reaches it.
+  - **HSEON, HSI48ON, PLL1ON, PLL2ON, PLL3ON, SW:** the path is a read of the ready flag (or SWS) before the oscillator, PLL or switch is ready. DS12117 bounds those times only by typical and maximum values, with no minimum, so no read can be judged too early.
+  - **USART PEIE:** the path is a parity error on a received frame, which arises off-chip; the twin's line carries no parity to fail.
+  - **SPI CSUSP:** the path's observation, an SR read after the suspend, already refuses TVI-SPI-READ.
+- **1309-F2 · The brief's 16 and 12 were 15 and 13** · `spike/1309/PREDICTIONS-S6b-S8.md` P1 · process (the builder's own miscount) · counts checked against the named lists before a ruling cites them · ruled 19:48Z.
+- **1309-F3 · `rcc-ackgate`'s TIM1 leg is on a value, not a path** · `tests/1300/rcc.sh` `ackgate` · process (a ruling's words not met) · accept the ARR leg, or name a non-failing timer path for it · **the architect's**. 18:46Z item 1 asks for "a path". Every timer path refuses (item 2), and a refusal is not the acknowledged record the gate counts, so the leg moved from PSC (now a path row) to ARR (`WriteByte 0x4001002C 0x05`, a value-trigger row). It is not vacuous: S5-11 dies on it ("killed S5-11-timGate by: ackgate" in the final mutant run).
+- **1309-F4 · Two recorded cases the ruling does not name now also carry TVI-RCC-VOS** · `rcc-hsesw` (`hsesw-rec`, 1 record), `usart-idlenone` (2) · limit · none: their assertions hold, and the records are F12.2 as ruled (an HSE with no `hseFrequency`; a PLL1 out of p404's ranges, then an odd DIVP1) · none; listed in the PR.
+- **1309-F5 · A platform with no `hseFrequency` now refuses once sys_ck is on the HSE** · `GuardedSTM32H7_RCC.cs` `RefusedVos` · limit (consumer-visible) · in the v0.3.0 notes · none (as ruled: "sys_ck of unknown frequency").
+- **1309-F6 · TVI-RCC-VOS's new clause is judged only with a PWR guard,** as the rest of the rule (Q20 (A)) · `RefusedVos` · limit · none now. Without a PWR guard, the flash guard's TVI-FLASH-WAIT still catches an uncomputable AXI clock where a flash guard is present; the audit's F12 point is narrowed, not closed, for a consumer with RCC and no PWR · none.
+- **1309-F7 · SW's row cited p392 for the switch waiting on the target clock** · `tests/1300/allowlist.py` · defect (a citation), corrected (`35182f0`) · none · none. The statement is p350's ("A switch from one clock source to another occurs only if the target clock source is ready"); SW and SWS are on p393. The why-line rests on DS12117's lack of a minimum, not on either page.
+- **1309-F8 · RMVF's stock and silicon behaviour** · `GuardedSTM32H7_RCC.cs` · limit, recorded for the reader · none · none. The stock RCC defines RMVF write-one-to-clear (STM32H7_RCC.cs L672-702): a 1 clears the flags and RMVF reads 0. Silicon's RMVF is set and reset by software and reads back 1 until cleared (p450-451). Only RMVF's own read differs, so the path is an RSR read (or the C1 alias, 0x130) covering bit 16 while RMVF is left at 1.
+- **1309-F9 · RXFNEIE's FIFO depth is stated twice** · `GuardedSTM32F7_USART.cs` `RefusedFifoOverrun` · limit · a bench row would settle it · none: the guard refuses from the 18th unread byte (p2086), where p2066-2067's RXFF note implies the 19th.
+- **1309-F10 · MINC's path judges DIR = 01 only** · `GuardedSTM32DMA.cs` `MincPath` · backlog · probe the stock engine with DIR = 10 and MINC = 0, and judge it if it differs · none. Memory-to-memory is allowed, and with MINC = 0 its destination is fixed; whether the stock engine leaves the last item there, as silicon does, was not probed.
+- **1309-F11 · The prediction's F12.6 reason was unverified** · `PREDICTIONS-S6b-S8.md` · process (a failed prediction) · none · none. It said a tighter TVI-I2C-RESET would refuse ArduPilot for "no CR1 read after the PE clear". 1306 measure §2.1 records CR1 = 0x90, TIMINGR, CR1 = 0x91 per start, and does not say whether ChibiOS's read-modify-write reads CR1 between. The header now says bench row I1 decides.
+- **1309-F12 · `dfa46cc`'s message overstated its lint** · `tests/spike.sh` `t_splitline` · process (a correction of my own record) · none · none. It said "no suite reads a monitor line raw", but the lint covered only `Q …` lines; `5fc265e` closes the rest (above).
+- **1309-F13 · A rev Y bus-clock maximum** (F12.1) · the PWR and RCC guards · backlog · a rev Y datasheet stating AHB/APB maxima per scale would let TVI-RCC-VOS and TVI-PWR-VOS judge rev Y buses; no held source states one · not the owner's (18:46Z item 4).
+- **1309-F14 · The clock-off access, with the RUL-18 question** (17:50Z) · the GPIO, timer, DMA and DMAMUX guards · backlog · below · **the architect's (RUL-18)**. An access to a guarded peripheral while its bus interface clock is off is `TVI-SPI-ENABLE`, a `predicted-fault`, on SPI. GPIO, the timers, DMA and DMAMUX pass it to the stock model, which stores the write and serves the read as if clocked. RM0433 Rev 9 §8.5.10 p373: "When the bus interface clock is not active, read or write accesses to the peripheral registers are not supported. A read access will return invalid data. A write access will be ignored and will not create any bus errors."
+  - **The question:** is a clock-off access ruled once, for every guard? And is a write silicon ignores, but that equals what the register already holds (the 2026-11-23 amendment's "changes nothing"), inside it or outside?
+  - **My lean:** rule it once, as SPI does today.
+    - A **read** is a `predicted-fault` always: silicon returns invalid data.
+    - A **write** is a `predicted-fault` unless it equals the register's held content, by the 11-23 amendment. Silicon ignores it, so the firmware does not get what it wrote.
+    - Each guard needs the RCC guard's enable rule for its instance (as SPI's `held` does), `unmodeled` where it has none, and one bench row per peripheral class, as RUL-18 asks of a `predicted-fault`.
+  - Four guards' work and a ruling: for the work order after 1309 that the architect names.
+- **1309-F15 · The blocked oscillator clear** (17:50Z) · `GuardedSTM32H7_RCC.cs` · backlog · a record, or a refusal under RUL-18 as amended · the architect's. RCC_CR clears of HSEON (p384), CSION (p385) and HSION (p386), which silicon blocks while the oscillator feeds sys_ck directly or through PLL1, pass silently (the audit's F23), where other ignored writes refuse.
+- **1309-F16 · `pscActive` loads only at UG, not at an overflow update event** (p1609) · `GuardedSTM32_Timer.cs` `Track` · backlog (recorded mode only) · load it at the stock overflow too · none. Enforcing never diverges, since PSC equals it whenever CEN = 1. In recorded mode, after one would-refuse, it stays stale until a UG, and later PSC writes or CEN toggles can record again.
+- **1309-F17 · TVI-USART-PARITY's text with M = 01** · `GuardedSTM32F7_USART.cs` `RefusedFrame` · defect (a record's text) · name the 9-bit case in the condition · none. With 9-bit frames the parity bit is bit 8 (Table 408 p2042), so a TDR byte is sent whole on silicon and "replaces the MSB" is wrong there. The refusal stands: the RDR read differs in bit 8, and the frame gains a bit-time the stock TC misses.
+- **1309-F18 · Does `machine Reset` model a power-on or a system reset?** · `GuardedSTM32H7_RCC.cs` `ResetCopies` (RMVF), the PWR guard (CR3) · limit · **the architect's**. RCC_RSR is "Reset by power-on reset only" (Table 65 p450), yet the held RMVF clears at any machine Reset, while PWR's Q6 keeps CR3's lower byte across it ("reset only by POR"). **My lean:** a system reset, as Q6 treats it; RMVF's held 1 should survive it as CR3 does.
+- **1309-F19 · TVI-GPIO-OPENDRAIN refuses at configuration** · `GuardedSTM32_GPIOPort.cs` · limit · none · none (as ruled, 18:46Z item 4). With a pull-up and ODR = 1, both sides read the same level, so the refusal is broader than the divergence. Neither CI ArduPilot boot enters the state.
+- **1309-F20 · Each guard carries its own copy of the path plumbing** (`Path`, the 12-argument `R`, the `AckRow` projection) · seven guards · process (unlabelled duplication, from the reduction pass) · label it, or let it go · the architect's. Renode compiles each overlay as one file, which looks like the reason, but no comment says so.
+
+- **1309-F21 · A stale mutant anchor is found only when the mutant runs, and it stops the run** · `tests/mutants.sh`, `tests/mutants.tsv` · process · check every row's anchor (occurs exactly once in its file) statically, in `tools/tviburi-route`'s inventory or at the start of `mutants.sh`, and report a stale row as a failure of that row instead of aborting the shard · **the architect's** (a tooling item for a later work order). This stage moved text under six older mutants without noticing (above): its own mutant run named only its own rows, and the route job passed. CI would have failed the same way, 50 minutes into the shard, with half the mutants unrun.
+
+- **1309-F22 · The budget job's spread residual, measured again** (the 2026-12-07T02:07Z ruling's residual) · `tests/1301/ci-memory.sh` on Furnace · limit (measurement) · the backlog's out-of-process sampler, raised in priority; not built here (ruled 17:50Z, and 23:51Z) · **the architect's**. Three runs of the job, all on this branch, each five boots a side, every one refused `spread` (more than 32,768 KiB between one side's boots), and none for a branch cost:
+  - **g1** (`4d31c0b`, 21:31-21:33Z): main spans 758,072-793,328 KiB (35,256), refused; the branch within budget; medians −9.6 MiB.
+  - **g2** (`08d7402`, 23:41-23:44Z): main spans 792,596-846,056 KiB and the branch 791,440-850,468 KiB, both refused; medians +4.6 MiB.
+  - **b3** (`08d7402`, 23:49-23:51Z, load 8.91 at its start, the one re-run the 23:51Z ruling allowed): main spans 757,212-846,408 KiB and the branch 745,936-842,792 KiB, both refused; medians −86.4 MiB, which is only which side drew more low boots (main 3 high and 2 low, the branch 1 high and 4 low).
+  - **The 30 peaks fall in three bands, not a drifting level:** about 746-764 MB (15 boots: g1 9, b3 6), about 791-794 MB (4: g1 1, g2 3), about 842-850 MB (11: g2 7, b3 4). b3 holds both the low and the high band, interleaved on both sides, so the move between g1 and g2 is the same bands drawn in different proportions, not the box's level changing between runs.
+  - **Every boot's peak equals its VmHWM**, so each band is real RSS, as on 12-07.
+  - **Load:** gate.sh records the load average only at a gate's start (g1 1.38, g2 3.58 at 21:38Z), so the load at g1's and g2's budget step was not recorded; b3 started at 8.91.
+  - **The branch does not cause it:** main shows it on the same commit, in every run. Against 12-07's count (3 off-band boots in 100), no band is the norm here: 15 of 30 boots sit outside the largest band, and 4 in the 792 MB band alone. The sampler would show what each band holds.
+
+### For the v0.3.0 notes (consumer-visible)
+
+- **A firmware that passed can now refuse:** TVI-TIM-UIF, -CCIF, -PSC, -ARPE; TVI-RCC-RMVF; TVI-SPI-EOTC; TVI-I2C-RXIE; TVI-USART-STOP, -PARITY, -RXFNE; TVI-RCC-VOS for a clock tree the twin cannot compute; TVI-I2C-TIMING; TVI-GPIO-OPENDRAIN.
+- **A firmware that refused with TVI-FLASH-WAIT for an uncomputable clock** now refuses with TVI-RCC-VOS at the same write (with a PWR guard).
+- **Records' `access` gains `space`.** A flash record raised by an RCC or PWR write carries that instance's offset, not an absolute address. A reader that rejects unknown keys must take it.
+- **The ledger's rows may carry `path`** (the rule where the row's wrong path is judged).
+- **Bench row I1** (TVI-I2C-RESET) joins the `not run` list.
+
+### Furnace ledger: S6a's prune (2026-12-07)
+
+Deleted from `~/.cache/tvi-1309/s6a-*` (14 directories and `s6a-unit.txt`) and four 2026-12-06 `~/.cache/tviburi/spike.*` directories (S5's and S6a's gates): 48,593 files over 1 MiB that were not text evidence (cargo dep-graph and query-cache `.bin`, `.o`, release and check binaries, `tviburi-release.tar`, generated `Tviburi.cs`, ELFs). `du` 224.84 GiB → 59.59 GiB: **165.25 GiB freed** (`df` avail +169,301 MiB). Text evidence kept.
+
+This stage's build output is under `/scratch/forge/tvi-1309c` (runs, gates, mutants); its prune is owed at merge, with its ledger then.
+
+### Adversarial pass
+
+Two parts.
+
+**The mutants:**
+- The stage adds 59 mutants, S6b-01..59 (S6b-01..08 MINC, earlier), and re-runs the twelve whose plants it moved: I207, HZ04, HZ05, PW34, I266, S5-05..11.
+- **First run** (on `4bb86d9`): every one died but **S6b-47** (the enforcing chain's TVI-GPIO-OPENDRAIN call removed). `gpio-opendrain` ran port B recorded only. It gained an enforcing leg (`725ed14`).
+- **Final run:** `480da88` (20:30-20:36Z, `TVIBURI_MUTANTS="S6b-01..59 I207-allowList HZ04-divp1Odd HZ05-divp1Zero PW34-vosNoClocks I266-fieldsSweep S5-05..S5-11" tests/mutants.sh`): **71 of 71 killed**, none alive. The reduction then re-anchored S6b-55 (`05f5db2`); the full gate below runs every mutant on the final head.
+- **The first full gate** (`g1`, on `4d31c0b`) stopped its mutant half at the 650th of 1,368 runs: N33's anchor was no longer in the SPI guard. Six older mutants (N33, M35, TM22, HZ23, DX02, DX32) still named text this stage had moved (the EOTC block, the timer's recorded-mode chain, the RCC's `cfgUnknown` rule, `RefusedPair`'s new `space` argument). The final run above named only this stage's mutants and the twelve replants, so it never reached them. Each was re-anchored to the same edit on the moved text (`08d7402`); every row's anchor now occurs once (checked over the whole file), and gate `g2` ran them all. See 1309-F21.
+
+**An independent read** of `git diff 38d4753 -- model/`, by a fresh reviewer given the code, the pages and the stock source, not this account. Its findings and what was done:
+
+| # | Finding | Verified | Done |
+|---|---|---|---|
+| 1 | TVI-I2C-TIMING subtracted the filter delays from (SCLL + 1)(PRESC + 1), but the bus's tLOW is tSYNC1 + that, and tSYNC1 holds those delays plus 2–3 periods (p1971). The rule refused settings that meet p1954 (20 MHz, SCLL 6, the analog filter on). It also used DS12117's rev Y tAF (260 ns, Table 94 p188) on every revision, and tAF is a suppressed spike's width, not a delay | yes, p1971-1972 read | **fixed** (`8c1be82`): refuses only (SCLL + 1)(PRESC + 1) ≤ 2, where p1954 turns on the slope. The filters cancel, so the 260 ns and the kernel-clock lookup go. Plant and S6b-42..45 rewritten |
+| 2 | TVI-RCC-VOS's trial did not take `cfgUnknown`. A PLLCFGR write changing PLL1RGE or PLL1VCOSEL while PLL1 feeds sys_ck passed, and `Pass` then made every bus clock unknown for good, so VOS was never judged again | yes | **fixed** (`725ed14`): `CfgUnknownAfter` shared by `Pass` and the trial; case `pwr-pllrge`, S6b-59 |
+| 3 | A second EOTC recomputed TVI-SPI-EOTC's armed read as false (the stock count is already rewound), so the SR read passed | yes | **fixed** (`89a122a`): `\|=`; case 35 writes EOTC twice; S6b-56 |
+| 4 | A half-word SR access at 0x12: the read refused UIF/CCIF it does not cover; a write of 0 there cleared the tracking while silicon's flags stay | yes | **fixed** (`1888cb1`): judged and tracked only at offset 0x10; `timer-paths` reads and writes 0x12 first; S6b-57, 58 |
+| 5 | `pscActive` loads only at UG, not at an overflow update event (p1609). Enforcing never diverges, since PSC equals it whenever CEN = 1. In recorded mode, after one would-refuse, it stays stale until a UG, and later writes can record again | yes | **backlog**: 1309-F16 |
+| 6 | TVI-USART-PARITY with M = 01 (9-bit frames, the parity bit in bit 8, Table 408 p2042): a TDR byte is sent whole on silicon, so the condition's "replaces the MSB" is wrong there. The frame gains a bit-time, which the stock TC already misses for every frame | yes | **backlog**: 1309-F17 |
+| 7 | RCC_RSR is "Reset by power-on reset only" (Table 65 p450), but `ResetCopies` clears the held RMVF at any machine Reset | yes | **a question**: 1309-F18 |
+| 8 | TVI-GPIO-OPENDRAIN refuses at configuration, though with a pull-up and ODR = 1 both sides read the same level | as stated | **as ruled**: 1309-F19 |
+| 9 | The new VOS clause refuses a platform that declares no `hseFrequency` once sys_ck is on the HSE | yes (`rcc-hsesw-rec`) | **as ruled**: 1309-F5 |
+
+The reviewer also checked and found correct: UIF/CCIF against STM32_Timer.cs L64, L132-136, L283-287; ARPE (L62, L363-368); RMVF's coverage and the 0x130 alias; EOTC's sampling before the stock write; RXIE (stock L344, L463); RXFNE's 18th byte (p2086); `UARTBase.Count`; MINC's path against DmaEngine.cs L50-185; `access.space` and `AcknowledgePath`.
+
+### Reduction pass
+
+Run by a fresh subagent over `git diff 38d4753..HEAD` (the four questions), each proposal checked here.
+- **Removed:**
+  - **One `Access` builder** in `Records` for every record's `access`. `Refuse` and the acknowledged record each had a copy, PC lookup included: one place now for the format F23 changed.
+  - **TVI-I2C-TIMING's kernel-clock lookup, the 260 ns constant and `AnfoffBit`,** gone with the adversarial pass's correction.
+  - **`i2c.sh`'s monitor-write helper,** defined once instead of in two cases.
+- **Considered, not done:**
+  - **Dropping the `null` from the 12-argument `R(…, page, null, "TVI-…")` in the five guards without computed rows.** The release's row parser tells a path from a computed-by list by position (11 arguments name the computing rules, 12 the path: `tools/tviburi-release/src/fields.rs` L108-133), so an 11-argument path would read as computed-by.
+  - **One `Where(offset)` for the flash guard's `Space` and `Local`.** It saves nothing at the two call sites.
+  - **A `PortName()` for the I2C guard's three "an I2C port" defaults.** Two lines; left.
+  - **A shared module for the generators' four copies of the S6b path sentence.** It would add a module to remove three strings.
+- **Reported, not removed:** each guard's copy of the `Row`/`AckRow` path plumbing (`Path`, the 12-argument `R`, the `AckRow` projection). Renode compiles each overlay as one file, so the copies look forced, but no comment says so.
+
+Reduction pass (diff): −6 net (`05f5db2`; the TIMING correction, −6 more in the model, is counted with the adversarial pass) · 1 duplicate removed (the access format) · 1 dead path removed (TIMING's filter term) · 0 protected kept · 1 finding (1309-F20)
+
+### Costs
+
+- **Lines:** 37 files, +1,221 / −229 against `38d4753` before this FEEDBACK, 38 files and +1,491 / −229 with it (the brief's ceiling is about 2,500).
+- **CI time:** nine new cases (`dma-minc`, `timer-paths`, `rcc-rmvf`, `i2c-rxie`, `i2c-timing`, `usart-frame`, `gpio-opendrain`, `pwr-pllrge`, and the `splitline` lint) and 59 mutants. Measured in the gate: the case half of the shard ran 21:39-22:23Z (44 min, every case), and the mutant half 22:24-23:41Z (77.5 min, 806 mutant runs). This stage's 59 mutants took about 5.2 min of that (summed from their logs' times; per-case times are not recorded, so the new cases' share of the 44 min is not separable).
+- **Disk:** `/scratch/forge/tvi-1309c` holds 92 GiB of runs, gates and mutant trees. Pruned at merge, as S6a's was (above), with its ledger then.
+- **Gate** (CI's five jobs, one run under the suite lock, on ``08d7402` (g2), after g1 on `4d31c0b``): 
+  - **g1** (`4d31c0b`, 20:40-21:37Z, load 1.38 at the start): route passed (class=code, budget=yes); shard: every case passed, the mutant half aborted at run 650 of 1,368 on N33's stale anchor (1309-F21); budget refused `spread` (main, 1309-F22); budget-tests ALL PASS; enforcing ENFORCING PASS.
+  - **g2** (`08d7402`, 21:38-23:48Z, load 3.58 at the start): route 21:38-21:39Z passed; shard 21:39-23:41Z, every case passed and ALL MUTANTS KILLED, 1,368 of 1,368 planned runs recorded (the six re-anchored rows among them); budget 23:41-23:44Z refused `spread`, both sides (1309-F22); budget-tests 23:44-23:46Z ALL PASS; enforcing 23:46-23:48Z ENFORCING PASS (HSI and HSE, `tviburi-check --expect` against the re-pinned counts, the three-guard plant refused).
+  - **b3** (`08d7402`, budget only, 23:49-23:51Z, load 8.91): refused `spread`, both sides. The one re-run the 23:51Z ruling allowed; CI's budget job decides.
+  - Fail-then-pass: the shard (g1 aborted, g2 passed, after `08d7402`). The budget job did not pass on Furnace in three runs.

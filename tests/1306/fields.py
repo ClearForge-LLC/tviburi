@@ -54,6 +54,10 @@ S6A_NARROW = {
 }
 
 
+# TVI-WO-1309 S6b (ruled 2026-12-20T18:46Z item 2): the rows whose wrong path the guard refuses, each with its rule. Their excuse
+# ("unaffected: ...") stays, as the evidence that no firmware here takes the path.
+S6B_PATH = {('I2C_CR1', 'RXIE'): 'TVI-I2C-RXIE'}
+
 def cls(reg, f, msb, lsb, page):
     """(allowed symbol, class, behaves) for one field."""
     r = reg[4:]
@@ -86,7 +90,9 @@ def cls(reg, f, msb, lsb, page):
             'RXIE': ('Any', I, 'the stock model: RXNE on a read raises the event interrupt'),
             'TXIE': ('Any', I, 'the stock model: TXIS raises the event interrupt'),
             'PE': ('Any', G, 'the stock model; set (0 -> 1), the RCC guard\'s kernel-clock query (TVI-I2C-KERNEL; ' + RULED + ' Q3), and set as '
-                   'the very next access after the one that cleared it is TVI-I2C-RESET, unmodeled (p1960: write 0, check, write 1; Q6); '
+                   'the very next access after the one that cleared it is TVI-I2C-RESET, unmodeled (p1960: write 0, check, write 1; Q6); any one '
+                   'access to the port between is taken as the three APB cycles p1960 asks: inferred, not a page (bench row I1; TVI-WO-1309 S8 '
+                   'F12.6); '
                    'cleared (1 -> 0), the software reset (p1959): the guard resets the owned stock instance (every ISR flag, TXE = 1, its '
                    'byte queues) and restores the configuration (CR1, OAR1, OAR2, CR2 but START and STOP; TIMINGR is its own) (Q6); '
                    'a write that clears it is judged as written with PE = 0 (Q2)'),
@@ -113,8 +119,15 @@ def cls(reg, f, msb, lsb, page):
     if r in ('OAR1', 'OAR2'):
         return ('Zero', I, '0 only: the stock model stores it; ' + TARGET)
     if r == 'TIMINGR':
-        return ('Any', G, 'kept by the guard and served on read: the stock model has every TIMINGR field as a tag that reads 0 (measure.md '
-                '§2.3 I2; ' + RULED + ' Q5); the guard times a NACK by it (p1971; TVI-WO-1306a), and nothing else; ' + PE % page)
+        kept = ('kept by the guard and served on read: the stock model has every TIMINGR field as a tag that reads 0 (measure.md '
+                '§2.3 I2; ' + RULED + ' Q5); ')
+        if f in ('SCLDEL', 'SDADEL'):  # TVI-WO-1309 S8 F12.3 (ruled 2026-12-20T18:46Z item 4): reclassed
+            return ('Any', 'stock, wrong (the twin\'s bus has no data setup or hold time, where silicon times SDA\'s edges against SCL by '
+                    'it (p2008); unaffected: the twin\'s devices take each byte whole; no path predicate: its valid range depends on the '
+                    'bus mode and the device (pp1956-1958), which no register states)', kept + PE % page)
+        timing = ('and at PE 0 to 1 checks the kernel clock\'s requirements against it: TVI-I2C-TIMING, unmodeled (p1954, p1971; '
+                  'TVI-WO-1309 S8); ') if f in ('PRESC', 'SCLL') else ''
+        return ('Any', G, kept + 'the guard times a NACK by it (p1971; TVI-WO-1306a)' + (', ' + timing if timing else '; ') + PE % page)
     if r == 'TIMEOUTR':
         return ('Zero', U, '0 only: the stock model has no register 0x14; SMBus timeouts are not modeled; reads 0')
     if r == 'ISR':
@@ -179,4 +192,9 @@ for reg, off, sec, f, msb, lsb, page, line in rows:
             allowed, c, behaves = cls(reg, 'Reserved' if name.startswith('Res') else name, a, b, page)
         allowed = S6A_NARROW.get((reg, name), allowed)  # TVI-WO-1309 S6a
         c, behaves = READ_1206.get((reg, name), (c, behaves))  # TVI-WO-1206
-        print('            R("%s", 0x%03X, "%s", "%s", %d, %d, %s, "%s", "%s", %d),' % (reg, int(off, 16), sec, name, a, b, allowed, esc(c), esc(behaves), page))
+        path = S6B_PATH.get((reg, name))  # TVI-WO-1309 S6b
+        if path:
+            assert c.count('; unaffected: ') == 1, (reg, name)
+            c = c.replace('; unaffected: ', '; refused where it is taken (%s, unmodeled; TVI-WO-1309 S6b), never recorded for a value; no firmware here takes it: ' % path)
+        tail = ', null, "%s"' % path if path else ''
+        print('            R("%s", 0x%03X, "%s", "%s", %d, %d, %s, "%s", "%s", %d%s),' % (reg, int(off, 16), sec, name, a, b, allowed, esc(c), esc(behaves), page, tail))

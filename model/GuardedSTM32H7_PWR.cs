@@ -43,7 +43,9 @@
 //                    predicted-fault; ignored in both modes.
 //   TVI-PWR-VOS      PWR_D3CR: VOS changed while ACTVOSRDY = 0 (p262; unmodeled: no page says what silicon does), or VOS
 //                    lowered below the scale the running CPU, AHB or APB clocks need (p310; DS12117 Rev 10 Table 111 p210;
-//                    predicted-fault; unmodeled where VOS0 could hold them, or the clocks cannot be read).
+//                    predicted-fault; unmodeled where VOS0 could hold them, or the clocks cannot be read). On revision Y only the
+//                    CPU clock is judged: DS12117 states no rev Y AHB or APB limit (Table 39 p129-130), so a rev Y bus clock passes
+//                    on the datasheet's silence, not a judgement (TVI-WO-1309 S8 F12.1, ruled 2026-12-20T18:46Z item 4).
 // Recorded mode (RUL-19): every rule is evaluated and records what it finds, and the access goes on as if none had fired, except
 // that TVI-PWR-SUPPLY's write is still ignored (ruled Q6) and ArduPilot's acknowledged BREN write is still not taken.
 
@@ -613,7 +615,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private const uint WkupeprWritable = 0x0FFF3F3F;
 
         private static readonly string[] BusNames = { "CPU (rcc_c_ck)", "AHB (rcc_hclk)", "APB1 (rcc_pclk1)", "APB2 (rcc_pclk2)", "APB3 (rcc_pclk3)", "APB4 (rcc_pclk4)" };
-        // MHz per scale, index 0 VOS0 .. 3 VOS3; columns CPU, AHB, APB1-APB4; 0 where the datasheet states no limit.
+        // MHz per scale, index 0 VOS0 .. 3 VOS3; columns CPU, AHB, APB1-APB4; 0 where the datasheet states no limit: rev Y's AHB and
+        // APB columns, CPU only (TVI-WO-1309 S8 F12.1: reclassed, not a rule; a rev Y bus maximum is the backlog's).
         private static readonly double[][] LimitsV =
         {
             new double[] { 480, 240, 120, 120, 120, 120 },
@@ -759,7 +762,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             R("PWR_CPUCR", 0x10, "§6.8.5", "PDDS_D2", 1, 1, Zero, "tag", "its reset value only: the low-power modes are not modeled", 310),
             R("PWR_CPUCR", 0x10, "§6.8.5", "PDDS_D1", 0, 0, Zero, "tag", "its reset value only: the low-power modes are not modeled", 310),
             R("PWR_D3CR", 0x18, "§6.8.6", "Res31_16", 31, 16, Zero, "reserved", "reserved: must be kept at reset value", 310),
-            R("PWR_D3CR", 0x18, "§6.8.6", "VOS", 15, 14, Any, "modeled by the guard", "kept and served, Scale 3 (01) after a system reset (p280); 00 \"Reserved (Scale 3 selected)\" is Scale 3; the scale the flash guard (TVI-FLASH-WAIT) and the RCC guard (TVI-RCC-VOS) ask for; changed while ACTVOSRDY = 0 it is TVI-PWR-VOS, unmodeled (p262); lowered under the running clocks it is TVI-PWR-VOS, predicted-fault (p310; DS12117 Rev 10 p210; ruled 2026-11-26T09:31Z Q9, bench row P4)", 310),
+            R("PWR_D3CR", 0x18, "§6.8.6", "VOS", 15, 14, Any, "modeled by the guard", "kept and served, Scale 3 (01) after a system reset (p280); 00 \"Reserved (Scale 3 selected)\" is Scale 3; the scale the flash guard (TVI-FLASH-WAIT) and the RCC guard (TVI-RCC-VOS) ask for; changed while ACTVOSRDY = 0 it is TVI-PWR-VOS, unmodeled (p262); lowered under the running clocks it is TVI-PWR-VOS, predicted-fault (p310; DS12117 Rev 10 p210; ruled 2026-11-26T09:31Z Q9, bench row P4); on revision Y only the CPU clock is judged: DS12117 states no rev Y AHB or APB limit (Table 39 p129-130; TVI-WO-1309 S8 F12.1)", 310),
             R("PWR_D3CR", 0x18, "§6.8.6", "VOSRDY", 13, 13, Any, "read-only", "read-only: a write is ignored; reads 1 (\"Following reset VOSRDY will be read 1\", p310) and at once after a VOS write: no figure in RM0433 Rev 9 or DS12117 Rev 10, acknowledged by name with bench row P1 (ruled 2026-11-26T09:31Z Q5)", 310),
             R("PWR_D3CR", 0x18, "§6.8.6", "Res12_0", 12, 0, Zero, "reserved", "reserved: must be kept at reset value", 310),
             R("PWR_WKUPCR", 0x20, "§6.8.7", "Res31_6", 31, 6, Zero, "reserved", "reserved, always read as 0", 311),

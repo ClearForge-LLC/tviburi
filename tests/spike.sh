@@ -15,7 +15,7 @@
 set -euo pipefail
 
 IMAGE=ghcr.io/clearforge-llc/aethelgard-tools@sha256:1e0ab105ec42bdba66b773464f0b6679d622e4afdafef30ec4931e4326f49c63
-ACCEPTANCE="unit modf modeled ardupilot generated field stable cfg2first iolock rmw forge stock-forge stock-modf modf-page removed-console crash-console crash-runner nomark conditions fields load crash identity verify reproducible manifest lognames guards teardown witnessed recorded allowlist held"
+ACCEPTANCE="unit modf modeled ardupilot generated field stable cfg2first iolock rmw forge stock-forge stock-modf modf-page removed-console crash-console crash-runner nomark conditions fields load crash identity verify reproducible manifest lognames guards teardown witnessed recorded allowlist held splitline"
 ADVERSARIAL="adv-removed adv-extra-arg adv-bad-variant adv-hook adv-loglevel adv-spray adv-noend adv-version adv-recorded adv-noname adv-release adv-cache"
 # TVI-WO-1300: the RCC guard's cases live in tests/1300/rcc.sh; each is a test here, rcc-<case>, run as part of the
 # acceptance group, so CI and tests/mutants.sh reach them.
@@ -411,7 +411,9 @@ t_conditions() {
  (\"TVI-SPI-ENABLE\", \"predicted-fault\", \"RCC_APB2ENR.SPI1EN = 0\", \"0xC\", 32),
  (\"TVI-SPI-ENABLE\", \"predicted-fault\", \"RCC_APB2ENR.SPI1EN = 0\", \"0xC\", 32),
  (\"TVI-SPI-KERNEL\", \"predicted-fault\", \"RCC_D2CCIP1R.SPI123SEL = 000\", \"0x0\", 32),
- (\"TVI-SPI-KERNEL\", \"predicted-fault\", \"RCC_D2CCIP1R.SPI123SEL = 100\", \"0x0\", 32)]' \
+ (\"TVI-SPI-KERNEL\", \"predicted-fault\", \"RCC_D2CCIP1R.SPI123SEL = 100\", \"0x0\", 32),
+ (\"TVI-SPI-EOTC\", \"unmodeled\", \"SPI_IFCR.EOTC = 1 with CR1.CSTART = 1\", \"0x18\", 32),
+ (\"TVI-SPI-EOTC\", \"unmodeled\", \"SR.CTSIZE after EOTC with TSIZE = 4\", \"0x14\", 32)]' \
       && grep -qx 'CHECK REFUSED' '$work/conditions.stdout'"
   check "every predicted-fault the conditions produce has a bench row in the release's ledger, and every bench row is produced (RUL-18)" \
     "python3 -I - '$work/conditions.stdout' '$work/conditions/release/LEDGER.jsonl' <<'EOF'
@@ -729,6 +731,22 @@ t_teardown() {
     "[ \$rc -eq 0 ] && grep -q '^teardown: 0 of 4 clean quits lost' '$work/teardown.stdout' && [ \"\$(awk 'NR > 1' '$work/teardown/teardown.tsv' | wc -l)\" = 3 ]"
 }
 
+t_splitline() { # TVI-WO-1309 S6b+S8 (ruled 2026-12-07T00:06Z): Renode logs from another thread, so an entry can land inside a
+  # monitor line; a check reads monitor lines through scripts/monitor-output, which removes it. On the host: no container.
+  # The plant is S6a's gate's adc `query` console, cut to the split line (an RCC acknowledged record inside `Q adc3: …`).
+  local f=$src/tests/1309/split-line.out q='^Q adc3: running; pll2_p_ck'
+  # The monitor's lines: a query (Q ...), the console with \r removed, a `peripherals` listing's "name (Class)", checks.py's
+  # REGISTERED, and the hse16 print (HSE guard=).
+  raw() { local fs=("$@"); [ $# -gt 0 ] || fs=("$src"/tests/13*/*.sh); grep -nE "grep -[a-z]+ '(\^?Q[^']*|[^']*\(\w+\)|REGISTERED[^']*|HSE guard=[^']*|TVICHK[^']*)' '[^']*renode\.out'|tr -d '\\\\r' < '[^']*renode\.out'" "${fs[@]}"; }
+  check "splitline: in the plant, a raw read of renode.out misses the query line the log entry split" "! grep -q '$q' '$f'"
+  check "splitline: read through scripts/monitor-output, the same line is whole" "'$src/scripts/monitor-output' '$f' | grep -q '$q'"
+  # The lint is not vacuous: it finds the raw reads the suites made before this stage (usart.sh's registrations at main 38d4753).
+  local old=$work/splitline-raw.sh
+  printf '%s\n' "\"passed registrations && grep -q 'usart1 (GuardedSTM32F7_USART)' '\$work/registrations/renode.out'\"" > "$old"
+  check "splitline: the lint finds a raw read of a peripherals listing (usart.sh's, before TVI-WO-1309 S6b+S8)" "raw '$old' | grep -q ."
+  check "splitline: no case reads a monitor line from renode.out raw (a query line, a peripherals listing, REGISTERED, HSE guard=, or the console with \\r removed): $(raw | cut -d: -f1,2 | sed "s|^$src/||" | tr '\n' ' ')" '! raw | grep -q .'
+}
+
 t_held() { # TVI-WO-1300d F14: every line in scripts/ and tests/ that starts Renode gives it the held pipe, never /dev/null
   starts() { grep -rnE --exclude='*.tsv' '(^|[ ;(/])renode +(--[a-z]|"\$\{args)' "$src/scripts" "$src/tests" 2>/dev/null | grep -vE '^[^:]*:[0-9]+:\s*#|renode --version' ; }
   check "held: every Renode started by a harness or the runner reads a held pipe carrying quit (scripts/renode-held, or its --fifo, or the replays' own), none /dev/null ($(starts | wc -l) sites)" \
@@ -963,7 +981,7 @@ t_adv-release() {
       rel-renode:'Renode.dll is sha256 5734eb0cd95a[0-9a-f]*, not the pinned 5734eb0cd95b' rel-infra:'Infrastructure.dll is sha256 ddb19d7bf722[0-9a-f]*, not the pinned ddb19d7bf723' \
       rel-template:'exactly once' rel-bench:'not a guard' rel-wider:'SPI_CR2.TSIZE: allows any value, wider than it was read for' \
       rel-computed:'TIM8EN is computed by .GuardedSTM32_Tim., neither a rule of this file nor a guard' \
-      rel-readfor:'232 audited rows name no read set, not 231' rel-fit:'I2C_ICR.Res2_1: read for 0x4, which does not fit bits 2:1'; do
+      rel-readfor:'236 audited rows name no read set, not 235' rel-fit:'I2C_ICR.Res2_1: read for 0x4, which does not fit bits 2:1'; do
     why=${f#*:}; f=${f%%:*}
     pod "$f" "$work/$f.tree" -- /repo/scripts/build-release
     check "the release refuses ($f): $why" "[ \$rc -ne 0 ] && grep -q 'REFUSED: .*$why' '$work/$f.stdout' && [ ! -e '$work/$f/release/MANIFEST' ]"

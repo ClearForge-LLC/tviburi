@@ -72,7 +72,9 @@
 //                   SYSCFG_PWRCR.ODEN, p280-281, which the twin cannot read) would hold the clocks and the LDO is on (VOS0 "is
 //                   available only when the LDO regulator is ON", DS12117 p210 note 4). Also unmodeled: a write that changes sys_ck
 //                   while the PWR guard's ACTVOSRDY = 0 (CR3 "shall be written before changing ... ck_sys clock frequency", p308;
-//                   Run*, p262). Judged only on a platform with a PWR guard: with none, not judged at all.
+//                   Run*, p262); and a write that leaves the bus clocks with no computable frequency where they had one (TVI-WO-1309
+//                   S8 F12.2). On revision Y only the CPU clock is judged: DS12117 states no rev Y AHB or APB limit (Table 39
+//                   p129-130; F12.1). Judged only on a platform with a PWR guard: with none, not judged at all.
 //   TVI-RCC-CLOCK   (TVI-WO-1300a (3); 1300b (2)) a write after which a guarded peripheral that runs (an SPI with SPE = 1, or a
 //                   USART guard with UE = 1, ruled 2026-11-25T03:03Z Q2) loses the
 //                   kernel clock it had, by the query on the state the write leaves: a source oscillator or PLLxON cleared,
@@ -135,7 +137,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             foreach(var g in Fields.Where(f => Records.AckClass(f.Class) != null).GroupBy(f => f.Offset))
             {
                 var o = g.Key;
-                records.Acknowledges(o, g.First().Register, g.Select(f => new AckRow(f.Register, f.Section, f.Name, f.Msb, f.Lsb, f.Class, f.BehavesAs, f.Page)), () => Served(o));
+                records.Acknowledges(o, g.First().Register, g.Select(f => new AckRow(f.Register, f.Section, f.Name, f.Msb, f.Lsb, f.Class, f.BehavesAs, f.Page, f.Path)), () => Served(o));
             }
             muxes = new[] { PerMux, SpiMux, I2cMux, UsartMux, Usart2Mux, RngMux, AdcMux }.Select(m => new MuxState(m)).ToArray();
             ResetCopies();
@@ -440,12 +442,35 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         // The bus clocks as BusClocks gives them, after a write of `value` at `b` (none for b = -1): the write's copy, RCC_PLLxDIVR
         // and RCC_CR (as the stock model keeps it) taken for the trial and restored, as TVI-RCC-CLOCK's trial does; CFGR's SW as the
         // new SWS (TVI-RCC-SW has passed: its target runs); D1CFGR, D2CFGR and D3CFGR as written.
+        // TVI-WO-1300c adversarial pass: "The following PLL parameters cannot be changed once the PLL is enabled: DIVNx, PLLxRGE,
+        // PLLxVCOSEL, ..." (p347), nor DIVMx and PLLSRC (p398-399). A write that changes one under a running PLL passes TVI-RCC-PLL
+        // for RGE and VCOSEL (and reaches Pass after it, recorded, for DIVM and PLLSRC); silicon keeps the old value, so that PLL's
+        // frequency is no longer known (as Q2's PLL-on write), until a machine reset. The PLLs so unknown after a write to `b`: Pass
+        // keeps it, and Clocks' trial takes it (TVI-WO-1309 S8 F12.2, the adversarial pass: TVI-RCC-VOS missed such a write).
+        private bool[] CfgUnknownAfter(long b, uint value)
+        {
+            var after = (bool[])cfgUnknown.Clone();
+            if(b == PllckselrOffset || b == PllcfgrOffset)
+            {
+                var old = Copy(b);
+                var src = b == PllckselrOffset && ((old ^ value) & 0x3) != 0 && AnyPllOn();   // PLLSRC, "only when all PLLs are disabled" (p399)
+                for(var n = 1; n <= 3; n++)
+                {
+                    var mask = b == PllckselrOffset ? 0x3Fu << DivmShift[n] : 0xEu << 4 * (n - 1);   // DIVMn; PLLnRGE, PLLnVCOSEL
+                    after[n] |= src || (PllOn(n) && ((old ^ value) & mask) != 0);
+                }
+            }
+            return after;
+        }
+
         private double[] Clocks(long b, uint value, out bool[] apbEnabled, out string why, out double? sysHz)
         {
             var savedCopy = b >= 0 && copies.TryGetValue(b, out var c) ? c : (uint?)null;
             var savedDivr = b >= 0 && divr.TryGetValue(b, out var d) ? d : (uint?)null;
+            var savedCfg = cfgUnknown;
             try
             {
+                cfgUnknown = CfgUnknownAfter(b, value);
                 if(savedCopy != null)
                 {
                     copies[b] = value;
@@ -482,6 +507,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                     divr[b] = sd;
                 }
                 crAfter = default(uint?);
+                cfgUnknown = savedCfg;
             }
         }
 
@@ -570,6 +596,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                     return 0;
                 }
             }
+            else if(RefusedRmvf(offset, b, 32) && !records.Recorded)
+            {
+                return 0;
+            }
             return Served(b);
         }
 
@@ -581,6 +611,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 return;
             }
             Pass(Base(offset), value);
+            TrackRmvf(offset, value, 32);
             records.Acknowledge(fired, Base(offset), value, offset, value, 32);
         }
 
@@ -621,7 +652,37 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                     return 0;
                 }
             }
+            else if(RefusedRmvf(offset, b, width) && !records.Recorded)
+            {
+                return 0;
+            }
             return Served(b) >> (int)(8 * (offset & 3));
+        }
+
+        // TVI-WO-1309 S6b (ruled 2026-12-20T18:46Z item 2): RMVF is set and reset by software on silicon (p451), and reads back what was
+        // written; the stock model makes it write-one-to-clear, so it reads 0 (STM32H7_RCC.cs L689-702). A read of RSR, or its
+        // alias, that covers bit 16 while software left RMVF at 1 is the row's wrong path. The flags RMVF clears read 0 on both sides.
+        private bool RefusedRmvf(long offset, long b, int width)
+        {
+            var lo = 8 * (int)(offset & 3);
+            if(b != RsrOffset || !rmvfHeld || RmvfBit < lo || RmvfBit >= lo + width)
+            {
+                return false;
+            }
+            records.Refuse("TVI-RCC-RMVF", Unmodeled, RegisterAt(offset), "RCC_RSR.RMVF = 1 (written), read as 0",
+                "RCC_RSR read while software left RMVF at 1: silicon reads it back as 1 (set and reset by software), the stock model as 0 (write-one-to-clear), so the twin would serve RMVF = 0",
+                "RM0433 Rev 9 §8.7.39 p450-451 (RCC_RSR, RMVF)", State(), offset, 0, width);
+            return true;
+        }
+
+        // RMVF as silicon holds it, after a write that passed: kept by a byte or half-word that does not cover bit 16.
+        private void TrackRmvf(long offset, uint value, int width)
+        {
+            var lo = 8 * (int)(offset & 3);
+            if(Base(offset & ~3L) == RsrOffset && RmvfBit >= lo && RmvfBit < lo + width)
+            {
+                rmvfHeld = ((value >> (RmvfBit - lo)) & 1) != 0;
+            }
         }
 
         private void SubWrite(long offset, uint value, int width)
@@ -649,6 +710,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 }
             }
             Pass(b, word);
+            TrackRmvf(offset, value, width);
             records.Acknowledge(fired, b, word, offset, value, width);
         }
 
@@ -714,20 +776,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 rtcen = value & BdcrRtcen;   // the copy; the stock model's RTCEN is kept at 1, so `rtc` stays unlocked (p471)
                 value |= BdcrRtcen;
             }
-            if(b == PllckselrOffset || b == PllcfgrOffset)
-            {
-                // TVI-WO-1300c adversarial pass: "The following PLL parameters cannot be changed once the PLL is enabled: DIVNx, PLLxRGE,
-                // PLLxVCOSEL, ..." (p347), nor DIVMx and PLLSRC (p398-399). A write that changes one under a running PLL passes TVI-RCC-PLL
-                // for RGE and VCOSEL (and reaches here after it, recorded, for DIVM and PLLSRC); silicon keeps the old value, so that
-                // PLL's frequency is no longer known (as Q2's PLL-on write), until a machine reset.
-                var old = Copy(b);
-                var src = b == PllckselrOffset && ((old ^ value) & 0x3) != 0 && AnyPllOn();   // PLLSRC, "only when all PLLs are disabled" (p399)
-                for(var n = 1; n <= 3; n++)
-                {
-                    var mask = b == PllckselrOffset ? 0x3Fu << DivmShift[n] : 0xEu << 4 * (n - 1);   // DIVMn; PLLnRGE, PLLnVCOSEL
-                    cfgUnknown[n] |= src || (PllOn(n) && ((old ^ value) & mask) != 0);
-                }
-            }
+            cfgUnknown = CfgUnknownAfter(b, value);
             if(copies.ContainsKey(b))
             {
                 copies[b] = value;
@@ -1001,9 +1050,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         }
 
         // TVI-RCC-VOS (TVI-WO-1308, ruled 2026-11-26T09:31Z Q9, 11:06Z Q20 (A)): a write after which the CPU, AHB or an APB clock is
-        // above DS12117 Rev 10 p210's limit for the scale the PWR guard holds. Judged only on a platform with a PWR guard; with none,
-        // not judged at all. At a write that changes the verdict (a new excess, or the same with other clocks); a clock with no
-        // frequency rule (sys_ck's source gives none) is not judged here.
+        // above DS12117 Rev 10 p210's limit for the scale the PWR guard holds (revision Y: the CPU clock only, DS12117 stating no rev Y
+        // AHB or APB limit, Table 39 p129-130; TVI-WO-1309 S8 F12.1). Judged only on a platform with a PWR guard; with none,
+        // not judged at all. At a write that changes the verdict (a new excess, or the same with other clocks); a write that takes
+        // the clocks from a known frequency to none refuses, unmodeled (TVI-WO-1309 S8 F12.2); one that leaves them unknown does not.
         private bool RefusedVos(long offset, long b, uint value)
         {
             if(!VosOffsets.Contains(b))
@@ -1019,7 +1069,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             var scale = p.Scale;
             var held = p.ScaleCitation;
             var c0 = Clocks(-1, 0, out var apb0, out var _, out var sys0);
-            var c1 = Clocks(b, value, out var apb1, out var _, out var sys1);
+            var c1 = Clocks(b, value, out var apb1, out var none, out var sys1);
             if(!p.ActvosReady && sys1 != sys0)
             {
                 // TVI-WO-1308 adversarial pass: sys_ck changed in Run* mode, before a valid supply configuration (p308, p262).
@@ -1027,6 +1077,17 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                     "sys_ck changed from " + (sys0?.ToString() ?? "no known frequency") + " to " + (sys1?.ToString() ?? "no known frequency") + " Hz while PWR_CSR1.ACTVOSRDY = 0 (no valid supply configuration written): "
                         + "PWR_CR3's lower byte \"shall be written before changing VOS level or ck_sys clock frequency\" (p308), and until ACTVOSRDY the system is in Run* mode (p262); no page says what silicon does with the change",
                     "RM0433 Rev 9 §6.8.4 p308; §6.4.1 p262; TVI-WO-1308 adversarial pass", State(), offset, value, 32);
+                return true;
+            }
+            if(c0 != null && c1 == null)
+            {
+                // TVI-WO-1309 S8 F12.2 (ruled 2026-12-20T18:46Z item 4): a write that leaves the bus clocks with no frequency the twin
+                // can compute, where before it they had one: the scale can no longer be judged against them, and no page says what
+                // silicon does at such a setting (a DIVP1 of /1 or odd, Figure 47 p346).
+                records.Refuse("TVI-RCC-VOS", Unmodeled, RegisterAt(offset), "sys_ck of no known frequency",
+                    "after this write the bus clocks cannot be computed (" + none + "), where before it they could: the scale (" + held + ") cannot be judged against the clocks it must hold",
+                    "RM0433 Rev 9 §6.8.6 p310; §8.5.5 Figure 47 p346; " + GuardedSTM32H7_PWR.LimitsCitation + "; TVI-WO-1309 S8 F12.2, ruled 2026-12-20T18:46Z",
+                    State(), offset, value, 32);
                 return true;
             }
             var before = GuardedSTM32H7_PWR.Exceeds(revision, c0, apb0, scale, p.LdoOn, out var _);
@@ -1264,6 +1325,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 copies[off] = ResetValue(off);
             }
+            rmvfHeld = false;
             divrUnkept = new bool[4];
             divrUnknown = new bool[4];
             cfgUnknown = new bool[4];
@@ -1439,6 +1501,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private const long BdcrOffset = 0x070;
         private const long CsrOffset = 0x074;
         private const long RsrOffset = 0x0D0;
+        private const int RmvfBit = 16;
         private const long PllckselrOffset = 0x028;
         private const long PllcfgrOffset = 0x02C;
         private const long Pll1divrOffset = 0x030;
@@ -1463,6 +1526,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         // RCC_PLLxDIVR as last written, at the reset value p403-410 give: TVI-RCC-PLL refuses a write that differs from it and
         // from what the stock model reads back, which drops the top bit of each PLL2/3 field (a read-modify-write is no change).
         private readonly Dictionary<long, uint> divr = new Dictionary<long, uint> { [Pll1divrOffset] = DivrReset, [Pll1divrOffset + 8] = DivrReset, [Pll1divrOffset + 16] = DivrReset };
+        private bool rmvfHeld;   // TVI-WO-1309 S6b: RMVF as silicon holds it (p451)
         // Per PLL (1-3): a write to RCC_PLLnDIVR the stock model did not keep; and divr no longer silicon's value (ruled Q2).
         private bool[] divrUnkept = new bool[4];
         private bool[] divrUnknown = new bool[4];
@@ -1486,8 +1550,9 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private sealed class Row
         {
             public Row(string register, long offset, string section, string name, int msb, int lsb, uint[] allowed,
-                string cls, string behavesAs, int page)
+                string cls, string behavesAs, int page, string path)
             {
+                Path = path;
                 Register = register;
                 Offset = offset;
                 Section = section;
@@ -1523,6 +1588,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             public string Class { get; }
             public string BehavesAs { get; }
             public int Page { get; }
+            public string Path { get; }   // TVI-WO-1309 S6b: the path's rule, or null
         }
 
         private static readonly uint[] Any = null;
@@ -1613,7 +1679,14 @@ namespace Antmicro.Renode.Peripherals.Tviburi
 
         private static Row R(string reg, long off, string sec, string name, int msb, int lsb, uint[] allowed, string cls, string behaves, int page)
         {
-            return new Row(reg, off, sec, name, msb, lsb, allowed, cls, behaves, page);
+            return new Row(reg, off, sec, name, msb, lsb, allowed, cls, behaves, page, null);
+        }
+
+        // TVI-WO-1309 S6b (ruled 2026-12-20T18:46Z): a row judged where its wrong path is taken names that path's rule (`path`), and
+        // takes no value trigger (Records.Acknowledge). The release checks the name is this file's.
+        private static Row R(string reg, long off, string sec, string name, int msb, int lsb, uint[] allowed, string cls, string behaves, int page, string computedBy, string path)
+        {
+            return new Row(reg, off, sec, name, msb, lsb, allowed, cls, behaves, page, path);
         }
 
         // TVI-WO-1309 S6a (ruled 2026-12-02T11:57Z, Q4, group A): a row whose value the guard computes names the rules that judge
@@ -1628,20 +1701,20 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         {
             R("RCC_CR", 0x000, "§8.7.2", "Res31_30", 31, 30, Zero, "reserved", "reserved: dropped, reads its reset value", 383),
             R("RCC_CR", 0x000, "§8.7.2", "PLL3RDY", 29, 29, Any, "read-only", "ignored (read-only; stock computed-read)", 383),
-            R("RCC_CR", 0x000, "§8.7.2", "PLL3ON", 28, 28, Any, "stock, wrong (the stock ready flag follows the ON bit at once, where silicon sets it once the oscillator is stable or the PLL locked (p340, p343, p347-348); unaffected: each firmware reads the flag once after the enable and finds it set; ArduPilot's ChibiOS (Aethelgard 4400h's tree, ~/.cache/aet-4400h/src/ap/modules/ChibiOS/os/hal/ports/STM32/STM32H7xx/hal_lld.c, sha256 33372d9fb751) waits on it unbounded (L306 HSI48RDY, L299 HSERDY, L398 the PLLs' rdymask) and the generated firmware with bounded polls (cap-gen <board>/gen/board/firmware/src/main.rs L49-53 HSE_POLLS, PLL_POLLS; L44 PLL_POLLS on the HSI boards), whose next step is the same once the flag is set: only the polls and the time differ, and the bounded polls' timeout is taken on neither side. That PLL2 and PLL3 lock at all with VCOL above 2 MHz is A13's and A11's field evidence)", "the stock model (stored): stored; only gates PLLSRC/HSIDIV changes; read for 0x0,0x1 (TVI-WO-1206; p347, p348, p383; STM32H7_RCC.cs L201; STM32H7_RCC.cs L202)", 383),
+            R("RCC_CR", 0x000, "§8.7.2", "PLL3ON", 28, 28, Any, "stock, wrong (the stock ready flag follows the ON bit at once, where silicon sets it once the oscillator is stable or the PLL locked (p340, p343, p347-348); unaffected: each firmware reads the flag once after the enable and finds it set; ArduPilot's ChibiOS (Aethelgard 4400h's tree, ~/.cache/aet-4400h/src/ap/modules/ChibiOS/os/hal/ports/STM32/STM32H7xx/hal_lld.c, sha256 33372d9fb751) waits on it unbounded (L306 HSI48RDY, L299 HSERDY, L398 the PLLs' rdymask) and the generated firmware with bounded polls (cap-gen <board>/gen/board/firmware/src/main.rs L49-53 HSE_POLLS, PLL_POLLS; L44 PLL_POLLS on the HSI boards), whose next step is the same once the flag is set: only the polls and the time differ, and the bounded polls' timeout is taken on neither side. That PLL2 and PLL3 lock at all with VCOL above 2 MHz is A13's and A11's field evidence; no path predicate (TVI-WO-1309 S6b, ruled 2026-12-20T18:46Z item 3): the path is a read of the ready flag before the oscillator or PLL is ready, and DS12117 bounds that time only by typical and maximum values, with no minimum, so no read can be judged too early)", "the stock model (stored): stored; only gates PLLSRC/HSIDIV changes; read for 0x0,0x1 (TVI-WO-1206; p347, p348, p383; STM32H7_RCC.cs L201; STM32H7_RCC.cs L202)", 383),
             R("RCC_CR", 0x000, "§8.7.2", "PLL2RDY", 27, 27, Any, "read-only", "ignored (read-only; stock computed-read)", 383),
-            R("RCC_CR", 0x000, "§8.7.2", "PLL2ON", 26, 26, Any, "stock, wrong (the stock ready flag follows the ON bit at once, where silicon sets it once the oscillator is stable or the PLL locked (p340, p343, p347-348); unaffected: each firmware reads the flag once after the enable and finds it set; ArduPilot's ChibiOS (Aethelgard 4400h's tree, ~/.cache/aet-4400h/src/ap/modules/ChibiOS/os/hal/ports/STM32/STM32H7xx/hal_lld.c, sha256 33372d9fb751) waits on it unbounded (L306 HSI48RDY, L299 HSERDY, L398 the PLLs' rdymask) and the generated firmware with bounded polls (cap-gen <board>/gen/board/firmware/src/main.rs L49-53 HSE_POLLS, PLL_POLLS; L44 PLL_POLLS on the HSI boards), whose next step is the same once the flag is set: only the polls and the time differ, and the bounded polls' timeout is taken on neither side. That PLL2 and PLL3 lock at all with VCOL above 2 MHz is A13's and A11's field evidence)", "the stock model (stored): stored; only gates PLLSRC/HSIDIV changes (guard inputs); no frequency use; read for 0x0,0x1 (TVI-WO-1206; p347, p348, p383; STM32H7_RCC.cs L199; STM32H7_RCC.cs L200)", 383),
+            R("RCC_CR", 0x000, "§8.7.2", "PLL2ON", 26, 26, Any, "stock, wrong (the stock ready flag follows the ON bit at once, where silicon sets it once the oscillator is stable or the PLL locked (p340, p343, p347-348); unaffected: each firmware reads the flag once after the enable and finds it set; ArduPilot's ChibiOS (Aethelgard 4400h's tree, ~/.cache/aet-4400h/src/ap/modules/ChibiOS/os/hal/ports/STM32/STM32H7xx/hal_lld.c, sha256 33372d9fb751) waits on it unbounded (L306 HSI48RDY, L299 HSERDY, L398 the PLLs' rdymask) and the generated firmware with bounded polls (cap-gen <board>/gen/board/firmware/src/main.rs L49-53 HSE_POLLS, PLL_POLLS; L44 PLL_POLLS on the HSI boards), whose next step is the same once the flag is set: only the polls and the time differ, and the bounded polls' timeout is taken on neither side. That PLL2 and PLL3 lock at all with VCOL above 2 MHz is A13's and A11's field evidence; no path predicate (TVI-WO-1309 S6b, ruled 2026-12-20T18:46Z item 3): the path is a read of the ready flag before the oscillator or PLL is ready, and DS12117 bounds that time only by typical and maximum values, with no minimum, so no read can be judged too early)", "the stock model (stored): stored; only gates PLLSRC/HSIDIV changes (guard inputs); no frequency use; read for 0x0,0x1 (TVI-WO-1206; p347, p348, p383; STM32H7_RCC.cs L199; STM32H7_RCC.cs L200)", 383),
             R("RCC_CR", 0x000, "§8.7.2", "PLL1RDY", 25, 25, Any, "read-only", "ignored (read-only; stock computed-read)", 383),
-            R("RCC_CR", 0x000, "§8.7.2", "PLL1ON", 24, 24, Any, "stock, wrong (the stock ready flag follows the ON bit at once, where silicon sets it once the oscillator is stable or the PLL locked (p340, p343, p347-348); unaffected: each firmware reads the flag once after the enable and finds it set; ArduPilot's ChibiOS (Aethelgard 4400h's tree, ~/.cache/aet-4400h/src/ap/modules/ChibiOS/os/hal/ports/STM32/STM32H7xx/hal_lld.c, sha256 33372d9fb751) waits on it unbounded (L306 HSI48RDY, L299 HSERDY, L398 the PLLs' rdymask) and the generated firmware with bounded polls (cap-gen <board>/gen/board/firmware/src/main.rs L49-53 HSE_POLLS, PLL_POLLS; L44 PLL_POLLS on the HSI boards), whose next step is the same once the flag is set: only the polls and the time differ, and the bounded polls' timeout is taken on neither side. That PLL2 and PLL3 lock at all with VCOL above 2 MHz is A13's and A11's field evidence)", "the stock model (stored+callback): stored; write 0 reverted to 1 (Warning) while SW==PLL; read for 0x0,0x1 (TVI-WO-1206; p347, p348, p383; STM32H7_RCC.cs L189-196; STM32H7_RCC.cs L197)", 383),
+            R("RCC_CR", 0x000, "§8.7.2", "PLL1ON", 24, 24, Any, "stock, wrong (the stock ready flag follows the ON bit at once, where silicon sets it once the oscillator is stable or the PLL locked (p340, p343, p347-348); unaffected: each firmware reads the flag once after the enable and finds it set; ArduPilot's ChibiOS (Aethelgard 4400h's tree, ~/.cache/aet-4400h/src/ap/modules/ChibiOS/os/hal/ports/STM32/STM32H7xx/hal_lld.c, sha256 33372d9fb751) waits on it unbounded (L306 HSI48RDY, L299 HSERDY, L398 the PLLs' rdymask) and the generated firmware with bounded polls (cap-gen <board>/gen/board/firmware/src/main.rs L49-53 HSE_POLLS, PLL_POLLS; L44 PLL_POLLS on the HSI boards), whose next step is the same once the flag is set: only the polls and the time differ, and the bounded polls' timeout is taken on neither side. That PLL2 and PLL3 lock at all with VCOL above 2 MHz is A13's and A11's field evidence; no path predicate (TVI-WO-1309 S6b, ruled 2026-12-20T18:46Z item 3): the path is a read of the ready flag before the oscillator or PLL is ready, and DS12117 bounds that time only by typical and maximum values, with no minimum, so no read can be judged too early)", "the stock model (stored+callback): stored; write 0 reverted to 1 (Warning) while SW==PLL; read for 0x0,0x1 (TVI-WO-1206; p347, p348, p383; STM32H7_RCC.cs L189-196; STM32H7_RCC.cs L197)", 383),
             R("RCC_CR", 0x000, "§8.7.2", "Res23_20", 23, 20, Zero, "reserved", "reserved: dropped, reads its reset value", 383),
             R("RCC_CR", 0x000, "§8.7.2", "HSECSSON", 19, 19, Any, "acknowledged by name", "the stock model (stored): FieldMode Read|Set: write 1 sets, write 0 cannot clear; no CSS behaviour; read for 0x0,0x1: written its reset value, or to a state both sides take at once: HSI on (HSIRDY), HSIDIV /1 (hsi_ck 64 MHz), CSI off, and HSECSSON a set-only bit kept on both, with no HSE failure in the twin to detect (TVI-WO-1206 A15; p384; STM32H7_RCC.cs L187)", 384),
             R("RCC_CR", 0x000, "§8.7.2", "HSEBYP", 18, 18, Any, "acknowledged by name", "the twin has no oscillator: bypass and crystal behave alike (TVI-WO-1300 A3)", 384),
             R("RCC_CR", 0x000, "§8.7.2", "HSERDY", 17, 17, Any, "read-only", "ignored (read-only; stock computed-read)", 384),
-            R("RCC_CR", 0x000, "§8.7.2", "HSEON", 16, 16, Any, "stock, wrong (the stock ready flag follows the ON bit at once, where silicon sets it once the oscillator is stable or the PLL locked (p340, p343, p347-348); unaffected: each firmware reads the flag once after the enable and finds it set; ArduPilot's ChibiOS (Aethelgard 4400h's tree, ~/.cache/aet-4400h/src/ap/modules/ChibiOS/os/hal/ports/STM32/STM32H7xx/hal_lld.c, sha256 33372d9fb751) waits on it unbounded (L306 HSI48RDY, L299 HSERDY, L398 the PLLs' rdymask) and the generated firmware with bounded polls (cap-gen <board>/gen/board/firmware/src/main.rs L49-53 HSE_POLLS, PLL_POLLS; L44 PLL_POLLS on the HSI boards), whose next step is the same once the flag is set: only the polls and the time differ, and the bounded polls' timeout is taken on neither side. That PLL2 and PLL3 lock at all with VCOL above 2 MHz is A13's and A11's field evidence)", "the stock model (stored+callback): stored; write 0 reverted if SW==HSE or PLL1 selected with PLLSRC==HSE; in recorded mode with no crystal declared, the stock RCC runs on a placeholder 8 MHz so a run can continue past TVI-RCC-HSE; no guard reads it (TVI-WO-1204 (3) P2, ruled 2026-11-26T12:51Z); read for 0x0,0x1 (TVI-WO-1206; p340, p384; STM32H7_RCC.cs L176-184; STM32H7_RCC.cs L185)", 384),
+            R("RCC_CR", 0x000, "§8.7.2", "HSEON", 16, 16, Any, "stock, wrong (the stock ready flag follows the ON bit at once, where silicon sets it once the oscillator is stable or the PLL locked (p340, p343, p347-348); unaffected: each firmware reads the flag once after the enable and finds it set; ArduPilot's ChibiOS (Aethelgard 4400h's tree, ~/.cache/aet-4400h/src/ap/modules/ChibiOS/os/hal/ports/STM32/STM32H7xx/hal_lld.c, sha256 33372d9fb751) waits on it unbounded (L306 HSI48RDY, L299 HSERDY, L398 the PLLs' rdymask) and the generated firmware with bounded polls (cap-gen <board>/gen/board/firmware/src/main.rs L49-53 HSE_POLLS, PLL_POLLS; L44 PLL_POLLS on the HSI boards), whose next step is the same once the flag is set: only the polls and the time differ, and the bounded polls' timeout is taken on neither side. That PLL2 and PLL3 lock at all with VCOL above 2 MHz is A13's and A11's field evidence; no path predicate (TVI-WO-1309 S6b, ruled 2026-12-20T18:46Z item 3): the path is a read of the ready flag before the oscillator or PLL is ready, and DS12117 bounds that time only by typical and maximum values, with no minimum, so no read can be judged too early)", "the stock model (stored+callback): stored; write 0 reverted if SW==HSE or PLL1 selected with PLLSRC==HSE; in recorded mode with no crystal declared, the stock RCC runs on a placeholder 8 MHz so a run can continue past TVI-RCC-HSE; no guard reads it (TVI-WO-1204 (3) P2, ruled 2026-11-26T12:51Z); read for 0x0,0x1 (TVI-WO-1206; p340, p384; STM32H7_RCC.cs L176-184; STM32H7_RCC.cs L185)", 384),
             R("RCC_CR", 0x000, "§8.7.2", "D2CKRDY", 15, 15, Any, "read-only", "ignored (read-only; stock tag)", 384),
             R("RCC_CR", 0x000, "§8.7.2", "D1CKRDY", 14, 14, Any, "read-only", "ignored (read-only; stock tag)", 384),
             R("RCC_CR", 0x000, "§8.7.2", "HSI48RDY", 13, 13, Any, "read-only", "ignored (read-only; stock computed-read)", 384),
-            R("RCC_CR", 0x000, "§8.7.2", "HSI48ON", 12, 12, Any, "stock, wrong (the stock ready flag follows the ON bit at once, where silicon sets it once the oscillator is stable or the PLL locked (p340, p343, p347-348); unaffected: each firmware reads the flag once after the enable and finds it set; ArduPilot's ChibiOS (Aethelgard 4400h's tree, ~/.cache/aet-4400h/src/ap/modules/ChibiOS/os/hal/ports/STM32/STM32H7xx/hal_lld.c, sha256 33372d9fb751) waits on it unbounded (L306 HSI48RDY, L299 HSERDY, L398 the PLLs' rdymask) and the generated firmware with bounded polls (cap-gen <board>/gen/board/firmware/src/main.rs L49-53 HSE_POLLS, PLL_POLLS; L44 PLL_POLLS on the HSI boards), whose next step is the same once the flag is set: only the polls and the time differ, and the bounded polls' timeout is taken on neither side. That PLL2 and PLL3 lock at all with VCOL above 2 MHz is A13's and A11's field evidence)", "the stock model (stored): stored (local var, no callback); read for 0x0,0x1 (TVI-WO-1206; p343, p384; STM32H7_RCC.cs L172; STM32H7_RCC.cs L173)", 384),
+            R("RCC_CR", 0x000, "§8.7.2", "HSI48ON", 12, 12, Any, "stock, wrong (the stock ready flag follows the ON bit at once, where silicon sets it once the oscillator is stable or the PLL locked (p340, p343, p347-348); unaffected: each firmware reads the flag once after the enable and finds it set; ArduPilot's ChibiOS (Aethelgard 4400h's tree, ~/.cache/aet-4400h/src/ap/modules/ChibiOS/os/hal/ports/STM32/STM32H7xx/hal_lld.c, sha256 33372d9fb751) waits on it unbounded (L306 HSI48RDY, L299 HSERDY, L398 the PLLs' rdymask) and the generated firmware with bounded polls (cap-gen <board>/gen/board/firmware/src/main.rs L49-53 HSE_POLLS, PLL_POLLS; L44 PLL_POLLS on the HSI boards), whose next step is the same once the flag is set: only the polls and the time differ, and the bounded polls' timeout is taken on neither side. That PLL2 and PLL3 lock at all with VCOL above 2 MHz is A13's and A11's field evidence; no path predicate (TVI-WO-1309 S6b, ruled 2026-12-20T18:46Z item 3): the path is a read of the ready flag before the oscillator or PLL is ready, and DS12117 bounds that time only by typical and maximum values, with no minimum, so no read can be judged too early)", "the stock model (stored): stored (local var, no callback); read for 0x0,0x1 (TVI-WO-1206; p343, p384; STM32H7_RCC.cs L172; STM32H7_RCC.cs L173)", 384),
             R("RCC_CR", 0x000, "§8.7.2", "Res11_10", 11, 10, Zero, "reserved", "reserved: dropped, reads its reset value", 384),
             R("RCC_CR", 0x000, "§8.7.2", "CSIKERON", 9, 9, Zero, "tag", "its reset value (stock tag)", 385),
             R("RCC_CR", 0x000, "§8.7.2", "CSIRDY", 8, 8, Any, "read-only", "ignored (read-only; stock computed-read)", 385),
@@ -1673,7 +1746,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             R("RCC_CFGR", 0x010, "§8.7.7", "STOPKERWUCK", 7, 7, Zero, "tag", "its reset value (stock tag)", 392),
             R("RCC_CFGR", 0x010, "§8.7.7", "STOPWUCK", 6, 6, Zero, "tag", "its reset value (stock tag)", 393),
             R("RCC_CFGR", 0x010, "§8.7.7", "SWS", 5, 3, Any, "read-only", "ignored (read-only; stock computed-read); it selects sys_ck (the HSI, CSI, HSE or pll1_p_ck, p393) for the guard's KernelHz and BusHz (the overlay's one frequency rule; TVI-WO-1300c, ruled 2026-11-26T04:03Z)", 393),
-            R("RCC_CFGR", 0x010, "§8.7.7", "SW", 2, 0, new uint[] { 0, 1, 2, 3 }, "stock, wrong (the stock SWS follows SW at once, where silicon switches once the new clock is selected (p392); unaffected: the switch is to a clock already ready (HSI, or PLL1 after PLL1RDY) and the guard's TVI-RCC-SW judges its readiness; ArduPilot's ChibiOS (Aethelgard 4400h's tree, ~/.cache/aet-4400h/src/ap/modules/ChibiOS/os/hal/ports/STM32/STM32H7xx/hal_lld.c, sha256 33372d9fb751) waits on SWS unbounded (L266, L465) and the generated firmware with SWS_POLLS (main.rs L53), whose next step is the same: only the polls and the time differ)", "the stock model (stored+callback); 100-111 are reserved (p393), and the stock model keeps the old value; read for 0x0,0x3 (TVI-WO-1206; p350, p393; STM32H7_RCC.cs L219-225; STM32H7_RCC.cs L226)", 393, "TVI-RCC-SW, TVI-RCC-VOS"),
+            R("RCC_CFGR", 0x010, "§8.7.7", "SW", 2, 0, new uint[] { 0, 1, 2, 3 }, "stock, wrong (the stock SWS follows SW at once, where silicon switches only once the target clock is ready (p350); unaffected: the switch is to a clock already ready (HSI, or PLL1 after PLL1RDY) and the guard's TVI-RCC-SW judges its readiness; ArduPilot's ChibiOS (Aethelgard 4400h's tree, ~/.cache/aet-4400h/src/ap/modules/ChibiOS/os/hal/ports/STM32/STM32H7xx/hal_lld.c, sha256 33372d9fb751) waits on SWS unbounded (L266, L465) and the generated firmware with SWS_POLLS (main.rs L53), whose next step is the same: only the polls and the time differ; no path predicate (TVI-WO-1309 S6b, ruled 2026-12-20T18:46Z item 3): the path is a read of SWS before the switch completes, and DS12117 bounds the oscillators' times only by typical and maximum values, with no minimum, so no read can be judged too early)", "the stock model (stored+callback); 100-111 are reserved (p393), and the stock model keeps the old value; read for 0x0,0x3 (TVI-WO-1206; p350, p393; STM32H7_RCC.cs L219-225; STM32H7_RCC.cs L226)", 393, "TVI-RCC-SW, TVI-RCC-VOS"),
             R("RCC_D1CFGR", 0x018, "§8.7.8", "Res31_12", 31, 12, Zero, "reserved", "reserved: dropped, reads its reset value", 394),
             R("RCC_D1CFGR", 0x018, "§8.7.8", "D1CPRE", 11, 8, Any, "acknowledged by name", "the stock model (stored+callback): stored; rcc_hclk = sys_ck / D1CPRE / HPRE (pp. 394-395) in the guard's KernelHz and BusHz (the overlay's one frequency rule; TVI-WO-1300c, ruled 2026-11-26T04:03Z); read for 0x0: for the value written the twin's bus frequency equals silicon's (the divider's table, pp394-396); the guard's KernelHz and BusHz decode every value as the manual does (TVI-WO-1206 A5; p351, p394; STM32H7_RCC.cs L245; STM32H7_RCC.cs L247-250)", 394, "TVI-RCC-VOS"),
             R("RCC_D1CFGR", 0x018, "§8.7.8", "Res7", 7, 7, Zero, "reserved", "reserved: dropped, reads its reset value", 395),
@@ -1685,7 +1758,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             R("RCC_D2CFGR", 0x01C, "§8.7.9", "D2PPRE1", 6, 4, Any, "acknowledged by name", "the stock model (stored+callback): stored; rcc_pclk1 = rcc_hclk / D2PPRE1 (p396) in the guard's KernelHz and BusHz (the overlay's one frequency rule; TVI-WO-1300c, ruled 2026-11-26T04:03Z); read for 0x4: for the value written the twin's bus frequency equals silicon's (the divider's table, pp394-396); the guard's KernelHz and BusHz decode every value as the manual does (TVI-WO-1206 A5; p351, p352, p396; STM32H7_RCC.cs L254; STM32H7_RCC.cs L258-261)", 396, "TVI-RCC-VOS"),
             R("RCC_D2CFGR", 0x01C, "§8.7.9", "Res3_0", 3, 0, Zero, "reserved", "reserved: dropped, reads its reset value", 396),
             R("RCC_D3CFGR", 0x020, "§8.7.10", "Res31_7", 31, 7, Zero, "reserved", "reserved: dropped, reads its reset value", 397),
-            R("RCC_D3CFGR", 0x020, "§8.7.10", "D3PPRE", 6, 4, Any, "stock, wrong (the stock model applies a new APB4 divider to its APB4 peripherals only at the next CR, CFGR, D1CFGR or D2CFGR write (no update on D3CFGR); unaffected: the armed run's CFGR write 3.98 us later applies it; no APB4 timer runs (lptimer2-5: no access in any run, spike/1206/data/main-8e15435/instance-accesses.tsv: the armed run, the 14 generated boots and the fixture); the guard's own APB4 frequency is computed at the write)", "the stock model (stored+callback): stored; derives d3PpreDivider (APB4); NO register-level PropagateClock here; read for 0x4 (TVI-WO-1206; p397; STM32H7_RCC.cs L262-265; STM32H7_RCC.cs L1438-1441)", 397, "TVI-RCC-VOS"),
+            R("RCC_D3CFGR", 0x020, "§8.7.10", "D3PPRE", 6, 4, Any, "stock, wrong (the stock model applies a new APB4 divider to its APB4 peripherals only at the next CR, CFGR, D1CFGR or D2CFGR write (no update on D3CFGR); unaffected: the armed run's CFGR write 3.98 us later applies it; no APB4 timer runs (lptimer2-5: no access in any run, spike/1206/data/main-8e15435/instance-accesses.tsv: the armed run, the 14 generated boots and the fixture); the guard's own APB4 frequency is computed at the write; no path predicate (TVI-WO-1309 S6b, ruled 2026-12-20T18:46Z item 3): the path needs an LPTIM2-5 kernel clock, and LPTIM2EN-LPTIM5EN are rows allowed only at 0, so an enforcing run never reaches it)", "the stock model (stored+callback): stored; derives d3PpreDivider (APB4); NO register-level PropagateClock here; read for 0x4 (TVI-WO-1206; p397; STM32H7_RCC.cs L262-265; STM32H7_RCC.cs L1438-1441)", 397, "TVI-RCC-VOS"),
             R("RCC_D3CFGR", 0x020, "§8.7.10", "Res3_0", 3, 0, Zero, "reserved", "reserved: dropped, reads its reset value", 397),
             R("RCC_PLLCKSELR", 0x028, "§8.7.11", "Res31_26", 31, 26, Zero, "reserved", "reserved: dropped, reads its reset value", 398),
             R("RCC_PLLCKSELR", 0x028, "§8.7.11", "DIVM3", 25, 20, Any, "modeled by the guard", "the guard's copy (the kernel clock query); ref3_ck = the PLLSRC source / DIVM3, 0 \"prescaler disabled\" (pp. 398-399), in the guard's KernelHz and BusHz (the overlay's one frequency rule; TVI-WO-1300c, ruled 2026-11-26T04:03Z)", 398),
@@ -1838,7 +1911,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             R("RCC_BDCR", 0x070, "§8.7.26", "LSEON", 0, 0, Zero, "acknowledged by name", "its reset value only: the RTC's kernel clock (RTCSEL) is not modeled; RCC_BDCR is write-protected after a system reset until PWR_CR1.DBP = 1 (p427): with a PWR guard on the platform, a write that changes RCC_BDCR while its DBP = 0 refuses TVI-RCC-DBP, unmodeled (TVI-WO-1308, ruled 2026-11-26T09:31Z Q10); with none, the stock pwr stub reads DBP = 1; read for 0x0: its reset value, written 0: stored and read back alike; with RTCSEL = 00 the RTC has no clock on either side (p427) (TVI-WO-1206 A4; p305, p427, p428; STM32H7_RCC.cs L484-485)", 428),
             R("RCC_CSR", 0x074, "§8.7.27", "Res31_2", 31, 2, Zero, "reserved", "reserved: dropped, reads its reset value", 429),
             R("RCC_CSR", 0x074, "§8.7.27", "LSIRDY", 1, 1, Any, "read-only", "ignored (read-only; stock computed-read)", 429),
-            R("RCC_CSR", 0x074, "§8.7.27", "LSION", 0, 0, Zero, "stock, wrong (the twin's LSIRDY follows LSION alone, where silicon also runs the LSI for a started IWDG (p344, p429; the armed run starts it at 4.77 s); unaffected: no firmware reads RCC_CSR: no read in the armed run, the generated boots or the fixture (spike/1206/data: the armed run (main-8e15435/reads.tsv), the 14 generated boots and the fixture (gen-reads.tsv)))", "the stock model (stored): stored (local var); read for 0x0 (TVI-WO-1206; p344, p429; STM32H7_RCC.cs L498-501)", 429),
+            R("RCC_CSR", 0x074, "§8.7.27", "LSION", 0, 0, Zero, "stock, wrong (the twin's LSIRDY follows LSION alone, where silicon also runs the LSI for a started IWDG (p344, p429; the armed run starts it at 4.77 s); unaffected: no firmware reads RCC_CSR: no read in the armed run, the generated boots or the fixture (spike/1206/data: the armed run (main-8e15435/reads.tsv), the 14 generated boots and the fixture (gen-reads.tsv)); no path predicate (TVI-WO-1309 S6b, ruled 2026-12-20T18:46Z item 3): the path is the IWDG forcing LSI on, and no guard models the IWDG)", "the stock model (stored): stored (local var); read for 0x0 (TVI-WO-1206; p344, p429; STM32H7_RCC.cs L498-501)", 429),
             R("RCC_AHB3RSTR", 0x07C, "§8.7.28", "Res31_17", 31, 17, Any, "acknowledged by name", "reserved: no flop on either side; written 1 by all-ones resets (TVI-WO-1300 A4)", 430),
             R("RCC_AHB3RSTR", 0x07C, "§8.7.28", "SDMMC1RST", 16, 16, Any, "stock, wrong (no peripheral is registered at this bit's alias, so the twin resets nothing where RM0433 says '1: resets' the block; unaffected: no run accesses a block while its reset bit is 1 (spike/1206/data/main-8e15435/reset-windows.tsv: of the armed run's 82,558 reset-register writes, the only accesses inside a window are 31 adcM1S2 reads, during APB1ResetLow and APB2Reset, which hold no ADC bit; the fixture's 7,702 have none; the generated boots write no reset register), and no run accesses a block whose reset alias has no registered peripheral (spike/1206/data/main-8e15435/instance-accesses.tsv: the armed run, the 14 generated boots and the fixture))", "the stock model (stored+callback): stored (reads back as written, never self-clears); on any write of 1 -> RegisteredPeripherals[SDMMC1].Reset() if registe; read for 0x0,0x1 (TVI-WO-1206; p430; STM32H7_RCC.cs L502; STM32H7_RCC.cs L512)", 430),
             R("RCC_AHB3RSTR", 0x07C, "§8.7.28", "Res15", 15, 15, Any, "acknowledged by name", "reserved: no flop on either side; written 1 by all-ones resets (TVI-WO-1300 A4)", 430),
@@ -2013,7 +2086,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             R("RCC_RSR", 0x0D0, "§8.7.39", "D1RSTF", 19, 19, Any, "read-only", "ignored (read-only; stock stored)", 451),
             R("RCC_RSR", 0x0D0, "§8.7.39", "Res18", 18, 18, new uint[] { 0, 1 }, "acknowledged by name", "reserved, reset 1 by the register's 0x00FE0000: written 0 with RMVF, ignored by both (TVI-WO-1300 A5)", 451),
             R("RCC_RSR", 0x0D0, "§8.7.39", "CPURSTF", 17, 17, Any, "read-only", "ignored (read-only; stock stored)", 451),
-            R("RCC_RSR", 0x0D0, "§8.7.39", "RMVF", 16, 16, new uint[] { 1 }, "stock, wrong (RMVF reads back 0 (write-one-to-clear) where silicon's is set and reset by software (p451); the flags it clears read 0 after on both sides; unaffected: RCC_RSR is read once, before the write, by the armed run and by the fixture, and never after (spike/1206/data: the armed run (main-8e15435/reads.tsv), the 14 generated boots and the fixture (gen-reads.tsv)))", "the stock model (write-only-action): FieldMode.WriteOneToClear: always reads 0; write 1 clears C1RSTF,C2RSTF,D1RSTF,D2RSTF,BORRSTF,PINRSTF,PORRSTF (not the t; read for 0x1 (TVI-WO-1206; p333, p450, p451; STM32H7_RCC.cs L672-679; STM32H7_RCC.cs L680-684)", 451),
+            R("RCC_RSR", 0x0D0, "§8.7.39", "RMVF", 16, 16, new uint[] { 1 }, "stock, wrong (RMVF reads back 0 (write-one-to-clear) where silicon's is set and reset by software (p451); the flags it clears read 0 after on both sides; refused where it is taken (TVI-RCC-RMVF, unmodeled; TVI-WO-1309 S6b), never recorded for a value; no firmware here takes it: RCC_RSR is read once, before the write, by the armed run and by the fixture, and never after (spike/1206/data: the armed run (main-8e15435/reads.tsv), the 14 generated boots and the fixture (gen-reads.tsv)))", "the stock model (write-only-action): FieldMode.WriteOneToClear: always reads 0; write 1 clears C1RSTF,C2RSTF,D1RSTF,D2RSTF,BORRSTF,PINRSTF,PORRSTF (not the t; read for 0x1 (TVI-WO-1206; p333, p450, p451; STM32H7_RCC.cs L672-679; STM32H7_RCC.cs L680-684)", 451, null, "TVI-RCC-RMVF"),
             R("RCC_RSR", 0x0D0, "§8.7.39", "Res15_0", 15, 0, Zero, "reserved", "reserved: dropped, reads its reset value", 451),
             R("RCC_AHB3ENR", 0x0D4, "§8.7.40", "Res31_17", 31, 17, Zero, "reserved", "reserved: dropped, reads its reset value", 452),
             R("RCC_AHB3ENR", 0x0D4, "§8.7.40", "SDMMC1EN", 16, 16, Zero, "inherited, unaudited (acknowledged by name)", "disabled: a kernel-clocked peripheral the query does not cover (TVI-WO-1300 (4))", 452),
@@ -2040,9 +2113,9 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             R("RCC_AHB1ENR", 0x0D8, "§8.7.41", "Res4_2", 4, 2, Zero, "reserved", "reserved: dropped, reads its reset value", 455),
             R("RCC_AHB1ENR", 0x0D8, "§8.7.41", "DMA2EN", 1, 1, Any, "acknowledged by name", "the guard's copy; the stock bus enable (computed-read); read for 0x0,0x1: a 0 gates the peripheral's clock and its registers then ignore writes and read invalid data (p373), a 1 clocks it; the stock RCC sets the peripheral's bus enable from this bit, so a 0 drops its accesses and reads 0, and the bit reads back from the guard's copy; no run reads such a peripheral while its clock is off (the only locked reads in any run are of i2c1, i2c2, usart2 and usart3, whose enables are the guard's own rows), and its locked writes (bdma, dma1, dma2) are ignored on both sides (TVI-WO-1206 A1; p373, p455; STM32H7_RCC.cs L732; STM32H7_RCC.cs L733)", 455),
             R("RCC_AHB1ENR", 0x0D8, "§8.7.41", "DMA1EN", 0, 0, Any, "acknowledged by name", "the guard's copy; the stock bus enable (computed-read); read for 0x0,0x1: a 0 gates the peripheral's clock and its registers then ignore writes and read invalid data (p373), a 1 clocks it; the stock RCC sets the peripheral's bus enable from this bit, so a 0 drops its accesses and reads 0, and the bit reads back from the guard's copy; no run reads such a peripheral while its clock is off (the only locked reads in any run are of i2c1, i2c2, usart2 and usart3, whose enables are the guard's own rows), and its locked writes (bdma, dma1, dma2) are ignored on both sides (TVI-WO-1206 A1; p373, p455; STM32H7_RCC.cs L729; STM32H7_RCC.cs L730)", 455),
-            R("RCC_AHB2ENR", 0x0DC, "§8.7.42", "SRAM3EN", 31, 31, Any, "stock, wrong (the twin never gates SRAM3, where silicon needs the bit set before the CPU uses it (p369, p456); unaffected: as SRAM2EN: 0 only from reset to its enable; that window is not measured (a row))", "the guard's copy; the stock bus enable (computed-read); read for 0x0,0x1 (TVI-WO-1206; p373, p456; STM32H7_RCC.cs L788; STM32H7_RCC.cs L789)", 456),
-            R("RCC_AHB2ENR", 0x0DC, "§8.7.42", "SRAM2EN", 30, 30, Any, "stock, wrong (the twin never gates SRAM2, where silicon needs the bit set before the CPU uses it (p369, p456); unaffected: every AHB2ENR write only sets bits (0x20000000, 0x60000000, 0xE0000000, 0xE0000040, the first at 4.06 us), so the bit is 0 only from reset to its enable; the access log covers peripherals, not memory, so that window is not measured (a row))", "the guard's copy; the stock bus enable (computed-read); read for 0x0,0x1 (TVI-WO-1206; p373, p456; STM32H7_RCC.cs L785; STM32H7_RCC.cs L786)", 456),
-            R("RCC_AHB2ENR", 0x0DC, "§8.7.42", "SRAM1EN", 29, 29, new uint[] { 1 }, "stock, wrong (the twin never gates SRAM1, where silicon needs the bit set before the CPU uses it (p369, p456); unaffected: AHB2ENR's first write (0x20000000, at 4.06 us) sets it, and every later one only sets bits, so it is 0 only from reset to its enable; the access log covers peripherals, not memory, so that window is not measured (a row))", "the guard's copy; the stock bus enable (computed-read); read for 0x1 (TVI-WO-1206; p373, p456; STM32H7_RCC.cs L782; STM32H7_RCC.cs L783)", 456),
+            R("RCC_AHB2ENR", 0x0DC, "§8.7.42", "SRAM3EN", 31, 31, Any, "stock, wrong (the twin never gates SRAM3, where silicon needs the bit set before the CPU uses it (p369, p456); unaffected: as SRAM2EN: 0 only from reset to its enable; that window is not measured (a row); no path predicate (TVI-WO-1309 S6b, ruled 2026-12-20T18:46Z item 3): the path is a CPU or DMA access to SRAM3 before its enable, and a memory access never reaches the RCC guard)", "the guard's copy; the stock bus enable (computed-read); read for 0x0,0x1 (TVI-WO-1206; p373, p456; STM32H7_RCC.cs L788; STM32H7_RCC.cs L789)", 456),
+            R("RCC_AHB2ENR", 0x0DC, "§8.7.42", "SRAM2EN", 30, 30, Any, "stock, wrong (the twin never gates SRAM2, where silicon needs the bit set before the CPU uses it (p369, p456); unaffected: every AHB2ENR write only sets bits (0x20000000, 0x60000000, 0xE0000000, 0xE0000040, the first at 4.06 us), so the bit is 0 only from reset to its enable; the access log covers peripherals, not memory, so that window is not measured (a row); no path predicate (TVI-WO-1309 S6b, ruled 2026-12-20T18:46Z item 3): the path is a CPU or DMA access to SRAM2 before its enable, and a memory access never reaches the RCC guard)", "the guard's copy; the stock bus enable (computed-read); read for 0x0,0x1 (TVI-WO-1206; p373, p456; STM32H7_RCC.cs L785; STM32H7_RCC.cs L786)", 456),
+            R("RCC_AHB2ENR", 0x0DC, "§8.7.42", "SRAM1EN", 29, 29, new uint[] { 1 }, "stock, wrong (the twin never gates SRAM1, where silicon needs the bit set before the CPU uses it (p369, p456); unaffected: AHB2ENR's first write (0x20000000, at 4.06 us) sets it, and every later one only sets bits, so it is 0 only from reset to its enable; the access log covers peripherals, not memory, so that window is not measured (a row); no path predicate (TVI-WO-1309 S6b, ruled 2026-12-20T18:46Z item 3): the path is a CPU or DMA access to SRAM1 before its enable, and a memory access never reaches the RCC guard)", "the guard's copy; the stock bus enable (computed-read); read for 0x1 (TVI-WO-1206; p373, p456; STM32H7_RCC.cs L782; STM32H7_RCC.cs L783)", 456),
             R("RCC_AHB2ENR", 0x0DC, "§8.7.42", "Res28_10", 28, 10, Zero, "reserved", "reserved: dropped, reads its reset value", 456),
             R("RCC_AHB2ENR", 0x0DC, "§8.7.42", "SDMMC2EN", 9, 9, Zero, "acknowledged by name", "disabled: a kernel-clocked peripheral the query does not cover (TVI-WO-1300 (4)); read for 0x0: written 0 only: the bit is stored and reads back from the guard's copy as silicon's does, and the stock RCC registers no peripheral at it, so it gates nothing; no firmware accesses a peripheral behind it (ethernet, the one present, has no access in any run: spike/1206/data/main-8e15435/instance-accesses.tsv: the armed run, the 14 generated boots and the fixture) (TVI-WO-1206 A2; p373, p456; STM32H7_RCC.cs L778; STM32H7_RCC.cs L779)", 456),
             R("RCC_AHB2ENR", 0x0DC, "§8.7.42", "Res8_7", 8, 7, Zero, "reserved", "reserved: dropped, reads its reset value", 456),

@@ -70,7 +70,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             foreach(var g in Fields.Where(f => Records.AckClass(f.Class) != null).GroupBy(f => f.Offset))
             {
                 var o = g.Key;
-                records.Acknowledges(o, g.First().Register, g.Select(f => new AckRow(f.Register, f.Section, f.Name, f.Msb, f.Lsb, f.Class, f.BehavesAs, f.Page)),
+                records.Acknowledges(o, g.First().Register, g.Select(f => new AckRow(f.Register, f.Section, f.Name, f.Msb, f.Lsb, f.Class, f.BehavesAs, f.Page, f.Path)),
                     o == EgrOffset ? (Func<uint>)null : () => Served(o));
             }
             if(machine is Machine m)
@@ -118,6 +118,9 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         {
             cr2 = ccmr1 = ccmr2 = ccer = bdtr = ccmr3 = 0;
             bdtrWritten = false;
+            uifMissed = false;
+            ccMissed = 0;
+            pscActive = 0;
             base.Reset();
             for(var i = 0; i < Channels; i++)
             {
@@ -183,7 +186,36 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                     return 0;
                 }
             }
+            else if(offset == SrOffset && RefusedFlags(offset, width) && !records.Recorded)   // an access at 0x12 holds neither flag
+            {
+                return 0;
+            }
             return Served(b) >> (int)(8 * (offset & 3));
+        }
+
+        // TVI-WO-1309 S6b (ruled 2026-12-20T18:46Z item 2): an SR read where the stock model serves a flag silicon has set. The stock
+        // model sets UIF at UG only with UIE = 1 (STM32_Timer.cs L283-287), and CCxIF at a compare match only with CCxIE = 1
+        // (L132-136); silicon sets both whatever the enables (p1597). The rows DIER.UIE, CC1IE-CC4IE, CR1.URS and EGR.UG record no
+        // value: their wrong path refuses here. Unmodeled: the twin serves no value it can stand behind.
+        private bool RefusedFlags(long offset, int width)
+        {
+            var sr = base.ReadDoubleWord(SrOffset);
+            if(uifMissed && (sr & UifBit) == 0)
+            {
+                records.Refuse("TVI-TIM-UIF", Unmodeled, "TIMx_SR", "TIMx_SR.UIF = 0 after a UG with UDIS = 0, URS = 0 and UIE = 0",
+                    "TIMx_SR read after a UG that set UIF on silicon (UDIS = 0, URS = 0) with UIE = 0, where the stock model sets UIF at UG only with UIE = 1: the twin would serve UIF = 0",
+                    "RM0433 Rev 9 §38.4.5 p1597 (UIF); §38.4.6 p1599 (UG); §38.4.1 p1588 (URS, UDIS)", State(), offset, 0, width);
+                return true;
+            }
+            var missed = ccMissed & ~sr & CcifBits;
+            if(missed != 0)
+            {
+                records.Refuse("TVI-TIM-CCIF", Unmodeled, "TIMx_SR", "TIMx_SR flags 0x" + missed.ToString("X") + " (CCxIF) after the counter ran with CCxIE = 0",
+                    "TIMx_SR read after the counter ran with the channel's CCxIE = 0: silicon sets CCxIF at each compare match whatever CCxIE (and at overflow when CCRx is above ARR), the stock model only with CCxIE = 1, so the twin cannot say what the flag reads",
+                    "RM0433 Rev 9 §38.4.5 p1597 (CC1IF-CC4IF); §38.4.4 p1595 (CCxIE)", State(), offset, 0, width);
+                return true;
+            }
+            return false;
         }
 
         // A half-word write is merged into the word it is part of, as the register holds it, and judged as that word.
@@ -207,8 +239,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 fired = RefusedDmar(offset, b, word, width);
                 fired |= RefusedLock(offset, b, word, width);
                 fired |= RefusedField(offset, b, word, width);
+                fired |= RefusedLoad(offset, b, word, width);
             }
-            else if(RefusedDmar(offset, b, word, width) || RefusedLock(offset, b, word, width) || RefusedField(offset, b, word, width))
+            else if(RefusedDmar(offset, b, word, width) || RefusedLock(offset, b, word, width) || RefusedField(offset, b, word, width)
+                || RefusedLoad(offset, b, word, width))
             {
                 return;
             }
@@ -217,7 +251,66 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 fired = false;
             }
             Pass(b, word);
+            Track(offset, b, word);
             records.Acknowledge(fired, b, word, offset, value, width);
+        }
+
+        // TVI-WO-1309 S6b (ruled 2026-12-20T18:46Z item 2): the writes where the stock model loads PSC or ARR when silicon does not, or
+        // the reverse. PSC: the stock model applies a written PSC at once (STM32_Timer.cs L349-356); silicon loads it into the
+        // active prescaler at the next update event (p1609), so a change while the counter runs, or CEN set before a UG loaded the
+        // written value, counts at another rate. ARR with ARPE = 1: silicon loads the preload at UG and at once when ARPE is
+        // cleared (p1531); the stock model only at overflow (L62, L363-368). The rows PSC and CR1.ARPE record no value.
+        private bool RefusedLoad(long offset, long b, uint word, int width)
+        {
+            var cr1 = base.ReadDoubleWord(Cr1Offset);
+            var psc = base.ReadDoubleWord(PscOffset);
+            string rule = null, bit = null, condition = null, citation = null;
+            if(b == PscOffset && (cr1 & CenBit) != 0 && (word & 0xFFFF) != pscActive)
+            {
+                rule = "TVI-TIM-PSC"; bit = "TIMx_PSC = 0x" + (word & 0xFFFF).ToString("X") + " with CEN = 1 (active 0x" + pscActive.ToString("X") + ")";
+                condition = "PSC changed while the counter runs: silicon loads it at the next update event and counts at the active value until then, the stock model at the write";
+                citation = "RM0433 Rev 9 §38.4.13 p1609 (PSC); §38.3.2 p1531";
+            }
+            else if(b == Cr1Offset && (word & CenBit) != 0 && (cr1 & CenBit) == 0 && psc != pscActive)
+            {
+                rule = "TVI-TIM-PSC"; bit = "TIMx_CR1.CEN = 1 with PSC 0x" + psc.ToString("X") + " not loaded (active 0x" + pscActive.ToString("X") + ")";
+                condition = "the counter enabled before an update event loaded the written PSC: silicon counts at the active prescaler until the first update, the stock model at the written one";
+                citation = "RM0433 Rev 9 §38.4.13 p1609 (PSC); §38.3.2 p1531";
+            }
+            else if((cr1 & ArpeBit) != 0 && base.ReadDoubleWord(ArrOffset) != Limit
+                && ((b == EgrOffset && (word & UgBit) != 0 && (cr1 & UdisBit) == 0) || (b == Cr1Offset && (word & ArpeBit) == 0)))
+            {
+                rule = "TVI-TIM-ARPE"; bit = (b == EgrOffset ? "TIMx_EGR.UG = 1" : "TIMx_CR1.ARPE = 0") + " with ARR 0x" + base.ReadDoubleWord(ArrOffset).ToString("X") + " preloaded (active 0x" + Limit.ToString("X") + ")";
+                condition = (b == EgrOffset ? "UG" : "ARPE cleared") + " with a preloaded ARR: silicon loads it into the active auto-reload register now, the stock model only at the next overflow";
+                citation = "RM0433 Rev 9 §38.3.2 p1531, p1533 (ARR preload); §38.4.1 p1588 (ARPE); §38.4.6 p1599 (UG)";
+            }
+            if(rule == null)
+            {
+                return false;
+            }
+            records.Refuse(rule, Unmodeled, Register(b), bit, condition, citation, State(), offset, word, width);
+            return true;
+        }
+
+        // The state the path rules read, after a write passed: what silicon has that the stock model does not.
+        private void Track(long offset, long b, uint word)
+        {
+            var cr1 = base.ReadDoubleWord(Cr1Offset);
+            var dier = base.ReadDoubleWord(DierOffset);
+            if(b == EgrOffset && (word & UgBit) != 0 && (cr1 & UdisBit) == 0)
+            {
+                pscActive = base.ReadDoubleWord(PscOffset);
+                uifMissed |= (cr1 & UrsBit) == 0 && (dier & UifBit) == 0;
+            }
+            if(offset == SrOffset)   // a write at 0x12 leaves UIF and CCxIF as they were (rc_w0, p1597)
+            {
+                uifMissed &= (word & UifBit) != 0;
+                ccMissed &= word;
+            }
+            if((cr1 & CenBit) != 0)
+            {
+                ccMissed |= ~dier & CcifBits;   // CCxIE sits at CCxIF's bit (p1595, p1597)
+            }
         }
 
         private bool Unloaded(long offset, ulong value, int width)
@@ -490,6 +583,11 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private int lockLevel => (int)(bdtr >> 8 & 3);
         private bool bdtrWritten;
         private string config;
+        // TVI-WO-1309 S6b: silicon's UIF set at a UG the stock model ignored; the CCxIF bits silicon may have set with CCxIE = 0 since
+        // software last cleared them; silicon's active prescaler (PSC is loaded at an update event, p1609).
+        private bool uifMissed;
+        private uint ccMissed;
+        private uint pscActive;
 
         private const int Channels = 4;
         private const uint PwmMode1 = 6;
@@ -500,6 +598,18 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private const ulong Tim1Base = 0x40010000;
         private const ulong Tim8Base = 0x40010400;
         private const long EgrOffset = 0x14;
+        private const long Cr1Offset = 0x00;
+        private const long DierOffset = 0x0C;
+        private const long SrOffset = 0x10;
+        private const long PscOffset = 0x28;
+        private const long ArrOffset = 0x2C;
+        private const uint CenBit = 1;
+        private const uint UdisBit = 1u << 1;
+        private const uint UrsBit = 1u << 2;
+        private const uint ArpeBit = 1u << 7;
+        private const uint UgBit = 1;
+        private const uint UifBit = 1;
+        private const uint CcifBits = 0x1E;
         private const long Cr2Offset = 0x04;
         private const long Ccmr1Offset = 0x18;
         private const long Ccmr2Offset = 0x1C;
@@ -519,8 +629,9 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private sealed class Row
         {
             public Row(string register, long offset, string section, string name, int msb, int lsb, uint[] allowed,
-                string cls, string behavesAs, int page)
+                string cls, string behavesAs, int page, string path)
             {
+                Path = path;
                 Register = register;
                 Offset = offset;
                 Section = section;
@@ -556,6 +667,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             public string Class { get; }
             public string BehavesAs { get; }
             public int Page { get; }
+            public string Path { get; }   // TVI-WO-1309 S6b: the path's rule, or null
         }
 
         private static readonly uint[] Any = null;
@@ -563,7 +675,14 @@ namespace Antmicro.Renode.Peripherals.Tviburi
 
         private static Row R(string reg, long off, string sec, string name, int msb, int lsb, uint[] allowed, string cls, string behaves, int page)
         {
-            return new Row(reg, off, sec, name, msb, lsb, allowed, cls, behaves, page);
+            return new Row(reg, off, sec, name, msb, lsb, allowed, cls, behaves, page, null);
+        }
+
+        // TVI-WO-1309 S6b (ruled 2026-12-20T18:46Z): a row judged where its wrong path is taken names that path's rule (`path`), and
+        // takes no value trigger (Records.Acknowledge). The release checks the name is this file's.
+        private static Row R(string reg, long off, string sec, string name, int msb, int lsb, uint[] allowed, string cls, string behaves, int page, string computedBy, string path)
+        {
+            return new Row(reg, off, sec, name, msb, lsb, allowed, cls, behaves, page, path);
         }
 
         // Generated from RM0433 Rev 9 §38.4 (TIM1/TIM8 registers) with the classes ruled 2026-11-24T06:10Z; DMAR (0x4C)
@@ -575,11 +694,11 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             R("TIMx_CR1", 0x00, "§38.4.1", "UIFREMAP", 11, 11, Zero, "undefined in the stock model", "0 only: the stock model reserves the bit", 1588),
             R("TIMx_CR1", 0x00, "§38.4.1", "Res10_10", 10, 10, Zero, "reserved", "reserved: dropped, reads 0", 1588),
             R("TIMx_CR1", 0x00, "§38.4.1", "CKD[1:0]", 9, 8, Zero, "tag", "00: the clock division is a tag; it sets the dead-time and filter clock, neither modeled", 1588),
-            R("TIMx_CR1", 0x00, "§38.4.1", "ARPE", 7, 7, Any, "stock, wrong (with ARPE = 1 the stock model loads a new ARR only at overflow, not at UG (p1531, p1533); unaffected: every ARR change is written with CR1 = 0 (ARPE = 0, counter stopped) and followed by UG: ArduPilot's two configurations (0.104 s, 7.77 s) and every generated boot's and the fixture's (spike/1206/data/main-8e15435/gen-writes.tsv); later ARR writes repeat the value in force)", "the stock model: ARR preload (STM32_Timer.cs L164, L365); not probed (both firmwares write 1); read for 0x0,0x1 (TVI-WO-1206; p1531, p1533, p1588; STM32_Timer.cs L164; STM32_Timer.cs L363-368)", 1588),
+            R("TIMx_CR1", 0x00, "§38.4.1", "ARPE", 7, 7, Any, "stock, wrong (with ARPE = 1 the stock model loads a new ARR only at overflow, not at UG (p1531, p1533); refused where it is taken (TVI-TIM-ARPE, unmodeled; TVI-WO-1309 S6b), never recorded for a value; no firmware here takes it: every ARR change is written with CR1 = 0 (ARPE = 0, counter stopped) and followed by UG: ArduPilot's two configurations (0.104 s, 7.77 s) and every generated boot's and the fixture's (spike/1206/data/main-8e15435/gen-writes.tsv); later ARR writes repeat the value in force)", "the stock model: ARR preload (STM32_Timer.cs L164, L365); not probed (both firmwares write 1); read for 0x0,0x1 (TVI-WO-1206; p1531, p1533, p1588; STM32_Timer.cs L164; STM32_Timer.cs L363-368)", 1588, null, "TVI-TIM-ARPE"),
             R("TIMx_CR1", 0x00, "§38.4.1", "CMS[1:0]", 6, 5, Zero, "acknowledged by name", "00 only: centre-aligned modes are not audited; read for 0x0: written 0 only, the mode the timer runs in on both sides: outputs (CCxS = 00), edge-aligned upcounting, updates enabled, no input XOR, no trigger interrupt (the guard holds SMCR.SMS at 0 and refuses EGR.TG) (TVI-WO-1206 A7; p1588; STM32_Timer.cs L163; STM32_Timer.cs L157)", 1588),
             R("TIMx_CR1", 0x00, "§38.4.1", "DIR", 4, 4, Zero, "acknowledged by name", "0 only: downcounting is not audited; read for 0x0: written 0 only, the mode the timer runs in on both sides: outputs (CCxS = 00), edge-aligned upcounting, updates enabled, no input XOR, no trigger interrupt (the guard holds SMCR.SMS at 0 and refuses EGR.TG) (TVI-WO-1206 A7; p1589; STM32_Timer.cs L156-162; STM32_Timer.cs L26)", 1588),
             R("TIMx_CR1", 0x00, "§38.4.1", "OPM", 3, 3, Zero, "acknowledged by name", "0 only: one-pulse mode is not audited; read for 0x0: written 0 only, the mode the timer runs in on both sides: outputs (CCxS = 00), edge-aligned upcounting, updates enabled, no input XOR, no trigger interrupt (the guard holds SMCR.SMS at 0 and refuses EGR.TG) (TVI-WO-1206 A7; p1589; STM32_Timer.cs L155; STM32_Timer.cs L26)", 1588),
-            R("TIMx_CR1", 0x00, "§38.4.1", "URS", 2, 2, Any, "stock, wrong (with URS = 0 a UG sets UIF on silicon (p1597); the stock model sets it only with UIE = 1; unaffected: no firmware reads TIMx_SR: 0 TIM1 reads in the armed run, no SR read in the generated boots or the fixture (spike/1206/data: the armed run (main-8e15435/reads.tsv), the 14 generated boots and the fixture (gen-reads.tsv)); with DIER = 0 no interrupt or DMA request follows on either side)", "the stock model: stored, gates the update interrupt of UG (STM32_Timer.cs L283); not probed (ArduPilot writes 1); read for 0x0,0x1 (TVI-WO-1206; p1533, p1589, p1597; STM32_Timer.cs L154; STM32_Timer.cs L283-287)", 1588),
+            R("TIMx_CR1", 0x00, "§38.4.1", "URS", 2, 2, Any, "stock, wrong (with URS = 0 a UG sets UIF on silicon (p1597); the stock model sets it only with UIE = 1; refused where it is taken (TVI-TIM-UIF, unmodeled; TVI-WO-1309 S6b), never recorded for a value; no firmware here takes it: no firmware reads TIMx_SR: 0 TIM1 reads in the armed run, no SR read in the generated boots or the fixture (spike/1206/data: the armed run (main-8e15435/reads.tsv), the 14 generated boots and the fixture (gen-reads.tsv)); with DIER = 0 no interrupt or DMA request follows on either side)", "the stock model: stored, gates the update interrupt of UG (STM32_Timer.cs L283); not probed (ArduPilot writes 1); read for 0x0,0x1 (TVI-WO-1206; p1533, p1589, p1597; STM32_Timer.cs L154; STM32_Timer.cs L283-287)", 1588, null, "TVI-TIM-UIF"),
             R("TIMx_CR1", 0x00, "§38.4.1", "UDIS", 1, 1, Zero, "acknowledged by name", "0 only: the stock model's update-disable path is not audited; read for 0x0: written 0 only, the mode the timer runs in on both sides: outputs (CCxS = 00), edge-aligned upcounting, updates enabled, no input XOR, no trigger interrupt (the guard holds SMCR.SMS at 0 and refuses EGR.TG) (TVI-WO-1206 A7; p1531, p1589; STM32_Timer.cs L153; STM32_Timer.cs L52-55)", 1588),
             R("TIMx_CR1", 0x00, "§38.4.1", "CEN", 0, 0, Any, "stock, wrong (the first PWM-mode-1 rise comes one period after CEN, where silicon's OCxREF is high from CEN while CNT < CCRx (p1558); kept as the stock model's, coordinated with Aethelgard's motor witness, which predicts this convention (aethelgard-twin/src/timer.rs L6-24; ruled 2026-11-24T06:10Z Q1))", "the stock model: starts and stops the counter (probed, TVI-WO-1302.measure.md T1)", 1588),
             R("TIMx_CR2", 0x04, "§38.4.2", "Res31_24", 31, 24, Zero, "reserved", "reserved: dropped, reads 0", 1589),
@@ -626,11 +745,11 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             R("TIMx_DIER", 0x0C, "§38.4.4", "BIE", 7, 7, Zero, "undefined in the stock model", "0 only: the stock model reserves the bit; COM and break are not modeled", 1594),
             R("TIMx_DIER", 0x0C, "§38.4.4", "TIE", 6, 6, new uint[] { 0 }, "acknowledged by name", "the stock model: interrupt enables (STM32_Timer.cs L215-233); with CCxE = 0 a running channel no longer reaches the pin (the guard gates it); read for 0x0: written 0 only, the mode the timer runs in on both sides: outputs (CCxS = 00), edge-aligned upcounting, updates enabled, no input XOR, no trigger interrupt (the guard holds SMCR.SMS at 0 and refuses EGR.TG) (TVI-WO-1206 A7; p1595, p1597; STM32_Timer.cs L222; STM32_Timer.cs L656)", 1594),
             R("TIMx_DIER", 0x0C, "§38.4.4", "COMIE", 5, 5, Zero, "undefined in the stock model", "0 only: the stock model reserves the bit; COM and break are not modeled", 1594),
-            R("TIMx_DIER", 0x0C, "§38.4.4", "CC4IE", 4, 4, new uint[] { 0 }, "stock, wrong (with CC4IE = 0 silicon still sets CC4IF at a compare match (p1597); the stock model sets it only with the enable; unaffected: no firmware reads TIMx_SR (spike/1206/data: the armed run (main-8e15435/reads.tsv), the 14 generated boots and the fixture (gen-reads.tsv)); the interrupt is off on both sides)", "the stock model: interrupt enables (STM32_Timer.cs L215-233); with CCxE = 0 a running channel no longer reaches the pin (the guard gates it); read for 0x0 (TVI-WO-1206; p1595, p1597; STM32_Timer.cs L220; STM32_Timer.cs L132-134)", 1594),
-            R("TIMx_DIER", 0x0C, "§38.4.4", "CC3IE", 3, 3, new uint[] { 0 }, "stock, wrong (with CC3IE = 0 silicon still sets CC3IF at a compare match (p1597); the stock model sets it only with the enable; unaffected: no firmware reads TIMx_SR (spike/1206/data: the armed run (main-8e15435/reads.tsv), the 14 generated boots and the fixture (gen-reads.tsv)); the interrupt is off on both sides)", "the stock model: interrupt enables (STM32_Timer.cs L215-233); with CCxE = 0 a running channel no longer reaches the pin (the guard gates it); read for 0x0 (TVI-WO-1206; p1595, p1597; STM32_Timer.cs L219; STM32_Timer.cs L132-134)", 1594),
-            R("TIMx_DIER", 0x0C, "§38.4.4", "CC2IE", 2, 2, new uint[] { 0 }, "stock, wrong (with CC2IE = 0 silicon still sets CC2IF at a compare match (p1597); the stock model sets it only with the enable; unaffected: no firmware reads TIMx_SR (spike/1206/data: the armed run (main-8e15435/reads.tsv), the 14 generated boots and the fixture (gen-reads.tsv)); the interrupt is off on both sides)", "the stock model: interrupt enables (STM32_Timer.cs L215-233); with CCxE = 0 a running channel no longer reaches the pin (the guard gates it); read for 0x0 (TVI-WO-1206; p1595, p1597; STM32_Timer.cs L218; STM32_Timer.cs L132-134)", 1594),
-            R("TIMx_DIER", 0x0C, "§38.4.4", "CC1IE", 1, 1, new uint[] { 0 }, "stock, wrong (with CC1IE = 0 silicon still sets CC1IF at a compare match (p1597); the stock model sets it only with the enable; unaffected: no firmware reads TIMx_SR (spike/1206/data: the armed run (main-8e15435/reads.tsv), the 14 generated boots and the fixture (gen-reads.tsv)); the interrupt is off on both sides)", "the stock model: interrupt enables (STM32_Timer.cs L215-233); with CCxE = 0 a running channel no longer reaches the pin (the guard gates it); read for 0x0 (TVI-WO-1206; p1595, p1597; STM32_Timer.cs L217; STM32_Timer.cs L132-134)", 1594),
-            R("TIMx_DIER", 0x0C, "§38.4.4", "UIE", 0, 0, new uint[] { 0 }, "stock, wrong (with UIE = 0 silicon still sets UIF at an update event (p1597); the stock model does not at UG; unaffected: no firmware reads TIMx_SR (spike/1206/data: the armed run (main-8e15435/reads.tsv), the 14 generated boots and the fixture (gen-reads.tsv)); the interrupt is off on both sides)", "the stock model: interrupt enables (STM32_Timer.cs L215-233); with CCxE = 0 a running channel no longer reaches the pin (the guard gates it); read for 0x0 (TVI-WO-1206; p1595, p1597; STM32_Timer.cs L216; STM32_Timer.cs L86)", 1594),
+            R("TIMx_DIER", 0x0C, "§38.4.4", "CC4IE", 4, 4, new uint[] { 0 }, "stock, wrong (with CC4IE = 0 silicon still sets CC4IF at a compare match (p1597); the stock model sets it only with the enable; refused where it is taken (TVI-TIM-CCIF, unmodeled; TVI-WO-1309 S6b), never recorded for a value; no firmware here takes it: no firmware reads TIMx_SR (spike/1206/data: the armed run (main-8e15435/reads.tsv), the 14 generated boots and the fixture (gen-reads.tsv)); the interrupt is off on both sides)", "the stock model: interrupt enables (STM32_Timer.cs L215-233); with CCxE = 0 a running channel no longer reaches the pin (the guard gates it); read for 0x0 (TVI-WO-1206; p1595, p1597; STM32_Timer.cs L220; STM32_Timer.cs L132-134)", 1594, null, "TVI-TIM-CCIF"),
+            R("TIMx_DIER", 0x0C, "§38.4.4", "CC3IE", 3, 3, new uint[] { 0 }, "stock, wrong (with CC3IE = 0 silicon still sets CC3IF at a compare match (p1597); the stock model sets it only with the enable; refused where it is taken (TVI-TIM-CCIF, unmodeled; TVI-WO-1309 S6b), never recorded for a value; no firmware here takes it: no firmware reads TIMx_SR (spike/1206/data: the armed run (main-8e15435/reads.tsv), the 14 generated boots and the fixture (gen-reads.tsv)); the interrupt is off on both sides)", "the stock model: interrupt enables (STM32_Timer.cs L215-233); with CCxE = 0 a running channel no longer reaches the pin (the guard gates it); read for 0x0 (TVI-WO-1206; p1595, p1597; STM32_Timer.cs L219; STM32_Timer.cs L132-134)", 1594, null, "TVI-TIM-CCIF"),
+            R("TIMx_DIER", 0x0C, "§38.4.4", "CC2IE", 2, 2, new uint[] { 0 }, "stock, wrong (with CC2IE = 0 silicon still sets CC2IF at a compare match (p1597); the stock model sets it only with the enable; refused where it is taken (TVI-TIM-CCIF, unmodeled; TVI-WO-1309 S6b), never recorded for a value; no firmware here takes it: no firmware reads TIMx_SR (spike/1206/data: the armed run (main-8e15435/reads.tsv), the 14 generated boots and the fixture (gen-reads.tsv)); the interrupt is off on both sides)", "the stock model: interrupt enables (STM32_Timer.cs L215-233); with CCxE = 0 a running channel no longer reaches the pin (the guard gates it); read for 0x0 (TVI-WO-1206; p1595, p1597; STM32_Timer.cs L218; STM32_Timer.cs L132-134)", 1594, null, "TVI-TIM-CCIF"),
+            R("TIMx_DIER", 0x0C, "§38.4.4", "CC1IE", 1, 1, new uint[] { 0 }, "stock, wrong (with CC1IE = 0 silicon still sets CC1IF at a compare match (p1597); the stock model sets it only with the enable; refused where it is taken (TVI-TIM-CCIF, unmodeled; TVI-WO-1309 S6b), never recorded for a value; no firmware here takes it: no firmware reads TIMx_SR (spike/1206/data: the armed run (main-8e15435/reads.tsv), the 14 generated boots and the fixture (gen-reads.tsv)); the interrupt is off on both sides)", "the stock model: interrupt enables (STM32_Timer.cs L215-233); with CCxE = 0 a running channel no longer reaches the pin (the guard gates it); read for 0x0 (TVI-WO-1206; p1595, p1597; STM32_Timer.cs L217; STM32_Timer.cs L132-134)", 1594, null, "TVI-TIM-CCIF"),
+            R("TIMx_DIER", 0x0C, "§38.4.4", "UIE", 0, 0, new uint[] { 0 }, "stock, wrong (with UIE = 0 silicon still sets UIF at an update event (p1597); the stock model does not at UG; refused where it is taken (TVI-TIM-UIF, unmodeled; TVI-WO-1309 S6b), never recorded for a value; no firmware here takes it: no firmware reads TIMx_SR (spike/1206/data: the armed run (main-8e15435/reads.tsv), the 14 generated boots and the fixture (gen-reads.tsv)); the interrupt is off on both sides)", "the stock model: interrupt enables (STM32_Timer.cs L215-233); with CCxE = 0 a running channel no longer reaches the pin (the guard gates it); read for 0x0 (TVI-WO-1206; p1595, p1597; STM32_Timer.cs L216; STM32_Timer.cs L86)", 1594, null, "TVI-TIM-UIF"),
             R("TIMx_SR", 0x10, "§38.4.5", "Res31_18", 31, 18, Zero, "reserved", "reserved: dropped, reads 0", 1596),
             R("TIMx_SR", 0x10, "§38.4.5", "CC6IF", 17, 17, Any, "stock, wrong (the twin reads CC6IF 0: the stock model has no channels 5 and 6. Silicon sets it at a compare match (p1596, \"Refer to CC1IF\"; p1597); ArduPilot writes CCMR3 = 0x01016868 (channels 5 and 6 outputs) and never writes CCR5/CCR6, which reset to 0, so on silicon it would set at each counter match with 0 (inferred from p1597, not run). ArduPilot's path is not affected: its armed run writes SR = 0, never reads SR and enables no TIM1 interrupt or DMA request (DIER = 0) (TVI-WO-1205, ruled 2026-11-26T17:02Z))", "reads 0 and is never set (channels 5-6 are refused or unrouted); a write of 0 or 1 changes nothing (rc_w0)", 1596),
             R("TIMx_SR", 0x10, "§38.4.5", "CC5IF", 16, 16, Any, "stock, wrong (the twin reads CC5IF 0: the stock model has no channels 5 and 6. Silicon sets it at a compare match (p1596, \"Refer to CC1IF\"; p1597); ArduPilot writes CCMR3 = 0x01016868 (channels 5 and 6 outputs) and never writes CCR5/CCR6, which reset to 0, so on silicon it would set at each counter match with 0 (inferred from p1597, not run). ArduPilot's path is not affected: its armed run writes SR = 0, never reads SR and enables no TIM1 interrupt or DMA request (DIER = 0) (TVI-WO-1205, ruled 2026-11-26T17:02Z))", "reads 0 and is never set (channels 5-6 are refused or unrouted); a write of 0 or 1 changes nothing (rc_w0)", 1596),
@@ -659,7 +778,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             R("TIMx_EGR", 0x14, "§38.4.6", "CC3G", 3, 3, Zero, "tag", "0 only: a capture, COM, trigger or break event is not modeled", 1598),
             R("TIMx_EGR", 0x14, "§38.4.6", "CC2G", 2, 2, Zero, "tag", "0 only: a capture, COM, trigger or break event is not modeled", 1598),
             R("TIMx_EGR", 0x14, "§38.4.6", "CC1G", 1, 1, Zero, "tag", "0 only: a capture, COM, trigger or break event is not modeled", 1598),
-            R("TIMx_EGR", 0x14, "§38.4.6", "UG", 0, 0, new uint[] { 1 }, "stock, wrong (at UG silicon sets UIF whatever UIE (p1597, p1599) and clears the prescaler's sub-count; the stock model sets UIF only with UIE = 1 and keeps the clock's fractional sub-count; unaffected: no firmware reads TIMx_SR or CNT (spike/1206/data: the armed run (main-8e15435/reads.tsv), the 14 generated boots and the fixture (gen-reads.tsv)); every UG comes with CR1 = 0, the counter stopped, ARR and PSC already in force on both sides; the sub-count can shift the phase by under one counter tick at ArduPilot's second setup (7.77 s), which no firmware reads)", "the stock model: reinitialises the counter (STM32_Timer.cs L266-295); probed (T1, the control); read for 0x1 (TVI-WO-1206; p1531, p1533, p1557, p1558, p1589, p1597, p1599; STM32_Timer.cs L266; STM32_Timer.cs L268)", 1598),
+            R("TIMx_EGR", 0x14, "§38.4.6", "UG", 0, 0, new uint[] { 1 }, "stock, wrong (at UG silicon sets UIF whatever UIE (p1597, p1599) and clears the prescaler's sub-count; the stock model sets UIF only with UIE = 1 and keeps the clock's fractional sub-count; refused where it is taken (TVI-TIM-UIF, unmodeled; TVI-WO-1309 S6b), never recorded for a value; no firmware here takes it: no firmware reads TIMx_SR or CNT (spike/1206/data: the armed run (main-8e15435/reads.tsv), the 14 generated boots and the fixture (gen-reads.tsv)); every UG comes with CR1 = 0, the counter stopped, ARR and PSC already in force on both sides; the sub-count can shift the phase by under one counter tick at ArduPilot's second setup (7.77 s), which no firmware reads)", "the stock model: reinitialises the counter (STM32_Timer.cs L266-295); probed (T1, the control); read for 0x1 (TVI-WO-1206; p1531, p1533, p1557, p1558, p1589, p1597, p1599; STM32_Timer.cs L266; STM32_Timer.cs L268)", 1598, null, "TVI-TIM-UIF"),
             R("TIMx_CCMR1", 0x18, "§38.4.8", "Res31_25", 31, 25, Zero, "reserved", "reserved: dropped, reads 0", 1601),
             R("TIMx_CCMR1", 0x18, "§38.4.8", "OC2M[3]", 24, 24, Zero, "undefined in the stock model", "0 only: the stock model reserves bits 16 and 24, so the modes 1000-1111 are not modeled", 1601),
             R("TIMx_CCMR1", 0x18, "§38.4.8", "Res23_17", 23, 17, Zero, "reserved", "reserved: dropped, reads 0", 1601),
@@ -714,7 +833,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             R("TIMx_CNT", 0x24, "§38.4.12", "Res30_16", 30, 16, Zero, "reserved", "reserved: dropped, reads 0", 1609),
             R("TIMx_CNT", 0x24, "§38.4.12", "CNT[15:0]", 15, 0, Any, "inherited, unaudited (acknowledged by name)", "the stock model: the counter value; not written by either firmware", 1609),
             R("TIMx_PSC", 0x28, "§38.4.13", "Res31_16", 31, 16, Zero, "reserved", "reserved: dropped, reads 0", 1609),
-            R("TIMx_PSC", 0x28, "§38.4.13", "PSC[15:0]", 15, 0, new uint[] { 0, 0x3f, 0xc7 }, "stock, wrong (the stock model applies a new PSC at the write, where silicon loads it at the next update event (p1531, p1609); unaffected: every PSC write is made with the counter stopped and followed by UG, which loads it on silicon: ArduPilot's two configurations and every generated boot's and the fixture's (spike/1206/data/main-8e15435/gen-writes.tsv))", "the stock model: CK_CNT = f / (PSC + 1) (p1609); probed (T1, the control); read for 0x0,0x3f,0xc7 (TVI-WO-1206; p1531, p1533, p1609; STM32_Timer.cs L349; STM32_Timer.cs L351-356)", 1609),
+            R("TIMx_PSC", 0x28, "§38.4.13", "PSC[15:0]", 15, 0, new uint[] { 0, 0x3f, 0xc7 }, "stock, wrong (the stock model applies a new PSC at the write, where silicon loads it at the next update event (p1531, p1609); refused where it is taken (TVI-TIM-PSC, unmodeled; TVI-WO-1309 S6b), never recorded for a value; no firmware here takes it: every PSC write is made with the counter stopped and followed by UG, which loads it on silicon: ArduPilot's two configurations and every generated boot's and the fixture's (spike/1206/data/main-8e15435/gen-writes.tsv))", "the stock model: CK_CNT = f / (PSC + 1) (p1609); probed (T1, the control); read for 0x0,0x3f,0xc7 (TVI-WO-1206; p1531, p1533, p1609; STM32_Timer.cs L349; STM32_Timer.cs L351-356)", 1609, null, "TVI-TIM-PSC"),
             R("TIMx_ARR", 0x2C, "§38.4.14", "Res31_16", 31, 16, Zero, "reserved", "reserved: dropped, reads 0", 1609),
             R("TIMx_ARR", 0x2C, "§38.4.14", "ARR[15:0]", 15, 0, Any, "stock, wrong (the period is ARR ticks where silicon counts ARR + 1 (Figure 379 p1558); kept as the stock model's, coordinated with Aethelgard's motor witness (aethelgard-twin/src/timer.rs L6-24; ruled 2026-11-24T06:10Z Q1))", "the stock model: the auto-reload value; probed (T1)", 1609),
             R("TIMx_RCR", 0x30, "§38.4.15", "Res31_16", 31, 16, Zero, "reserved", "reserved: dropped, reads 0", 1610),

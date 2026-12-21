@@ -30,7 +30,10 @@
 //   TVI-I2C-FIELD     the allow-list (`Fields`): a field given a value the model does not implement. unmodeled.
 //   TVI-I2C-RESET     PE set (0 -> 1) as the very next access after the one that cleared it: "PE must be kept low during at least
 //                     three APB clock cycles ... 1. Write PE = 0 2. Check PE = 0 3. Write PE = 1" (§47.4.6 p1960), which the twin
-//                     cannot count. unmodeled (ruled Q6).
+//                     cannot count. unmodeled (ruled Q6). Any one access to the port between the clear and the set is taken as
+//                     the three cycles: inferred, not a page (TVI-WO-1309 S8 F12.6, reclassed; bench row I1). ArduPilot's 543
+//                     restarts write CR1 = 0x90 and TIMINGR between the PE clear and CR1 = 0x91 (TVI-WO-1306.measure.md §2.1),
+//                     which a rule counting only p1960's check would have to judge: the bench row decides.
 //   TVI-I2C-KERNEL    a start (PE 0 -> 1) with no running kernel clock, by the RCC guard's existing query (QueryKernelClock,
 //                     TVI-WO-1300): "The I2C kernel is clocked by i2c_ker_ck" (§47.4.3 p1954) and "no clock will be provided to
 //                     the peripheral" (p371). predicted-fault; unmodeled where the query has no rule (i2c3) or no RCC guard is
@@ -107,7 +110,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             foreach(var g in Fields.Where(f => Records.AckClass(f.Class) != null).GroupBy(f => f.Offset))
             {
                 var o = g.Key;
-                records.Acknowledges(o, g.First().Register, g.Select(f => new AckRow(f.Register, f.Section, f.Name, f.Msb, f.Lsb, f.Class, f.BehavesAs, f.Page)),
+                records.Acknowledges(o, g.First().Register, g.Select(f => new AckRow(f.Register, f.Section, f.Name, f.Msb, f.Lsb, f.Class, f.BehavesAs, f.Page, f.Path)),
                     o == IcrOffset || o == TxdrOffset ? (Func<uint>)null : () => Served(o));
             }
             EventInterrupt = new GPIO();
@@ -247,7 +250,15 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 }
                 if(start && (!refused || records.Recorded))
                 {
+                    refused |= RefusedTiming(value);   // TVI-I2C-TIMING, after the clock
+                }
+                if(start && (!refused || records.Recorded))
+                {
                     refused |= RefusedPins(value);   // TVI-I2C-PINS, after the clock
+                }
+                if(!refused || records.Recorded)
+                {
+                    refused |= RefusedRxie(offset, value, width);
                 }
                 // An empty START (NBYTES = 0) never reaches the stock model, recorded or not: it hands the device an empty write.
                 var empty = offset == Cr2Offset && (value & StartBit) != 0 && ((value >> 16) & 0xFF) == 0;
@@ -273,6 +284,28 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 UpdateEvent();
                 records.Acknowledge(refused, offset, value, offset, value, width);
             }
+        }
+
+        // TVI-WO-1309 S6b (ruled 2026-12-20T18:46Z item 2): RXIE's wrong path. Silicon's receive interrupt is RXNE AND RXIE (p2003),
+        // and RXNE holds until RXDR is read or PE = 0 (p2011); the stock model's also needs RD_WRN = 1 (STM32F7_I2C.cs L463), and its
+        // START empties the receive queue (L344). So a CR1 or CR2 write that leaves RXIE = 1, PE = 1 and RD_WRN = 0 while a received
+        // byte is unread drops the twin's interrupt (or its RXNE) where silicon's holds. The row I2C_CR1.RXIE records no value.
+        private bool RefusedRxie(long offset, uint value, int width)
+        {
+            if(offset != Cr1Offset && offset != Cr2Offset)
+            {
+                return false;
+            }
+            var c1 = offset == Cr1Offset ? value : cr1;
+            var c2 = offset == Cr2Offset ? value : inner.ReadDoubleWord(Cr2Offset);
+            if((c1 & RxieBit) == 0 || (c1 & PeBit) == 0 || (c2 & RdWrnBit) != 0 || !inner.RxNotEmpty)
+            {
+                return false;
+            }
+            records.Refuse("TVI-I2C-RXIE", Unmodeled, offset == Cr1Offset ? "I2C_CR1" : "I2C_CR2", "CR1.RXIE = 1, CR2.RD_WRN = 0 with RXNE = 1",
+                "a write that leaves RXIE = 1 and RD_WRN = 0 while a received byte is unread: silicon's RXNE holds until RXDR is read, and its receive interrupt with it, while the stock model's interrupt needs a read transfer (and its START empties the queue)",
+                "RM0433 Rev 9 §47.9.1 p2003 (RXIE); §47.9.7 p2011 (RXNE); §47.9.2 p2005 (RD_WRN)", State(), offset, value, width);
+            return true;
         }
 
         private uint Served(long offset)
@@ -590,6 +623,28 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             return true;
         }
 
+        // TVI-I2C-TIMING (TVI-WO-1309 S8 F12.3, ruled 2026-12-20T18:46Z item 4): PE set with a TIMINGR under which silicon may break
+        // the kernel clock's requirements (§47.4.3 p1954): tI2CCLK < (tLOW - tfilters) / 4 and tI2CCLK < tHIGH. The bus's SCL low time
+        // is tSYNC1 + (SCLL + 1) x (PRESC + 1) x tI2CCLK, its high time tSYNC2 + (SCLH + 1) x (PRESC + 1) x tI2CCLK, and each tSYNC is
+        // the slope, the same analog and digital filter delays plus two to three kernel-clock periods (§47.4.9 p1971, Figure 552
+        // p1972). So tLOW - tfilters is at least (SCLL + 1) x (PRESC + 1) + 2 periods, and tHIGH always above one: the requirement
+        // holds for any slope once (SCLL + 1) x (PRESC + 1) > 2, and below that it turns on the slope and the sync, which the twin
+        // cannot know. The stock model ignores TIMINGR.
+        private bool RefusedTiming(uint word)
+        {
+            var low = ((timingr & 0xFF) + 1) * (((timingr >> 28) & 0xF) + 1);
+            if(low > 2)
+            {
+                return false;
+            }
+            host.TryGetLocalName(this, out var name);
+            records.Refuse("TVI-I2C-TIMING", Unmodeled, "I2C_CR1", "PE (bit 0) = 1 with TIMINGR = 0x" + timingr.ToString("X8"),
+                (name ?? "an I2C port") + " started with (SCLL + 1) x (PRESC + 1) = " + low + " kernel-clock periods: the SCL low time less the filters is then "
+                    + (low + 2) + " to " + (low + 3) + " periods plus the SCL falling slope, so \"tI2CCLK < (tLOW - tfilters) / 4\" turns on a slope the twin cannot know; the stock model ignores TIMINGR",
+                "RM0433 Rev 9 §47.4.3 p1954; §47.4.9 p1971 (tSYNC1); §47.9.5 p2008 (TIMINGR); TVI-WO-1309 S8 F12.3, ruled 2026-12-20T18:46Z", State(), Cr1Offset, word, 32);
+            return true;
+        }
+
         // TVI-I2C-TRANSFER (ruled Q8).
         private bool RefusedTransfer(long offset, uint word, int width)
         {
@@ -788,6 +843,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private const uint NackcfBit = 1u << 4;
         private const uint NackieBit = 1u << 4;
         private const uint StopieBit = 1u << 5;
+        private const uint RxieBit = 1u << 2;
         private const int AddressPeriods = 9;   // the address byte's nine SCL pulses, the ninth its acknowledge (p1955)
 
         // The stock model's register names, so the access log names them as it did (measure.md §2.4).
@@ -811,8 +867,9 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private sealed class Row
         {
             public Row(string register, long offset, string section, string name, int msb, int lsb, uint[] allowed,
-                string cls, string behavesAs, int page)
+                string cls, string behavesAs, int page, string path)
             {
+                Path = path;
                 Register = register;
                 Offset = offset;
                 Section = section;
@@ -849,6 +906,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             public string Class { get; }
             public string BehavesAs { get; }
             public int Page { get; }
+            public string Path { get; }   // TVI-WO-1309 S6b: the path's rule, or null
         }
 
         private static readonly uint[] Any = null;
@@ -856,7 +914,14 @@ namespace Antmicro.Renode.Peripherals.Tviburi
 
         private static Row R(string reg, long off, string sec, string name, int msb, int lsb, uint[] allowed, string cls, string behaves, int page)
         {
-            return new Row(reg, off, sec, name, msb, lsb, allowed, cls, behaves, page);
+            return new Row(reg, off, sec, name, msb, lsb, allowed, cls, behaves, page, null);
+        }
+
+        // TVI-WO-1309 S6b (ruled 2026-12-20T18:46Z): a row judged where its wrong path is taken names that path's rule (`path`), and
+        // takes no value trigger (Records.Acknowledge). The release checks the name is this file's.
+        private static Row R(string reg, long off, string sec, string name, int msb, int lsb, uint[] allowed, string cls, string behaves, int page, string computedBy, string path)
+        {
+            return new Row(reg, off, sec, name, msb, lsb, allowed, cls, behaves, page, path);
         }
 
         // Generated by tests/1306/fields.py from RM0433 Rev 9 §47.9 (pp. 2001-2014; tests/1306/data), with the classes ruled
@@ -882,9 +947,9 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             R("I2C_CR1", 0x000, "§47.9.1", "STOPIE", 5, 5, Any, "acknowledged by name", "the stock model: STOPF raises the event interrupt; and the guard's STOPF after a NACK (TVI-WO-1306a); read for 0x0,0x1 (0x1 on probe evidence (TVI-WO-1309 S6a, ruled 2026-12-06T16:46Z): i2c `nackirq` observes the event line both ways: with STOPIE = 1 a NACK's STOPF holds it set after NACKCF until STOPCF, and with STOPIE = 0 NACKCF drops it with STOPF still set; the interrupt is the flag AND the enable on both sides, as for TCIE (p1999 Table 400)); before S6a: written 0 only: no target mode, no clock-stretch disable, no receive DMA, no STOP interrupt, alike on both sides (TVI-WO-1206 A21; p2003; STM32F7_I2C.cs L126; STM32F7_I2C.cs L464)", 2003),
             R("I2C_CR1", 0x000, "§47.9.1", "NACKIE", 4, 4, Any, "modeled by the guard", "the guard: NACKF raises the event interrupt (Table 400 p1999; the stock model has NACKIE && false); the NACK: see I2C_CR2.START", 2003),
             R("I2C_CR1", 0x000, "§47.9.1", "ADDRIE", 3, 3, Zero, "acknowledged by name", "0 only: the stock model stores it; target (slave) mode is not modeled; read for 0x0: written 0 only: no target mode, no clock-stretch disable, no receive DMA, no STOP interrupt, alike on both sides (TVI-WO-1206 A21; p2003, p2011; STM32F7_I2C.cs L124; STM32F7_I2C.cs L466)", 2003),
-            R("I2C_CR1", 0x000, "§47.9.1", "RXIE", 2, 2, Any, "stock, wrong (the stock receive interrupt also requires a read transfer (STM32F7_I2C.cs L463: receiveInterruptEnabled && isReadTransfer && rxData.Count > 0), where silicon's is RXNE AND RXIE (p2003, p2011); unaffected: RXNE with RD_WRN = 0 never arises: the stock StartTransfer clears the receive queue (L344), and no run reads I2C_ISR in that state; that a read's NBYTES all arrive at START is the read transfer's matter (TVI-WO-1206 FEEDBACK R4), not this field's)", "the stock model: RXNE on a read raises the event interrupt; read for 0x0,0x1 (TVI-WO-1206; p1979, p2003, p2011; STM32F7_I2C.cs L123; STM32F7_I2C.cs L144)", 2003),
+            R("I2C_CR1", 0x000, "§47.9.1", "RXIE", 2, 2, Any, "stock, wrong (the stock receive interrupt also requires a read transfer (STM32F7_I2C.cs L463: receiveInterruptEnabled && isReadTransfer && rxData.Count > 0), where silicon's is RXNE AND RXIE (p2003, p2011); refused where it is taken (TVI-I2C-RXIE, unmodeled; TVI-WO-1309 S6b), never recorded for a value; no firmware here takes it: RXNE with RD_WRN = 0 never arises: the stock StartTransfer clears the receive queue (L344), and no run reads I2C_ISR in that state; that a read's NBYTES all arrive at START is the read transfer's matter (TVI-WO-1206 FEEDBACK R4), not this field's)", "the stock model: RXNE on a read raises the event interrupt; read for 0x0,0x1 (TVI-WO-1206; p1979, p2003, p2011; STM32F7_I2C.cs L123; STM32F7_I2C.cs L144)", 2003, null, "TVI-I2C-RXIE"),
             R("I2C_CR1", 0x000, "§47.9.1", "TXIE", 1, 1, Any, "acknowledged by name", "the stock model: TXIS raises the event interrupt; read for 0x0,0x1: the interrupt is the flag AND the enable on both sides; ArduPilot's i2c1 takes all three (CR1 0xD3, 0xD7; i2c2 writes 0xD3, 0x90, 0x91, so RXIE 0 there), each of the armed run's 12,750 handler entries with an enabled flag set; when the flags fire is I2C_TXDR.TXDATA's and I2C_CR2.AUTOEND's matter (TVI-WO-1206 A22; p1975, p2003, p2011; STM32F7_I2C.cs L122; STM32F7_I2C.cs L144)", 2003),
-            R("I2C_CR1", 0x000, "§47.9.1", "PE", 0, 0, Any, "modeled by the guard", "the stock model; set (0 -> 1), the RCC guard's kernel-clock query (TVI-I2C-KERNEL; ruled 2026-11-25T05:06Z Q3), and set as the very next access after the one that cleared it is TVI-I2C-RESET, unmodeled (p1960: write 0, check, write 1; Q6); cleared (1 -> 0), the software reset (p1959): the guard resets the owned stock instance (every ISR flag, TXE = 1, its byte queues) and restores the configuration (CR1, OAR1, OAR2, CR2 but START and STOP; TIMINGR is its own) (Q6); a write that clears it is judged as written with PE = 0 (Q2)", 2003),
+            R("I2C_CR1", 0x000, "§47.9.1", "PE", 0, 0, Any, "modeled by the guard", "the stock model; set (0 -> 1), the RCC guard's kernel-clock query (TVI-I2C-KERNEL; ruled 2026-11-25T05:06Z Q3), and set as the very next access after the one that cleared it is TVI-I2C-RESET, unmodeled (p1960: write 0, check, write 1; Q6); any one access to the port between is taken as the three APB cycles p1960 asks: inferred, not a page (bench row I1; TVI-WO-1309 S8 F12.6); cleared (1 -> 0), the software reset (p1959): the guard resets the owned stock instance (every ISR flag, TXE = 1, its byte queues) and restores the configuration (CR1, OAR1, OAR2, CR2 but START and STOP; TIMINGR is its own) (Q6); a write that clears it is judged as written with PE = 0 (Q2)", 2003),
             R("I2C_CR2", 0x004, "§47.9.2", "Reserved", 31, 27, Zero, "reserved", "reserved: must be kept at reset value", 2004),
             R("I2C_CR2", 0x004, "§47.9.2", "PECBYTE", 26, 26, Zero, "tag", "0 only: a stock tag; SMBus is not modeled", 2004),
             R("I2C_CR2", 0x004, "§47.9.2", "AUTOEND", 25, 25, Any, "stock, wrong (a STOP does not clear TC in the stock model, where silicon clears it when START or STOP is set (p2011); and TC (AUTOEND = 0) or STOPF (1) comes at the last RXDR read, not at the last byte received; unaffected: the generated boards' polling sees TC or STOPF at once, as I2C_TXDR.TXDATA's row says, and takes the same branches; ArduPilot, after each software STOP, clears TCIE in its next write and PE in the one after (CR2 0x6448C, CR1 0x97, 0x96: the armed run), and PE = 0 clears TC on both sides (p2011), with no event interrupt taken between (the armed run, and the fixture 507 times); the generated boards write CR1 only 0x0 and 0x1 (no interrupts) and never a software STOP (spike/1206/data/main-8e15435/gen-writes.tsv))", "the stock model: with AUTOEND = 1 a STOP after NBYTES (STOPF); with AUTOEND = 0 TC is set and the controller waits for a START or a STOP (p2004-2005, p2011); a NACKed address's STOP comes whatever AUTOEND (p1975; TVI-WO-1306a); read for 0x0,0x1 (TVI-WO-1206; p1962, p1975, p1978, p1979, p2004, p2005, p2011; STM32F7_I2C.cs L157; STM32F7_I2C.cs L426-434)", 2004),
@@ -908,12 +973,12 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             R("I2C_OAR2", 0x00C, "§47.9.4", "OA2MSK", 10, 8, Zero, "inherited, unaudited (acknowledged by name)", "0 only: the stock model stores it; target (slave) mode is not modeled", 2007),
             R("I2C_OAR2", 0x00C, "§47.9.4", "OA2", 7, 1, Zero, "inherited, unaudited (acknowledged by name)", "0 only: the stock model stores it; target (slave) mode is not modeled", 2007),
             R("I2C_OAR2", 0x00C, "§47.9.4", "Res0", 0, 0, Zero, "reserved", "reserved: must be kept at reset value", 2007),
-            R("I2C_TIMINGR", 0x010, "§47.9.5", "PRESC", 31, 28, Any, "modeled by the guard", "kept by the guard and served on read: the stock model has every TIMINGR field as a tag that reads 0 (measure.md §2.3 I2; ruled 2026-11-25T05:06Z Q5); the guard times a NACK by it (p1971; TVI-WO-1306a), and nothing else; protected under PE (p2008): changed with PE = 1 it is TVI-I2C-PE, unmodeled: RM0433 says it can be programmed only with PE = 0 and not what silicon does with such a write (ruled 2026-11-25T05:06Z Q2)", 2008),
+            R("I2C_TIMINGR", 0x010, "§47.9.5", "PRESC", 31, 28, Any, "modeled by the guard", "kept by the guard and served on read: the stock model has every TIMINGR field as a tag that reads 0 (measure.md §2.3 I2; ruled 2026-11-25T05:06Z Q5); the guard times a NACK by it (p1971; TVI-WO-1306a), and at PE 0 to 1 checks the kernel clock's requirements against it: TVI-I2C-TIMING, unmodeled (p1954, p1971; TVI-WO-1309 S8); protected under PE (p2008): changed with PE = 1 it is TVI-I2C-PE, unmodeled: RM0433 says it can be programmed only with PE = 0 and not what silicon does with such a write (ruled 2026-11-25T05:06Z Q2)", 2008),
             R("I2C_TIMINGR", 0x010, "§47.9.5", "Reserved", 27, 24, Zero, "reserved", "reserved: must be kept at reset value", 2008),
-            R("I2C_TIMINGR", 0x010, "§47.9.5", "SCLDEL", 23, 20, Any, "modeled by the guard", "kept by the guard and served on read: the stock model has every TIMINGR field as a tag that reads 0 (measure.md §2.3 I2; ruled 2026-11-25T05:06Z Q5); the guard times a NACK by it (p1971; TVI-WO-1306a), and nothing else; protected under PE (p2008): changed with PE = 1 it is TVI-I2C-PE, unmodeled: RM0433 says it can be programmed only with PE = 0 and not what silicon does with such a write (ruled 2026-11-25T05:06Z Q2)", 2008),
-            R("I2C_TIMINGR", 0x010, "§47.9.5", "SDADEL", 19, 16, Any, "modeled by the guard", "kept by the guard and served on read: the stock model has every TIMINGR field as a tag that reads 0 (measure.md §2.3 I2; ruled 2026-11-25T05:06Z Q5); the guard times a NACK by it (p1971; TVI-WO-1306a), and nothing else; protected under PE (p2008): changed with PE = 1 it is TVI-I2C-PE, unmodeled: RM0433 says it can be programmed only with PE = 0 and not what silicon does with such a write (ruled 2026-11-25T05:06Z Q2)", 2008),
-            R("I2C_TIMINGR", 0x010, "§47.9.5", "SCLH", 15, 8, Any, "modeled by the guard", "kept by the guard and served on read: the stock model has every TIMINGR field as a tag that reads 0 (measure.md §2.3 I2; ruled 2026-11-25T05:06Z Q5); the guard times a NACK by it (p1971; TVI-WO-1306a), and nothing else; protected under PE (p2008): changed with PE = 1 it is TVI-I2C-PE, unmodeled: RM0433 says it can be programmed only with PE = 0 and not what silicon does with such a write (ruled 2026-11-25T05:06Z Q2)", 2008),
-            R("I2C_TIMINGR", 0x010, "§47.9.5", "SCLL", 7, 0, Any, "modeled by the guard", "kept by the guard and served on read: the stock model has every TIMINGR field as a tag that reads 0 (measure.md §2.3 I2; ruled 2026-11-25T05:06Z Q5); the guard times a NACK by it (p1971; TVI-WO-1306a), and nothing else; protected under PE (p2008): changed with PE = 1 it is TVI-I2C-PE, unmodeled: RM0433 says it can be programmed only with PE = 0 and not what silicon does with such a write (ruled 2026-11-25T05:06Z Q2)", 2008),
+            R("I2C_TIMINGR", 0x010, "§47.9.5", "SCLDEL", 23, 20, Any, "stock, wrong (the twin's bus has no data setup or hold time, where silicon times SDA's edges against SCL by it (p2008); unaffected: the twin's devices take each byte whole; no path predicate: its valid range depends on the bus mode and the device (pp1956-1958), which no register states)", "kept by the guard and served on read: the stock model has every TIMINGR field as a tag that reads 0 (measure.md §2.3 I2; ruled 2026-11-25T05:06Z Q5); protected under PE (p2008): changed with PE = 1 it is TVI-I2C-PE, unmodeled: RM0433 says it can be programmed only with PE = 0 and not what silicon does with such a write (ruled 2026-11-25T05:06Z Q2)", 2008),
+            R("I2C_TIMINGR", 0x010, "§47.9.5", "SDADEL", 19, 16, Any, "stock, wrong (the twin's bus has no data setup or hold time, where silicon times SDA's edges against SCL by it (p2008); unaffected: the twin's devices take each byte whole; no path predicate: its valid range depends on the bus mode and the device (pp1956-1958), which no register states)", "kept by the guard and served on read: the stock model has every TIMINGR field as a tag that reads 0 (measure.md §2.3 I2; ruled 2026-11-25T05:06Z Q5); protected under PE (p2008): changed with PE = 1 it is TVI-I2C-PE, unmodeled: RM0433 says it can be programmed only with PE = 0 and not what silicon does with such a write (ruled 2026-11-25T05:06Z Q2)", 2008),
+            R("I2C_TIMINGR", 0x010, "§47.9.5", "SCLH", 15, 8, Any, "modeled by the guard", "kept by the guard and served on read: the stock model has every TIMINGR field as a tag that reads 0 (measure.md §2.3 I2; ruled 2026-11-25T05:06Z Q5); the guard times a NACK by it (p1971; TVI-WO-1306a); protected under PE (p2008): changed with PE = 1 it is TVI-I2C-PE, unmodeled: RM0433 says it can be programmed only with PE = 0 and not what silicon does with such a write (ruled 2026-11-25T05:06Z Q2)", 2008),
+            R("I2C_TIMINGR", 0x010, "§47.9.5", "SCLL", 7, 0, Any, "modeled by the guard", "kept by the guard and served on read: the stock model has every TIMINGR field as a tag that reads 0 (measure.md §2.3 I2; ruled 2026-11-25T05:06Z Q5); the guard times a NACK by it (p1971; TVI-WO-1306a), and at PE 0 to 1 checks the kernel clock's requirements against it: TVI-I2C-TIMING, unmodeled (p1954, p1971; TVI-WO-1309 S8); protected under PE (p2008): changed with PE = 1 it is TVI-I2C-PE, unmodeled: RM0433 says it can be programmed only with PE = 0 and not what silicon does with such a write (ruled 2026-11-25T05:06Z Q2)", 2008),
             R("I2C_TIMEOUTR", 0x014, "§47.9.6", "TEXTEN", 31, 31, Zero, "undefined in the stock model", "0 only: the stock model has no register 0x14; SMBus timeouts are not modeled; reads 0", 2009),
             R("I2C_TIMEOUTR", 0x014, "§47.9.6", "Res30_28", 30, 28, Zero, "reserved", "reserved: must be kept at reset value", 2009),
             R("I2C_TIMEOUTR", 0x014, "§47.9.6", "TIMEOUTB", 27, 16, Zero, "undefined in the stock model", "0 only: the stock model has no register 0x14; SMBus timeouts are not modeled; reads 0", 2009),

@@ -100,11 +100,11 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
     order) check "order: VOS1, LATENCY raised before the clock to 200 MHz, the clock lowered before LATENCY (p160-161): passes; ACR reads 0" \
       "passes order && [ \"\$(readout order READ)\" = 0x00000000 ]" ;;
     clockfirst) check "clockfirst: the clock raised to an AXI clock of 200 MHz with LATENCY 0 at VOS1 refuses TVI-FLASH-WAIT, predicted-fault, at the RCC_CFGR write, naming the clock, the latency, the voltage scale and p160" \
-      "refuses clockfirst TVI-FLASH-WAIT predicted-fault 'r[\"access\"][\"offset\"] == \"0x58024410\" and r[\"bit\"] == \"LATENCY = 0\" and \"200000000 Hz at VOS1: Table 17 needs 2\" in r[\"condition\"] and \"Table 17 p160\" in r[\"citation\"]'" ;;
+      "refuses clockfirst TVI-FLASH-WAIT predicted-fault 'r[\"access\"][\"space\"] == \"sysbus.rcc\" and r[\"access\"][\"offset\"] == \"0x10\" and r[\"bit\"] == \"LATENCY = 0\" and \"200000000 Hz at VOS1: Table 17 needs 2\" in r[\"condition\"] and \"Table 17 p160\" in r[\"citation\"]'" ;;
     lowerfast) check "lowerfast: LATENCY lowered to 1 under 200 MHz at VOS1 refuses TVI-FLASH-WAIT at the ACR write" \
       "refuses lowerfast TVI-FLASH-WAIT predicted-fault 'r[\"access\"][\"offset\"] == \"0x0\" and r[\"bit\"] == \"LATENCY = 1\" and \"at the FLASH_ACR write\" in r[\"condition\"]'" ;;
     prescaler) check "prescaler: the clock raised from 100 to 200 MHz by HPRE alone, with LATENCY 1, refuses TVI-FLASH-WAIT at the RCC_D1CFGR write (p395)" \
-      "refuses prescaler TVI-FLASH-WAIT predicted-fault 'r[\"access\"][\"offset\"] == \"0x58024418\" and \"HPRE = 1000\" in r[\"condition\"]'" ;;
+      "refuses prescaler TVI-FLASH-WAIT predicted-fault 'r[\"access\"][\"space\"] == \"sysbus.rcc\" and r[\"access\"][\"offset\"] == \"0x18\" and \"HPRE = 1000\" in r[\"condition\"]'" ;;
     alias) check "alias: LATENCY lowered through ACR's bank 2 alias 0x100 (p201) refuses TVI-FLASH-WAIT there" \
       "refuses alias TVI-FLASH-WAIT predicted-fault 'r[\"access\"][\"offset\"] == \"0x100\" and r[\"bit\"] == \"LATENCY = 1\"'" ;;
     vos3) check "vos3: VOS left at Scale 3 in the consumer's pwr script, the CPU at 200 MHz and LATENCY 1 at an AXI clock of 100 MHz (both within Scale 3, p210) refuses TVI-FLASH-WAIT: Table 17 needs 2 at VOS3 (TVI-WO-1309 S3b, ruled Q6)" \
@@ -118,11 +118,11 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
     vos2) check "vos2: LATENCY 1 at 120 MHz at VOS2 refuses TVI-FLASH-WAIT: Table 17 needs 2 there (VOS1 would need 1)" \
       "refuses vos2 TVI-FLASH-WAIT predicted-fault '\"120000000 Hz at VOS2: Table 17 needs 2\" in r[\"condition\"]'" ;;
     d1cpre) check "d1cpre: the clock raised from 100 to 200 MHz by D1CPRE alone refuses TVI-FLASH-WAIT at the RCC_D1CFGR write (p394)" \
-      "refuses d1cpre TVI-FLASH-WAIT predicted-fault 'r[\"access\"][\"offset\"] == \"0x58024418\" and \"D1CPRE = 0000\" in r[\"condition\"]'" ;;
-    divp1zero|divp1odd) check "$t: sys_ck moved to PLL1 with DIVP1 = $([ $t = divp1zero ] && echo '0 (/1)' || echo '2 (/3)'): the RCC guard's BusHz has no frequency (\"DIVPx = 2,4,6,...128 when x = 1\", Figure 47 p346; p404; TVI-WO-1300c Q7), so TVI-FLASH-WAIT, unmodeled, at the RCC_CFGR write: the AXI clock cannot be computed" \
-      "refuses $t TVI-FLASH-WAIT unmodeled 'r[\"access\"][\"offset\"] == \"0x58024410\" and \"cannot be computed\" in r[\"condition\"] and \"DIVP1 = $([ $t = divp1zero ] && echo 0 || echo 2) \" in r[\"condition\"] and \"Figure 47 p346\" in r[\"condition\"]'" ;;
+      "refuses d1cpre TVI-FLASH-WAIT predicted-fault 'r[\"access\"][\"space\"] == \"sysbus.rcc\" and r[\"access\"][\"offset\"] == \"0x18\" and \"D1CPRE = 0000\" in r[\"condition\"]'" ;;
+    divp1zero|divp1odd) check "$t: sys_ck moved to PLL1 with DIVP1 = $([ $t = divp1zero ] && echo '0 (/1)' || echo '2 (/3)'): the RCC guard's BusHz has no frequency (\"DIVPx = 2,4,6,...128 when x = 1\", Figure 47 p346; p404; TVI-WO-1300c Q7), so the RCC guard refuses the RCC_CFGR write, TVI-RCC-VOS, unmodeled: the clocks cannot be computed (moved from TVI-FLASH-WAIT, TVI-WO-1309 S8 F12.2, ruled 2026-12-20T18:46Z item 4); the flash guard records nothing" \
+      "[ \$rc = 3 ] && records $t 'len(recs) == 1' && first $t 'r[\"rule\"] == \"TVI-RCC-VOS\" and r[\"kind\"] == \"unmodeled\" and r[\"peripheral\"] == \"sysbus.rcc\" and r[\"access\"][\"offset\"] == \"0x10\" and \"cannot be computed\" in r[\"condition\"] and \"DIVP1 = $([ $t = divp1zero ] && echo 0 || echo 2) \" in r[\"condition\"] and \"Figure 47 p346\" in r[\"condition\"]'" ;;
     wrhrcc) check "wrhrcc: with PG2 set and WRHIGHFREQ 01, the clock raised to 200 MHz refuses TVI-FLASH-PROG at the RCC_CFGR write" \
-      "refuses wrhrcc TVI-FLASH-PROG predicted-fault 'r[\"access\"][\"offset\"] == \"0x58024410\" and \"while PG is set\" in r[\"condition\"]'" ;;
+      "refuses wrhrcc TVI-FLASH-PROG predicted-fault 'r[\"access\"][\"space\"] == \"sysbus.rcc\" and r[\"access\"][\"offset\"] == \"0x10\" and \"while PG is set\" in r[\"condition\"]'" ;;
     esac ;;
   vosunknown|vosunknownlow|over225|lockedcr|lockedsame|locking|badkey|keytwice|keymid|keyhalf|optsr|optwrite|bank1|readreg)
     case $t in vosunknown|vosunknownlow|over225) nopwr=1 ;; *) nopwr= ;; esac   # Q6: the stock pwr's VOS unknown is their subject
@@ -244,7 +244,7 @@ sys.exit(0 if ok else 1)
   registrations)
     run_case registrations - 'sysbus LogPeripheralAccess sysbus.flashController true' 'sysbus ReadDoubleWord 0x52002000' 'sysbus ReadDoubleWord 0x5200201C' 'peripherals'
     check "registrations: peripherals lists flashController as the guard, and the access log names its registers as the stock model's (AccessControl, OptionStatusCurrent; TVI-WO-1304.measure.md §2.4)" \
-      "passed registrations && grep -q 'flashController (GuardedSTM32H7_Flash)' '$work/registrations/renode.out' && grep -q 'flashController: .*ReadUInt32 from 0x0 (AccessControl), returned 0x37' '$work/registrations/renode-log.txt' && grep -q 'flashController: .*ReadUInt32 from 0x1C (OptionStatusCurrent), returned 0x1BC6AAF0' '$work/registrations/renode-log.txt'" ;;
+      "passed registrations && console registrations | grep -q 'flashController (GuardedSTM32H7_Flash)' && grep -q 'flashController: .*ReadUInt32 from 0x0 (AccessControl), returned 0x37' '$work/registrations/renode-log.txt' && grep -q 'flashController: .*ReadUInt32 from 0x1C (OptionStatusCurrent), returned 0x1BC6AAF0' '$work/registrations/renode-log.txt'" ;;
   recorded)
     PLATFORM_SED='/^tviburiFlash:$/{n;s/enforcing/recorded/}' run_case recorded - 'sysbus WriteDoubleWord 0x52002104 0x12345678' \
       'sysbus WriteDoubleWord 0x52002104 0x45670123' 'sysbus WriteDoubleWord 0x52002104 0xCDEF89AB' 'sysbus WriteDoubleWord 0x52002008 0x08192A3B' 'echo "R-CR2"' 'sysbus ReadDoubleWord 0x5200210C'

@@ -75,6 +75,7 @@
 
 using System;
 using System.Linq;
+using System.Reflection;
 using Antmicro.Renode.Core;
 using Antmicro.Renode.Peripherals.Bus;
 using Antmicro.Renode.Peripherals.UART;
@@ -99,7 +100,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             foreach(var g in Fields.Where(f => Records.AckClass(f.Class) != null).GroupBy(f => f.Offset))
             {
                 var o = g.Key;
-                records.Acknowledges(o, g.First().Register, g.Select(f => new AckRow(f.Register, f.Section, f.Name, f.Msb, f.Lsb, f.Class, f.BehavesAs, f.Page)),
+                records.Acknowledges(o, g.First().Register, g.Select(f => new AckRow(f.Register, f.Section, f.Name, f.Msb, f.Lsb, f.Class, f.BehavesAs, f.Page, f.Path)),
                     o == TdrOffset || o == IcrOffset ? (Func<uint>)null : () => Served(o));
             }
         }
@@ -161,6 +162,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                     if(!refused || records.Recorded)
                     {
                         refused |= RefusedOverrun(value);
+                    }
+                    if(!refused || records.Recorded)
+                    {
+                        refused |= RefusedFifoOverrun(value);
                     }
                     frame = !refused || records.Recorded ? FrameTime("a byte received", value, 8) : null;
                     if((refused || frame == null) && !records.Recorded)
@@ -237,6 +242,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 {
                     return 0;
                 }
+                if(offset == RdrOffset && RefusedFrame(offset, 0, width) && !records.Recorded)
+                {
+                    return 0;
+                }
                 return Served(offset);
             }
         }
@@ -278,6 +287,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 if(!refused || records.Recorded)
                 {
                     refused |= RefusedBrr(offset, value, width);
+                }
+                if(!refused || records.Recorded)
+                {
+                    refused |= RefusedFrame(offset, value, width);
                 }
                 if(offset == Cr1Offset && (cr1 & UeRe) != UeRe && (value & UeRe) == UeRe && (!refused || records.Recorded))
                 {
@@ -564,6 +577,57 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             return true;
         }
 
+        // TVI-WO-1309 S6b (ruled 2026-12-20T18:46Z item 2): the frame's wrong paths. The stock model sends and delivers bytes whole:
+        // no stop bits (STM32F7_USART.cs L57-65) and no parity (L77-81). So a TDR write with STOP != 00 sends a frame whose length,
+        // and TC's time, silicon's grows with the stop bits (p2021, p2076; row CR2.STOP), and a TDR write or an RDR read with PCE = 1
+        // has the MSB replaced by the parity bit on silicon (p2042), while the stock model sends and reads the byte as written (row
+        // CR1.PS). Neither row records a value.
+        private bool RefusedFrame(long offset, uint value, int width)
+        {
+            string rule = null, bit = null, condition = null, citation = null;
+            var stop = (cr2 >> 12) & 3;
+            if(offset == TdrOffset && stop != 0)
+            {
+                rule = "TVI-USART-STOP"; bit = "CR2.STOP = " + Convert.ToString(stop, 2).PadLeft(2, '0') + ", TDR written";
+                condition = "a byte sent with more than one stop bit: silicon's frame, and the time to TC, grow with the stop bits, while the stock transmitter sends the byte with none";
+                citation = "RM0433 Rev 9 §48.8.3 p2076 (STOP); §48.5.5 p2021 (character transmission)";
+            }
+            else if((offset == TdrOffset || offset == RdrOffset) && (cr1 & PceBit) != 0)
+            {
+                rule = "TVI-USART-PARITY"; bit = "CR1.PCE = 1, " + (offset == TdrOffset ? "TDR written" : "RDR read");
+                condition = (offset == TdrOffset ? "a byte sent" : "a byte read") + " with parity on: silicon replaces the frame's most significant bit by the parity bit, while the stock model neither generates nor checks parity and "
+                    + (offset == TdrOffset ? "sends the byte as written" : "reads that bit as 0");
+                citation = "RM0433 Rev 9 §48.5.12 p2042 (parity control); §48.8.1 p2069 (PCE, PS)";
+            }
+            if(rule == null)
+            {
+                return false;
+            }
+            records.Refuse(rule, Unmodeled, RegisterAt(offset), bit, condition, citation, State(), offset, value, width);
+            return true;
+        }
+
+        // TVI-WO-1309 S6b (ruled 2026-12-20T18:46Z item 2): RXFNEIE's wrong path. With FIFOEN = 1 the stock receive queue is unbounded and
+        // ORE never sets (U8), where silicon's overrun sets ORE and, with RXFNEIE = 1, raises the interrupt (p2030). Its depth is
+        // stated twice: p2086 has the 18th unread byte overrun, p2066-2067 the 19th; refused from the 18th, as the twin cannot say
+        // which. The row CR1.RXFNEIE records no value; RXFNEIE = 0 leaves the overrun to FIFOEN's row.
+        private bool RefusedFifoOverrun(byte value)
+        {
+            if((cr1 & FifoenBit) == 0 || (cr1 & RxfneieBit) == 0)
+            {
+                return false;
+            }
+            var unread = QueueCount?.GetValue(inner) as int?;
+            if(unread < FifoOverrunAt - 1)
+            {
+                return false;
+            }
+            records.Refuse("TVI-USART-RXFNE", Unmodeled, "USART_ISR", "ORE (bit 3): a byte received with " + (unread?.ToString() ?? "an uncounted number of") + " unread, FIFOEN = 1, RXFNEIE = 1",
+                "byte 0x" + value.ToString("X2") + " received with the receive FIFO full or about to be: silicon sets ORE and, with RXFNEIE = 1, raises the interrupt, while the stock queue takes the byte and never sets ORE",
+                "RM0433 Rev 9 §48.5.6 p2030 (overrun, FIFO mode enabled); §48.8.9 p2086 (the 18th byte); §48.7 p2066-2067 (RXFF at n + 1)", State(), RdrOffset, value, 8);
+            return true;
+        }
+
         private bool RefuseIdle(string what, string why, long offset, uint value, int width)
         {
             records.Refuse("TVI-USART-IDLE", Unmodeled, "USART_ISR", "IDLE (bit 4): " + why,
@@ -814,6 +878,11 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private const uint DmarBit = 1u << 6;
         private const uint IdleBit = 1u << 4;     // ISR.IDLE and ICR.IDLECF
         private const uint RxfneBit = 1u << 5;
+        private const uint RxfneieBit = 1u << 5;   // CR1.RXFNEIE (p2069)
+        private const int FifoOverrunAt = 18;      // the first unread byte p2086 says overruns (p2066-2067 imply the 19th)
+        // The stock receive queue's length (UARTBase.Count, protected); null if this Renode build has no such member, and then
+        // every FIFO-mode byte with RXFNEIE = 1 refuses (uncounted).
+        private static readonly PropertyInfo QueueCount = typeof(UARTBase).GetProperty("Count", BindingFlags.NonPublic | BindingFlags.Instance);
         private const uint RxfrqBit = 1u << 3;
 
         // The stock model's register names, so the access log names them as it did (measure.md §2.3).
@@ -836,8 +905,9 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private sealed class Row
         {
             public Row(string register, long offset, string section, string name, int msb, int lsb, uint[] allowed,
-                string cls, string behavesAs, int page)
+                string cls, string behavesAs, int page, string path)
             {
+                Path = path;
                 Register = register;
                 Offset = offset;
                 Section = section;
@@ -874,6 +944,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             public string Class { get; }
             public string BehavesAs { get; }
             public int Page { get; }
+            public string Path { get; }   // TVI-WO-1309 S6b: the path's rule, or null
         }
 
         private static readonly uint[] Any = null;
@@ -881,7 +952,14 @@ namespace Antmicro.Renode.Peripherals.Tviburi
 
         private static Row R(string reg, long off, string sec, string name, int msb, int lsb, uint[] allowed, string cls, string behaves, int page)
         {
-            return new Row(reg, off, sec, name, msb, lsb, allowed, cls, behaves, page);
+            return new Row(reg, off, sec, name, msb, lsb, allowed, cls, behaves, page, null);
+        }
+
+        // TVI-WO-1309 S6b (ruled 2026-12-20T18:46Z): a row judged where its wrong path is taken names that path's rule (`path`), and
+        // takes no value trigger (Records.Acknowledge). The release checks the name is this file's.
+        private static Row R(string reg, long off, string sec, string name, int msb, int lsb, uint[] allowed, string cls, string behaves, int page, string computedBy, string path)
+        {
+            return new Row(reg, off, sec, name, msb, lsb, allowed, cls, behaves, page, path);
         }
 
         // Generated by tests/1305/fields.py from RM0433 Rev 9 §48.8 (pp. 2067-2099; tests/1305/data), with the classes ruled
@@ -902,11 +980,11 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             R("USART_CR1", 0x000, "§48.8.1", "M0", 12, 12, Any, "stock, wrong (M0 is a stock tag: the word length is not modeled; acknowledged by name, ruled 2026-11-24T18:55Z Q8)", "kept by the guard and served on read (a stock tag, U2); 1 only with PCE = 1, 8 data bits and parity (ArduPilot's SBUS probe, TVI-WO-1305.measure.md §2.1), acknowledged by name (ruled 2026-11-24T18:55Z Q8): the twin's line has no polarity, word length, parity or framing: bytes are delivered whole; M0 = 1 with PCE = 0 (9 data bits) is TVI-USART-FIELD; it enters IDLE's frame time; protected under UE (p2069): a change with UE = 1 confined to BRR, CR1.M0/PCE/FIFOEN and CR2.RXINV is ChibiOS re-running usart_init on an enabled port (sdStart without sdStop), acknowledged by name with no record: the stock model takes it at once; RM0433 does not say what silicon does, and thousands of H7 flight controllers run this ArduPilot RC-protocol probing and change baud, field evidence, not a page (ruled 2026-11-24T18:55Z Q2 (c); bench row U1); any other change with UE = 1 is TVI-USART-UE, unmodeled", 2069),
             R("USART_CR1", 0x000, "§48.8.1", "WAKE", 11, 11, Zero, "tag", "0 only: a stock tag; mute mode is not modeled; protected under UE (p2069): changed with UE = 1 it is TVI-USART-UE, unmodeled (ruled 2026-11-24T18:55Z Q2)", 2069),
             R("USART_CR1", 0x000, "§48.8.1", "PCE", 10, 10, Any, "stock, wrong (the stock model stores PCE but neither generates nor checks parity; acknowledged by name, ruled 2026-11-24T18:55Z Q8)", "the stock model stores it; parity is neither generated nor checked (ruled 2026-11-24T18:55Z Q8): the twin's line has no polarity, word length, parity or framing: bytes are delivered whole; protected under UE (p2069): a change with UE = 1 confined to BRR, CR1.M0/PCE/FIFOEN and CR2.RXINV is ChibiOS re-running usart_init on an enabled port (sdStart without sdStop), acknowledged by name with no record: the stock model takes it at once; RM0433 does not say what silicon does, and thousands of H7 flight controllers run this ArduPilot RC-protocol probing and change baud, field evidence, not a page (ruled 2026-11-24T18:55Z Q2 (c); bench row U1); any other change with UE = 1 is TVI-USART-UE, unmodeled", 2069),
-            R("USART_CR1", 0x000, "§48.8.1", "PS", 9, 9, new uint[] { 0 }, "stock, wrong (the twin neither generates nor checks parity, and its RDR bit 8 reads 0, where silicon's reads the received parity bit (p2042, p2069); unaffected: as PEIE: parity is on only on ArduPilot's usart2, which receives no byte in the armed run)", "the stock model stores it (its ParityBit); parity is not checked; protected under UE (p2069): changed with UE = 1 it is TVI-USART-UE, unmodeled (ruled 2026-11-24T18:55Z Q2); read for 0x0 (TVI-WO-1206; p2042, p2069, p2072, p2098; STM32F7_USART.cs L159; STM32F7_USART.cs L77-81)", 2069),
-            R("USART_CR1", 0x000, "§48.8.1", "PEIE", 8, 8, Any, "stock, wrong (the twin raises no parity error, where silicon interrupts on a frame whose parity fails (p2042, p2069); unaffected: PCE = 1 only on ArduPilot's usart2 (CR1 0x2000151D, 0x2000153D), which receives no byte in the armed run (no RDR read); every other port runs PCE = 0, where both agree (spike/1206/data: the armed run (main-8e15435/reads.tsv), the 14 generated boots and the fixture (gen-reads.tsv)))", "the stock model stores it; no parity error is ever raised, so it never fires; read for 0x0,0x1 (TVI-WO-1206; p2042, p2069, p2073, p2091; STM32F7_USART.cs L158; STM32F7_USART.cs L227)", 2069),
+            R("USART_CR1", 0x000, "§48.8.1", "PS", 9, 9, new uint[] { 0 }, "stock, wrong (the twin neither generates nor checks parity, and its RDR bit 8 reads 0, where silicon's reads the received parity bit (p2042, p2069); refused where it is taken (TVI-USART-PARITY, unmodeled; TVI-WO-1309 S6b), never recorded for a value; no firmware here takes it: as PEIE: parity is on only on ArduPilot's usart2, which receives no byte in the armed run)", "the stock model stores it (its ParityBit); parity is not checked; protected under UE (p2069): changed with UE = 1 it is TVI-USART-UE, unmodeled (ruled 2026-11-24T18:55Z Q2); read for 0x0 (TVI-WO-1206; p2042, p2069, p2072, p2098; STM32F7_USART.cs L159; STM32F7_USART.cs L77-81)", 2069, null, "TVI-USART-PARITY"),
+            R("USART_CR1", 0x000, "§48.8.1", "PEIE", 8, 8, Any, "stock, wrong (the twin raises no parity error, where silicon interrupts on a frame whose parity fails (p2042, p2069); unaffected: PCE = 1 only on ArduPilot's usart2 (CR1 0x2000151D, 0x2000153D), which receives no byte in the armed run (no RDR read); every other port runs PCE = 0, where both agree (spike/1206/data: the armed run (main-8e15435/reads.tsv), the 14 generated boots and the fixture (gen-reads.tsv)); no path predicate (TVI-WO-1309 S6b, ruled 2026-12-20T18:46Z item 3): the path is a parity error on a received frame, which arises off-chip: the twin's line carries no parity to fail)", "the stock model stores it; no parity error is ever raised, so it never fires; read for 0x0,0x1 (TVI-WO-1206; p2042, p2069, p2073, p2091; STM32F7_USART.cs L158; STM32F7_USART.cs L227)", 2069),
             R("USART_CR1", 0x000, "§48.8.1", "TXFNFIE", 7, 7, new uint[] { 0 }, "acknowledged by name", "the stock model's TXEIE: TXFNF always reads 1 (U14), so it fires while set; read for 0x0: written 0 only: oversampling by 16, no receiver-timeout, transfer-complete or TX-FIFO interrupt, alike on both sides (TVI-WO-1206 A9; p2069, p2073, p2089, p2094; STM32F7_USART.cs L157; STM32F7_USART.cs L397)", 2069),
             R("USART_CR1", 0x000, "§48.8.1", "TCIE", 6, 6, Any, "acknowledged by name", "the stock model: TC set at each TDR write and when TE is cleared (U14); read for 0x0,0x1 (0x1 on probe evidence (TVI-WO-1309 S6a, ruled 2026-12-06T16:46Z): usart `idle` observes the IRQ line both ways: with TCIE = 1 a TDR write's TC raises it, and TCIE = 0 drops it with TC still set; the interrupt is the flag AND the enable on both sides, as for I2C's TCIE); before S6a: written 0 only: oversampling by 16, no receiver-timeout, transfer-complete or TX-FIFO interrupt, alike on both sides (TVI-WO-1206 A9; p2026, p2069, p2073, p2085, p2089; STM32F7_USART.cs L156; STM32F7_USART.cs L398)", 2069),
-            R("USART_CR1", 0x000, "§48.8.1", "RXFNEIE", 5, 5, Any, "stock, wrong (the twin never sets ORE, so the interrupt never fires on an overrun as silicon's does (p2090); unaffected: an overrunning byte with the FIFO off refuses TVI-USART-OVERRUN; with the FIFO on, FIFOEN's own stock-wrong row holds it)", "the stock model's RXNEIE: fires while a received byte waits; read for 0x0,0x1 (TVI-WO-1206; p2018, p2029, p2030, p2069, p2073, p2086, p2090; STM32F7_USART.cs L155; STM32F7_USART.cs L232)", 2069),
+            R("USART_CR1", 0x000, "§48.8.1", "RXFNEIE", 5, 5, Any, "stock, wrong (the twin never sets ORE, so the interrupt never fires on an overrun as silicon's does (p2090); refused where it is taken, a byte arriving in FIFO mode with RXFNEIE = 1 and 17 unread (TVI-USART-RXFNE, unmodeled; TVI-WO-1309 S6b), never recorded for a value; with the FIFO off an overrunning byte refuses TVI-USART-OVERRUN, and with RXFNEIE = 0 FIFOEN's own stock-wrong row holds the overrun)", "the stock model's RXNEIE: fires while a received byte waits; read for 0x0,0x1 (TVI-WO-1206; p2018, p2029, p2030, p2069, p2073, p2086, p2090; STM32F7_USART.cs L155; STM32F7_USART.cs L232)", 2069, null, "TVI-USART-RXFNE"),
             R("USART_CR1", 0x000, "§48.8.1", "IDLEIE", 4, 4, Any, "modeled by the guard", "kept by the guard and served on read (a stock tag); with it set, the guard's IDLE raises the port's interrupt (p2070, p2090; ruled 2026-11-24T18:55Z Q5)", 2070),
             R("USART_CR1", 0x000, "§48.8.1", "TE", 3, 3, Any, "modeled by the guard", "the stock model transmits; a start (UE with TE or RE) asks the RCC guard's kernel-clock query, TVI-USART-KERNEL (ruled 2026-11-24T18:55Z Q3)", 2070),
             R("USART_CR1", 0x000, "§48.8.1", "RE", 2, 2, Any, "modeled by the guard", "the stock model receives; a start (UE with TE or RE) asks the RCC guard's kernel-clock query, TVI-USART-KERNEL (ruled 2026-11-24T18:55Z Q3)", 2070),
@@ -922,7 +1000,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             R("USART_CR2", 0x004, "§48.8.3", "RXINV", 16, 16, Any, "stock, wrong (RXINV is a stock tag: the line has no polarity; acknowledged by name, ruled 2026-11-24T18:55Z Q8)", "kept by the guard and served on read (a stock tag, U2); the twin's line has no polarity, word length, parity or framing: bytes are delivered whole (ArduPilot's SBUS probe, ruled 2026-11-24T18:55Z Q8); protected under UE (p2075): a change with UE = 1 confined to BRR, CR1.M0/PCE/FIFOEN and CR2.RXINV is ChibiOS re-running usart_init on an enabled port (sdStart without sdStop), acknowledged by name with no record: the stock model takes it at once; RM0433 does not say what silicon does, and thousands of H7 flight controllers run this ArduPilot RC-protocol probing and change baud, field evidence, not a page (ruled 2026-11-24T18:55Z Q2 (c); bench row U1); any other change with UE = 1 is TVI-USART-UE, unmodeled", 2075),
             R("USART_CR2", 0x004, "§48.8.3", "SWAP", 15, 15, Zero, "tag", "0 only: a stock tag; the pin swap is not modeled; protected under UE (p2076): changed with UE = 1 it is TVI-USART-UE, unmodeled (ruled 2026-11-24T18:55Z Q2)", 2076),
             R("USART_CR2", 0x004, "§48.8.3", "LINEN", 14, 14, Zero, "tag", "0 only: a stock tag; LIN mode is not modeled; protected under UE (p2076): changed with UE = 1 it is TVI-USART-UE, unmodeled (ruled 2026-11-24T18:55Z Q2)", 2076),
-            R("USART_CR2", 0x004, "§48.8.3", "STOP", 13, 12, new uint[] { 0, 2 }, "stock, wrong (silicon's frame and TC timing grow with the stop bits (p2021, p2076); the stock transmitter ignores them (the guard's IDLE frame time counts them); unaffected: STOP = 10 is written only on ArduPilot's usart2, which receives and sends no byte in the armed run (no RDR read; spike/1206/data: the armed run (main-8e15435/reads.tsv), the 14 generated boots and the fixture (gen-reads.tsv)))", "the stock model stores it (its StopBits); it enters IDLE's frame time; protected under UE (p2076): changed with UE = 1 it is TVI-USART-UE, unmodeled (ruled 2026-11-24T18:55Z Q2); read for 0x0,0x2 (TVI-WO-1206; p2021, p2024, p2026, p2034, p2076; STM32F7_USART.cs L175; STM32F7_USART.cs L57-65)", 2076),
+            R("USART_CR2", 0x004, "§48.8.3", "STOP", 13, 12, new uint[] { 0, 2 }, "stock, wrong (silicon's frame and TC timing grow with the stop bits (p2021, p2076); the stock transmitter ignores them (the guard's IDLE frame time counts them); refused where it is taken (TVI-USART-STOP, unmodeled; TVI-WO-1309 S6b), never recorded for a value; no firmware here takes it: STOP = 10 is written only on ArduPilot's usart2, which receives and sends no byte in the armed run (no RDR read; spike/1206/data: the armed run (main-8e15435/reads.tsv), the 14 generated boots and the fixture (gen-reads.tsv)))", "the stock model stores it (its StopBits); it enters IDLE's frame time; protected under UE (p2076): changed with UE = 1 it is TVI-USART-UE, unmodeled (ruled 2026-11-24T18:55Z Q2); read for 0x0,0x2 (TVI-WO-1206; p2021, p2024, p2026, p2034, p2076; STM32F7_USART.cs L175; STM32F7_USART.cs L57-65)", 2076, null, "TVI-USART-STOP"),
             R("USART_CR2", 0x004, "§48.8.3", "CLKEN", 11, 11, Zero, "tag", "0 only: a stock tag; synchronous mode is not modeled; protected under UE (p2076): changed with UE = 1 it is TVI-USART-UE, unmodeled (ruled 2026-11-24T18:55Z Q2)", 2076),
             R("USART_CR2", 0x004, "§48.8.3", "CPOL", 10, 10, Zero, "tag", "0 only: a stock tag; synchronous mode is not modeled; protected under UE (p2076): changed with UE = 1 it is TVI-USART-UE, unmodeled (ruled 2026-11-24T18:55Z Q2)", 2076),
             R("USART_CR2", 0x004, "§48.8.3", "CPHA", 9, 9, Zero, "tag", "0 only: a stock tag; synchronous mode is not modeled; protected under UE (p2077): changed with UE = 1 it is TVI-USART-UE, unmodeled (ruled 2026-11-24T18:55Z Q2)", 2077),

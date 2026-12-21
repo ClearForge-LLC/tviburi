@@ -11,8 +11,8 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
 IMAGE=$(sed -n 's/^IMAGE=//p' "$here/tests/spike.sh")
-CASES="config m1ue over8ue psue psoff stopue reinit reinitstop disable same ap width tdrbyte read field nine kernel clock rxoff idle idleframe idlere dmarx fields ledger registrations recorded reset config2 regen brr0 brr8 brrheld overrun idlekernel idlenorule idlenone idlehse hzcsi hzsyscsi hzsyshse hzvcol hzwide hzdivr hzpllon hzvcoh hzrge hzpll3q hzport hzcsiref hzcfgon hzbyte kernelports f2usart pinsre"
-MONITOR="clock rxoff idle idleframe idlere dmarx fields ledger registrations recorded reset config2 regen brrheld overrun idlekernel idlenone idlehse hzcsi hzsyscsi hzsyshse hzvcol hzwide hzport hzpllon hzcsiref hzbyte kernelports pinsre"
+CASES="config m1ue over8ue psue psoff stopue reinit reinitstop disable same ap width tdrbyte read field nine kernel clock rxoff idle idleframe idlere dmarx fields ledger registrations recorded reset config2 regen brr0 brr8 brrheld overrun idlekernel idlenorule idlenone idlehse hzcsi hzsyscsi hzsyshse hzvcol hzwide hzdivr hzpllon hzvcoh hzrge hzpll3q hzport hzcsiref hzcfgon hzbyte kernelports f2usart pinsre frame"
+MONITOR="clock rxoff idle idleframe idlere dmarx fields ledger registrations recorded reset config2 regen brrheld overrun idlekernel idlenone idlehse hzcsi hzsyscsi hzsyshse hzvcol hzwide hzport hzpllon hzcsiref hzbyte kernelports pinsre frame"
 PATHS=$(for c in $CASES; do case " $MONITOR " in *" $c "*) ;; *) printf '"%s",' "$c" ;; esac; done | sed 's/,$//')
 PATHS="$PATHS,\"kernelports\",\"hzcsi\",\"hzsyscsi\",\"hzsyshse\",\"hzvcol\",\"hzwide\",\"hzpllon\",\"hzcsiref\""   # TVI-WO-1300c: firmware run with monitor lines after it
 scratch=${TVIBURI_SCRATCH:-$HOME/.cache/tviburi}
@@ -313,9 +313,22 @@ sys.exit(0 if ok else 1)
   registrations)
     run_case registrations - "$clk" 'sysbus LogPeripheralAccess sysbus.usart1 true' 'sysbus WriteDoubleWord 0x4001100C 0x271' 'sysbus ReadDoubleWord 0x40011000' 'peripherals'
     check "registrations: peripherals lists the eight ports as the guard and lpuart1 as stock; the access log names their registers as the stock model's (BaudRate, ControlRegister1; TVI-WO-1305.measure.md §2.3)" \
-      "passed registrations && grep -q 'usart1 (GuardedSTM32F7_USART)' '$work/registrations/renode.out' && grep -q 'uart8 (GuardedSTM32F7_USART)' '$work/registrations/renode.out' \
-       && grep -q 'lpuart1 (STM32F7_USART)' '$work/registrations/renode.out' && [ \$(grep -c '(GuardedSTM32F7_USART)' '$work/registrations/renode.out') = 8 ] \
+      "passed registrations && console registrations | grep -q 'usart1 (GuardedSTM32F7_USART)' && console registrations | grep -q 'uart8 (GuardedSTM32F7_USART)' \
+       && console registrations | grep -q 'lpuart1 (STM32F7_USART)' && [ \$(console registrations | grep -c '(GuardedSTM32F7_USART)') = 8 ] \
        && grep -q 'usart1: WriteUInt32 to 0xC (BaudRate), value 0x271' '$work/registrations/renode-log.txt' && grep -q 'usart1: ReadUInt32 from 0x0 (ControlRegister1), returned 0x0' '$work/registrations/renode-log.txt'" ;;
+  frame)
+    # TVI-WO-1309 S6b (ruled 2026-12-20T18:46Z item 2): the wrong paths of CR2.STOP, CR1.PS and CR1.RXFNEIE refuse, unmodeled. usart1
+    # recorded, BRR 0xC8. A byte sent with one stop bit and no parity passes; with STOP = 10 refuses TVI-USART-STOP; with PCE = 1 a byte
+    # sent and a byte read each refuse TVI-USART-PARITY; in FIFO mode with RXFNEIE = 1 the 17th unread byte passes and the 18th
+    # refuses TVI-USART-RXFNE (p2086); FIFO mode with RXFNEIE = 0 leaves the overrun to FIFOEN's row (no record).
+    u() { printf 'sysbus WriteDoubleWord 0x%08X %s' $((0x40011000 + $1)) "$2"; }
+    ch() { for i in $(seq "$1"); do echo 'sysbus.usart1 WriteChar 0x41'; done; }
+    mapfile -t fr < <(u 0xC 0xC8; echo; u 0 0xD; echo; u 0x28 0x41; echo; u 0 0x0; echo; u 4 0x2000; echo; u 0 0xD; echo; u 0x28 0x41; echo
+      u 0 0x0; echo; u 4 0x0; echo; u 0 0x40D; echo; u 0x28 0x41; echo; echo 'sysbus.usart1 WriteChar 0x41'; echo 'sysbus ReadDoubleWord 0x40011024'
+      u 0 0x0; echo; u 0 0x2000000D; echo; ch 18; u 0 0x0; echo; u 0 0x2000002D; echo; ch 17; echo 'sysbus.usart1 WriteChar 0x42')
+    PLATFORM_SED='/^tviburiUsart1:$/{n;s/enforcing/recorded/}' run_case frame - 'cpu IsHalted true' "${clkp[@]}" "${fr[@]}"
+    check "frame: usart1 recorded: a byte sent with STOP = 10 records TVI-USART-STOP; with PCE = 1 a byte sent and a byte read each TVI-USART-PARITY; in FIFO mode with RXFNEIE = 1 the 18th unread byte TVI-USART-RXFNE; all unmodeled, in that order, and nothing else (one stop bit, no parity; 17 unread; RXFNEIE = 0)" \
+      "[ \$rc = 1 ] && logged frame '[(r[\"rule\"], r[\"kind\"], r[\"access\"][\"offset\"]) for r in recs if r[\"tviburi\"] == \"would-refuse\"] == [(\"TVI-USART-STOP\", \"unmodeled\", \"0x28\"), (\"TVI-USART-PARITY\", \"unmodeled\", \"0x28\"), (\"TVI-USART-PARITY\", \"unmodeled\", \"0x24\"), (\"TVI-USART-RXFNE\", \"unmodeled\", \"0x24\")]'" ;;
   recorded)
     PLATFORM_SED='/^tviburiUsart1:$/{n;s/enforcing/recorded/}' run_case recorded - "${clkp[@]}" 'sysbus WriteDoubleWord 0x40011000 0x2000000D' \
       'sysbus WriteDoubleWord 0x40011000 0x3000000D' 'echo "R-CR1"' 'sysbus ReadDoubleWord 0x40011000'

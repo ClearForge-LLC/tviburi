@@ -417,7 +417,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 records.Refuse("TVI-FLASH-WAIT", kind, "FLASH_ACR", "LATENCY = " + latency, why + (offset == (long)PwrD3cr ? ", at the PWR_D3CR write (a VOS change: \"When decreasing performance, the system frequency shall first be decreased before changing the voltage scaling\", p310)"
                     : offset >= RccBase ? ", at the RCC write to 0x" + offset.ToString("X8") : ", at the FLASH_ACR write")
                     + ": too few wait states for the clock fetch the wrong instructions or data (from memory; RM0433 says LATENCY \"must be correctly programmed\")",
-                    "RM0433 Rev 9 §4.3.8 Table 17 p160; p159-161 (the order: raise LATENCY before the clock, lower the clock before LATENCY)" + (offset == (long)PwrD3cr ? "; §6.8.6 p310" : ""), State(), offset, value, width);
+                    "RM0433 Rev 9 §4.3.8 Table 17 p160; p159-161 (the order: raise LATENCY before the clock, lower the clock before LATENCY)" + (offset == (long)PwrD3cr ? "; §6.8.6 p310" : ""), State(), Local(offset), value, width, Space(offset));
             }
             waitWhy = why;
             var programming = (base.ReadDoubleWord(Cr1) & PgBit) != 0 || (base.ReadDoubleWord(Cr2) & PgBit) != 0;
@@ -465,7 +465,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             }
             records.Refuse("TVI-FLASH-PROG", kind, "FLASH_ACR", "WRHIGHFREQ = " + Convert.ToString(wrh, 2).PadLeft(2, '0'),
                 why + ", " + when + ": a programming delay too tight for the clock, \"the non-volatile memory will not operate correctly\"",
-                "RM0433 Rev 9 §4.3.9 p164; §4.3.8 Table 17 p160; §4.9.1 p201", State(), offset, value, width);
+                "RM0433 Rev 9 §4.3.9 p164; §4.3.8 Table 17 p160; §4.9.1 p201", State(), Local(offset), value, width, Space(offset));
             return true;
         }
 
@@ -544,6 +544,19 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 }
             }
             return pwrGuard;
+        }
+
+        // TVI-WO-1309 S8 F23 (ruled 2026-12-20T18:46Z item 4): Judge and Program take an RCC or PWR write at its absolute address;
+        // its record names that instance's register map (`access.space`) and the offset in it. Null and the offset as given for
+        // this guard's own writes.
+        private string Space(long offset)
+        {
+            return offset == (long)PwrD3cr ? machine.GetAnyNameOrTypeName(pwrGuard) : offset >= RccBase ? machine.GetAnyNameOrTypeName(rcc) : null;
+        }
+
+        private long Local(long offset)
+        {
+            return offset == (long)PwrD3cr ? offset - (long)PwrBase : offset >= RccBase ? offset - RccBase : offset;
         }
 
         private void OnPwrWritten(long offset, uint value)

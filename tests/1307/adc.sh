@@ -246,8 +246,8 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
   registrations)
     run_case registrations - "$clk" 'sysbus LogPeripheralAccess sysbus.adcM1S2 true' "$(w 0x308 0x30000)" 'sysbus ReadDoubleWord 0x40022008' 'peripherals'
     check "registrations: peripherals lists adcM1S2 and adc3 as the guard, with their channel sources; the access log names the registers as the stock model's (CommonConfiguration, Control; measure.md §2.3 F)" \
-      "passed registrations && grep -q 'adcM1S2 (GuardedSTM32H7_ADC)' '$work/registrations/renode.out' && grep -q 'adc3 (GuardedSTM32H7_ADC)' '$work/registrations/renode.out' \
-       && grep -q 'adcM1S2-channel10 (ADCDefaultChannelSource)' '$work/registrations/renode.out' && [ \$(grep -c '(GuardedSTM32H7_ADC)' '$work/registrations/renode.out') = 2 ] \
+      "passed registrations && console registrations | grep -q 'adcM1S2 (GuardedSTM32H7_ADC)' && console registrations | grep -q 'adc3 (GuardedSTM32H7_ADC)' \
+       && console registrations | grep -q 'adcM1S2-channel10 (ADCDefaultChannelSource)' && [ \$(console registrations | grep -c '(GuardedSTM32H7_ADC)') = 2 ] \
        && grep -q 'adcM1S2: WriteUInt32 to 0x308 (CommonConfiguration), value 0x30000' '$work/registrations/renode-log.txt' && grep -q 'adcM1S2: ReadUInt32 from 0x8 (Control), returned 0x20000000' '$work/registrations/renode-log.txt'" ;;
   recorded)
     PLATFORM_SED=$rec run_case recorded - "$clk" "$(w 0x0C 0x400)" 'echo "R-CFGR"' 'sysbus ReadDoubleWord 0x4002200C' "$(w 0x08 0x30000000)"
@@ -274,7 +274,7 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
     run_case query - "$clk" "$(q adc12)" "$pll2" "$(q adc12)" 'sysbus WriteDoubleWord 0x580244E0 0x1000000' "$(q adc3)" \
       'sysbus WriteDoubleWord 0x58024458 0x20000' "$(q adc12)"
     check "query (granted Q3): adc12 with ADCSEL = 00 (pll2_p_ck, PLL2 off) is modeled and not running; with PLL2 on, running; adc3 the same mux with ADC3EN; ADCSEL = 10 with both inputs running switches to per_ck (p419, p371)" \
-      "passed query && grep -q '^Q adc12: NOT running; .*RCC_D3CCIPR.ADCSEL = 00' '$work/query/renode.out' && grep -q '^Q adc12: running; pll2_p_ck' '$work/query/renode.out' && grep -q '^Q adc3: running; pll2_p_ck' '$work/query/renode.out' && grep -q '^Q adc12: running; per_ck: CKPERSEL = 00' '$work/query/renode.out'" ;;
+      "passed query && console query | grep -q '^Q adc12: NOT running; .*RCC_D3CCIPR.ADCSEL = 00' && console query | grep -q '^Q adc12: running; pll2_p_ck' && console query | grep -q '^Q adc3: running; pll2_p_ck' && console query | grep -q '^Q adc12: running; per_ck: CKPERSEL = 00'" ;;
   fields)
     # The allow-list (RUL-17) by enumeration, recorded: every field the table allows only at 0, written its widest value with the
     # ADC disabled, records one TVI-ADC-FIELD naming that field; each write is undone by its register's reset value.

@@ -24,6 +24,9 @@ pub struct Row {
     /// The rules that compute the field's value (an 11th argument, TVI-WO-1309 S6a, Q4 group A): a row so marked is judged by
     /// them and never narrowed to what was read.
     pub computed: Option<String>,
+    /// The rule (or the record) that judges the row where the stock model's wrong path is taken (a 12th argument, TVI-WO-1309
+    /// S6b, ruled 2026-12-20T18:46Z): the row takes no value trigger. The 11th is then `null` unless the row is also computed.
+    pub path: Option<String>,
 }
 
 /// Does this file hold a `Fields` table?
@@ -101,9 +104,15 @@ fn split(s: &str, at: &str) -> Result<Vec<String>, String> {
 }
 
 fn row(a: &[String], sym: &Symbols, at: &str) -> Result<Row, String> {
-    if a.len() != 10 && a.len() != 11 {
-        return Err(format!("{at}: {} arguments, not the row's 10 (or 11, naming the rules that compute it)", a.len()));
+    if !(10..=12).contains(&a.len()) {
+        return Err(format!("{at}: {} arguments, not the row's 10 (11 naming the rules that compute it, 12 naming its path's rule)", a.len()));
     }
+    let opt = |i: usize| -> Result<Option<String>, String> {
+        match a.get(i).map(|c| c.trim()) {
+            None | Some("null") => Ok(None),
+            Some(c) => string(c, sym, at).map(Some),
+        }
+    };
     let row = Row {
         register: string(&a[0], sym, at)?,
         offset: number(&a[1], sym, at)?,
@@ -115,10 +124,14 @@ fn row(a: &[String], sym: &Symbols, at: &str) -> Result<Row, String> {
         class: string(&a[7], sym, at)?,
         behaves_as: string(&a[8], sym, at)?,
         page: number(&a[9], sym, at)?,
-        computed: a.get(10).map(|c| string(c, sym, at)).transpose()?,
+        computed: opt(10)?,
+        path: opt(11)?,
     };
     if row.computed.as_deref() == Some("") {
         return Err(format!("{at}: computed by no rule"));
+    }
+    if a.len() == 12 && row.path.as_deref().map_or(true, |p| !p.starts_with("TVI-")) {
+        return Err(format!("{at}: a path names no rule"));
     }
     if row.msb > 31 || row.lsb > row.msb {
         return Err(format!("{at}: bits {}:{} are not within 31:0", row.msb, row.lsb));
@@ -265,6 +278,8 @@ mod tests {
         assert_eq!((rows[1].offset, rows[1].allowed.clone(), rows[1].behaves_as.as_str()), (0x40, Some(vec![0x107]), "a \"q\""));
         assert_eq!(rows[2].allowed, Some(vec![7, 0]));
         assert_eq!(rows[3].allowed, None);
+        let path = read("f", &FILE.replace("Any, Guard, \"y\", 1),", "Any, Guard, \"y\", 1, null, \"TVI-X-P\"),")).unwrap();
+        assert_eq!((path[3].computed.as_deref(), path[3].path.as_deref()), (None, Some("TVI-X-P")));
     }
 
     #[test]
@@ -279,6 +294,8 @@ mod tests {
             ("4, 0, new uint[] { 7, 0 }", "1, 0, new uint[] { 7, 0 }", "does not fit"),
             ("            R(\"SPI_Y\"", "            // a comment\n            R(\"SPI_Y\"", "not one `R(...),` row"),
             ("\"a \\\"q\\\"\"", "\"a \\n\"", "cannot read"),
+            ("Any, Guard, \"y\", 1),", "Any, Guard, \"y\", 1, null, \"X-P\"),", "a path names no rule"),
+            ("Any, Guard, \"y\", 1),", "Any, Guard, \"y\", 1, null, null),", "a path names no rule"),
         ] {
             assert_eq!(FILE.matches(from).count(), 1, "{from}");
             let e = read("f", &FILE.replace(from, to)).err().unwrap_or_default();

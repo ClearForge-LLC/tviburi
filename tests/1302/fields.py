@@ -218,6 +218,14 @@ for (reg, off), rs in sorted({(r[0], r[1]): 0 for r in rows}.items(), key=lambda
             m |= mask
     assert m == 0xFFFFFFFF, (reg, hex(m))
 
+# TVI-WO-1309 S6b (ruled 2026-12-20T18:46Z item 2): the rows whose wrong path the guard refuses, each with its rule. Their excuse
+# ("unaffected: ...") stays, as the evidence that no firmware here takes the path.
+S6B_PATH = {
+    ('TIMx_DIER', 'CC1IE'): 'TVI-TIM-CCIF', ('TIMx_DIER', 'CC2IE'): 'TVI-TIM-CCIF', ('TIMx_DIER', 'CC3IE'): 'TVI-TIM-CCIF',
+    ('TIMx_DIER', 'CC4IE'): 'TVI-TIM-CCIF', ('TIMx_DIER', 'UIE'): 'TVI-TIM-UIF', ('TIMx_CR1', 'URS'): 'TVI-TIM-UIF',
+    ('TIMx_EGR', 'UG'): 'TVI-TIM-UIF', ('TIMx_PSC', 'PSC[15:0]'): 'TVI-TIM-PSC', ('TIMx_CR1', 'ARPE'): 'TVI-TIM-ARPE',
+}
+
 out = []
 for reg, off, f, msb, lsb, acc, fv, page in rows:
     allowed, k, behaves = cls(reg, f, msb, lsb, fv)
@@ -227,5 +235,11 @@ for reg, off, f, msb, lsb, acc, fv, page in rows:
     allowed = S6A_NARROW.get((reg, name), allowed)  # TVI-WO-1309 S6a
     k, behaves = READ_1206.get((reg, name), (k, behaves))  # TVI-WO-1206
     esc = lambda s: s.replace('\\', '\\\\').replace('"', '\\"')
+    path = S6B_PATH.get((reg, name))  # TVI-WO-1309 S6b
+    if path:
+        assert k.count('; unaffected: ') == 1, (reg, name)
+        k = k.replace('; unaffected: ', '; refused where it is taken (%s, unmodeled; TVI-WO-1309 S6b), never recorded for a value; no firmware here takes it: ' % path)
+        out.append(f'            R("{reg}", 0x{off:02X}, "{SEC[off]}", "{name}", {msb}, {lsb}, {allowed}, "{esc(k)}", "{esc(behaves)}", {page}, null, "{path}"),')
+        continue
     out.append(f'            R("{reg}", 0x{off:02X}, "{SEC[off]}", "{name}", {msb}, {lsb}, {allowed}, "{esc(k)}", "{esc(behaves)}", {page}),')
 print('\n'.join(out))

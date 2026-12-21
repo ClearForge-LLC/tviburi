@@ -191,12 +191,12 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         // ---- the DMA guard's one call (ruled Q3) ---------------------------------------------------------------
 
         // TVI-DMAMUX-PAIR: asked by the DMA guard at a stream's EN, for a stream whose request it raises or acknowledges, with
-        // the stream's PAR and its direction, and the access being judged: the DMA_SxCR write that sets EN (its offset in the DMA
+        // the stream's PAR and its direction, and the access being judged: the DMA_SxCR write that sets EN (`space` the DMA controller, its offset in that
         // controller and the value written), which the record locates. True when it refused, so that the DMA guard does not start the
         // stream; false after a would-refuse (recorded mode, RUL-19: the access goes on as if no rule had fired). With PINC = 1 the
         // stream walks PAR + k x PSIZE for k < NDTR (§15.5.5 p663 PINC, PSIZE; §15.5.6 p665 NDT; ruled 2026-11-26T16:31Z Q22 (a)),
         // and every one of those addresses must be the data register, as PAR is judged: NDTR > 1 always leaves it.
-        public bool RefusedPair(int channel, uint par, bool toMemory, long crOffset, uint crValue, uint ndtr)
+        public bool RefusedPair(int channel, uint par, bool toMemory, long crOffset, uint crValue, uint ndtr, string space)
         {
             lock(sync)
             {
@@ -236,7 +236,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                     condition,
                     "RM0433 Rev 9 §17.3.2 Table 124 p697-698" + (p == null ? "" : "; " + p.Citation) + "; Table 7 p130 (the peripherals' region)"
                         + (leaves == null ? "" : "; §15.5.5 p663 (PINC, PSIZE), §15.5.6 p665 (NDT)") + "; ruled 2026-11-26T09:31Z Q3, 10:43Z Q18 (b), 16:31Z Q22 (a)",
-                    State(), crOffset, crValue, 32);
+                    State(), crOffset, crValue, 32, space);   // TVI-WO-1309 S8 F23: crOffset is in the DMA controller's map
                 return !records.Recorded;
             }
         }

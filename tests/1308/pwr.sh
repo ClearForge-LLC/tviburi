@@ -12,8 +12,8 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
 IMAGE=$(sed -n 's/^IMAGE=//p' "$here/tests/spike.sh")
-CASES="second same ap gen order clockfirst invalid vosearly voslow cr2dbp bdcr bdcrok flashvos3 apbvos3 vos0 revy200 hse400 hse400v3 hse25 bothrec flashlow clockearly vos0byp bdcrbyte noclock nopwr notjudged reset recorded locked nibble norev revy byte misaligned read addr norcc registrations fields ledger regen"
-MONITOR="reset recorded locked nibble norev revy byte misaligned read addr norcc registrations fields ledger regen"
+CASES="second same ap gen order clockfirst invalid vosearly voslow cr2dbp bdcr bdcrok flashvos3 apbvos3 vos0 revy200 hse400 hse400v3 hse25 bothrec flashlow clockearly vos0byp bdcrbyte noclock pllrge nopwr notjudged reset recorded locked nibble norev revy byte misaligned read addr norcc registrations fields ledger regen"
+MONITOR="pllrge reset recorded locked nibble norev revy byte misaligned read addr norcc registrations fields ledger regen"
 PATHS=$(for c in $CASES; do case " $MONITOR " in *" $c "*) ;; *) printf '"%s",' "$c" ;; esac; done | sed 's/,$//')
 scratch=${TVIBURI_SCRATCH:-$HOME/.cache/tviburi}
 mkdir -p "$scratch"
@@ -120,7 +120,9 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
     elif [ "$t" = revy200 ]; then
       PLATFORM_SED='/^tviburiPwr:$/,${s/^    revision: "V"$/    revision: "Y"/}' run_case revy200 revy200 'emulation RunFor "0.01"' "${marks[@]}"
     elif [ "$t" = noclock ]; then
-      PLATFORM_SED='/^tviburiFlash:$/{n;s/enforcing/recorded/}' run_case noclock noclock 'emulation RunFor "0.01"' "${marks[@]}" "${reads[@]}"
+      # TVI-WO-1309 S8 F12.2: the RCC recorded too, so its TVI-RCC-VOS at the CFGR write passes on and the PWR guard's own
+      # uncomputable-clocks verdict at D3CR is still reached.
+      PLATFORM_SED='/^tviburiFlash:$/{n;s/enforcing/recorded/};/^tviburiRcc:$/,/^    mode:/{s/enforcing/recorded/}' run_case noclock noclock 'emulation RunFor "0.01"' "${marks[@]}" "${reads[@]}"
     elif [ "$t" = nopwr ]; then
       NOPWR=1 PLATFORM_SED='$a pwr: @none' run_case nopwr nopwr 'emulation RunFor "0.01"' "${marks[@]}"
     elif [ "$t" = hse400 ] || [ "$t" = hse400v3 ]; then
@@ -161,7 +163,7 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
   bdcrok) check "bdcrok: DBP = 1, then RCC_BDCR.RTCEN = 1 passes; BDCR reads 0x8000" \
       "passes bdcrok && [ \"\$(readout bdcrok READ)\" = 0x00008000 ]" ;;
   flashvos3) check "flashvos3 (ruled Q21): with VOS 00 (Scale 3, p310) the flash guard asks the PWR guard: LATENCY 1 at an AXI clock of 100 MHz (enough at VOS1) refuses TVI-FLASH-WAIT, predicted-fault, at RCC_CFGR, naming VOS3 (Table 17 p160 needs 2); the clocks are within VOS3's limits, so no TVI-RCC-VOS" \
-      "refuses flashvos3 TVI-FLASH-WAIT predicted-fault '\"100000000 Hz at VOS3: Table 17 needs 2\" in r[\"condition\"] and r[\"access\"][\"offset\"] == \"0x58024410\"' flashController" ;;
+      "refuses flashvos3 TVI-FLASH-WAIT predicted-fault '\"100000000 Hz at VOS3: Table 17 needs 2\" in r[\"condition\"] and r[\"access\"][\"space\"] == \"sysbus.rcc\" and r[\"access\"][\"offset\"] == \"0x10\"' flashController" ;;
   apbvos3) check "apbvos3: at Scale 3, APB4 (RTCAPBEN enabled from reset, p471) brought to 32 MHz by D3PPRE (passes), APB1 at 64 MHz with no APB1 peripheral enabled (not judged), then USART3EN refuses TVI-RCC-VOS, predicted-fault, at RCC_APB1LENR: VOS3's 50 MHz holds \"when at least one peripheral is enabled\" (DS12117 p210 note 6)" \
       "refuses apbvos3 TVI-RCC-VOS predicted-fault 'r[\"register\"] == \"RCC_APB1LENR\" and r[\"bit\"] == \"APB1 (rcc_pclk1) above VOS3\"' rcc" ;;
   vos0) check "vos0: at Scale 1, 480 MHz, AHB 240 and every APB 120 (above VOS1's limits, within VOS0's, p210) refuse TVI-RCC-VOS, unmodeled, at RCC_CFGR: VOS0 is VOS1 with SYSCFG_PWRCR.ODEN (p280-281, p561), which the twin cannot read" \
@@ -169,15 +171,15 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
   revy200) check "revy200: on revision Y at Scale 3, 200 MHz with AHB and every APB at 200 MHz passes: rev Y's datasheet states only a CPU limit per scale (DS12117 Rev 10 p129-130), so AHB and APB are not judged; CFGR reads SWS = PLL1 (0x1B)" \
       "passes revy200 && [ \"\$(readout revy200 READ)\" = 0x0000001B ]" ;;
   flashlow) check "flashlow: VOS lowered from Scale 1 to Scale 2 with LATENCY 0 at 64 MHz (Table 17 p160 needs 1 at VOS2) refuses TVI-FLASH-WAIT, predicted-fault, located at the PWR_D3CR write (p310), not at a later write" \
-      "refuses flashlow TVI-FLASH-WAIT predicted-fault 'r[\"access\"][\"offset\"] == \"0x58024818\" and \"64000000 Hz at VOS2: Table 17 needs 1\" in r[\"condition\"] and \"at the PWR_D3CR write\" in r[\"condition\"] and \"p310\" in r[\"citation\"]' flashController" ;;
+      "refuses flashlow TVI-FLASH-WAIT predicted-fault 'r[\"access\"][\"space\"] == \"sysbus.pwr\" and r[\"access\"][\"offset\"] == \"0x18\" and \"64000000 Hz at VOS2: Table 17 needs 1\" in r[\"condition\"] and \"at the PWR_D3CR write\" in r[\"condition\"] and \"p310\" in r[\"citation\"]' flashController" ;;
   clockearly) check "clockearly: sys_ck changed to 160 MHz before any supply configuration (ACTVOSRDY 0) refuses TVI-RCC-VOS, unmodeled, at RCC_CFGR, citing p308 and p262" \
       "refuses clockearly TVI-RCC-VOS unmodeled 'r[\"register\"] == \"RCC_CFGR\" and r[\"bit\"] == \"sys_ck before the supply configuration\" and \"p308\" in r[\"citation\"] and \"p262\" in r[\"citation\"]' rcc" ;;
   vos0byp) check "vos0byp: the LDO bypassed (CR3 0x01), Scale 1, 480/240/120 MHz refuse TVI-RCC-VOS, predicted-fault: VOS0 needs the LDO (DS12117 Rev 10 p210 note 4)" \
       "refuses vos0byp TVI-RCC-VOS predicted-fault '\"VOS0 is available only when the LDO regulator is ON\" in r[\"condition\"] and \"480000000 Hz, above 400 MHz at VOS1\" in r[\"condition\"]' rcc" ;;
   bdcrbyte) check "bdcrbyte: a byte write of RCC_BDCR's RTCEN byte with DBP = 0 refuses TVI-RCC-DBP, unmodeled, an 8-bit access" \
       "refuses bdcrbyte TVI-RCC-DBP unmodeled 'r[\"access\"][\"width\"] == 8 and r[\"access\"][\"offset\"] == \"0x71\"' rcc" ;;
-  noclock) check "noclock: (flash recorded) VOS lowered under a sys_ck the twin cannot compute (DIVP1 /3, p404) refuses TVI-PWR-VOS, unmodeled; D3CR keeps 0xE000" \
-      "[ \$rc = 3 ] && logged noclock 'len(recs) == 1 and recs[0][\"rule\"] == \"TVI-PWR-VOS\" and recs[0][\"kind\"] == \"unmodeled\" and \"cannot be computed\" in recs[0][\"condition\"] and recs[0][\"access\"][\"pc\"] != \"none\"' && [ \"\$(readout noclock D3CR)\" = 0x0000E000 ]" ;;
+  noclock) check "noclock: (flash and rcc recorded) the switch to a sys_ck the twin cannot compute (DIVP1 /3, p404) records TVI-RCC-VOS, unmodeled, at RCC_CFGR (TVI-WO-1309 S8 F12.2: enforcing, the run would stop there); VOS lowered under it then refuses TVI-PWR-VOS, unmodeled; D3CR keeps 0xE000" \
+      "[ \$rc = 3 ] && logged noclock '[(r[\"tviburi\"], r[\"rule\"], r[\"kind\"], r[\"access\"][\"offset\"]) for r in recs] == [(\"would-refuse\", \"TVI-RCC-VOS\", \"unmodeled\", \"0x10\")]' rcc && logged noclock 'len(recs) == 1 and recs[0][\"rule\"] == \"TVI-PWR-VOS\" and recs[0][\"kind\"] == \"unmodeled\" and \"cannot be computed\" in recs[0][\"condition\"] and recs[0][\"access\"][\"pc\"] != \"none\"' && [ \"\$(readout noclock D3CR)\" = 0x0000E000 ]" ;;
   nopwr) check "nopwr: with nothing at PWR_D3CR (no pwr at all), LATENCY 1 at 200 MHz refuses TVI-FLASH-WAIT, decided at VOS1, its record saying no peripheral is at PWR_D3CR (not that it reads VOS 00)" \
       "refuses nopwr TVI-FLASH-WAIT predicted-fault '\"no peripheral at PWR_D3CR\" in r[\"condition\"] and \"reads VOS 00\" not in r[\"condition\"]' flashController" ;;
   hse400) check "hse400 (B1): HSE 16 MHz / 7 x 350 / 2 = 400 MHz exactly at Scale 1, AHB 200, APB 100 (Scale 1's limits, p210) passes: each bus clock is compared in whole hertz; CFGR reads SWS = PLL1" \
@@ -190,6 +192,17 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
       "[ \$rc = 1 ] && logged bothrec '[r[\"rule\"] for r in recs if r[\"access\"][\"offset\"] == \"0xE8\" and r[\"access\"][\"value\"] == \"0x0\"] == [\"TVI-RCC-VOS\", \"TVI-RCC-CLOCK\"] and all(r[\"tviburi\"] == \"would-refuse\" for r in recs)' rcc" ;;
   notjudged) check "notjudged (ruled Q20 (A)): on the board with no PWR guard, sys_ck 400 MHz, AHB 200 and every APB 200 MHz (above every scale's limit, p210) are not judged: no TVI-RCC-VOS, no record; CFGR reads SWS = PLL1 (0x1B), D1CFGR 0x08 (read by the firmware, not a record)" \
       "passes notjudged && logged notjudged 'len(recs) == 0' rcc && [ \"\$(readout notjudged READ)\" = 0x0000001B ] && [ \"\$(readout notjudged READ2)\" = 0x00000008 ]" ;;
+  pllrge)
+    # TVI-WO-1309 S8 F12.2, the adversarial pass: a PLLCFGR write that changes PLL1RGE while PLL1 runs passes TVI-RCC-PLL, and
+    # silicon keeps the old value (p347), so sys_ck on PLL1 has no known frequency from it on: TVI-RCC-VOS refuses it, unmodeled,
+    # at the write. rcc recorded. The reset PLL1 (HSI / 32 = 2 MHz, x 129, / 2: 129 MHz), the buses halved to Scale 3's limits
+    # (AHB 64.5, every APB 32.25 MHz, p210), after ArduPilot's supply configuration (CR3 = 0x2), PLL1 on and sys_ck switched to it:
+    # no record; then RGE 00 to 01.
+    r() { printf 'sysbus WriteDoubleWord 0x%08X %s' $((0x58024400 + $1)) "$2"; }
+    PLATFORM_SED='/^tviburiRcc:$/,/^    mode:/{s/enforcing/recorded/}' run_case pllrge - 'sysbus WriteDoubleWord 0x5802480C 0x2' "$(r 0x18 0x48)" "$(r 0x1C 0x440)" "$(r 0x20 0x40)" \
+      "$(r 0 0x01000001)" "$(r 0x10 0x3)" "$(r 0x2C 0x01FF0004)"
+    check "pllrge: (rcc recorded) sys_ck on PLL1 at 129 MHz inside Scale 3, then PLL1RGE changed while PLL1 runs records TVI-RCC-VOS, unmodeled, at RCC_PLLCFGR, the clocks no longer computable (p347), and nothing else" \
+      "logged pllrge '[(r[\"tviburi\"], r[\"rule\"], r[\"kind\"], r[\"access\"][\"offset\"]) for r in recs] == [(\"would-refuse\", \"TVI-RCC-VOS\", \"unmodeled\", \"0x2C\")] and \"written while it ran\" in recs[0][\"condition\"]' rcc" ;;
   reset)
     run_case reset - 'sysbus WriteDoubleWord 0x5802480C 0x2' 'machine Reset' "${reads[@]}" 'sysbus WriteDoubleWord 0x5802480C 0x6' 'echo "R-AFTER"' 'sysbus ReadDoubleWord 0x5802480C'
     check "reset (ruled Q6): CR3 = 0x02, then machine Reset: CR3 still 0x02 and ACTVOSRDY 1 (\"reset only by POR\", p307), D3CR back to Scale 3 (0x6000, p280); CR3 = 0x06 then refuses TVI-PWR-SUPPLY, predicted-fault, and CR3 stays 0x02" \
@@ -238,7 +251,7 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
   registrations)
     run_case registrations - 'peripherals'
     check "registrations (ruled Q13): peripherals lists pwr once, as the guard; its witness names revision V" \
-      "passed registrations && [ \$(grep -c '(GuardedSTM32H7_PWR)' '$work/registrations/renode.out') = 1 ] && grep -q ' pwr (GuardedSTM32H7_PWR)' '$work/registrations/renode.out' \
+      "passed registrations && [ \$(console registrations | grep -c '(GuardedSTM32H7_PWR)') = 1 ] && console registrations | grep -q ' pwr (GuardedSTM32H7_PWR)' \
        && grep -q 'pwr: {\"tviburi\":\"witness\".*\"guard\":\"GuardedSTM32H7_PWR\".*\"revision\":\"V\"' '$work/registrations/renode-log.txt'" ;;
   fields)
     # Gate clause 6 (RUL-17), the cases generated from the release's ledger, pwr recorded (every rule evaluated): each field row's

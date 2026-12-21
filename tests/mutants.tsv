@@ -89,10 +89,10 @@ N29-readWriteOnly	model/GuardedSTM32H7_SPI.cs	else if(offset == TxdrOffset || of
 N30-readRxdrEmpty	model/GuardedSTM32H7_SPI.cs	else if(offset == RxdrOffset && (base.ReadDoubleWord(SrOffset) & SrRxp) == 0)	else if(false)	conditions
 N31-readSrAfterSuspend	model/GuardedSTM32H7_SPI.cs	else if(offset == SrOffset && eotBySuspend)	else if(false)	conditions
 N32-suspendSetsFlag	model/GuardedSTM32H7_SPI.cs	if((value & Cr1Csusp) != 0 && ((stockSr & SrEot) == 0 || cstartRises))	if(false)	conditions
-N33-eotcClearsFlag	model/GuardedSTM32H7_SPI.cs	                if((value & IfcrEotc) != 0)\n                {\n                    eotBySuspend = false;\n                }\n	(empty)	conditions
+N33-eotcClearsFlag	model/GuardedSTM32H7_SPI.cs	                    eotBySuspend = false;\n                    // the stock model's count moves	                    // the stock model's count moves	conditions
 N34-orderCsusp	model/GuardedSTM32H7_SPI.cs	else if(offset == Cr1Offset && !enabled && (value & Cr1Csusp) != 0)	else if(false)	conditions
 R19-unframedRecord	tools/tviburi-check/src/main.rs	if line.contains("{\\"tviburi\\"") {	if false {	unit
-M35-resetEotBySuspend	model/GuardedSTM32H7_SPI.cs	            eotBySuspend = false;\n        }	        }	conditions
+M35-resetEotBySuspend	model/GuardedSTM32H7_SPI.cs	            eotBySuspend = false;\n            eotcRewound = false;\n        }	            eotcRewound = false;\n        }	conditions
 T01-modeChecked	model/Refusal.cs	if(mode != Enforcing && mode != RecordedMode)	if(false)	load
 T02-recordedKind	model/Refusal.cs	Recorded ? "would-refuse" : "refusal"	"refusal"	recorded
 T03-witnessMode	model/Refusal.cs	+ ",\\"mode\\":" + Json(mode) + witness);	+ ",\\"mode\\":" + Json(Enforcing) + witness);	recorded
@@ -224,7 +224,7 @@ TM18-width	model/GuardedSTM32_Timer.cs	if(width != 8 && (offset & (width / 8 - 1
 TM19-field	model/GuardedSTM32_Timer.cs	if(f.Allowed != null && !f.Allowed.Contains(v) && !records.Unchanged(b, f.Class, f.Msb, f.Lsb, word))	if(false)	timer-ccne timer-aoe
 TM20-read	model/GuardedSTM32_Timer.cs	if(b == DmarOffset || !Fields.Any(f => f.Offset == b))	if(false)	timer-read
 TM21-config	model/GuardedSTM32_Timer.cs	if(limit != 0xFFFF)	if(false)	timer-config
-TM22-recordedAll	model/GuardedSTM32_Timer.cs	                fired |= RefusedField(offset, b, word, width);\n            }	            }	timer-recorded
+TM22-recordedAll	model/GuardedSTM32_Timer.cs	                fired |= RefusedField(offset, b, word, width);\n                fired |= RefusedLoad	                fired |= RefusedLoad	timer-recorded
 TM23-ccmrCopy	model/GuardedSTM32_Timer.cs	            case Ccmr1Offset: return ccmr1;\n	(empty)	timer-pwm
 TM24-restateTim1	model/stm32h7-timer-restate.repl	tviburiTimer1:\n    0 -> tviburiGpioA#07@01	timer1:\n    0 -> tviburiGpioA#07@01	gpio-afenterhigh
 TM25-lock2NotAt1	model/GuardedSTM32_Timer.cs	return lockLevel >= 2 ? 0xAAAAu : 0;	return lockLevel >= 1 ? 0xAAAAu : 0;	timer-lockbelow
@@ -544,11 +544,11 @@ HZ19-adcSclkHpre	model/GuardedSTM32H7_ADC.cs	bus = (rcc.ReadDoubleWord(0x18) & 8
 HZ20-adcHclk	model/GuardedSTM32H7_ADC.cs	bus = rcc.BusHz("rcc_hclk", out why);	bus = rcc.BusHz("sys_ck", out why);	adc-rccchange
 HZ21-flashJudged	model/GuardedSTM32H7_Flash.cs	var now = c.Hz + " " + c.Note;	var now = "";	flash-clockfirst
 HZ22-flashBus	model/GuardedSTM32H7_Flash.cs	var hz = rcc.BusHz("rcc_hclk", out var why);	var hz = rcc.BusHz("sys_ck", out var why);	flash-prescaler
-HZ23-cfgOn	model/GuardedSTM32H7_RCC.cs	cfgUnknown[n] |= src || (PllOn(n) && ((old ^ value) & mask) != 0);	cfgUnknown[n] |= src;	usart-hzcfgon
+HZ23-cfgOn	model/GuardedSTM32H7_RCC.cs	after[n] |= src || (PllOn(n) && ((old ^ value) & mask) != 0);	after[n] |= src;	usart-hzcfgon
 HZ24-cfgUse	model/GuardedSTM32H7_RCC.cs	if(cfgUnknown[n])	if(false)	usart-hzcfgon
 # TVI-WO-1308: the DMAMUX1 guard (tests/1308/dmamux.sh), one mutant per rule and per restated reference.
 DX01-pairOff	model/GuardedSTM32H7_DMAMUX.cs	if(p != null && p.Address == par && leaves == null)	if(true)	dmamux-pair dmamux-pairtx
-DX02-pairCall	model/GuardedSTM32DMA.cs	refused |= raised.Contains(id) && dmamux is GuardedSTM32H7_DMAMUX g && g.RefusedPair(ch, inner.ReadDoubleWord(StreamBase(s) + ParOffset), p2m, offset, word, inner.ReadDoubleWord(StreamBase(s) + NdtrOffset));	refused |= false && dmamux is GuardedSTM32H7_DMAMUX g && g.RefusedPair(ch, inner.ReadDoubleWord(StreamBase(s) + ParOffset), p2m, offset, word, inner.ReadDoubleWord(StreamBase(s) + NdtrOffset));	dmamux-pair
+DX02-pairCall	model/GuardedSTM32DMA.cs	refused |= raised.Contains(id) && dmamux is GuardedSTM32H7_DMAMUX g && g.RefusedPair(ch, inner.ReadDoubleWord(StreamBase(s) + ParOffset), p2m, offset, word, inner.ReadDoubleWord(StreamBase(s) + NdtrOffset), records.OwnerName);	refused |= false && dmamux is GuardedSTM32H7_DMAMUX g && g.RefusedPair(ch, inner.ReadDoubleWord(StreamBase(s) + ParOffset), p2m, offset, word, inner.ReadDoubleWord(StreamBase(s) + NdtrOffset), records.OwnerName);	dmamux-pair
 DX03-pairAddress	model/GuardedSTM32H7_DMAMUX.cs	new Pair(41, "usart1_rx_dma", true, 0x40011024,	new Pair(41, "usart1_rx_dma", true, 0x40011028,	dmamux-routes
 DX04-pairDirection	model/GuardedSTM32H7_DMAMUX.cs	new Pair(38, "spi1_tx_dma", false,	new Pair(38, "spi1_tx_dma", true,	dmamux-pairs
 DX05-liveOff	model/GuardedSTM32H7_DMAMUX.cs	var state = StreamState(ch);\n            if(state == 0)	var state = StreamState(ch);\n            if(true)	dmamux-live
@@ -626,7 +626,7 @@ PW34-vosNoClocks	model/GuardedSTM32H7_PWR.cs	why = clocks == null ? "the running
 PW35-pwrAddr	model/GuardedSTM32H7_PWR.cs	if(start != PwrBase)	if(false)	pwr-addr
 PW36-noPwrNamed	model/GuardedSTM32H7_Flash.cs	return -1;   // nothing at PWR_D3CR: unknown, and named so	return 0;	pwr-nopwr
 DX31-dmamuxAddr	model/GuardedSTM32H7_DMAMUX.cs	if(start != Dmamux1Base)	if(false)	dmamux-addr
-DX32-pairAccess	model/GuardedSTM32H7_DMAMUX.cs	State(), crOffset, crValue, 32);	State(), 4 * channel, id, 32);	dmamux-pair
+DX32-pairAccess	model/GuardedSTM32H7_DMAMUX.cs	State(), crOffset, crValue, 32, space);	State(), 4 * channel, id, 32, space);	dmamux-pair
 PW37-wholeHertz	model/GuardedSTM32H7_PWR.cs	            clocks = clocks.Select(c => Math.Round(c, MidpointRounding.AwayFromZero)).ToArray();\n	(empty)	pwr-hse400 pwr-hse400v3 pwr-hse25
 DX33-pairSpan	model/GuardedSTM32H7_DMAMUX.cs	&& step != 0 && items > 1 ? par + step : (uint?)null;	&& false ? par + step : (uint?)null;	dmamux-pinc
 TD01-endFlush	model/Refusal.cs	                Logger.Flush();\n	(empty)	teardown
@@ -735,7 +735,7 @@ S4b-06-usartNewDir	model/GuardedSTM32F7_USART.cs	~((cr1 & UeBit) != 0 ? cr1 & (T
 S4b-07-i2cRule	model/GuardedSTM32F7_I2C.cs	refused |= RefusedPins(value);   // TVI-I2C-PINS, after the clock	(empty)	i2c-f2i2c
 S4b-08-noPort	model/GuardedSTM32_GPIOPort.cs	if(ports.Length == 0)	if(false)	rcc-pinsnoport
 S5-01-speGate	model/GuardedSTM32H7_SPI.cs	var transfer = (cr1 & Cr1Spe) != 0 && (value & Cr1Cstart) != 0	var transfer = (value & Cr1Cstart) != 0	rcc-pinsspe0
-S5-02-baseline	model/Refusal.cs	if(v == r)	if(false)	rcc-ackonce
+S5-02-baseline	model/Refusal.cs	if(row.Path == null && v != r)	if(row.Path == null)	rcc-ackonce
 S5-03-once	model/Refusal.cs	if(!acknowledged.Add(field))	if(!acknowledged.Add(field) && false)	rcc-ackonce
 S5-04-count	model/Refusal.cs	"acknowledged=" + AcknowledgedCount	"acknowledged=0"	rcc-ackonce
 S5-05-spiGate	model/GuardedSTM32H7_SPI.cs	records.Acknowledge(fired, offset, value, offset, value, 32);	records.Acknowledge(false, offset, value, offset, value, 32);	rcc-ackgate
@@ -760,3 +760,62 @@ S6a-10-noReadForPin	tools/tviburi-release/src/main.rs	    if none != NO_READ_FOR
 S6a-11-readFits	tools/tviburi-release/src/main.rs	if let Some(v) = read.iter().find(|&&v| v > max) {	if let Some(v) = read.iter().find(|&&v| v > max && v == 0) {	adv-release
 S6a-12-computedSpared	tools/tviburi-release/src/main.rs	let computed = r.contains_key("computed");	let computed = false;	unit
 S6a-13-auditedZero	tools/tviburi-release/src/main.rs	find(|&x| !a.contains(&x) && !(*audited && x == 0))	find(|&x| !a.contains(&x))	timer-fields
+S6b-01-mincPath	model/GuardedSTM32DMA.cs	var minc = s >= 0 && r == CrOffset	var minc = false && r == CrOffset	dma-minc
+S6b-02-mincItems	model/GuardedSTM32DMA.cs	return items > 1 && Memory(	return items > 0 && Memory(	dma-minc
+S6b-03-mincPinc	model/GuardedSTM32DMA.cs	&& !((word & PincBit) != 0 && Memory(	&& !(false && Memory(	dma-minc
+S6b-04-pathSkip	model/Refusal.cs	if(row.Path == null && v != r)	if(v != r)	dma-minc
+S6b-05-pathFired	model/Refusal.cs	if(fired || !ackRegisters.TryGetValue(b, out var a))\n            {\n                return;\n            }\n            var row	if(!ackRegisters.TryGetValue(b, out var a))\n            {\n                return;\n            }\n            var row	dma-minc
+S6b-06-pathNamedTwice	tools/tviburi-release/src/main.rs	.count() >= 2 && matches!(state(&r.class)	.count() >= 1 && matches!(state(&r.class)	unit
+S6b-07-pathAudited	tools/tviburi-release/src/main.rs	&& matches!(state(&r.class), Some(("stock-wrong" | "acknowledged", _)))	&& true	unit
+S6b-08-pathParse	tools/tviburi-release/src/fields.rs	row.path.as_deref().map_or(true, |p| !p.starts_with("TVI-"))	false	unit
+S6b-09-timUif	model/GuardedSTM32_Timer.cs	if(uifMissed && (sr & UifBit) == 0)	if(false)	timer-paths
+S6b-10-timCcif	model/GuardedSTM32_Timer.cs	var missed = ccMissed & ~sr & CcifBits;	var missed = 0u;	timer-paths
+S6b-11-timPscRun	model/GuardedSTM32_Timer.cs	if(b == PscOffset && (cr1 & CenBit) != 0 && (word & 0xFFFF) != pscActive)	if(false)	timer-paths
+S6b-12-timPscCen	model/GuardedSTM32_Timer.cs	else if(b == Cr1Offset && (word & CenBit) != 0 && (cr1 & CenBit) == 0 && psc != pscActive)	else if(false)	timer-paths
+S6b-13-timArpe	model/GuardedSTM32_Timer.cs	else if((cr1 & ArpeBit) != 0 && base.ReadDoubleWord(ArrOffset) != Limit	else if(false	timer-paths
+S6b-14-timArpeClear	model/GuardedSTM32_Timer.cs	|| (b == Cr1Offset && (word & ArpeBit) == 0)))	))	timer-paths
+S6b-15-timUifUrs	model/GuardedSTM32_Timer.cs	uifMissed |= (cr1 & UrsBit) == 0 && (dier & UifBit) == 0;	uifMissed |= (dier & UifBit) == 0;	timer-paths
+S6b-16-timUifClear	model/GuardedSTM32_Timer.cs	uifMissed &= (word & UifBit) != 0;	(empty)	timer-paths
+S6b-17-timPscLoad	model/GuardedSTM32_Timer.cs	pscActive = base.ReadDoubleWord(PscOffset);	(empty)	timer-paths
+S6b-18-rccRmvf	model/GuardedSTM32H7_RCC.cs	if(b != RsrOffset || !rmvfHeld || RmvfBit < lo || RmvfBit >= lo + width)	if(true)	rcc-rmvf
+S6b-19-rccRmvfCover	model/GuardedSTM32H7_RCC.cs	if(b != RsrOffset || !rmvfHeld || RmvfBit < lo || RmvfBit >= lo + width)	if(b != RsrOffset || !rmvfHeld)	rcc-rmvf
+S6b-20-rccRmvfTrack	model/GuardedSTM32H7_RCC.cs	if(Base(offset & ~3L) == RsrOffset && RmvfBit >= lo && RmvfBit < lo + width)	if(Base(offset & ~3L) == RsrOffset)	rcc-rmvf
+S6b-21-timResetUif	model/GuardedSTM32_Timer.cs	            uifMissed = false;\n	(empty)	timer-paths
+S6b-22-timResetCc	model/GuardedSTM32_Timer.cs	            ccMissed = 0;\n	(empty)	timer-paths
+S6b-23-timResetPsc	model/GuardedSTM32_Timer.cs	            pscActive = 0;\n	(empty)	timer-paths
+S6b-24-rccResetRmvf	model/GuardedSTM32H7_RCC.cs	            rmvfHeld = false;\n	(empty)	rcc-rmvf
+S6b-25-spiEotcCstart	model/GuardedSTM32H7_SPI.cs	if(offset != IfcrOffset || (value & IfcrEotc) == 0 || (base.ReadDoubleWord(Cr1Offset) & Cr1Cstart) == 0)	if(offset != IfcrOffset || (value & IfcrEotc) == 0)	conditions
+S6b-26-spiEotcArm	model/GuardedSTM32H7_SPI.cs	eotcRewound |= tsize != 0 && base.ReadDoubleWord(SrOffset) >> 16 != tsize;	eotcRewound |= false;	conditions
+S6b-27-spiEotcSent	model/GuardedSTM32H7_SPI.cs	eotcRewound |= tsize != 0 && base.ReadDoubleWord(SrOffset) >> 16 != tsize;	eotcRewound |= tsize != 0;	conditions
+S6b-28-spiEotcRead	model/GuardedSTM32H7_SPI.cs	else if(offset == SrOffset && eotcRewound)	else if(false)	conditions
+S6b-29-spiEotcSpe	model/GuardedSTM32H7_SPI.cs	                    eotBySuspend = false;\n                    eotcRewound = false;\n	                    eotBySuspend = false;\n	conditions
+S6b-30-spiEotcReset	model/GuardedSTM32H7_SPI.cs	            eotBySuspend = false;\n            eotcRewound = false;\n	            eotBySuspend = false;\n	conditions
+S6b-31-i2cRxie	model/GuardedSTM32F7_I2C.cs	if((c1 & RxieBit) == 0 || (c1 & PeBit) == 0 || (c2 & RdWrnBit) != 0 || !inner.RxNotEmpty)	if(true)	i2c-rxie
+S6b-32-i2cRxieRdWrn	model/GuardedSTM32F7_I2C.cs	if((c1 & RxieBit) == 0 || (c1 & PeBit) == 0 || (c2 & RdWrnBit) != 0 || !inner.RxNotEmpty)	if((c1 & RxieBit) == 0 || (c1 & PeBit) == 0 || !inner.RxNotEmpty)	i2c-rxie
+S6b-33-i2cRxieRxne	model/GuardedSTM32F7_I2C.cs	if((c1 & RxieBit) == 0 || (c1 & PeBit) == 0 || (c2 & RdWrnBit) != 0 || !inner.RxNotEmpty)	if((c1 & RxieBit) == 0 || (c1 & PeBit) == 0 || (c2 & RdWrnBit) != 0)	i2c-rxie
+S6b-34-i2cRxieCr2	model/GuardedSTM32F7_I2C.cs	var c2 = offset == Cr2Offset ? value : inner.ReadDoubleWord(Cr2Offset);	var c2 = inner.ReadDoubleWord(Cr2Offset);	i2c-rxie
+S6b-35-usartStop	model/GuardedSTM32F7_USART.cs	if(offset == TdrOffset && stop != 0)	if(false)	usart-frame
+S6b-36-usartParity	model/GuardedSTM32F7_USART.cs	else if((offset == TdrOffset || offset == RdrOffset) && (cr1 & PceBit) != 0)	else if(false)	usart-frame
+S6b-37-usartParityRdr	model/GuardedSTM32F7_USART.cs	if(offset == RdrOffset && RefusedFrame(offset, 0, width) && !records.Recorded)	if(false)	usart-frame
+S6b-38-usartRxfne	model/GuardedSTM32F7_USART.cs	if((cr1 & FifoenBit) == 0 || (cr1 & RxfneieBit) == 0)	if((cr1 & FifoenBit) == 0)	usart-frame
+S6b-39-usartRxfneDepth	model/GuardedSTM32F7_USART.cs	if(unread < FifoOverrunAt - 1)	if(unread < FifoOverrunAt - 2)	usart-frame
+S6b-40-usartRxfneOff	model/GuardedSTM32F7_USART.cs	refused |= RefusedFifoOverrun(value);	refused |= false;	usart-frame
+S6b-41-vosUnknown	model/GuardedSTM32H7_RCC.cs	if(c0 != null && c1 == null)	if(false)	flash-divp1zero flash-divp1odd pwr-noclock
+S6b-42-i2cTimingTwo	model/GuardedSTM32F7_I2C.cs	if(low > 2)	if(low > 1)	i2c-timing
+S6b-43-i2cTimingThree	model/GuardedSTM32F7_I2C.cs	            if(low > 2)	            if(low > 3)	i2c-timing
+S6b-44-i2cTimingPresc	model/GuardedSTM32F7_I2C.cs	var low = ((timingr & 0xFF) + 1) * (((timingr >> 28) & 0xF) + 1);	var low = ((timingr & 0xFF) + 1);	i2c-timing
+S6b-45-i2cTimingScll	model/GuardedSTM32F7_I2C.cs	var low = ((timingr & 0xFF) + 1) *	var low = (timingr & 0xFF) *	i2c-timing
+S6b-46-i2cTimingOff	model/GuardedSTM32F7_I2C.cs	refused |= RefusedTiming(value);	refused |= false;	i2c-timing
+S6b-47-gpioOdOff	model/GuardedSTM32_GPIOPort.cs	|| RefusedPackage(offset, b, word, width) || RefusedOpenDrain(offset, b, word, width))	|| RefusedPackage(offset, b, word, width))	gpio-opendrain
+S6b-48-gpioOdOtyper	model/GuardedSTM32_GPIOPort.cs	if(b != ModerOffset && b != OtyperOffset)	if(b != ModerOffset)	gpio-opendrain
+S6b-49-gpioOdAdded	model/GuardedSTM32_GPIOPort.cs	 & ~OpenDrainOutputs(moder, otyper);	;	gpio-opendrain
+S6b-50-gpioOdMode	model/GuardedSTM32_GPIOPort.cs	v |= ((moder >> (2 * pin)) & 3) == 1 && 	v |= ((moder >> (2 * pin)) & 1) == 1 && 	gpio-opendrain
+S6b-51-gpioOdRecorded	model/GuardedSTM32_GPIOPort.cs	                fired |= RefusedOpenDrain(offset, b, word, width);\n	(empty)	gpio-opendrain
+S6b-52-flashSpace	model/GuardedSTM32H7_Flash.cs	State(), Local(offset), value, width, Space(offset));\n            }	State(), Local(offset), value, width);\n            }	flash-clockfirst
+S6b-53-flashLocal	model/GuardedSTM32H7_Flash.cs	return offset == (long)PwrD3cr ? offset - (long)PwrBase : offset >= RccBase ? offset - RccBase : offset;	return offset;	flash-clockfirst pwr-flashlow
+S6b-54-pairSpace	model/GuardedSTM32H7_DMAMUX.cs	State(), crOffset, crValue, 32, space);	State(), crOffset, crValue, 32);	dmamux-pair
+S6b-55-spaceDefault	model/Refusal.cs	Access(space ?? OwnerName, 	Access(space, 	dmamux-read
+S6b-56-spiEotcTwice	model/GuardedSTM32H7_SPI.cs	eotcRewound |= tsize != 0	eotcRewound = tsize != 0	conditions
+S6b-57-timSrHalfRead	model/GuardedSTM32_Timer.cs	else if(offset == SrOffset && RefusedFlags	else if(b == SrOffset && RefusedFlags	timer-paths
+S6b-58-timSrHalfWrite	model/GuardedSTM32_Timer.cs	if(offset == SrOffset)   // a write at 0x12	if(b == SrOffset)   // a write at 0x12	timer-paths
+S6b-59-vosCfgTrial	model/GuardedSTM32H7_RCC.cs	                cfgUnknown = CfgUnknownAfter(b, value);\n	(empty)	pwr-pllrge

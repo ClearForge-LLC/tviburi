@@ -12,8 +12,8 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
 IMAGE=$(sed -n 's/^IMAGE=//p' "$here/tests/spike.sh")
-CASES="config timingrpe timingrsame timingroff dnfpe anfoff clearfield ap absentnext absent icrres field width read kernel reset resetok startoff txdroff empty midstart midcr2 txdrread stopidle startstop stalestop blindclear softreset clock registrations recorded rccreset unheld clocklost absentname fields ledger regen nack nacktime nackpll nackirq nackstop nackpe nacktransfer nacktxdr nackclock isrmonwrite recnack mreset f2i2c recordedsame"
-MONITOR="clock registrations recorded rccreset unheld clocklost absentname fields ledger regen nacktime nackpll isrmonwrite recnack mreset recordedsame"
+CASES="config timingrpe timingrsame timingroff dnfpe anfoff clearfield ap absentnext absent icrres field width read kernel reset resetok startoff txdroff empty midstart midcr2 txdrread stopidle startstop stalestop blindclear softreset clock registrations recorded rccreset unheld clocklost absentname fields ledger regen nack nacktime nackpll nackirq nackstop nackpe nacktransfer nacktxdr nackclock isrmonwrite recnack mreset f2i2c recordedsame rxie timing"
+MONITOR="clock registrations recorded rccreset unheld clocklost absentname fields ledger regen nacktime nackpll isrmonwrite recnack mreset recordedsame rxie timing"
 CUSTOM="nackirq"   # a firmware case whose monitor lines are its own (TVI-WO-1306a)
 PATHS=$(for c in $CASES; do case " $MONITOR " in *" $c "*) ;; *) printf '"%s",' "$c" ;; esac; done | sed 's/,$//')
 scratch=${TVIBURI_SCRATCH:-$HOME/.cache/tviburi}
@@ -124,6 +124,7 @@ clkp=("$clk" "${pins_i2c1[@]}")   # TVI-WO-1309 S4a: I2C1EN, then I2C1's pins (t
 cfg=("${clkp[@]}" 'sysbus WriteDoubleWord 0x40005410 0x10C7123C' 'sysbus WriteDoubleWord 0x40005400 0x1')   # config, from the monitor
 rec='/^tviburiI2c1:$/{n;s/enforcing/recorded/}'
 
+w() { printf 'sysbus WriteDoubleWord 0x%08X %s' $((0x40005400 + $1)) "$2"; }   # a monitor write to i2c1 at offset $1
 for t in ${TVIBURI_TESTS:-$CASES}; do
   case " $MONITOR $CUSTOM " in *" $t "*) mon=1 ;; *) mon=0 ;; esac
   if [ $mon = 0 ]; then
@@ -195,9 +196,32 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
   registrations)
     run_case registrations - "$clk" 'sysbus LogPeripheralAccess sysbus.i2c1 true' 'sysbus WriteDoubleWord 0x40005410 0x10C7123C' 'sysbus ReadDoubleWord 0x40005400' 'peripherals'
     check "registrations: peripherals lists i2c1-i2c3 as the guard, the BME280 under i2c1, and i2c4 as stock; the access log names the registers as the stock model's (Timing, Control1; measure.md §2.4)" \
-      "passed registrations && grep -q 'i2c1 (GuardedSTM32F7_I2C)' '$work/registrations/renode.out' && grep -q 'i2c3 (GuardedSTM32F7_I2C)' '$work/registrations/renode.out' \
-       && grep -q 'i2c4 (STM32F7_I2C)' '$work/registrations/renode.out' && grep -q 'bme (BME280)' '$work/registrations/renode.out' && [ \$(grep -c '(GuardedSTM32F7_I2C)' '$work/registrations/renode.out') = 3 ] \
+      "passed registrations && console registrations | grep -q 'i2c1 (GuardedSTM32F7_I2C)' && console registrations | grep -q 'i2c3 (GuardedSTM32F7_I2C)' \
+       && console registrations | grep -q 'i2c4 (STM32F7_I2C)' && console registrations | grep -q 'bme (BME280)' && [ \$(console registrations | grep -c '(GuardedSTM32F7_I2C)') = 3 ] \
        && grep -q 'i2c1: WriteUInt32 to 0x10 (Timing), value 0x10C7123C' '$work/registrations/renode-log.txt' && grep -q 'i2c1: ReadUInt32 from 0x0 (Control1), returned 0x0' '$work/registrations/renode-log.txt'" ;;
+  timing)
+    # TVI-WO-1309 S8 F12.3 (ruled 2026-12-20T18:46Z item 4): PE set with (SCLL + 1) x (PRESC + 1) of 2 kernel-clock periods or
+    # fewer refuses TVI-I2C-TIMING, unmodeled: p1954's tI2CCLK < (tLOW - tfilters) / 4 then turns on the SCL slope and the sync
+    # (tSYNC1, p1971), which the twin cannot know; above 2 it holds for any slope, the filter delays being in tSYNC1 too. i2c1
+    # recorded. TIMINGR 0 (1 period), 0x1 (SCLL 1: 2), 0x10000000 (PRESC 1: 2) refuse; 0x2 (3), 0x10000001 (4), and 0x2 with
+    # DNF 15 and the analog filter on pass. Each PE clear is followed by a CR1 read (TVI-I2C-RESET).
+    off=("$(w 0 0x0)" 'sysbus ReadDoubleWord 0x40005400')
+    ti=("${clkp[@]}" "$(w 0 0x1)" "${off[@]}" "$(w 0x10 0x1)" "$(w 0 0x1)" "${off[@]}" "$(w 0x10 0x10000000)" "$(w 0 0x1)"
+      "${off[@]}" "$(w 0x10 0x2)" "$(w 0 0x1)" "${off[@]}" "$(w 0x10 0x10000001)" "$(w 0 0x1)" "${off[@]}" "$(w 0x10 0x2)" "$(w 0 0xF01)")
+    PLATFORM_SED=$rec run_case timing - "${ti[@]}"
+    check "timing: i2c1 recorded: PE set with (SCLL + 1) x (PRESC + 1) of 1 (TIMINGR 0) or 2 (SCLL 1; PRESC 1) records TVI-I2C-TIMING, unmodeled, at the CR1 write, and nothing else (3; 4; 3 with DNF 15 and the analog filter on pass; p1954, p1971)" \
+      "[ \$rc = 1 ] && logged timing '[(r[\"rule\"], r[\"kind\"], r[\"bit\"]) for r in recs if r[\"tviburi\"] == \"would-refuse\"] == [(\"TVI-I2C-TIMING\", \"unmodeled\", \"PE (bit 0) = 1 with TIMINGR = 0x%08X\" % t) for t in (0, 0x1, 0x10000000)] and \"(SCLL + 1) x (PRESC + 1) = 1 \" in [r for r in recs if r[\"tviburi\"] == \"would-refuse\"][0][\"condition\"]'" ;;
+  rxie)
+    # TVI-WO-1309 S6b (ruled 2026-12-20T18:46Z item 2): RXIE's wrong path refuses, unmodeled. i2c1 recorded. A 1-byte read from the
+    # BME280 leaves RXNE; RXIE set with RD_WRN = 1 (both sides raise it), cleared; STOP (the stock model's STOPF closes the transfer,
+    # its byte unread) and STOPCF; CR2 rewritten RD_WRN = 0, then RXIE set: refused at CR1 (silicon's RXNE holds until RXDR is read,
+    # p2011; the stock interrupt needs a read transfer). RXDR read: RXIE set again passes. A second read with RXIE = 1, STOP, STOPCF,
+    # then CR2 rewritten RD_WRN = 0: refused at CR2.
+    i2=("${cfg[@]}" "$(w 4 0x000124EC)" "$(w 0 0x5)" "$(w 0 0x1)" "$(w 4 0x000144EC)" "$(w 0x1C 0x20)" "$(w 4 0x000100EC)" "$(w 0 0x5)"
+      'sysbus ReadDoubleWord 0x40005424' "$(w 0 0x1)" "$(w 0 0x5)" "$(w 4 0x000124EC)" "$(w 4 0x000144EC)" "$(w 0x1C 0x20)" "$(w 4 0x000100EC)")
+    PLATFORM_SED=$rec run_case rxie - "${i2[@]}"
+    check "rxie: i2c1 recorded: RXIE = 1 with RD_WRN = 0 while a received byte is unread records TVI-I2C-RXIE, unmodeled, at the CR1 write and at the CR2 write that make it so, and nowhere else (RXIE with RD_WRN = 1; RXIE after RXDR was read)" \
+      "[ \$rc = 1 ] && logged rxie '[(r[\"rule\"], r[\"kind\"], r[\"register\"]) for r in recs if r[\"tviburi\"] == \"would-refuse\"] == [(\"TVI-I2C-RXIE\", \"unmodeled\", \"I2C_CR1\"), (\"TVI-I2C-RXIE\", \"unmodeled\", \"I2C_CR2\")]'" ;;
   recordedsame)
     # TVI-WO-1309 S6a (ruled 2026-12-02T11:57Z Q4 (ii), 2026-12-06T15:41Z): an audited row judges a field only when a write changes
     # it. Recorded, CR1 is written ADDRIE = 1 (allowed only at 0: no target mode), again unchanged, back to 0, and to 1 again.
@@ -256,6 +280,9 @@ for l in rows:
     off, msb, lsb = int(m.group(2), 16), int(m.group(4)), int(m.group(5))
     v = ((1 << (msb - lsb + 1)) - 1) << lsb
     if m.group(1) == 'I2C_TXDR':
+        # TVI-WO-1309 S8 F12.3: TIMINGR first, a generated board's (p1954's requirements met), since PE set with TIMINGR = 0 is
+        # TVI-I2C-TIMING: this case is about the fields, not the timing.
+        print('sysbus WriteDoubleWord 0x40005410 0x10C7123C')
         print('sysbus WriteDoubleWord 0x40005400 0x1')   # TXDR outside a write transfer is TVI-I2C-TRANSFER: PE set and a
         print('sysbus WriteDoubleWord 0x40005404 0x220EC')   # write of 2 to the BME280 started for its rows (the two bytes)
     print('sysbus WriteDoubleWord 0x%08X 0x%X' % (0x40005400 + off, v))
@@ -263,7 +290,7 @@ for l in rows:
 EOF
 )
     PLATFORM_SED=$rec run_case fields - "${clkp[@]}" "${lines[@]}"
-    n=$(printf '%s\n' "${lines[@]}" | grep -vc ' 0x0$\| 0x40005400 0x1$\| 0x40005404 0x220EC$')
+    n=$(printf '%s\n' "${lines[@]}" | grep -vc ' 0x0$\| 0x40005400 0x1$\| 0x40005404 0x220EC$\| 0x40005410 0x10C7123C$')
     check "fields: every field allowed only at 0 ($n), written its widest value with PE = 0, records one TVI-I2C-FIELD naming it, unmodeled; nothing else is recorded" \
       "[ \$rc = 1 ] && [ $n -ge 40 ] && logged fields 'len(recs) == $n and all(r[\"rule\"] == \"TVI-I2C-FIELD\" and r[\"kind\"] == \"unmodeled\" for r in recs) and len({(r[\"register\"], r[\"bit\"].split(\" \")[0]) for r in recs}) == $n'" ;;
   isrmonwrite)
@@ -276,14 +303,15 @@ EOF
   ledger)
     mkdir -p "$work/ledger"
     rc=0; container -v "$src:/repo:ro,Z" -v "$work/ledger:/out:Z" "$IMAGE" sh -c '/repo/scripts/build-release /repo /out/release >/dev/null' </dev/null >"$work/ledger.stdout" 2>&1 || rc=$?
-    check "ledger: the release carries the I2C guard's field rows over its 11 registers (TIMINGR, DNF, ANFOFF, PE, START modeled; NACKF, NACKCF, NACKIE and STOP modeled by the guard, NACKF's STOPF time named inferred (TVI-WO-1306a); ICR's reserved bits 1, 2 and 6 acknowledged); the manifest restates i2c1-i2c3 and not i2c4; the stock type's guarded row lists the three, the unguarded row i2c4" \
+    check "ledger: the release carries the I2C guard's field rows over its 11 registers (TIMINGR's PRESC, SCLH, SCLL, DNF, ANFOFF, PE, START modeled; SCLDEL and SDADEL stock-wrong, TVI-WO-1309 S8 F12.3; NACKF, NACKCF, NACKIE and STOP modeled by the guard, NACKF's STOPF time named inferred (TVI-WO-1306a); ICR's reserved bits 1, 2 and 6 acknowledged); the manifest restates i2c1-i2c3 and not i2c4; the stock type's guarded row lists the three, the unguarded row i2c4" \
       "[ \$rc = 0 ] && python3 -I -c '
 import json, sys
 rows = [json.loads(l) for l in open(sys.argv[1]).read().splitlines()[1:]]
 g = \"Tviburi.GuardedSTM32F7_I2C\"
 f = [r for r in rows if r.get(\"peripheral\") == g and r[\"row\"] == \"field\"]
 by = {(r[\"register\"], r[\"field\"]): r for r in f}
-ok = len({r[\"register\"] for r in f}) == 11 and all(by[(\"I2C_TIMINGR\", x)][\"state\"] == \"guard\" for x in (\"PRESC\", \"SCLDEL\", \"SDADEL\", \"SCLH\", \"SCLL\"))
+ok = len({r[\"register\"] for r in f}) == 11 and all(by[(\"I2C_TIMINGR\", x)][\"state\"] == \"guard\" for x in (\"PRESC\", \"SCLH\", \"SCLL\"))
+ok = ok and all(by[(\"I2C_TIMINGR\", x)][\"state\"] == \"stock-wrong\" for x in (\"SCLDEL\", \"SDADEL\"))
 ok = ok and by[(\"I2C_CR1\", \"DNF\")][\"state\"] == \"guard\" and by[(\"I2C_CR1\", \"ANFOFF\")][\"state\"] == \"guard\" and by[(\"I2C_CR2\", \"START\")][\"state\"] == \"guard\"
 ok = ok and all(by[(r, f)][\"state\"] == \"guard\" for r, f in ((\"I2C_ISR\", \"NACKF\"), (\"I2C_ICR\", \"NACKCF\"), (\"I2C_CR1\", \"NACKIE\"), (\"I2C_CR2\", \"STOP\")))
 ok = ok and \"inferred: RM0433 gives no figure\" in by[(\"I2C_ISR\", \"NACKF\")][\"behaves_as\"] and \"p1975\" in by[(\"I2C_CR2\", \"START\")][\"behaves_as\"] and by[(\"I2C_ICR\", \"Res6\")][\"allowed\"] == \"any\" and by[(\"I2C_ICR\", \"Res7\")][\"allowed\"] == [0]

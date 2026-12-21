@@ -13,7 +13,7 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
 IMAGE=$(sed -n 's/^IMAGE=//p' "$here/tests/spike.sh")
-CASES="scar switch stuck clocked switched alias field pll divq pllref divm0 sw width read usart2 uncovered fields reset resetfwd spi1rst alias17c registrations hse16 recorded recordedfield recordedtwo hsesw ardupilot gen-s03 gen-hc16 oscclear oscsys rsrbyte misaligned ledger unenabled tim2 lost-pll lost-sel lost-en lost-osc lost-ckper stopped ckper-live blocked cfg2same sel5 divr pll1src kernelq spi1off cstart dma lost-alias adc3 unheld relost-sel relost-pll divr2rmw usart-lost usart-stopped usart-lost-en usart-othersel usart-unheld hse-none hse-declared adc rtcen rtcen-reset hse-zero onehome mco pllsrcon divmon f3 f3mux rangeonce f2spi f2spixfer pinsorder pinsorderrec pinsnoport pinsspe0 ackonce ackgate baselines hsidivf"
+CASES="scar switch stuck clocked switched alias field pll divq pllref divm0 sw width read usart2 uncovered fields reset resetfwd spi1rst alias17c registrations hse16 recorded recordedfield recordedtwo hsesw ardupilot gen-s03 gen-hc16 oscclear oscsys rsrbyte misaligned ledger unenabled tim2 lost-pll lost-sel lost-en lost-osc lost-ckper stopped ckper-live blocked cfg2same sel5 divr pll1src kernelq spi1off cstart dma lost-alias adc3 unheld relost-sel relost-pll divr2rmw usart-lost usart-stopped usart-lost-en usart-othersel usart-unheld hse-none hse-declared adc rtcen rtcen-reset hse-zero onehome mco pllsrcon divmon f3 f3mux rangeonce f2spi f2spixfer pinsorder pinsorderrec pinsnoport pinsspe0 ackonce ackgate baselines hsidivf rmvf"
 scratch=${TVIBURI_SCRATCH:-$HOME/.cache/tviburi}
 mkdir -p "$scratch"
 work=$(mktemp -d "$scratch/rcc.XXXXXX")
@@ -174,6 +174,16 @@ sys.exit(0 if [r[\"rule\"] for r in recs] == [\"TVI-SPI-ORDER\"] else 1)
       'sysbus WriteByte 0x40013020 0xA5' 'sysbus WriteDoubleWord 0x40013018 0x00000800'
     check "ackonce (TVI-WO-1309 S5): a field written with the twin's reset value records nothing; a field set records once (SPI_CFG1.TXDMAEN, reset twin 0), never again, not after SPI1RST; SPE, a TXDR byte and IFCR.SUSPC (write-only: 0, unread) record once each; spi1's end counts acknowledged=4" \
       "[ \$rc = 0 ] && grep -qx 'CHECK PASS' '$work/ackonce.stdout' && acks ackonce 'f(\"spi1\") == [\"SPI_CFG1.TXDMAEN\", \"SPI_CR1.SPE\", \"SPI_TXDR.TXDR\", \"SPI_IFCR.SUSPC\"] and [(r[\"value\"], r[\"reset\"], r[\"reset_value\"]) for r in a if r[\"field\"] == \"SPI_CFG1.TXDMAEN\"] == [(\"1\", \"twin\", \"0\")] and [(r[\"value\"], r[\"reset\"][:12]) for r in a if r[\"field\"] == \"SPI_TXDR.TXDR\"] == [(\"0xA5\", \"0, not read:\")] and live[\"spi1\"] == \"not started acknowledged=4\" and \"RCC_APB2RSTR.SPI1RST\" in f(\"rcc\") and live[\"rcc\"] == \"not started acknowledged=%d\" % len(f(\"rcc\"))'" ;;
+  rmvf)
+    # TVI-WO-1309 S6b (ruled 2026-12-20T18:46Z item 2): RSR read while software left RMVF at 1 refuses TVI-RCC-RMVF, unmodeled (the
+    # stock model reads it 0, silicon 1, p451). Recorded, so each refusal is recorded and the run goes on. Controls: RMVF written 0
+    # again, then read; a byte read of bits 7:0 and a byte write to them (RMVF kept); a read after a machine reset. Refused: the
+    # alias read, and a half-word of 31:16.
+    PLATFORM=/repo/tests/1300/recorded.repl run_case rmvf - 'sysbus WriteDoubleWord 0x580244D0 0x00010000' 'sysbus WriteDoubleWord 0x580244D0 0x0' 'sysbus ReadDoubleWord 0x580244D0' \
+      'sysbus WriteDoubleWord 0x580244D0 0x00010000' 'sysbus ReadByte 0x580244D0' 'sysbus ReadDoubleWord 0x58024530' \
+      'sysbus WriteByte 0x580244D0 0x00' 'sysbus ReadWord 0x580244D2' 'machine Reset' 'sysbus ReadDoubleWord 0x580244D0'
+    check "rmvf: recorded, RSR read with RMVF left at 1 records TVI-RCC-RMVF at the alias read and at the half-word read of bits 31:16, and at nothing else (RMVF cleared by software; a byte read of bits 7:0; a byte write that keeps RMVF; a read after a machine reset)" \
+      "[ \$rc = 1 ] && acks rmvf 'would == [\"TVI-RCC-RMVF\", \"TVI-RCC-RMVF\"]'" ;;
   ackgate)
     # TVI-WO-1309 S5: a write a rule refused records no acknowledged field, in recorded mode too, where it goes on to the stock
     # model: in each of the seven guards with stock-wrong or acknowledged rows, one would-refused write that also sets such a field.
@@ -182,9 +192,11 @@ sys.exit(0 if [r[\"rule\"] for r in recs] == [\"TVI-SPI-ORDER\"] else 1)
       'sysbus WriteDoubleWord 0x580244F0 0x00001011' 'sysbus WriteDoubleWord 0x580244E8 0x00200000' \
       'sysbus WriteDoubleWord 0x58024410 0x01408000' 'sysbus WriteDoubleWord 0x40013008 0x00478007' 'sysbus WriteDoubleWord 0x40011000 0x00004040' \
       'sysbus WriteDoubleWord 0x40005400 0x00100002' 'sysbus WriteDoubleWord 0x40020024 0x00000026' 'sysbus WriteDoubleWord 0x5802000A 0x0000FFFF' \
-      'sysbus WriteByte 0x40010028 0x05'
-    check "ackgate (TVI-WO-1309 S5): recorded, each guard's would-refused write (RCC MCO1, SPI CRCEN, USART CMIE, I2C SMBHEN, DMA DMDIS, a misaligned GPIO word, a TIM1 byte) records no acknowledged field it sets (TIMPRE, TXDMAEN, TCIE, TXIE, FTH, OSPEEDR, PSC); the passing enables do" \
-      "acks ackgate 'all(w in would for w in (\"TVI-RCC-FIELD\", \"TVI-SPI-FIELD\", \"TVI-USART-FIELD\", \"TVI-I2C-FIELD\", \"TVI-DMA-FIELD\", \"TVI-GPIO-WIDTH\", \"TVI-TIM-WIDTH\")) and \"RCC_AHB1ENR.DMA1EN\" in f(\"rcc\") and not set(r[\"field\"] for r in a) & {\"RCC_CFGR.TIMPRE\", \"SPI_CFG1.TXDMAEN\", \"USART_CR1.TCIE\", \"I2C_CR1.TXIE\", \"DMA_S0FCR.FTH[1:0]\", \"GPIOx_OSPEEDR.OSPEEDR[15:0]\", \"TIMx_PSC.PSC[15:0]\"}'" ;;
+      'sysbus WriteByte 0x4001002C 0x05'
+    # TVI-WO-1309 S6b: the TIM1 leg was a PSC byte; PSC now refuses at its path (TVI-TIM-PSC) and records no value, so the leg sets
+    # ARR, a row the value trigger still records (0xFF05, reset 0xFFFF), and S5-11 still has a field to record.
+    check "ackgate (TVI-WO-1309 S5): recorded, each guard's would-refused write (RCC MCO1, SPI CRCEN, USART CMIE, I2C SMBHEN, DMA DMDIS, a misaligned GPIO word, a TIM1 byte) records no acknowledged field it sets (TIMPRE, TXDMAEN, TCIE, TXIE, FTH, OSPEEDR, ARR); the passing enables do" \
+      "acks ackgate 'all(w in would for w in (\"TVI-RCC-FIELD\", \"TVI-SPI-FIELD\", \"TVI-USART-FIELD\", \"TVI-I2C-FIELD\", \"TVI-DMA-FIELD\", \"TVI-GPIO-WIDTH\", \"TVI-TIM-WIDTH\")) and \"RCC_AHB1ENR.DMA1EN\" in f(\"rcc\") and not set(r[\"field\"] for r in a) & {\"RCC_CFGR.TIMPRE\", \"SPI_CFG1.TXDMAEN\", \"USART_CR1.TCIE\", \"I2C_CR1.TXIE\", \"DMA_S0FCR.FTH[1:0]\", \"GPIOx_OSPEEDR.OSPEEDR[15:0]\", \"TIMx_ARR.ARR[15:0]\"}'" ;;
   baselines)
     # TVI-WO-1309 S5 (ruled 2026-12-06T04:17Z): no baseline read with side effects. Each of the seven guards' registers that hold
     # stock-wrong or acknowledged rows, with how its value at reset is taken (read: `twin`; unread: `0`), as the guard reports it,
@@ -300,7 +312,7 @@ sys.exit(0 if [r[\"rule\"] for r in recs] == [$want] and all(r[\"access\"][\"val
       'machine Reset' 'echo "R-AFTER-RESET"' 'sysbus ReadDoubleWord 0x58024450' 'sysbus ReadDoubleWord 0x58024400' \
       'sysbus WriteDoubleWord 0x580244F0 0x00001000' "$q"
     check "resetfwd: passed writes, then machine Reset: the copies and the stock RCC return to reset (D2CCIP1R 0, PLL1 off), and the mux keeps its input per_ck, so with SPI123SEL back at 000 and PLL1 off SPI1 has no clock (p371-372)" \
-      "[ \$rc = 0 ] && console resetfwd | grep -A1 -x 'R-COPY' | tail -n1 | grep -qx '0x00004000' && grep -q '^Q spi1: running; per_ck: CKPERSEL = 00' '$work/resetfwd/renode.out' && console resetfwd | grep -A2 -x 'R-AFTER-RESET' | sed -n 2p | grep -qx '0x00000000' && grep -q '^Q spi1: NOT running; the mux has not switched from per_ck' '$work/resetfwd/renode.out'" ;;
+      "[ \$rc = 0 ] && console resetfwd | grep -A1 -x 'R-COPY' | tail -n1 | grep -qx '0x00004000' && console resetfwd | grep -q '^Q spi1: running; per_ck: CKPERSEL = 00' && console resetfwd | grep -A2 -x 'R-AFTER-RESET' | sed -n 2p | grep -qx '0x00000000' && console resetfwd | grep -q '^Q spi1: NOT running; the mux has not switched from per_ck'" ;;
   spi1rst)
     run_case spi1rst - 'sysbus WriteDoubleWord 0x580244F0 0x00001000' 'sysbus WriteDoubleWord 0x40013004 0x00000004' 'echo "R-CR2-BEFORE"' 'sysbus ReadDoubleWord 0x40013004' \
       'sysbus WriteDoubleWord 0x58024498 0x00001000' 'sysbus WriteDoubleWord 0x58024498 0x0' 'echo "R-CR2-AFTER"' 'sysbus ReadDoubleWord 0x40013004'
@@ -336,9 +348,9 @@ sys.exit(0 if [r[\"rule\"] for r in recs] == [$want] and all(r[\"access\"][\"val
         "[ \$rc = 0 ] && grep -qx 'CHECK PASS' '$work/$t.stdout' && console $t | grep -A1 -x 'TVIBURI-MARK-AFTER' | tail -n1 | grep -qx '0xAF7E0002'"
     fi
     case $t in
-      ardupilot) check "ardupilot: the query finds spi1, spi2, i2c1, usart1 and rng running (§5)" "[ \$(grep -c '^Q [a-z0-9]*: running' '$work/$t/renode.out') = 5 ]" ;;
-      gen-s03) check "gen-s03: SPI1's mux has not left pll1_q_ck for per_ck: no kernel clock (§5, p371-372; not an RCC refusal)" "grep -q '^Q spi1: NOT running; the mux has not switched from pll1_q_ck' '$work/$t/renode.out'" ;;
-      gen-hc16) check "gen-hc16: SPI1 never started: the firmware stopped at PLL1ON, before SPI1EN (§5)" "grep -q '^Q spi1: NOT running; RCC_APB2ENR.SPI1EN = 0' '$work/$t/renode.out'" ;;
+      ardupilot) check "ardupilot: the query finds spi1, spi2, i2c1, usart1 and rng running (§5)" "[ \$(console $t | grep -c '^Q [a-z0-9]*: running') = 5 ]" ;;
+      gen-s03) check "gen-s03: SPI1's mux has not left pll1_q_ck for per_ck: no kernel clock (§5, p371-372; not an RCC refusal)" "console $t | grep -q '^Q spi1: NOT running; the mux has not switched from pll1_q_ck'" ;;
+      gen-hc16) check "gen-hc16: SPI1 never started: the firmware stopped at PLL1ON, before SPI1EN (§5)" "console $t | grep -q '^Q spi1: NOT running; RCC_APB2ENR.SPI1EN = 0'" ;;
     esac ;;
   oscclear)
     # TVI-WO-1309 S2 (ruled 2026-12-02T11:57Z Q2): DIVM2 = 4 (was 32), so PLL2 is in range when it starts (the HSE / 4 = 2 MHz, x129 =
@@ -385,17 +397,17 @@ sys.exit(0 if len(f) == 677 and a and all(r[\"reason\"].startswith((\"TVI-WO-130
   registrations)
     run_case registrations - 'echo "R-APB4ENR"' 'sysbus ReadDoubleWord 0x580244F4' 'python "print(\"Q \" + str(self.Machine[\"sysbus.rcc\"].QueryKernelClock(\"spi1\")))"' 'python "import System; B = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance; g = self.Machine[\"sysbus.rcc\"]; i = g.GetType().GetField(\"inner\", B).GetValue(g); print(\"REGISTERED \" + str(i.GetType().GetField(\"RegisteredPeripherals\", B).GetValue(i).Count))"' 'peripherals'
     check "the 58 restated registrations, and the board's spi1, resolve on the guard; peripherals lists rcc as the guard" \
-      "grep -q 'REGISTERED 59' '$work/registrations/renode.out' && grep -q 'rcc (GuardedSTM32H7_RCC)' '$work/registrations/renode.out'"
+      "console registrations | grep -q 'REGISTERED 59' && console registrations | grep -q 'rcc (GuardedSTM32H7_RCC)'"
     check "registrations: at reset APB4ENR reads 0x00010000 (RTCAPBEN, p471), and SPI1 has no kernel clock because SPI1EN = 0 (Table 62 p376)" \
-      "console registrations | grep -A1 -x 'R-APB4ENR' | tail -n1 | grep -qx '0x00010000' && grep -q '^Q spi1: NOT running; RCC_APB2ENR.SPI1EN = 0' '$work/registrations/renode.out'" ;;
+      "console registrations | grep -A1 -x 'R-APB4ENR' | tail -n1 | grep -qx '0x00010000' && console registrations | grep -q '^Q spi1: NOT running; RCC_APB2ENR.SPI1EN = 0'" ;;
   hse16)
     hse='python "import System; B = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance; g = self.Machine[\"sysbus.rcc\"]; i = g.GetType().GetField(\"inner\", B).GetValue(g); print(\"HSE guard=\" + str(g.HseFrequency) + \" stock=\" + str(i.GetType().GetField(\"hseFrequency\", B).GetValue(i)))"'
     PLATFORM=/repo/tests/1300/hse16.repl run_case hse16 - "$hse"
     PLATFORM=/repo/tests/1300/hse16-trap.repl run_case hse16-trap - "$hse"
     check "hse16: hseFrequency set on the guard's entry reaches the owned stock RCC (16 MHz; ruled 14:35Z)" \
-      "grep -q 'HSE guard=16000000 stock=16000000' '$work/hse16/renode.out'"
+      "console hse16 | grep -q 'HSE guard=16000000 stock=16000000'"
     check "hse16-trap: an untyped rcc: update lands on the cancelled entry and the guard keeps 8 MHz (the consumer requirement, measured)" \
-      "grep -q 'HSE guard=8000000 stock=8000000' '$work/hse16-trap/renode.out'" ;;
+      "console hse16-trap | grep -q 'HSE guard=8000000 stock=8000000'" ;;
   unenabled)
     run_case unenabled unenabled "$run"
     check "unenabled: SPI1 written with SPI1EN never set refuses at SPI1, TVI-SPI-ENABLE, predicted-fault, naming the enable bit and p373, at the firmware's store; 'clocked' (the same with the enable) passes" \
@@ -579,7 +591,7 @@ sys.exit(0 if [(x[\"rule\"], x[\"access\"][\"value\"]) for x in r] == [(\"TVI-RC
     hse='python "import System; B = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance; g = self.Machine[\"sysbus.rcc\"]; i = g.GetType().GetField(\"inner\", B).GetValue(g); print(\"HSE guard=\" + str(g.HseFrequency) + \" stock=\" + str(i.GetType().GetField(\"hseFrequency\", B).GetValue(i)))"'
     PLATFORM_SED='s/^    hseFrequency: 8000000$/    hseFrequency: 16000000/' run_case hse-declared hse-on "$hse" "$run" 'echo "TVIBURI-MARK-AFTER"' "$after"
     check "hse-declared: with 16 MHz declared the same start passes, and 16 MHz reaches the guard and the owned stock RCC (usart-idlehse computes 64 MHz from it)" \
-      "[ \$rc = 0 ] && grep -qx 'CHECK PASS' '$work/hse-declared.stdout' && grep -q 'HSE guard=16000000 stock=16000000' '$work/hse-declared/renode.out' && console hse-declared | grep -A1 -x TVIBURI-MARK-AFTER | tail -n1 | grep -qx 0xAF7E0002" ;;
+      "[ \$rc = 0 ] && grep -qx 'CHECK PASS' '$work/hse-declared.stdout' && console hse-declared | grep -q 'HSE guard=16000000 stock=16000000' && console hse-declared | grep -A1 -x TVIBURI-MARK-AFTER | tail -n1 | grep -qx 0xAF7E0002" ;;
   adc)
     run_case adc adc "$run" 'echo "TVIBURI-MARK-AFTER"' "$after"
     check "adc: the armed Sentinel-03 run's refused RCC writes, in its values (ADC12EN, ADC3EN; ADC12LPEN, ADC3LPEN, USART2LPEN, TIM1LPEN cleared) pass with no record (TVI-WO-1300b (3), ruled Q1)" \
