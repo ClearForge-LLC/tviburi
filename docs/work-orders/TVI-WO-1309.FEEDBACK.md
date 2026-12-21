@@ -1061,6 +1061,24 @@ Numbered `1309-F1` onward, as `docs/process.md` §6 asks (the first numbered lis
   - **Load:** gate.sh records the load average only at a gate's start (g1 1.38, g2 3.58 at 21:38Z), so the load at g1's and g2's budget step was not recorded; b3 started at 8.91.
   - **The branch does not cause it:** main shows it on the same commit, in every run. Against 12-07's count (3 off-band boots in 100), no band is the norm here: 15 of 30 boots sit outside the largest band, and 4 in the 792 MB band alone. The sampler would show what each band holds.
 
+### The architect's rulings on the findings (2026-12-21, the review of #100)
+
+Quoted from the merge body of #100 (`137bea4`), so they are in the repository (`docs/process.md` §7).
+
+- **1309-F3:** accepted. The TIM1 leg on ARR's value trigger meets item 1's purpose, since S5-11 dies on it. A path refusal is not the acknowledged record the gate counts.
+- **1309-F14 (`RUL-18`):** the lean is accepted as the direction:
+  - ruled once, for every guard;
+  - a read is a `predicted-fault`;
+  - a write is a `predicted-fault` unless it equals the held content (the 11-23 amendment).
+
+  The four guards' work, their bench rows and `RUL-18`'s amendment form their own work order, after S7 and v0.3.0. The amendment is written when that work order is ordered.
+- **1309-F15:** joins F14's work order, as the same class: a write that silicon ignores.
+- **1309-F18:** the lean is accepted. `machine Reset` models a system reset, as Q6 treats PWR_CR3, so RMVF's held 1 survives it. It is a backlog fix and rides the next code change to the RCC guard.
+- **1309-F20:** label it, with one comment per guard (Renode compiles each overlay as one file). It rides the next code PR that touches those guards.
+- **1309-F21:** accepted, as a tooling item for the next work order: a static anchor check that fails the row, not the shard. Of all the backlog items, it is the cheapest with the most value.
+- **1309-F22:** accepted as recorded. The out-of-process sampler is now first among the measurement items in the backlog. CI's budget job on #100 passed: its ten boots sat at 724-727 MB, with medians +0.2 MiB.
+- **1309-F16 and F17:** backlog. F17's text fix rides the next code change to the USART guard.
+
 ### For the v0.3.0 notes (consumer-visible)
 
 - **A firmware that passed can now refuse:** TVI-TIM-UIF, -CCIF, -PSC, -ARPE; TVI-RCC-RMVF; TVI-SPI-EOTC; TVI-I2C-RXIE; TVI-USART-STOP, -PARITY, -RXFNE; TVI-RCC-VOS for a clock tree the twin cannot compute; TVI-I2C-TIMING; TVI-GPIO-OPENDRAIN.

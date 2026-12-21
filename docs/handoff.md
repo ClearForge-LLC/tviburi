@@ -11,10 +11,8 @@ Written 2026-12-20 by the outgoing architect (Claude), for whoever drives this r
 ## What is in flight
 
 **`TVI-WO-1309`, a guarded pass that means what it says** (the 2026-11-30 audit, ruled by Scotty that day). It paused on 2026-12-07, when the one builder moved to Aethelgard.
-- **Merged:** S1–S5 (S4a #91, S4b #92, S5 #93); S6a (#95), the ledger's moving rows narrowed and a release read-set check; and #96, the memory budget's boots with background GC off.
+- **Merged:** S1–S5 (S4a #91, S4b #92, S5 #93); S6a (#95), the ledger's moving rows narrowed and a release read-set check; #96, the memory budget's boots with background GC off; and S6b with S8 as one stage (#100, `137bea4`, 2026-12-21), the architect's rulings on its findings quoted in the FEEDBACK.
 - **Still to do:**
-  - S6b, the predicates, `MINC` first;
-  - S8, F12 and F23;
   - S7, the bench rows' result format and a release check that refuses a `predicted-fault` rule with no row. It is builder work: rows may ship `unrun`, and the release does not wait on the owner's bench (ruled 2026-12-02T11:57Z, Q5);
   - then release v0.3.0.
 
@@ -23,10 +21,12 @@ Written 2026-12-20 by the outgoing architect (Claude), for whoever drives this r
 
 ## What is next
 
-1. **Finish `1309`.** S6b and S8 run as one stage (approved by the owner 2026-12-20). Then S7, builder work. Then v0.3.0, by `RUL-09` (f). The bench rows themselves are the owner's, whenever he runs them; the release does not wait.
+1. **Finish `1309`.** S6b and S8 merged (#100). S7 is next, builder work; on 2026-12-21 it waits on the owner's go. Then v0.3.0, by `RUL-09` (f). The bench rows themselves are the owner's, whenever he runs them; the release does not wait.
 2. **The DShot work order** (named, not written): "after `1300d`", which is now done (roadmap Phase 2).
 3. **The first CI and release work order after `1309`,** reserved for audit findings F15, F16, F18 and F24–F26 (`docs/reviews/2026-11-30-fable-audit.response.md`). Also F27, the timer period convention, coordinated with Aethelgard.
-4. **The spread judge's sensitivity to one outlier boot** (`1309` FEEDBACK, for the backlog; queued after `1309` on 2026-12-03). Not written.
+4. **The spread judge's sensitivity to one outlier boot** (`1309` FEEDBACK, for the backlog; queued after `1309` on 2026-12-03), and **the out-of-process memory sampler**, first among the measurement items (1309-F22, ruled 2026-12-21). Not written.
+5. **The clock-off access, ruled once for every guard** (1309-F14, with F15's blocked oscillator clear): its own work order after v0.3.0; `RUL-18`'s amendment is written when it is ordered.
+6. **A static mutant-anchor check** (1309-F21): the tooling item of the next work order, cheapest for its value.
 
 ## What is open, and whose
 
@@ -55,7 +55,7 @@ Written 2026-12-20 by the outgoing architect (Claude), for whoever drives this r
 - **Mutant anchors must match exactly once.**
 - **`pgrep -f` matches its own command line.**
 - **Renode's stdin must be held on a pipe.** `/dev/null` inflates memory.
-- **The budget's spread check is noisy across runner CPUs.** `DOTNET_gcConcurrent=0` pins it.
+- **The budget's spread check is noisy across runner CPUs.** `DOTNET_gcConcurrent=0` pins it on CI. On Furnace it can still refuse every run, on main as much as on a branch (1309-F22): one re-run at most, then CI's budget job decides (ruled 2026-12-20T23:51Z).
 - **`tests/ci/citations.tsv` must list every document a code file cites.**
 - **RM0433 and DS12117 are held on the build host.** Their text never reaches CI, and every modeled behaviour cites them by revision and page.
 
