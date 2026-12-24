@@ -883,3 +883,10 @@ CK43-oscFeeds	model/GuardedSTM32H7_RCC.cs	(sw != sel && feeds != sel)	(sw != sel
 CK44-oscPll1On	model/GuardedSTM32H7_RCC.cs	(old & (1u << 24)) != 0 ? Copy(PllckselrOffset) & 0x3 : 0xFFu	Copy(PllckselrOffset) & 0x3	enable-oscfree
 CK45-oscKept	model/GuardedSTM32H7_RCC.cs	if((old & bit) == 0 || (value & bit) != 0 ||	if((old & bit) == 0 ||	enable-oscsys
 CK46-adcJdr	model/GuardedSTM32H7_ADC.cs	            case Jdr1Offset:\n            case Jdr1Offset + 4:\n            case Jdr1Offset + 8:\n            case Jdr1Offset + 12:\n	(empty)	enable-adcjdr
+T10-01-peakOnly	tools/tviburi-budget/src/main.rs	self.peak_kib.max(self.vmhwm_kib)	self.peak_kib	unit
+T10-03-smallerNotLarger	tools/tviburi-budget/src/main.rs	self.peak_kib.max(self.vmhwm_kib)	self.peak_kib.min(self.vmhwm_kib)	unit
+T10-02-noVmhwmUnnamed	tools/tviburi-budget/src/main.rs	.filter(|b| b.vmhwm_kib.unwrap_or(0) == 0 && b.faults().is_empty())	.filter(|_| false)	unit
+T10-04-vmhwmAlone	tools/tviburi-budget/src/main.rs	self.peak_kib.max(self.vmhwm_kib)	self.vmhwm_kib.filter(|&h| h > 0).or(self.peak_kib)	unit
+T10-05-noVmhwmAnyBoot	tools/tviburi-budget/src/main.rs	 && b.faults().is_empty()).map(	).map(	unit
+T10-06-medianOfAll	tools/tviburi-budget/src/main.rs	med[k] = median(floor.iter().map(|c| c.1).collect());	med[k] = median(counted.iter().map(|c| c.1).collect());	unit
+T10-07-noMajority	tools/tviburi-budget/src/main.rs	if 2 * floor.len() <= counted.len() && !counted.is_empty()	if floor.is_empty() && !counted.is_empty()	unit
