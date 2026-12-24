@@ -283,6 +283,10 @@ Reduction pass (diff): −2 net · 1 duplicate removed · 1 dead alternative rem
   - Main's boots sat on four levels (756,484–897,164 KiB), with its fullest window holding 2 of 5, so `spread` refused. The plant's +145,738 KiB was printed as advisory and not claimed as `budget`.
   - So the refusal set was `spread` alone. This is 1310b-F3 on a real run. Under the floor rule, g3 passed the same step as 'budget spread' (17:36Z).
   - On Furnace this step is now red whenever main's boots spread across three levels or more. Whether CI's runners hit that is for CI to show.
+- **Again on `b953731`**, after the 20:07Z test change (20:14–20:17Z, load 10.4 → 9.9, MemAvailable 42–43 GiB):
+  - route: pass.
+  - `test-budget.sh`: ALL PASS. The plant was refused by 'budget' alone, +262,318 KiB (+256.2 MiB).
+  - That run did not exercise the new `spread`-alone path. Its two greps were checked by hand on the real MEDIANS line from `48ebeb1`'s failure: the advisory tag matches, and the difference is read as 145,738.
 - CI's shards are the full gate.
 
 **Reduction pass (diff):** nothing to remove.
