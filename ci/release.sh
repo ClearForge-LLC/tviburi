@@ -42,12 +42,16 @@ compare() { # compare A B: the two release directories' listings, then every fil
   echo "the two builds are byte-identical: $(cd "$a" && ls -A | tr '\n' ' ')"
 }
 
+build_verifier() { # build_verifier TREE: tviburi-release built from TREE in the image, into $ci/target/debug
+  container -v "$1:/repo:ro,Z" -v "$ci:/w:Z" "$IMAGE" sh -c "export PATH=/opt/cargo/bin:\$PATH \
+    RUSTUP_HOME=/opt/rustup CARGO_HOME=/w/cargo-home ${CARGO_BUILD_JOBS:+CARGO_BUILD_JOBS=$CARGO_BUILD_JOBS}
+    cargo build --quiet --offline --locked --manifest-path /repo/tools/tviburi-release/Cargo.toml --target-dir /w/target"
+}
+
 verify() { # verify DIR PIN [TREE]: the verifier built from TREE (the released commit's own tree; default this checkout)
   local dir=$1 pin=$2 tree=${3:-$here} v
-  v=$(container -v "$dir:/rel:ro,Z" -v "$tree:/repo:ro,Z" -v "$ci:/w:Z" "$IMAGE" sh -c "export PATH=/opt/cargo/bin:\$PATH \
-    RUSTUP_HOME=/opt/rustup CARGO_HOME=/w/cargo-home ${CARGO_BUILD_JOBS:+CARGO_BUILD_JOBS=$CARGO_BUILD_JOBS}
-    cargo build --quiet --offline --locked --manifest-path /repo/tools/tviburi-release/Cargo.toml --target-dir /w/target &&
-    /w/target/debug/tviburi-release verify /rel/release $pin" 2>&1) && { echo "$v" | tail -n 1; return 0; }
+  v=$(build_verifier "$tree" 2>&1 && container -v "$dir:/rel:ro,Z" -v "$ci/target/debug:/v:ro,Z" "$IMAGE" \
+    /v/tviburi-release verify /rel/release "$pin" 2>&1) && { echo "$v" | tail -n 1; return 0; }
   echo "$v" | tail -n 5
   fail "verify against $pin"
 }
@@ -57,9 +61,7 @@ consumer() { # consumer TAR PIN [ROOT]: see the header. The verifier is built in
   # named like the tarball, say) can reach it (TVI-WO-1312 Stage 2 adversarial pass, finding 1).
   local tar=$1 pin=$2 root=${3:-} m=() r=""
   case "$root" in "") ;; image) r=/opt/renode ;; *) m=(-v "$root:/renode:ro,Z"); r=/renode ;; esac
-  container -v "$here:/repo:ro,Z" -v "$ci:/w:Z" "$IMAGE" sh -c "export PATH=/opt/cargo/bin:\$PATH \
-    RUSTUP_HOME=/opt/rustup CARGO_HOME=/w/cargo-home ${CARGO_BUILD_JOBS:+CARGO_BUILD_JOBS=$CARGO_BUILD_JOBS}
-    cargo build --quiet --offline --locked --manifest-path /repo/tools/tviburi-release/Cargo.toml --target-dir /w/target" || exit 2
+  build_verifier "$here" || exit 2
   mkdir "$ci/consumer"
   container --read-only -v "$tar:/t/rel.tar:ro" -v "$ci/target/debug:/v:ro,Z" -v "$ci/consumer:/d:Z" "${m[@]}" "$IMAGE" sh -c \
     'tar -C /d -xf /t/rel.tar && rm -rf /d/tviburi-release.tar && cp /t/rel.tar /d/tviburi-release.tar || exit 2
