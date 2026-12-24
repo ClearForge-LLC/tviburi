@@ -125,7 +125,7 @@ The route inventory passes (class=code).
     - X1 now judges SSM, and its ELF is back to the one that ran (7ece66f).
     - The D2CKRDY leg I drafted after the advisor's review is dropped. A wait on D2CKRDY in spi1_ready could hang, since R10 read D2CKRDY = 0 while running.
   - **B3:** `CFG2=0x00000000 CR1=0x00010000`. IOLOCK took, and SSM is 0, but MASTER from the first write was gone too, so a lost write could not be told from a held lock.
-    - The first write now carries AFCNTR (bit 31), read back before IOLOCK. SSIOP was tried first; the twin then puts TVI-SPI-MODF before the row's rule, since it moves the SS polarity (`CFG2_FIRST`).
+    - The first write now carries AFCNTR (bit 31). IOLOCK locks CFG2[31:16], so AFCNTR = 1 in the final read proves the first write took. A firmware read of CFG2 between the writes would be the honest proof, but the twin refuses it (TVI-SPI-MODF: CFG2 read with MASTER on hardware SS), and that is exactly the state in which silicon dropped MASTER (`CFG2_FIRST`).
     - The row judges SSM only. Its ELF changed; re-run it.
 - **For tvi1311, a silicon finding: MASTER is dropped.** On rev V:
   - MASTER was kept after CR1.SSI = 1 then MASTER|SSM (B2).
