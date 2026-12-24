@@ -163,17 +163,21 @@ t_unit() {
 
 t_imagepin() { # TVI-WO-1312 F26: tests/ci/image-pin.sh holds this tree's one pin to a copy of Aethelgard's, and anything
   # but one pin on each side is no comparison (exit 2). .github/workflows/image-pin.yml runs it on the live file.
-  local d=$work/imagepin img same drift tag empty missing two
-  mkdir -p "$d/two/tests"
+  local d=$work/imagepin img same drift tag empty missing two other none junk
+  mkdir -p "$d/two/tests" "$d/other/tests" "$d/none/tests"
   img=$(sed -n 's/^IMAGE=//p' "$src/tests/spike.sh")
   printf '%s\n' "$img" >"$d/same"
   printf '%s%s\n' "${img%?}" "$([ "${img: -1}" = 0 ] && echo 1 || echo 0)" >"$d/drift"
   printf '%s\n' "${img%@*}:latest" >"$d/tag"
   : >"$d/empty"
   printf 'IMAGE=%s\nIMAGE=%s\n' "$img" "$img" >"$d/two/tests/spike.sh"
+  printf 'IMAGE=%s\nIMAGE=latest\n' "$img" >"$d/other/tests/spike.sh"
+  printf 'ACCEPTANCE=unit\n' >"$d/none/tests/spike.sh"
+  printf '%s\n# a comment\n' "$img" >"$d/junk"
   imagepin_run() { local o r=0; o=$(sh "$src/tests/ci/image-pin.sh" "$@" 2>&1) || r=$?; printf '%s %s' "$r" "$o"; }
   same=$(imagepin_run "$d/same"); drift=$(imagepin_run "$d/drift"); tag=$(imagepin_run "$d/tag")
-  empty=$(imagepin_run "$d/empty"); missing=$(imagepin_run "$d/none"); two=$(imagepin_run "$d/same" "$d/two")
+  empty=$(imagepin_run "$d/empty"); missing=$(imagepin_run "$d/absent"); two=$(imagepin_run "$d/same" "$d/two")
+  other=$(imagepin_run "$d/same" "$d/other"); none=$(imagepin_run "$d/same" "$d/none"); junk=$(imagepin_run "$d/junk")
   check "pin-same: the tree's own pin, one line as Aethelgard's file holds it, passes" '[ "${same%% *}" = 0 ]'
   check "pin-drift: one digest digit changed is IMAGE DRIFT (exit 1), naming both pins" \
     '[ "${drift%% *}" = 1 ] && grep -qF "Tviburi pins $img; Aethelgard main pins $(cat "$d/drift")" <<<"$drift"'
@@ -181,6 +185,9 @@ t_imagepin() { # TVI-WO-1312 F26: tests/ci/image-pin.sh holds this tree's one pi
   check "pin-empty: an empty fetch is no comparison (exit 2)" '[ "${empty%% *}" = 2 ]'
   check "pin-missing: no fetched file is no comparison (exit 2)" '[ "${missing%% *}" = 2 ]'
   check "pin-two: a tree that pins twice is no comparison (exit 2)" '[ "${two%% *}" = 2 ]'
+  check "pin-other: a tree with its pin and a second IMAGE= is no comparison (exit 2)" '[ "${other%% *}" = 2 ]'
+  check "pin-none: a tree with no IMAGE= is no comparison (exit 2)" '[ "${none%% *}" = 2 ]'
+  check "pin-junk: Aethelgard's pin with a second line is no comparison (exit 2)" '[ "${junk%% *}" = 2 ]'
 }
 
 t_afcheck() { # TVI-WO-1301 (1): its unit tests (each a planted change it must catch), then the committed data

@@ -894,7 +894,7 @@ T10-08-lowestWindow	tools/tviburi-budget/src/main.rs	let lo = starts.iter().fold
 T10-09-tieToHigher	tools/tviburi-budget/src/main.rs	if size(s) > best.0 {	if size(s) >= best.0 {	unit
 T10-10-budgetUnderSpread	tools/tviburi-budget/src/main.rs	medians.filter(|_| !refusals.iter().any(|r| r.0 == "spread"))	medians	unit
 IP01-pinDrift	tests/ci/image-pin.sh	[ "$ours" = "$theirs" ] ||	true ||	imagepin
-IP02-pinOne	tests/ci/image-pin.sh	grep -Ecx "$pin")" = 1 ]	grep -Ecx "$pin")" != 0 ]	imagepin
+IP02-pinOne	tests/ci/image-pin.sh	wc -l)" = 1 ]	wc -l)" != 0 ]	imagepin
 IP03-pinForm	tests/ci/image-pin.sh	pin='ghcr	pin='.*'; : 'ghcr	imagepin
 IP04-pinUnread	tests/ci/image-pin.sh	theirs=$(cat "$1") || { echo "image-pin: cannot read $1"; exit 2; }	theirs=$(cat "$1")	imagepin
 IP05-pinOurs	tests/ci/image-pin.sh	one "tests/spike.sh's IMAGE" "$ours"	true	imagepin
