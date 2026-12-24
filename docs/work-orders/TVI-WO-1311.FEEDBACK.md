@@ -142,6 +142,15 @@ Reduction pass (diff): −2 net · 9 duplicates removed · 0 dead paths removed 
   - **The RCC ledger rows for ADC12EN and ADC3EN** still speak of "the bus lock" and its locked reads (i2c1, i2c2, usart2, usart3) and writes (dma1, dma2). That text is generated (`tests/1300/allowlist.py`) and describes main's measured boots. Stage 2, the read side, rewrites it.
   - **`gated` and `busClock` in the RCC guard could be one map,** but `TryGetBusClock` would then scan on every access. Kept.
 
+## Gates
+
+Ruled at 17:21Z: until 22:16Z, CI's shards are the full gate. On Furnace, outside the lock, on c273825 (17:23-17:32Z, load 4.92, 45 GiB available):
+- route: 0.
+- enforcing: ENFORCING PASS.
+- budget-tests: 0.
+- budget: REFUSE on spread, on main's peaks (54.6 MB) and the branch's (49.0 MB) alike; the medians differ by +1.2 MiB. TVI-WO-1310's.
+- The shard sweep ran in CI only.
+
 ## For the next release's notes
 
 - **Every guarded class now refuses a clock-off write that changes a register:**
