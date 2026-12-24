@@ -81,7 +81,7 @@ check() { labels+=("${1%%: *}"); if eval "$2"; then echo "ok   $1"; else echo "F
 labelled() { # labelled <test>: a test that made more than one check gave each a distinct label, a lower-case word
   [ ${#labels[@]} -gt 1 ] || return 0
   local bad; bad=$({ printf '%s\n' "${labels[@]}" | grep -vxE '[a-z0-9][a-z0-9.-]*'; printf '%s\n' "${labels[@]}" | sort | uniq -d; } | sort -u | paste -sd' ')
-  [ -z "$bad" ] || { echo "FAIL $1: its ${#labels[@]} checks need distinct labels (<label>: <text>), not: $bad"; fails=$((fails + 1)); }
+  [ -z "$bad" ] || { echo "FAIL $1 labels: its ${#labels[@]} checks need distinct labels (<label>: <text>), not: $bad"; fails=$((fails + 1)); }
 }
 
 pod() { # pod <name> <tree> [podman args...] -- <command...>: one container; sets $rc; outputs in $work/<name>
@@ -770,7 +770,8 @@ t_mutverdict() { # TVI-WO-1312 F24 (ruled 2026-12-24T14:48Z Q3): a mutant is kil
   # tree (pwr.sh given an empty case, zero), five rows: a comment in pwr.sh turned into a raw renode.out read fails splitline's
   # raw lint alone, so it is killed when the row expects splitline:raw, WRONG when it expects splitline:through, and WRONG when it
   # names splitline without a label; H21's text before 1312 (CS1061) is BROKEN, not killed; a mutant whose expected case makes
-  # no check is BROKEN (no verdict). Then a test whose checks share a label fails by itself.
+  # no check is BROKEN (no verdict); the raw read again, run with verify (one check) after splitline and expecting verify, is WRONG:
+  # a FAIL counts only in its own test's block (adversarial pass, finding 4). Then a test whose checks share a label fails.
   local t=$work/mutverdict.tree rc=0 c='# tests/1308/pwr.sh [SRC]' r="# grep -q 'Q x' 'w/renode.out' [SRC]"
   mkdir "$t"
   tar -C "$src" --exclude=.git -cf - . | tar -C "$t" -xf -
@@ -778,37 +779,46 @@ t_mutverdict() { # TVI-WO-1312 F24 (ruled 2026-12-24T14:48Z Q3): a mutant is kil
   { printf 'right\ttests/1308/pwr.sh\t%s\t%s\tsplitline\tsplitline:raw\n' "$c" "$r"
     printf 'wrong\ttests/1308/pwr.sh\t%s\t%s\tsplitline\tsplitline:through\n' "$c" "$r"
     printf 'unnamed\ttests/1308/pwr.sh\t%s\t%s\tsplitline\tsplitline\n' "$c" "$r"
+    printf 'cross\ttests/1308/pwr.sh\t%s\t%s\tsplitline verify\tverify\n' "$c" "$r"
     printf 'broken\tmodel/GuardedSTM32_GPIOPort.cs\tm == 2 ? Peripheral(pin) ?? Outside(pin, m)\tm == 2 ? Peripheral(pin) ?? false\tgpio-afnosrc\tgpio-afnosrc\n'
     printf 'silent\ttests/1308/pwr.sh\t%s\t%s\tpwr-zero\tpwr-zero\n' "$c" "# a comment [SRC]"; } >"$t/tests/mutants.tsv"
   env -u TVIBURI_MUTANTS TVIBURI_SCRATCH="$work" "$t/tests/mutants.sh" "$t" >"$work/mutverdict.out" 2>&1 || rc=$?
-  check "mutverdict: each row by its expected check: right killed, wrong and unnamed WRONG, broken BROKEN (it does not build), silent BROKEN (no verdict); exit 1" \
+  check "mutverdict: each row by its expected check: right killed, wrong, unnamed and cross WRONG, broken BROKEN (it does not build), silent BROKEN (no verdict); exit 1" \
     "[ $rc = 1 ] && grep -E '^(killed|ALIVE|STALE|WRONG|BROKEN) ' '$work/mutverdict.out' | tr -s ' ' | cut -d' ' -f1-4 | tr '\n' '|' \
-       | grep -qx 'killed right by: splitline:raw|WRONG wrong (expects splitline:through;|WRONG unnamed (expects splitline,|BROKEN broken (it does|BROKEN silent (pwr-zero gave|' \
+       | grep -qx 'killed right by: splitline:raw|WRONG wrong (expects splitline:through;|WRONG unnamed (expects splitline,|WRONG cross (expects verify;|BROKEN broken (it does|BROKEN silent (pwr-zero gave|' \
        && grep -q '^BROKEN broken (it does not build: error CS1061' '$work/mutverdict.out'"
   sed -i 's/check "through: splitline:/check "plant: splitline:/' "$t/tests/spike.sh"
   rc=0; TVIBURI_TESTS=splitline TVIBURI_SCRATCH="$work" "$t/tests/spike.sh" "$t" >"$work/mutverdict-labels.out" 2>&1 || rc=$?
   check "mutverdict-labels: a test whose checks share a label (splitline's plant, twice) fails, naming the label" \
-    "[ $rc = 1 ] && grep -qx 'FAIL splitline: its 4 checks need distinct labels (<label>: <text>), not: plant' '$work/mutverdict-labels.out'"
+    "[ $rc = 1 ] && grep -qx 'FAIL splitline labels: its 4 checks need distinct labels (<label>: <text>), not: plant' '$work/mutverdict-labels.out'"
 }
 
 t_routeself() { # TVI-WO-1312 F15 (ruled 2026-12-24T14:48Z Q1 (a)): ci.yml's route step classes a change to the router, the CI
   # scripts or the workflows code, whatever the router printed. Its own lines, taken from ci.yml between its ROUTE-SELF markers,
-  # run on the host in a two-commit repository whose route.txt says docs (or, in `silent`, no class at all); a documentation
-  # change stays docs (it is no blanket).
+  # run on the host in a two-commit repository, tests/ci/route.sh a stub printing docs (or, in `silent`, no class at all; in
+  # `moved`, first committing, as a router could, to move HEAD); a documentation change stays docs (it is no blanket); with
+  # no HEAD^1 the step fails (adversarial pass, 2026-12-24: findings 1, 2 and 6).
   local d=$work/routeself step
   step=$(sed -n '/# ROUTE-SELF (/,/# ROUTE-SELF-END/s/^          //p' "$src/.github/workflows/ci.yml")
-  rs() { # rs <path> [route.txt]: route.txt after the step, in a repository whose last commit changes <path>
-    rm -rf "$d"; mkdir -p "$d/r/$(dirname "$1")" "$d/t"
+  rs() { # rs <path> [stub's output] [move] [one]: route.txt after the step, in a repository whose last commit changes <path>
+    # (with one, its only commit)
+    rm -rf "$d"; mkdir -p "$d/r/tests/ci" "$d/r/$(dirname "$1")" "$d/t"
+    printf '#!/bin/sh\n[ -z "$RS_MOVE" ] || git -c user.name=t -c user.email=t@t commit -q --allow-empty -m moved\ncat "$RS_OUT"\n' >"$d/r/tests/ci/route.sh"
+    chmod +x "$d/r/tests/ci/route.sh"
     git -C "$d/r" init -q && echo a >"$d/r/$1" && git -C "$d/r" add -A && git -C "$d/r" -c user.name=t -c user.email=t@t commit -qm a
-    echo b >>"$d/r/$1" && git -C "$d/r" -c user.name=t -c user.email=t@t commit -qam b
-    printf "${2-class=docs\nbudget=no\n}" >"$d/t/route.txt"
-    (cd "$d/r" && RUNNER_TEMP="$d/t" bash -eo pipefail -c "$step") >/dev/null && cat "$d/t/route.txt"
+    [ -n "${4:-}" ] || { echo b >>"$d/r/$1" && git -C "$d/r" -c user.name=t -c user.email=t@t commit -qam b; }
+    printf "${2-class=docs\nbudget=no\n}" >"$d/t/out"
+    (cd "$d/r" && RUNNER_TEMP="$d/t" RS_OUT="$d/t/out" RS_MOVE="${3:-}" bash -eo pipefail -c "$step") >/dev/null 2>&1 && cat "$d/t/route.txt"
   }
   check "router: a change to tools/tviburi-route/src/main.rs is code, with the budget's tests, though the router said docs and no" \
     "[ \"\$(rs tools/tviburi-route/src/main.rs | grep -E '^(class|budget)=' | sort | paste -sd' ')\" = 'budget=yes class=code' ]"
   check "silent: a router that printed no class, on a change to itself, is code" \
     "[ \"\$(rs tools/tviburi-route/src/main.rs 'class=doc\n' | paste -sd' ')\" = 'class=code budget=yes' ]"
-  check "scripts: a change to tests/ci/route.sh is code" "rs tests/ci/route.sh | grep -qx class=code"
+  check "moved: a router that commits first, to move HEAD, cannot hide its change: code" \
+    "rs tools/tviburi-route/src/main.rs 'class=docs\nbudget=no\n' 1 | grep -qx class=code"
+  check "shallow: with no HEAD^1 the step fails, never docs" "! rs tools/tviburi-route/src/main.rs 'class=docs\nbudget=no\n' '' 1"
+  check "quoted: a change to a non-ASCII path under tests/ci/ is code" "rs $'tests/ci/\303\251.sh' | grep -qx class=code"
+  check "scripts: a change to tests/ci/shard.sh is code" "rs tests/ci/shard.sh | grep -qx class=code"
   check "workflows: a change to .github/workflows/ci.yml is code" "rs .github/workflows/ci.yml | grep -qx class=code"
   check "docs: a change to docs/roadmap.md alone stays docs, budget no" "[ \"\$(rs docs/roadmap.md | paste -sd' ')\" = 'class=docs budget=no' ]"
 }

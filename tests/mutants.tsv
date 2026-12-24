@@ -844,7 +844,11 @@ MV01-labelMatch	tests/mutants.sh	(!labelled || index(b[i], "FAIL " l ": ") == 1)
 MV02-brokenBuild	tests/mutants.sh	if [ -n "$why" ]; then	if false; then	mutverdict	mutverdict:mutverdict
 MV03-needLabel	tests/mutants.sh	(!labelled && c > 1 && !plain) ? "needlabel" : 	(empty)	mutverdict	mutverdict:mutverdict
 MV04-noCheck	tests/spike.sh	{ [ "$rc" -ne 0 ] || [ "$n" -eq 0 ]; }	[ "$rc" -ne 0 ]	mutverdict	mutverdict:mutverdict
-MV05-labelled	tests/spike.sh	[ -z "$bad" ] || { echo "FAIL $1: its	true || { echo "FAIL $1: its	mutverdict	mutverdict:mutverdict-labels
+MV05-labelled	tests/spike.sh	[ -z "$bad" ] || { echo "FAIL $1 labels: its	true || { echo "FAIL $1 labels: its	mutverdict	mutverdict:mutverdict-labels
+MV06-blockReset	tests/mutants.sh	n = 0; next }	next }	mutverdict	mutverdict:mutverdict
 RS01-routeSelfPaths	.github/workflows/ci.yml	grep -E '^(tools/tviburi-route/|tests/ci/|\\.github/)'	grep -E '^(tests/ci/|\\.github/)'	routeself	routeself:router
 RS02-routeSelfForce	.github/workflows/ci.yml	if [ -n "$self" ]; then	if false; then	routeself	routeself:router
 RS03-routeSelfDrop	.github/workflows/ci.yml	sed -i -E '/^(class|budget)=/d'	sed -i -E '/^class=docs$/d'	routeself	routeself:silent
+RS04-routeSelfFirst	.github/workflows/ci.yml	tests/ci/route.sh $ALL | tee "$RUNNER_TEMP/route.txt"	tests/ci/route.sh $ALL | tee "$RUNNER_TEMP/route.txt"; self=$(git diff --name-only HEAD^1 HEAD | grep -E '^(tools/tviburi-route/|tests/ci/|\\.github/)' | head -n 1 || true)	routeself	routeself:moved
+RS05-routeSelfClosed	.github/workflows/ci.yml	HEAD^1 HEAD) || { echo "route: cannot read	HEAD^1 HEAD) || true || { echo "route: cannot read	routeself	routeself:shallow
+RS06-routeSelfQuote	.github/workflows/ci.yml	git -c core.quotePath=false diff	git diff	routeself	routeself:quoted
