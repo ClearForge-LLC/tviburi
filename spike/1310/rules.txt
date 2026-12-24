@@ -1,39 +1,49 @@
-table	now	inner	min	floor
-ci-146386088189	PASS	PASS	PASS	PASS
-ci-146413204387	PASS	PASS	PASS	PASS
-ci-146438315850	PASS	PASS	PASS	PASS
-ci-156305325017	PASS	PASS	PASS	PASS
-ci-156315672828	PASS	PASS	PASS	PASS
-ci-156317119601	PASS	PASS	PASS	PASS
-ci-156438676991	PASS	PASS	PASS	PASS
-ci-156500907808	PASS	PASS	PASS	PASS
-ci-156502119235	PASS	PASS	PASS	PASS
-ci-159299291520	spread-main,spread-branch,budget	spread-main,spread-branch,budget	PASS	spread-branch
-ci-159302816985	PASS	PASS	PASS	PASS
-ci-159421010373	PASS	PASS	PASS	PASS
-ci-159436616124	PASS	PASS	PASS	PASS
-ci-159441480422	PASS	PASS	PASS	PASS
-ci-159443420512	PASS	PASS	PASS	PASS
-furnace-1310-b1-plant	spread-main,spread-branch,budget	budget	budget	budget
-furnace-1310-b1	spread-main,spread-branch	spread-branch	PASS	PASS
-furnace-f22-b3	spread-main,spread-branch	spread-main	PASS	spread-main
-furnace-f22-g1	spread-main	PASS	PASS	PASS
-furnace-f22-g2	spread-main,spread-branch	spread-main	PASS	spread-main,spread-branch
-furnace-s7-g2	spread-main,spread-branch	spread-main,spread-branch	PASS	spread-main
-furnace-s7-g3	spread-main,spread-branch	PASS	PASS	PASS
-ci-159542779679	spread-main,spread-branch	PASS	PASS	PASS
-furnace-1310-g1	spread-main,spread-branch	spread-main	PASS	spread-main
+table	now	inner	min	floor	window
+ci-146386088189	PASS	PASS	PASS	PASS	PASS
+ci-146413204387	PASS	PASS	PASS	PASS	PASS
+ci-146438315850	PASS	PASS	PASS	PASS	PASS
+ci-156305325017	PASS	PASS	PASS	PASS	PASS
+ci-156315672828	PASS	PASS	PASS	PASS	PASS
+ci-156317119601	PASS	PASS	PASS	PASS	PASS
+ci-156438676991	PASS	PASS	PASS	PASS	PASS
+ci-156500907808	PASS	PASS	PASS	PASS	PASS
+ci-156502119235	PASS	PASS	PASS	PASS	PASS
+ci-159299291520	spread-main,spread-branch,budget	spread-main,spread-branch,budget	PASS	spread-branch	budget
+ci-159302816985	PASS	PASS	PASS	PASS	PASS
+ci-159421010373	PASS	PASS	PASS	PASS	PASS
+ci-159436616124	PASS	PASS	PASS	PASS	PASS
+ci-159441480422	PASS	PASS	PASS	PASS	PASS
+ci-159443420512	PASS	PASS	PASS	PASS	PASS
+furnace-1310-b1-plant	spread-main,spread-branch,budget	budget	budget	budget	budget
+furnace-1310-b1	spread-main,spread-branch	spread-branch	PASS	PASS	PASS
+furnace-f22-b3	spread-main,spread-branch	spread-main	PASS	spread-main	PASS
+furnace-f22-g1	spread-main	PASS	PASS	PASS	PASS
+furnace-f22-g2	spread-main,spread-branch	spread-main	PASS	spread-main,spread-branch	PASS
+furnace-s7-g2	spread-main,spread-branch	spread-main,spread-branch	PASS	spread-main	PASS
+furnace-s7-g3	spread-main,spread-branch	PASS	PASS	PASS	PASS
+ci-159542779679	spread-main,spread-branch	PASS	PASS	PASS	PASS
+ci-159627704233-plant	spread-branch,budget	budget	budget	spread-branch,budget	budget
+ci-159652231833-plant	spread-main,budget	budget	budget	spread-main,budget	budget
+furnace-1310-g1	spread-main,spread-branch	spread-main	PASS	spread-main	PASS
 
-score (null tables: 23)
-  now    null pass 14/23  plant spread-main,spread-branch,budget +31 pass 12/23  +33 refused as budget 19/23
-  inner  null pass 17/23  plant budget           +31 pass 15/23  +33 refused as budget 19/23
-  min    null pass 23/23  plant budget           +31 pass 19/23  +33 refused as budget 19/23
-  floor  null pass 18/23  plant budget           +31 pass 16/23  +33 refused as budget 20/23
+score (null tables: 23; plants: furnace-1310-b1-plant ci-159627704233-plant ci-159652231833-plant)
+  now    null pass 14/23 (by budget 1)  plants spread-main,spread-branch,budget spread-branch,budget spread-main,budget +31 pass 12/23  +33 refused as budget 19/23
+  inner  null pass 17/23 (by budget 1)  plants budget budget budget           +31 pass 15/23  +33 refused as budget 19/23
+  min    null pass 23/23 (by budget 0)  plants budget budget budget           +31 pass 19/23  +33 refused as budget 19/23
+  floor  null pass 18/23 (by budget 0)  plants budget spread-branch,budget spread-main,budget +31 pass 16/23  +33 refused as budget 20/23
+  window null pass 22/23 (by budget 1)  plants budget budget budget           +31 pass 19/23  +33 refused as budget 19/23
 
-split cases (main | branch, true change d): verdicts now / inner / min / floor
-  1 high each (#109)                     true + 0 MiB: spread-main,spread-branch / PASS / PASS / PASS
-  3/2 vs 2/3 (F3)                        true + 0 MiB: spread-main,spread-branch,budget / spread-main,spread-branch,budget / PASS / spread-branch
-  main 0, branch 3 high                  true + 0 MiB: spread-branch,budget / spread-branch,budget / PASS / spread-branch
-  main all high, branch +33              true +33 MiB: PASS / PASS / PASS / PASS
-  branch crosses the step in every boot  true +48 MiB: budget / budget / budget / budget
-  +33, 1 high each                       true +33 MiB: spread-main,spread-branch,budget / budget / budget / budget
+split cases (main | branch, true change d): verdicts now / inner / min / floor / window
+  1 high each (#109)                     true + 0 MiB: spread-main,spread-branch / PASS / PASS / PASS / PASS
+  3/2 vs 2/3 (F3)                        true + 0 MiB: spread-main,spread-branch,budget / spread-main,spread-branch,budget / PASS / spread-branch / budget
+  main 0, branch 3 high                  true + 0 MiB: spread-branch,budget / spread-branch,budget / PASS / spread-branch / budget
+  main all high, branch +33              true +33 MiB: PASS / PASS / PASS / PASS / PASS
+  3 low 2 high each                      true + 0 MiB: spread-main,spread-branch / spread-main,spread-branch / PASS / PASS / PASS
+  3/3 each (even tie)                    true + 0 MiB: spread-main,spread-branch / spread-main,spread-branch / PASS / spread-main,spread-branch / spread-main,spread-branch
+  branch crosses the step in every boot  true +48 MiB: budget / budget / budget / budget / budget
+  +33, 1 high each                       true +33 MiB: spread-main,spread-branch,budget / budget / budget / budget / budget
+
+the plants' medians under floor and window (budget-tests wants the difference over 131072 KiB)
+  furnace-1310-b1-plant    floor  206706 KiB  window  206706 KiB (main 804094, branch 1010800)
+  ci-159627704233-plant    floor   95700 KiB  window  212140 KiB (main 743716, branch 955856)
+  ci-159652231833-plant    floor  123156 KiB  window   59212 KiB (main 863396, branch 922608)

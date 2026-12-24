@@ -184,6 +184,8 @@ Reduction pass (diff): −2 net · 1 duplicate removed · 1 dead alternative rem
   - The reviewer's `<` for `<=` now fails the spread test.
 - **CI's shards are the full gate.** Per the lock note, the shard sweep ran only in CI.
 
+**A vacuous kill, caught.** The first harness run on the floor rule (`c0fe794`) reported all seven T10 mutants killed. It also reported `unit` FAILED, because the code did not compile (an untyped `partition`), so every "kill" was a build failure, not a test catching a mutant. I typed the partition (`ed5b806`), and `unit` passed before I trusted any kill. I then re-ran all seven and read each one's failing tests by hand. The rule I carry: a mutant run means nothing until the clean tree's `unit` passes in the same run. The architect asked for this to be kept here (18:10Z).
+
 **Adversarial pass on the floor rule.** A fresh reviewer read the diff and `rules.py`'s floor, without my conclusions.
 - **It found no defect.** The band's edge, the majority, failed boots and the ceiling all match the ruling and the model. T10-06 and T10-07 are each killed for their stated reason. The two re-planted tests still pin their edges.
 - **Taken:** the majority edge had no even-count case, and `<` for `<=` survived. One assertion now pins it: 3 of 6 in the band refuses.
@@ -192,3 +194,101 @@ Reduction pass (diff): −2 net · 1 duplicate removed · 1 dead alternative rem
   - One anomalously low boot anchors the floor and refuses `spread`, as the old rule and the model also do.
 
 **Reduction pass (diff):** the #104 test's own (peak, VmHWM) builder became the shared `pairs` helper, used by three tests. −1 duplicate · nothing else to remove.
+
+## TVI-WO-1310b: the majority window replaces the floor band (ruled 2026-12-24T19:19Z)
+
+**The defect** (the architect's, from tvi1311 and tvi1312's CI). The floor band anchored at a side's lowest boot, so one low boot became the side's whole median. On `budget-tests`' 256 MiB plant:
+- CI job 159627704233 (tvi1311, an EPYC 9V74): the branch had one boot at 839,416 KiB and four at 954,328–957,276. The floor read the plant at +95,700 KiB.
+- CI job 159652231833 (#112, a Xeon 6975P-C): main had one boot at 799,452 KiB and four at 861,944–866,968. The floor read +123,156 KiB.
+- Both fall under `test-budget.sh`'s 131,072 KiB lower bound, so `planted-256-MiB` failed on every code PR.
+- 1310's adversarial pass had seen the low anchor ("one anomalously low boot anchors the floor and refuses `spread`") and I rated it minor, because it refused. It refused the wrong thing: `spread` plus a `budget` read from the wrong median.
+
+**Built** (`089c787`):
+- **The window.** It is the 32 MiB (the budget, inclusive) that holds the most counted boots, and a tie goes to the lower window. A fullest window can always slide up to its lowest boot, so only windows starting at a boot are tried, in ascending order. A side is judged by its window's median, and each boot outside it is named (`NOTE outside-window`).
+- **`spread`** refuses when the window holds no strict majority.
+- **No `budget` claim while `spread` refuses.** The MEDIANS line is kept in its shape and tagged `(advisory: \`spread\` refused, so no budget is claimed)`.
+- **Tests,** from 26 to 30:
+  - #109's 159542779679 passes, with both boot 5s named;
+  - both plant tables, verbatim, refuse `budget` alone;
+  - 159299291520;
+  - 3 low/2 high;
+  - overlapping majority windows, where the lower wins;
+  - the even-count tie, which refuses `spread`, claims no `budget`, and judges the lower window. Row order does not choose it.
+- **Re-planted, not weakened:** `a_spread_wider_than_the_budget_refuses` and `a_spread_that_vmhwm_confirms_is_still_refused` planted 3 high of 5, which is now a majority window. Each now plants three levels (2/2/1), and the first keeps its 3-of-6 case.
+- **Mutants:**
+  - T10-06 and T10-07 re-anchored;
+  - T10-08 (the lowest window, i.e. the floor band) added;
+  - T10-09 (ties to the higher window) added;
+  - T10-10 (`budget` claimed under `spread`) added.
+
+**1310b-F1 · 159299291520 refuses `budget`, not `spread`** · ruling's expectation vs the rule · pinned as the rule gives it, flagged 19:24Z.
+- Main's three low boots (718,292 / 718,388 / 718,904) are a strict majority, and so are the branch's three high (766,876 / 767,084 / 767,512).
+- The medians differ by +48,696 KiB.
+- With 5 boots on two levels some window always holds 3, so `spread` fires only on three levels or an even split.
+- This is the window rule's one null-table refusal of 23 (`rules.txt`).
+- **It is a regression on the criterion that chose the floor at 17:21Z.** That table marked `now` and `inner` "`budget`, falsely" on this split, and the window does the same. So does `rules.txt`'s "main 0, branch 3 high", a true +0 MiB.
+- The window turns the floor's honest `spread` into a false `budget` whenever the two sides' majorities sit on different levels of the step.
+- **Ruled 20:07Z: yes, it is the window's known limit.** "It's a false red, never a false green: fail-closed, which is the side I'll accept." It is named with 159299291520 in the judge's header, and the test pins it as the rule gives it.
+
+**1310b-F2 · #112's plant reads +59,212 KiB under the window rule** · `test-budget.sh`'s bound · flagged, test untouched.
+- `budget` refuses it, but `planted-256-MiB` still fails its 131,072 KiB lower bound on that runner.
+- No rule can reach the bound there: the branch's highest boot minus main's lowest is 126,624 KiB.
+- On the Xeon 6975P-C the 256 MiB plant measured about 58 MiB over main's majority, against about 212 MiB on the EPYC 9V74 and on Furnace. That gap is the plant's or the runner's, not the judge's.
+- **Ruled 20:07Z: a question about the plant.** Is its memory all resident? Does it touch every page, and can the GC or the allocator hand it back? If the plant is the cause, make it deterministic in this PR; if not, report and don't widen.
+- **Measured: the plant is not the cause, so it is unchanged** (`spike/1310/plant.py` → `plant.txt`; Furnace, main `ac68070` against the plant, 5 rounds, smaps at each sampled peak, one container outside the lock, 20:10–20:13Z, load 7.1 → 20.3).
+  - **By construction** (`PlantedUnmanaged256MiB.cs`): it writes one byte in every 4 KiB page (AnonHugePages is 0 on every runner row, so these are 4 KiB pages). It is unmanaged, so the GC never sees it. `Marshal.AllocHGlobal` of 256 MiB is above glibc's mmap threshold, so it gets its own mmap, and it is never freed: a static field holds it. The kernel could take it back only by swap, and the CI runner has 14.8 GiB available of 16.
+  - **At the peak, in all 5 branch boots,** there is a mapping of 262,148–299,148 KiB with 262,144–262,224 KiB resident: the plant, whole. In 4 boots the kernel merged it with an adjacent anonymous mapping. TVIBURI-PLANTED was printed in 5 of 5 boots.
+  - **What falls short is the rest of the process.** Its anonymous Rss without the plant: main 681–728 MiB (median 683), the branch 581–729 (median 641).
+    - The moving parts are glibc's 64 MiB-aligned arenas and one anonymous mapping of 50–74 MiB that is not aligned. That mapping is in 4 of 5 main boots and in 1 of 5 branch boots.
+    - So the judged difference here is +223,140 KiB (the medians of every boot), the plant less about 33 MiB.
+  - **On #112's runner the same holds in its own numbers.** RssAnon at the peak was main 775 MiB against 657 on the EPYC 9V74, while the branch's was 829 against 862. Main's non-plant memory sat about 118 MiB higher on that Xeon, and the branch's lower. The judged difference moved with the rest, not with the plant.
+  - **Not reached, and not widened:** whether the plant itself moves the rest. Over 5 boots, the branch's rest sits about 42 MiB lower on Furnace, inside the levels' own spread. The Xeon cannot be probed from here.
+
+**1310b-F3 · `test-budget.sh`'s {budget, spread} can no longer occur** · ruled 20:07Z (b).
+- With no `budget` claimed under `spread`, a plant run with no majority window fails as `spread` alone. It is still red, under a different name.
+- **Ruled (b):** keep the clause; `test-budget.sh`'s planted case also accepts {spread} alone when the MEDIANS line is tagged advisory and its difference is in the same window (over 131,072 KiB, at most 524,288), beside {budget} and {budget, spread}. "A `spread` refusal fails CI either way, so the plant still proves a real growth can't pass." The test is in the fence by that ruling.
+- Built: the case reads the advisory tag from the judge's MEDIANS line; the difference is parsed as before.
+
+**Scored** (`spike/1310/rules.py` → `rules.txt`, with a `window` column and the two plant tables in `steps/`):
+
+| rule | null pass (23) | null refused by `budget` | null + 31 MiB passes | null + 33 MiB as `budget` | plants | F3's 3/2 vs 2/3 |
+|---|---|---|---|---|---|---|
+| floor (1310) | 18 | 0 | 16 | 20 | 1 `budget`, 2 `spread` with `budget` | `spread`, honestly |
+| **window** | **22** | **1** | 19 | 19 | all 3 `budget` alone | **`budget`, falsely** |
+
+**Re-judged** (`spike/1310/rejudge-window.txt`): this judge, on all 26 tables, gives `rules.py`'s window column on every one. The plants differ by +206,706 (Furnace), +212,140 and +59,212 KiB.
+
+**Mutants, by hand** (separate cargo target dirs, the clean tree in the same run: 30 passed): T10-01..10 all killed by test failures, not by build errors.
+- T10-08 fails three tests: the plants, 159299291520 and the three-level spread.
+- T10-09 fails the two tie tests.
+- T10-10 fails the even-count tie.
+
+**Adversarial pass on the window.** A fresh reviewer read the diff and `rules.py`'s `window` without my conclusions. It traced every new test and every mutant by hand.
+- **No defect found:**
+  - The fold keeps the lowest of the fullest windows.
+  - The edge is inclusive, and the `&&` short-circuit prevents a u64 underflow.
+  - An empty or all-failed side gives `too-few-boots` without panicking.
+  - Row order does not choose the window.
+  - `spread` on one side alone drops the `budget` claim, through the same predicate as the advisory tag.
+  - `rules.py` matches the Rust, tie rule included.
+- **Minor:**
+  - T10-08 leaves the `size` closure unused. That is a warning, not an error, and it compiled and failed tests in the hand run.
+  - `rejudge.txt` and the floor section above keep the old `above-floor` text, as history.
+
+**Gate, outside the lock, one container at a time** (on `48ebeb1`, 19:27–19:35Z, Furnace's Core Ultra 7 265K, load 28.5 → 33.9 → 27.3, MemAvailable 40–42 GiB):
+- route: pass.
+- `ci-memory.sh`, for the record: it refused `spread` on both sides (each side's fullest window holds 2 of 5; Furnace's levels). The MEDIANS line read −12.4 MiB, tagged advisory. No `budget` was claimed.
+- `test-budget.sh`: **FAIL** `planted-256-MiB`.
+  - The judge's 30 unit tests passed.
+  - Main's boots sat on four levels (756,484–897,164 KiB), with its fullest window holding 2 of 5, so `spread` refused. The plant's +145,738 KiB was printed as advisory and not claimed as `budget`.
+  - So the refusal set was `spread` alone. This is 1310b-F3 on a real run. Under the floor rule, g3 passed the same step as 'budget spread' (17:36Z).
+  - On Furnace this step is now red whenever main's boots spread across three levels or more. Whether CI's runners hit that is for CI to show.
+- **Again on `b953731`**, after the 20:07Z test change (20:14–20:17Z, load 10.4 → 9.9, MemAvailable 42–43 GiB):
+  - route: pass.
+  - `test-budget.sh`: ALL PASS. The plant was refused by 'budget' alone, +262,318 KiB (+256.2 MiB).
+  - That run did not exercise the new `spread`-alone path. Its two greps were checked by hand on the real MEDIANS line from `48ebeb1`'s failure: the advisory tag matches, and the difference is read as 145,738.
+- CI's shards are the full gate.
+
+**Reduction pass (diff):** nothing to remove.
+- The "`spread` refused" predicate is read twice, in `judge` and `report`. Both read the one `refusals` list, and a helper would add lines.
+- `STEP` is shared by the two re-planted tests.
