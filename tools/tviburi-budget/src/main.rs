@@ -424,8 +424,6 @@ mod tests {
     }
     #[test]
     fn a_sampled_sum_over_vmhwm_is_judged_at_the_sum() {
-        // With more than one process the summed sample may exceed the largest single VmHWM: the larger is judged, never
-        // VmHWM alone.
         let mut b = both(1_000_000, 1_000_000);
         for x in b.iter_mut().filter(|x| x.side == Side::Branch) {
             x.peak_kib = Some(1_032_769);

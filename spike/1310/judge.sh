@@ -12,5 +12,5 @@ mkdir -p "$out"
     for t in /rows/*.tsv; do
       r=$(/out/target/debug/tviburi-budget "$t" 2>&1); e=$?
       n=$(printf "%s\n" "$r" | sed -n "s/^REFUSE \([a-z-]*\):.*/\1/p" | sort -u | tr "\n" ,)
-      printf "%s\t%s\t%s\t%s\n" "$(basename "$t" .tsv)" "$e" "${n:-PASS}" "$(printf "%s\n" "$r" | grep -E "^MEDIANS|NOTE|fall" | tr "\n" " ")"
+      printf "%s\t%s\t%s\t%s\n" "$(basename "$t" .tsv)" "$e" "${n:-PASS}" "$(printf "%s\n" "$r" | grep -E "^MEDIANS|^NOTE" | tr "\n" " ")"
     done' 2>&1 | grep -v '^capped-run:'
