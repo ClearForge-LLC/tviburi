@@ -96,6 +96,12 @@ Builder: `tvi1311`, 2026-12-24.
     - 17 were killed by their own cases.
     - C23-keptCr and C30-trialKeptCr were ALIVE; after the two cases went recorded, both were killed by them.
 
+- **F12. R16 repeats R10.** CI's shard 5 on #110 found `rcc-pll1src` (TVI-WO-1300a (5)), which the probe could not flag and I had not run.
+  - **The case:** it is the gap itself, HSION cleared while HSI feeds PLL1, PLL1 on, not sys_ck. It expected TVI-RCC-PLL-REF on PLL1ON; TVI-RCC-OSC now fires first, unmodeled, naming the clash. The case now expects that and passes.
+  - **The duplicate:** its bench row R10 (TVI-RCC-PLL-REF, `PLL1ON (bit 24) = 1`) already asks the Nucleo the gap's question. R16, added under the 15:37Z ruling, asks it again.
+  - **R10's pair is no longer emitted by any case,** because OSC drops the clear before PLL-REF's trial.
+  - **For the architect:** retire R16 and re-point R10 to TVI-RCC-OSC and `HSION (bit 0) = 0`, or keep both. Both are unrun, so nothing is lost either way. Left as is: R10 is an earlier ruling's row.
+
 ## Adversarial pass
 
 A fresh read-only reviewer (Sonnet) took the write side's diff, without my conclusions. It found no false refusal or silent pass in any guard's held-value judgement, and no lock leak. I checked each item against the code.
@@ -150,6 +156,10 @@ Ruled at 17:21Z: until 22:16Z, CI's shards are the full gate. On Furnace, outsid
 - budget-tests: 0.
 - budget: REFUSE on spread, on main's peaks (54.6 MB) and the branch's (49.0 MB) alike; the medians differ by +1.2 MiB. TVI-WO-1310's.
 - The shard sweep ran in CI only.
+- **CI on #110 (9f95a30):**
+  - route, enforcing, budget-tests, release and 10 of the 11 shards passed.
+  - budget refused on spread: main 37.0 MB, branch 65.9 MB (one boot in the +48 MB GC band); medians +4.9 MiB. TVI-WO-1310's.
+  - Shard 5 failed on `rcc-pll1src` (F12), fixed in the next commit.
 
 ## For the next release's notes
 
