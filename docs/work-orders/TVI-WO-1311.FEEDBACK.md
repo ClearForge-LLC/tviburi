@@ -108,6 +108,17 @@ Builder: `tvi1311`, 2026-12-24.
     > - Quote this note in FEEDBACK as the amendment of 1300a (5)'s row.
 
     Done: R10 is TVI-RCC-OSC / `HSION (bit 0) = 0` with its procedure unchanged, R16 is gone, and `rcc-ledger` lists R1-R15.
+
+- **F13. R10's first bench run (the architect's note, 2026-12-24T19:22Z) does not answer R10.**
+  - **The run:** Tviburi's bench kit, unattended on the Nucleo (rev V). `RCC_CR` went from `0x03074025` to `0x03074000`: HSION and HSIRDY cleared, while PLL1ON and PLL1RDY stayed set. The system clock was on PLL1 from HSE (HSEBYP = 1), and the HSI fed nothing.
+  - **Why it does not answer R10:** R10's procedure has PLLSRC = HSI with PLL1 on, and the system clock on HSE, before HSION is cleared. Its `refutes` outcome is "HSIRDY = 0 … and PLL1 loses its reference", which can only happen when the HSI is PLL1's reference.
+  - **What it does show:** with the HSI unused, the clear takes effect. Both texts agree on that case (p341 and p386 alike), and the twin already passes it with no record (`enable-oscfree`).
+  - **Not written:** a verdict on R10 (neither `confirms` nor `refutes`).
+  - **Consequences:**
+    - The `unmodeled` band (HSI as PLL1's reference, PLL1 on, not sys_ck) is still untested.
+    - "Allowed when not in use" is already the twin's behaviour, not a change a later work order could make.
+    - R10 needs a run whose setup follows its procedure; the kit's variant for R10 is TVI-WO-1313's to check.
+
 ## Adversarial pass
 
 A fresh read-only reviewer (Sonnet) took the write side's diff, without my conclusions. It found no false refusal or silent pass in any guard's held-value judgement, and no lock leak. I checked each item against the code.
