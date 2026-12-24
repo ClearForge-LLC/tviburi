@@ -350,6 +350,7 @@ Not planned until Phase 4 has run once. *(Amended 2026-11-23: was "until Phase 2
 | 2026-12-21 | Phase 2 | `TVI-WO-1309` S6b and S8 merged as one stage (#100, `137bea4`). The architect's rulings on its findings are quoted in its FEEDBACK (`docs/process.md` §7). S7 is next, then v0.3.0 | the merge |
 | 2026-12-24 | Phase 2 | `TVI-WO-1309` S7 ordered, then v0.3.0 (the owner's go). The pace becomes as many builders as the architect can keep reviewed (`docs/process.md` §1) | Scotty, 2026-12-24 |
 | 2026-12-24 | Phase 2 | `TVI-WO-1309` S7 merged (#104, `ddeaad6`): each guard's `PredictedFaults` table, the bench result format, 46 rows `unrun`, and F16, F17, F18, F20, F21. The architect's rulings on F24–F33 are quoted in the FEEDBACK. Next: v0.3.0 | the merge |
+| 2026-12-24 | Phase 2 | **v0.3.0 published** (tag on `ddeaad6`, release run 51586461138; `tviburi-release.tar` `672842c2…4c1d`). `TVI-WO-1309` is complete. `TVI-WO-1310` written and ordered: the budget judged on the kernel's high-water mark | the architect |
 
 ## Provenance
 
