@@ -184,6 +184,8 @@ Reduction pass (diff): −2 net · 1 duplicate removed · 1 dead alternative rem
   - The reviewer's `<` for `<=` now fails the spread test.
 - **CI's shards are the full gate.** Per the lock note, the shard sweep ran only in CI.
 
+**A vacuous kill, caught.** The first harness run on the floor rule (`c0fe794`) reported all seven T10 mutants killed. It also reported `unit` FAILED, because the code did not compile (an untyped `partition`), so every "kill" was a build failure, not a test catching a mutant. I typed the partition (`ed5b806`), and `unit` passed before I trusted any kill. I then re-ran all seven and read each one's failing tests by hand. The rule I carry: a mutant run means nothing until the clean tree's `unit` passes in the same run. The architect asked for this to be kept here (18:10Z).
+
 **Adversarial pass on the floor rule.** A fresh reviewer read the diff and `rules.py`'s floor, without my conclusions.
 - **It found no defect.** The band's edge, the majority, failed boots and the ceiling all match the ruling and the model. T10-06 and T10-07 are each killed for their stated reason. The two re-planted tests still pin their edges.
 - **Taken:** the majority edge had no even-count case, and `<` for `<=` survived. One assertion now pins it: 3 of 6 in the band refuses.
