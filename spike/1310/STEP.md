@@ -30,6 +30,23 @@ Run 51616705816, job 159542779679, on `9376de55`: EPYC 9V45, 4 cores. The table 
   smaps per mapping at the peak.
 - **Caveat.** Furnace has capped-run's GC hard limit and CI runs bare, so this is evidence of mechanism, not proof for CI.
 
+## 2b. By mapping (`smaps.py` → `smaps.txt`, `smaps.diff`; ordered 18:10Z as measurement only)
+
+20 boots of main `f21ee53` on Furnace, with Renode's smaps saved at each new sampled peak:
+- **The common step (level 2 to 3, 18 of 20 boots) is glibc's malloc arenas.**
+  - A non-main arena is a 64 MiB-aligned anonymous mapping: a rw head plus a `---p` reserve, 64 MiB in all (HEAP_MAX_SIZE).
+  - Level-3 boots hold one arena whose head has grown to 42 MiB, all of it resident. At level 2 that window holds 3-4 MiB.
+  - By median, level 2 to 3: arenas +36.2 MiB, other anonymous +5.4, files +4.6, the largest anonymous mapping +2.1 (48.3 in all).
+  - So about three quarters of the step is memory that one thread's arena kept.
+- **The two outliers are not arenas.**
+  - The one level-0 boot has the largest anonymous mapping (about 204 MiB elsewhere) at 139 MiB, and other anonymous memory 45 MiB lower.
+  - The one level-4 boot moved about 93 MiB out of arenas and 96 MiB into other anonymous mappings.
+- **What this suggests, not tested here:** a glibc knob (`MALLOC_ARENA_MAX`, or a fixed `MALLOC_MMAP_THRESHOLD_` that stops the dynamic threshold) would act on the common step. The outliers say it may not remove every level.
+- **Caveats:**
+  - This is Furnace (capped-run's GC hard limit), not CI.
+  - The 9V45's 47 MiB step is the same size, but not shown to be the same mapping.
+  - smaps is read at the sampled peak, not at VmHWM.
+
 ## 3. Candidate rules (`rules.py` → `rules.txt`), on the judged number
 
 | rule | null tables pass (23) | plant | +31 MiB passes | +33 MiB refused | F3's 3/2 vs 2/3 |
