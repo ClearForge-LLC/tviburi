@@ -39,6 +39,17 @@ jobs:
           ALL: ${{ github.event_name == 'push' && '--all' || '' }}
         run: |
           TVIBURI_SCRATCH="$RUNNER_TEMP/tviburi" tests/ci/route.sh $ALL | tee "$RUNNER_TEMP/route.txt"
+          # ROUTE-SELF (TVI-WO-1312 F15, ruled 2026-12-24T14:48Z Q1 (a)): a change to the router, the CI scripts or the workflows
+          # is code, with the budget's own tests, whatever the router printed (docs, nothing, or anything else): decided here
+          # from git, so that neither tools/tviburi-route nor tests/ci/route.sh can skip the suite for its own change. Only an
+          # edit to this file can undo it. tests/spike.sh's routeself runs these lines.
+          self=$(git diff --no-renames --name-only HEAD^1 HEAD | grep -E '^(tools/tviburi-route/|tests/ci/|\.github/)' | head -n 1 || true)
+          if [ -n "$self" ]; then
+            echo "route: $self changed, so class=code and budget=yes whatever the router said"
+            sed -i -E '/^(class|budget)=/d' "$RUNNER_TEMP/route.txt"
+            printf 'class=code\nbudget=yes\n' >>"$RUNNER_TEMP/route.txt"
+          fi
+          # ROUTE-SELF-END
           grep -E '^(class=(docs|code)|budget=(yes|no))$' "$RUNNER_TEMP/route.txt" >>"$GITHUB_OUTPUT"
 
   # Eleven explicit shards (ruled 2026-11-24T10:30Z, Q1 and Q4; seven 2026-11-25T00:00Z; eight 2026-11-25T05:06Z; nine

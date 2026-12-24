@@ -15,7 +15,7 @@
 set -euo pipefail
 
 IMAGE=ghcr.io/clearforge-llc/aethelgard-tools@sha256:1e0ab105ec42bdba66b773464f0b6679d622e4afdafef30ec4931e4326f49c63
-ACCEPTANCE="unit modf modeled ardupilot generated field stable cfg2first iolock rmw forge stock-forge stock-modf modf-page removed-console crash-console crash-runner nomark conditions fields load crash identity verify reproducible manifest lognames guards teardown witnessed recorded allowlist held splitline mutstale mutverdict"
+ACCEPTANCE="unit modf modeled ardupilot generated field stable cfg2first iolock rmw forge stock-forge stock-modf modf-page removed-console crash-console crash-runner nomark conditions fields load crash identity verify reproducible manifest lognames guards teardown witnessed recorded allowlist held splitline mutstale mutverdict routeself"
 ADVERSARIAL="adv-removed adv-extra-arg adv-bad-variant adv-hook adv-loglevel adv-spray adv-noend adv-version adv-recorded adv-noname adv-release adv-cache adv-bench"
 # TVI-WO-1300: the RCC guard's cases live in tests/1300/rcc.sh; each is a test here, rcc-<case>, run as part of the
 # acceptance group, so CI and tests/mutants.sh reach them.
@@ -789,6 +789,28 @@ t_mutverdict() { # TVI-WO-1312 F24 (ruled 2026-12-24T14:48Z Q3): a mutant is kil
   rc=0; TVIBURI_TESTS=splitline TVIBURI_SCRATCH="$work" "$t/tests/spike.sh" "$t" >"$work/mutverdict-labels.out" 2>&1 || rc=$?
   check "mutverdict-labels: a test whose checks share a label (splitline's plant, twice) fails, naming the label" \
     "[ $rc = 1 ] && grep -qx 'FAIL splitline: its 4 checks need distinct labels (<label>: <text>), not: plant' '$work/mutverdict-labels.out'"
+}
+
+t_routeself() { # TVI-WO-1312 F15 (ruled 2026-12-24T14:48Z Q1 (a)): ci.yml's route step classes a change to the router, the CI
+  # scripts or the workflows code, whatever the router printed. Its own lines, taken from ci.yml between its ROUTE-SELF markers,
+  # run on the host in a two-commit repository whose route.txt says docs (or, in `silent`, no class at all); a documentation
+  # change stays docs (it is no blanket).
+  local d=$work/routeself step
+  step=$(sed -n '/# ROUTE-SELF (/,/# ROUTE-SELF-END/s/^          //p' "$src/.github/workflows/ci.yml")
+  rs() { # rs <path> [route.txt]: route.txt after the step, in a repository whose last commit changes <path>
+    rm -rf "$d"; mkdir -p "$d/r/$(dirname "$1")" "$d/t"
+    git -C "$d/r" init -q && echo a >"$d/r/$1" && git -C "$d/r" add -A && git -C "$d/r" -c user.name=t -c user.email=t@t commit -qm a
+    echo b >>"$d/r/$1" && git -C "$d/r" -c user.name=t -c user.email=t@t commit -qam b
+    printf "${2-class=docs\nbudget=no\n}" >"$d/t/route.txt"
+    (cd "$d/r" && RUNNER_TEMP="$d/t" bash -eo pipefail -c "$step") >/dev/null && cat "$d/t/route.txt"
+  }
+  check "router: a change to tools/tviburi-route/src/main.rs is code, with the budget's tests, though the router said docs and no" \
+    "[ \"\$(rs tools/tviburi-route/src/main.rs | grep -E '^(class|budget)=' | sort | paste -sd' ')\" = 'budget=yes class=code' ]"
+  check "silent: a router that printed no class, on a change to itself, is code" \
+    "[ \"\$(rs tools/tviburi-route/src/main.rs 'class=doc\n' | paste -sd' ')\" = 'class=code budget=yes' ]"
+  check "scripts: a change to tests/ci/route.sh is code" "rs tests/ci/route.sh | grep -qx class=code"
+  check "workflows: a change to .github/workflows/ci.yml is code" "rs .github/workflows/ci.yml | grep -qx class=code"
+  check "docs: a change to docs/roadmap.md alone stays docs, budget no" "[ \"\$(rs docs/roadmap.md | paste -sd' ')\" = 'class=docs budget=no' ]"
 }
 
 t_held() { # TVI-WO-1300d F14: every line in scripts/ and tests/ that starts Renode gives it the held pipe, never /dev/null
