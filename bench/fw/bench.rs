@@ -10,11 +10,20 @@
 //!   0x20000128, then the first fault's CFSR, HFSR, BFAR and stacked PC 0x2000012C..0x20000138. bench/run.sh zeroes
 //!   0x20000100..0x20000138 before each run.
 //!
-//!   path="b2"  - B2: SPI1 enabled as spi1.rs "modeled" (SPI1's pins, the supply, PLL1ON, SPI1EN, CR1 = SSI, CFG2 =
-//!                MASTER|SSM, CR1 |= SPE), then CFG2 written with SSIOP = 1. C0 = CFG2 before, C1 = CFG2 after.
+//! SPI1 is made ready first in every SPI path of group 1 (spi1_ready): PLL1ON, PLL1RDY waited, SPI1EN, the enable read back
+//! (p372 b)). spi1.rs writes SPI1 at once after PLL1ON and SPI1EN, and on silicon (t9o777, kit 242c7b3) every such write
+//! read back 0 (B1, B2, B3 unclear): x1 tells which of the two waits silicon needed.
+//!   path="b1"  - B1: SPI1 ready; CFG2 = MASTER|SSM, then CR1 = SPE with SSI = 0 (spi1.rs "modf"): silicon's mode fault.
+//!   path="b2"  - B2: SPI1 ready; CR1 = SSI, CFG2 = MASTER|SSM, CR1 |= SPE (spi1.rs "modeled"), then CFG2 written with
+//!                SSIOP = 1. C0 = CFG2 before, C1 = CFG2 after.
+//!   path="b3"  - B3: SPI1 ready; CFG2 = MASTER, CR1 = IOLOCK, then CFG2 = MASTER|SSM (spi1.rs "iolock").
 //!   path="b4"  - B4: enabled as b2, then CFG1 written with MBR = 011 (bits 30:28) by read-modify-write. C0 = CFG1 before,
-//!                C1 = CFG1 after.
-//!   path="b5"  - B5: from reset with SPI1EN never set, CFG2 = MASTER|SSM; then SPI1EN (read back), then C0 = CFG2.
+//!                C1 = CFG1 after, C2 = CR1 (SPE = 1: the start took).
+//!   path="b5"  - B5: PLL1 on and ready, SPI1EN never set, CFG2 = MASTER|SSM; then SPI1EN (read back), then C0 = CFG2; then
+//!                CFG2 written again, C1 = CFG2 (the write takes once enabled: the requirement).
+//!   path="x1"  - not a bench-checks row: the diagnostic for B1-B3. SPI1EN (read back) with PLL1 off; CFG2 = MASTER|SSM, C0 =
+//!                CFG2; then PLL1ON, PLL1RDY; CFG2 written again, C1 = CFG2. C0 = 0x04400000: a write needs only the bus
+//!                clock, as the twin takes it; C0 = 0 and C1 = 0x04400000: SPI1 ignores writes with no kernel clock.
 //!   path="r10" - R10: PLLSRC = 00 (HSI), PLL1ON, PLL1RDY; HSE on in bypass (the Nucleo's HSE is the ST-LINK's 8 MHz MCO,
 //!                UM2407 Rev 6 §7.5.1 p26: HSEBYP, then HSEON, HSERDY); SW = 010, SWS = 010; HSION cleared.
 //!                C0 = RCC_CR before the clear, C1 = RCC_CR after, C2 = RCC_CFGR after.
@@ -71,6 +80,26 @@
 //!                 pin 1, CN8 pin 4), very high speed; MCO2 = 001 (pll2_p_ck), MCO2PRE = 1010 (/10). C0 = RCC_CR, C1 = CFGR.
 //!   path="r14"    - R14: PC9 as r11; PLL2ON at reset values, PLL2RDY; MCO2 as r11; about 10.5 s; then PLLCKSELR written with
 //!                 DIVM2 = 16. C0 = PLLCKSELR before, C1 = PLLCKSELR after, C2 = RCC_CR.
+//! Group 3 (a soak, a timer count or the host's serial port):
+//!   path="f1"     - F1: CRC-32 of the first 64 KiB of flash at 64 MHz (C0); FLASH_ACR = 0; PLL1 400 MHz (flash.rs's pll400),
+//!                 HPRE /2, SW = PLL1; then the CRC 100 times. C1 = mismatches, C2 = CRCs done, C3 = ACR, C4 = CFGR. A fault
+//!                 ends the run (FAULTS and the first fault's words). Out of envelope: 0 wait states at a 200 MHz AXI.
+//!   path="p4"     - P4: boots counted (C6) and RCC_RSR at boot (C5, then cleared); the supply (LDO, VOS1), ACR 0x24 (LATENCY
+//!                 4), PLL1 400 MHz, AHB and APBs /2; the CRC (C0); then PWR_D3CR.VOS = 01 (Scale 3) with the clocks left; for
+//!                 about 10 s (239 SysTick wraps at 400 MHz) the CRC and a RAM pattern over 64 KiB of AXI SRAM. C1 = CRC
+//!                 mismatches, C2 = RAM mismatches, C3 = passes, C4 = RCC_RSR at the end. Out of envelope.
+//!   path="r12"    - R12: boots and RSR as p4; PWR_CR3 = LDO, VOS left at Scale 3; ACR 0x24; PLL1 200 MHz (DIVP1 /4), sys_ck
+//!                 on PLL1, every prescaler /1 (APB1 200 MHz); USART3 (PD8, PD9: the VCP) at 115200 on rcc_pclk1 (BRR
+//!                 0x6C8); for about 10 s (120 wraps at 200 MHz) every byte received echoed, between 1 KiB CRC steps. C1 = CRC
+//!                 mismatches, C2 = bytes echoed, C3 = passes, C4 = RSR at the end, C7 = ISR's error flags seen. Out of envelope.
+//!   path="p1"     - P1: SysTick on sys_ck (64 MHz HSI); RCC_RSR at boot (C3, then cleared); PWR_CR3 = 0x2, cycles to
+//!                 ACTVOSRDY (C0); PWR_D3CR.VOS = 11, VOSRDY at the first read (C2), cycles to VOSRDY (C1).
+//!   path="p3"     - P3: the supply (LDO, VOS1); ten times USB33DEN cleared, about 1 ms, then set, cycles to USB33RDY. C0 = the
+//!                 most, C1 = the least, C2 = polls that ran out, C3 = times USB33RDY was still 1 before the set, C4 = the
+//!                 first count, C5 = PWR_CR3 at the end.
+//!   path="d3"     - D3: USART3 TX (PD8) at 115200 with TE, DMAT; DMA1EN; DMAMUX1_C0CR = 0 (DMAREQ_ID 0); stream 0 M2P from four
+//!                 bytes 0x31-0x34 in AXI SRAM to USART3_TDR, bytes, MINC, direct, EN; about 0.26 s. C0 = S0NDTR, C1 = LISR,
+//!                 C2 = S0CR.
 //!   path="p5"  - P5: no supply write before its own. C0 = PWR_CR3 before any write; PWR_CR3 = 0x03, C1 = PWR_CR3,
 //!                C2 = PWR_CSR1; PWR_CR3 = 0x02, C3 = PWR_CR3, C4 = PWR_CSR1; C5 = RCC_RSR at boot (then cleared, as p2r).
 //! Registers: RM0433 Rev 9 (RCC §8.7: CR p383-386, CFGR p391, PLLCKSELR p398-399, PLL1DIVR p403-404, RSR p450-451; SPI §50.11;
@@ -140,11 +169,24 @@ unsafe fn pause(n: u32) {
 include!("../../firmware/supply.rs");
 include!("../../firmware/pins.rs");
 
-/// SPI1 as spi1.rs "modeled" enables it: PLL1ON (not waited), SPI1EN, CR1 = SSI, CFG2 = MASTER|SSM, CR1 |= SPE.
+/// PLL1ON and PLL1RDY (pll1_q_ck, SPI1's kernel clock at reset), then SPI1EN, read back.
+#[cfg(any(path = "b1", path = "b2", path = "b3", path = "b4"))]
+unsafe fn spi1_ready() {
+    pll1_ready();
+    w(RCC_APB2ENR, r(RCC_APB2ENR) | (1 << 12));
+    let _ = r(RCC_APB2ENR);
+}
+
+#[cfg(any(path = "b1", path = "b2", path = "b3", path = "b4", path = "b5", path = "x1"))]
+unsafe fn pll1_ready() {
+    w(RCC_CR, r(RCC_CR) | (1 << 24));
+    wait(9, RCC_CR, 1 << 25, 1 << 25, 10_000_000);
+}
+
+/// SPI1 ready, then started as spi1.rs "modeled": CR1 = SSI, CFG2 = MASTER|SSM, CR1 |= SPE.
 #[cfg(any(path = "b2", path = "b4"))]
 unsafe fn spi1_modeled() {
-    w(RCC_CR, r(RCC_CR) | (1 << 24));
-    w(RCC_APB2ENR, 1 << 12);
+    spi1_ready();
     w(SPI1, 1 << 12);
     w(SPI1 + 0x0C, (1 << 22) | (1 << 26));
     w(SPI1, r(SPI1) | 1);
@@ -217,8 +259,68 @@ mod scope {
     }
 }
 
+#[cfg(any(path = "f1", path = "p4", path = "r12", path = "p1", path = "p3", path = "d3"))]
+mod soak {
+    use super::*;
+    pub const SYST: usize = 0xE000_E010;
+    /// CRC-32 (0xEDB88320, by nibbles) of `len` bytes from `a`.
+    pub unsafe fn crc32(a: usize, len: usize) -> u32 {
+        !crc_step(!0, a, len)
+    }
+    /// SysTick on the core clock, wrapping every 2^24 cycles; its counter counts down.
+    pub unsafe fn systick() {
+        w(SYST + 4, 0x00FF_FFFF);
+        w(SYST + 8, 0);
+        w(SYST, 0b101);
+    }
+    pub unsafe fn now() -> u32 {
+        r(SYST + 8)
+    }
+    pub unsafe fn since(t0: u32) -> u32 {
+        t0.wrapping_sub(now()) & 0x00FF_FFFF
+    }
+    pub unsafe fn wrapped() -> bool {
+        r(SYST) & (1 << 16) != 0
+    }
+    /// One step of the CRC: `len` more bytes from `a` into `c` (not yet inverted).
+    pub unsafe fn crc_step(mut c: u32, a: usize, len: usize) -> u32 {
+        const T: [u32; 16] = [
+            0x0000_0000, 0x1DB7_1064, 0x3B6E_20C8, 0x26D9_30AC, 0x76DC_4190, 0x6B6B_51F4, 0x4DB2_6158, 0x5005_713C,
+            0xEDB8_8320, 0xF00F_9344, 0xD6D6_A3E8, 0xCB61_B38C, 0x9B64_C2B0, 0x86D3_D2D4, 0xA00A_E278, 0xBDBD_F21C,
+        ];
+        let mut i = 0;
+        while i < len {
+            let b = core::ptr::read_volatile((a + i) as *const u8) as u32;
+            c = (c >> 4) ^ T[((c ^ b) & 0xF) as usize];
+            c = (c >> 4) ^ T[((c ^ (b >> 4)) & 0xF) as usize];
+            i += 1;
+        }
+        c
+    }
+    /// Boots counted in C6, RCC_RSR at boot in C5, then its flags cleared (RMVF set, then reset).
+    pub unsafe fn boot() {
+        w(C + 24, r(C + 24) + 1);
+        w(C + 20, r(RCC_RSR));
+        w(RCC_RSR, 1 << 16);
+        w(RCC_RSR, 0);
+    }
+    /// PLL1 from HSI / 4 (16 MHz, PLL1RGE 11), DIVN1 50 (VCO 800 MHz), DIVP1 `divp` + 1; D1CFGR, D2CFGR, D3CFGR; SW = PLL1.
+    pub unsafe fn sys_pll1(divp: u32, d1: u32, d2: u32, d3: u32) {
+        w(RCC + 0x28, (r(RCC + 0x28) & !0x3F3) | (4 << 4));
+        w(RCC + 0x2C, 0x01FF_000C);
+        w(RCC + 0x30, 0x0101_0000 | (divp << 9) | 49);
+        w(RCC_CR, r(RCC_CR) | 1 << 24);
+        wait(1, RCC_CR, 1 << 25, 1 << 25, 10_000_000);
+        w(RCC + 0x1C, d2);
+        w(RCC + 0x20, d3);
+        w(RCC + 0x18, d1);
+        w(RCC_CFGR, (r(RCC_CFGR) & !7) | 3);
+        wait(2, RCC_CFGR, 7 << 3, 3 << 3, 10_000_000);
+    }
+}
+
 /// VTOR to the bench's table, every exception to `bench_fault`.
-#[cfg(any(path = "f2", path = "f3", path = "f4"))]
+#[cfg(any(path = "f2", path = "f3", path = "f4", path = "f1", path = "p4", path = "r12"))]
 unsafe fn faults_recorded() {
     w(0xE000_ED08, &fault::VECTORS as *const fault::Table as u32);
     core::arch::asm!("dsb sy", "isb sy");
@@ -276,7 +378,7 @@ unsafe fn flash_word(acr: u32) {
     w(CR2, r(CR2) | 1); // LOCK2
 }
 
-#[cfg(any(path = "f2", path = "f3", path = "f4"))]
+#[cfg(any(path = "f2", path = "f3", path = "f4", path = "f1", path = "p4", path = "r12"))]
 mod fault {
     // The fault handler: the exception frame's address (MSP: the bench never leaves it) to `fault_frame`. Returning ends the
     // exception, so an imprecise BusFault resumes after the store; a precise one has its stacked PC moved past the store.
@@ -298,10 +400,10 @@ mod fault {
     pub static VECTORS: Table = Table([bench_fault; 16]);
 }
 
-#[cfg(any(path = "f2", path = "f3", path = "f4"))]
+#[cfg(any(path = "f2", path = "f3", path = "f4", path = "f1", path = "p4", path = "r12"))]
 const FAULTS: usize = 0x2000_0128;
 
-#[cfg(any(path = "f2", path = "f3", path = "f4"))]
+#[cfg(any(path = "f2", path = "f3", path = "f4", path = "f1", path = "p4", path = "r12"))]
 #[no_mangle]
 unsafe extern "C" fn fault_frame(frame: *mut u32) {
     const CFSR: usize = 0xE000_ED28;
@@ -315,6 +417,13 @@ unsafe extern "C" fn fault_frame(frame: *mut u32) {
         w(FAULTS + 8, hfsr);
         w(FAULTS + 12, r(BFAR));
         w(FAULTS + 16, read_volatile(frame.add(6)));
+    }
+    // A soak (f1, p4, r12): a fault is the row's answer; the run ends at the first, with the marker.
+    #[cfg(any(path = "f1", path = "p4", path = "r12"))]
+    {
+        w(STAGE, 0xFA);
+        w(MARK, DONE);
+        loop {}
     }
     if n > 8 {
         w(STAGE, 0xF4);
@@ -334,7 +443,7 @@ unsafe extern "C" fn fault_frame(frame: *mut u32) {
 
 #[no_mangle]
 pub unsafe extern "C" fn reset() -> ! {
-    #[cfg(any(path = "b2", path = "b4"))]
+    #[cfg(any(path = "b1", path = "b2", path = "b3", path = "b4"))]
     pins_spi1(); // as spi1.rs: SPI1's pins first (firmware/pins.rs)
     #[cfg(any(path = "sscar", path = "sstuck", path = "spll", path = "ssel", path = "sen", path = "sosc", path = "sckper"))]
     pins_spi1();
@@ -356,7 +465,7 @@ pub unsafe extern "C" fn reset() -> ! {
         route(PC, &[(9, 0)]); // MCO2
         w(0x5802_0808, r(0x5802_0808) | (3 << 18)); // OSPEEDR9 = 11
     }
-    #[cfg(not(any(path = "p2a", path = "p2r", path = "p5")))]
+    #[cfg(not(any(path = "p2a", path = "p2r", path = "p5", path = "p1", path = "r12")))]
     supply_vos1(); // as every planted firmware but pwr.rs (firmware/supply.rs)
     #[cfg(path = "b2")]
     {
@@ -371,13 +480,40 @@ pub unsafe extern "C" fn reset() -> ! {
         cap(0, r(SPI1 + 0x08));
         w(SPI1 + 0x08, (r(SPI1 + 0x08) & !(7 << 28)) | (3 << 28)); // CFG1.MBR = 011 with SPE = 1
         cap(1, r(SPI1 + 0x08));
+        cap(2, r(SPI1));
+    }
+    #[cfg(path = "b1")]
+    {
+        spi1_ready();
+        w(SPI1 + 0x0C, (1 << 22) | (1 << 26)); // CFG2 = MASTER|SSM
+        w(SPI1, 1); // CR1 = SPE, SSI = 0
+    }
+    #[cfg(path = "b3")]
+    {
+        spi1_ready();
+        w(SPI1 + 0x0C, 1 << 22); // CFG2 = MASTER
+        w(SPI1, 1 << 16); // CR1 = IOLOCK
+        w(SPI1 + 0x0C, (1 << 22) | (1 << 26)); // CFG2 = MASTER|SSM: silicon keeps hardware SS
     }
     #[cfg(path = "b5")]
     {
+        pll1_ready(); // the kernel clock runs: only the bus enable is missing
         w(SPI1 + 0x0C, (1 << 22) | (1 << 26)); // CFG2 = MASTER|SSM with SPI1EN = 0
         w(RCC_APB2ENR, r(RCC_APB2ENR) | (1 << 12)); // SPI1EN
         let _ = r(RCC_APB2ENR); // read back the enable before the peripheral (p372 b))
         cap(0, r(SPI1 + 0x0C));
+        w(SPI1 + 0x0C, (1 << 22) | (1 << 26));
+        cap(1, r(SPI1 + 0x0C));
+    }
+    #[cfg(path = "x1")]
+    {
+        w(RCC_APB2ENR, r(RCC_APB2ENR) | (1 << 12)); // SPI1EN, PLL1 off
+        let _ = r(RCC_APB2ENR);
+        w(SPI1 + 0x0C, (1 << 22) | (1 << 26));
+        cap(0, r(SPI1 + 0x0C));
+        pll1_ready();
+        w(SPI1 + 0x0C, (1 << 22) | (1 << 26));
+        cap(1, r(SPI1 + 0x0C));
     }
     #[cfg(path = "r10")]
     {
@@ -641,6 +777,193 @@ pub unsafe extern "C" fn reset() -> ! {
             w(RCC_PLLCKSELR, (r(RCC_PLLCKSELR) & !(0x3F << 12)) | (16 << 12)); // DIVM2 = 16 with PLL2ON = 1
             cap(1, r(RCC_PLLCKSELR));
             cap(2, r(RCC_CR));
+        }
+    }
+    #[cfg(any(path = "f1", path = "p4", path = "r12", path = "p1", path = "p3", path = "d3"))]
+    {
+        use soak::*;
+        #[cfg(any(path = "f1", path = "p4", path = "r12"))]
+        faults_recorded();
+        #[cfg(any(path = "p4", path = "r12"))]
+        boot();
+        #[cfg(path = "f1")]
+        {
+            let crc = crc32(0x0800_0000, 0x1_0000);
+            cap(0, crc);
+            w(FLASH, 0); // ACR: LATENCY 0, WRHIGHFREQ 0
+            cap(3, r(FLASH));
+            sys_pll1(1, 0x8 | 0x40, 0x440, 0x40); // 400 MHz, HPRE /2 (AXI 200 MHz), APBs /2
+            cap(4, r(RCC_CFGR));
+            let (mut bad, mut n) = (0u32, 0u32);
+            while n < 100 {
+                if crc32(0x0800_0000, 0x1_0000) != crc {
+                    bad += 1;
+                }
+                n += 1;
+                cap(1, bad);
+                cap(2, n);
+            }
+        }
+        #[cfg(any(path = "p4", path = "r12"))]
+        {
+            w(FLASH, 0x24); // ACR: LATENCY 4, WRHIGHFREQ 10
+            #[cfg(path = "p4")]
+            sys_pll1(1, 0x8 | 0x40, 0x440, 0x40); // 400 MHz, AHB 200, APBs 100
+            #[cfg(path = "r12")]
+            {
+                w(PWR_CR3, 0x2); // LDO; VOS stays at its reset Scale 3
+                wait(6, PWR_CSR1, 1 << 13, 1 << 13, 10_000_000);
+                sys_pll1(3, 0, 0, 0);
+            } // 200 MHz, every prescaler /1: APB1 200 MHz
+            let crc = crc32(0x0800_0000, 0x1_0000);
+            cap(0, crc);
+            systick();
+            #[cfg(path = "p4")]
+            {
+                w(PWR_D3CR, 1 << 14); // VOS = 01: Scale 3, the clocks left
+                let (mut crcbad, mut rambad, mut passes, mut k) = (0u32, 0u32, 0u32, 0u32);
+                while k < 239 {
+                    if crc32(0x0800_0000, 0x1_0000) != crc {
+                        crcbad += 1;
+                    }
+                    let mut i = 0usize;
+                    while i < 0x4000 {
+                        w(0x2400_0000 + 4 * i, (i as u32).wrapping_mul(0x9E37_79B9) ^ passes);
+                        i += 1;
+                    }
+                    i = 0;
+                    while i < 0x4000 {
+                        if r(0x2400_0000 + 4 * i) != (i as u32).wrapping_mul(0x9E37_79B9) ^ passes {
+                            rambad += 1;
+                        }
+                        i += 1;
+                    }
+                    passes += 1;
+                    cap(1, crcbad);
+                    cap(2, rambad);
+                    cap(3, passes);
+                    if wrapped() {
+                        k += 1; // a pass takes well under a wrap (42 ms at 400 MHz)
+                    }
+                }
+            }
+            #[cfg(path = "r12")]
+            {
+                let u = 0x4000_4800; // USART3
+                route(3, &[(8, 7), (9, 7)]); // PD8 USART3_TX, PD9 USART3_RX (DS12117 Rev 10 Table 9 p93)
+                w(RCC + 0x0E8, r(RCC + 0x0E8) | (1 << 18)); // USART3EN
+                let _ = r(RCC + 0x0E8);
+                w(u + 0x0C, 0x6C8); // BRR: 200 MHz / 115200
+                w(u, 0b1101); // CR1: UE, RE, TE
+                let (mut crcbad, mut echoed, mut passes, mut errs, mut k) = (0u32, 0u32, 0u32, 0u32, 0u32);
+                while k < 120 {
+                    let mut c = !0u32;
+                    let mut off = 0usize;
+                    while off < 0x1_0000 {
+                        let isr = r(u + 0x1C);
+                        errs |= isr & 0xF;
+                        if isr & 0xF != 0 {
+                            w(u + 0x20, 0xF); // ICR: PE, FE, NE, ORE cleared
+                        }
+                        if isr & (1 << 5) != 0 {
+                            let b = r(u + 0x24);
+                            wait(5, u + 0x1C, 1 << 7, 1 << 7, 10_000_000); // TXE
+                            w(u + 0x28, b);
+                            echoed += 1;
+                        }
+                        c = crc_step(c, 0x0800_0000 + off, 0x400);
+                        off += 0x400;
+                        if wrapped() {
+                            k += 1;
+                        }
+                    }
+                    if !c != crc {
+                        crcbad += 1;
+                    }
+                    passes += 1;
+                    cap(1, crcbad);
+                    cap(2, echoed);
+                    cap(3, passes);
+                    cap(7, errs);
+                }
+            }
+            cap(4, r(RCC_RSR));
+        }
+        #[cfg(path = "p1")]
+        {
+            systick();
+            cap(3, r(RCC_RSR));
+            w(RCC_RSR, 1 << 16);
+            w(RCC_RSR, 0);
+            let t = now();
+            w(PWR_CR3, 0x2); // LDO
+            wait(6, PWR_CSR1, 1 << 13, 1 << 13, 10_000_000);
+            cap(0, since(t));
+            let t = now();
+            w(PWR_D3CR, 3 << 14); // VOS = 11: Scale 1
+            let first = r(PWR_D3CR);
+            wait(7, PWR_D3CR, 1 << 13, 1 << 13, 10_000_000);
+            cap(1, since(t));
+            cap(2, first);
+        }
+        #[cfg(path = "p3")]
+        {
+            systick();
+            let (mut most, mut least, mut out, mut still) = (0u32, u32::MAX, 0u32, 0u32);
+            let mut i = 0;
+            while i < 10 {
+                w(PWR_CR3, r(PWR_CR3) & !(1 << 24)); // USB33DEN = 0
+                pause(20_000);
+                if r(PWR_CR3) & (1 << 26) != 0 {
+                    still += 1;
+                }
+                let t = now();
+                w(PWR_CR3, r(PWR_CR3) | (1 << 24)); // USB33DEN
+                let mut n = 0u32;
+                while r(PWR_CR3) & (1 << 26) == 0 && n < 1_000_000 {
+                    n += 1;
+                }
+                let d = since(t);
+                if n >= 1_000_000 {
+                    out += 1;
+                }
+                if i == 0 {
+                    cap(4, d);
+                }
+                most = most.max(d);
+                least = least.min(d);
+                i += 1;
+            }
+            cap(0, most);
+            cap(1, least);
+            cap(2, out);
+            cap(3, still);
+            cap(5, r(PWR_CR3));
+        }
+        #[cfg(path = "d3")]
+        {
+            let u = 0x4000_4800; // USART3
+            let s0 = DMA1 + 0x10; // stream 0
+            route(3, &[(8, 7)]); // PD8 USART3_TX
+            w(RCC + 0x0E8, r(RCC + 0x0E8) | (1 << 18)); // USART3EN
+            let _ = r(RCC + 0x0E8);
+            w(u + 0x0C, 0x22C); // BRR: 64 MHz / 115200
+            w(u + 0x08, 1 << 7); // CR3: DMAT
+            w(u, 0b1001); // CR1: UE, TE
+            w(0x2400_0000, 0x3433_3231); // the four bytes, 0x31-0x34, in AXI SRAM
+            w(RCC_AHB1ENR, r(RCC_AHB1ENR) | 1); // DMA1EN
+            let _ = r(RCC_AHB1ENR);
+            w(0x4002_0800, 0); // DMAMUX1_C0CR: DMAREQ_ID = 0
+            w(s0 + 0x08, (u + 0x28) as u32); // PAR = USART3_TDR
+            w(s0 + 0x0C, 0x2400_0000); // M0AR
+            w(s0 + 0x04, 4); // NDTR
+            w(s0, (1 << 10) | (1 << 6)); // CR: MINC, DIR = 01 (memory to peripheral), bytes
+            w(s0, r(s0) | 1); // EN
+            soak::systick();
+            pause(3_000_000);
+            cap(0, r(s0 + 0x04));
+            cap(1, r(DMA1));
+            cap(2, r(s0));
         }
     }
     #[cfg(path = "p2a")]

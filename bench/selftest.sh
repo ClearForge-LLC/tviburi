@@ -149,5 +149,12 @@ grep -qE $'^B6\t.*SCK=n .*\t' "$work/g2.out" && grep -q 'the run of R1' "$work/g
 [ "$(grep -cE $'^(R1|B6|G1)\t[^\t]+\t[^\t]+\t[0-9a-f]{64}\t[^\t]+\t(confirms|refutes|unclear)$' "$work/g2.out")" = 3 ] \
   && ok "group 2: three result lines" || fail "group 2: result lines"
 
+# Group 3 unattended: the out-of-envelope rows and P1 (ten power cycles) skipped and listed; a missing serial port is unclear.
+rc=0; (cd "$kit" && BENCH_TTY=$work/no-such-tty ./run.sh --group 3 --unattended </dev/null) >"$work/g3.out" 2>&1 || rc=$?
+cat "$work/g3.out"
+grep -q 'F1(out of envelope' "$work/g3.out" && grep -q 'P4(out of envelope' "$work/g3.out" && grep -q 'R12(out of envelope' "$work/g3.out" \
+  && grep -q 'P1(needs a hand' "$work/g3.out" && ok "group 3 unattended: F1, P4, R12 and P1 skipped and listed" || fail "group 3 unattended: a skip missing"
+grep -q 'no serial port' "$work/g3.out" && grep -qE $'^D3\t.*\tunclear$' "$work/g3.out" && ok "group 3: no serial port is unclear (D3)" || fail "group 3: D3 without a port"
+
 echo "selftest: $fails failure(s); work in $work"
 [ $fails = 0 ]

@@ -9,15 +9,19 @@
 #                                         a row that needs a hand (a power cycle, RESET) is skipped and listed, and F2/F3
 #                                         (they erase bank 2 sector 7) run only with --allow-erase. Exit 0 only if every row
 #                                         that ran confirms.
+#                                         --allow-envelope: F1, P4 and R12 (they run the chip out of its envelope) run
+#                                         unattended too; without it they are skipped and listed
 #   ./run.sh --list                       the rows, their groups and ELFs
 #
-# Needs bash, coreutils (sha256sum, date, sleep) and probe-rs 0.32 (checked against its v0.32.0 source: `download`, `write`
-# and `reset` attach and leave the core halted, `read` attaches, which halts the core, reads, then resumes it). No tty is
-# assumed: a question reads one line from stdin, and no answer (end of input) is no answer, never a guess.
+# Needs bash, coreutils (sha256sum, date, sleep, stty, od) and probe-rs 0.32 (checked against its v0.32.0 source and its
+# --help: `download`, `write` and `reset` attach and leave the core halted, `read` attaches, which halts the core, reads,
+# then resumes it). No tty is assumed: a question reads one line from stdin, and no answer (end of input) is no answer,
+# never a guess.
 # Environment: PROBE_RS (the binary, default probe-rs), PROBE_RS_CHIP (default STM32H753ZITx), BENCH_ELF (the ELFs, default
-# ./elf beside this script), BENCH_RESULTS (the results file's directory, default beside this script). probe-rs's own
-# variables pass through (PROBE_RS_PROBE to pick a probe, PROBE_RS_CONNECT_UNDER_RESET=true for a board whose firmware
-# stops the debug connection).
+# ./elf beside this script), BENCH_RESULTS (the results file's directory, default beside this script), BENCH_TTY (the
+# ST-LINK's virtual COM port, USART3, default /dev/ttyACM0: a step that listens to it or echoes through it sets it to
+# 115200 8N1 raw). probe-rs's own variables pass through (PROBE_RS_PROBE to pick a probe, PROBE_RS_CONNECT_UNDER_RESET=true
+# for a board whose firmware stops the debug connection).
 #
 # Each step: the ELF's sha256 checked against rows.tsv (a mismatch is refused); `probe-rs download --verify`; the marker, the
 # capture words and the step's other RAM words zeroed by `probe-rs write`; `probe-rs reset`; then the step's power cycle or
@@ -44,14 +48,15 @@ say() { printf '%s\n' "$*"; printf '# %s\n' "$*" >>"$RESULTS"; }
 die() { printf 'run.sh: %s\n' "$*" >&2; exit 2; }
 
 [ -f "$ROWS" ] || die "no rows.tsv beside run.sh ($ROWS)"
-mode=; target=; group=; unattended=0; allow_erase=0
+mode=; target=; group=; unattended=0; allow_erase=0; allow_envelope=0
 while [ $# -gt 0 ]; do
   case $1 in
     --list) mode=list ;;
     --group) mode=group; group=${2:-}; shift ;;
     --unattended) unattended=1 ;;
     --allow-erase) allow_erase=1 ;;
-    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+    --allow-envelope) allow_envelope=1 ;;
+    -h|--help) sed -n '2,/^set -uo/p' "$0" | sed '$d'; exit 0 ;;
     -*) die "unknown option $1" ;;
     *) mode=row; target="$target${target:+ }$1" ;;
   esac
@@ -126,6 +131,42 @@ answers() {
   return 0
 }
 
+# --- the VCP (USART3 through the ST-LINK) --------------------------------------------------------------------------------
+TTY=${BENCH_TTY:-/dev/ttyACM0}
+serial_pid=
+serial_start() { # 115200 8N1 raw, what is buffered drained, then everything the board sends captured to $tmp/rx
+  serial_err=
+  [ -r "$TTY" ] && [ -w "$TTY" ] || { serial_err="$TTY not readable and writable by $(id -un)"; return 1; }
+  stty -F "$TTY" 115200 cs8 -cstopb -parenb raw -echo 2>"$tmp/err" || { serial_err="stty: $(err)"; return 1; }
+  timeout 0.5 cat "$TTY" >/dev/null 2>&1
+  : >"$tmp/rx"; : >"$tmp/tx"
+  cat "$TTY" >"$tmp/rx" 2>/dev/null &
+  serial_pid=$!
+}
+serial_send() { # 20 lines, 0.3 s apart, from 1 s after the reset: what the echo rows send
+  local k line
+  sleep 1
+  for k in $(seq 20); do
+    line=$(printf 'TVI1313-%02d-ABCDEFGHIJKLMNOP\n' "$k")
+    printf '%s' "$line" >"$TTY"; printf '%s' "$line" >>"$tmp/tx"
+    sleep 0.3
+  done
+}
+serial_stop() {
+  [ -n "$serial_pid" ] || return 0
+  sleep 0.5; kill "$serial_pid" 2>/dev/null; wait "$serial_pid" 2>/dev/null; serial_pid=
+}
+serial_values() { # RX (bytes received), TX (bytes sent), ECHO (y if what came back is what was sent), RXHEX (the first 8)
+  local rx tx hex
+  rx=$(wc -c <"$tmp/rx"); tx=$(wc -c <"$tmp/tx")
+  V[RX]=$(printf '0x%08X' "$rx"); V[TX]=$(printf '0x%08X' "$tx")
+  hex=$(head -c 8 "$tmp/rx" | od -An -tx1 | tr -d ' \n')
+  step_readback="$step_readback${step_readback:+ }RX=$rx TX=$tx RXHEX=${hex:-none}"
+  if [ "$tx" -gt 0 ]; then
+    if cmp -s "$tmp/rx" "$tmp/tx"; then V[ECHO]=0x00000001; step_readback="$step_readback ECHO=y"; else V[ECHO]=0x00000000; step_readback="$step_readback ECHO=n"; fi
+  fi
+}
+
 ask() { # ask PROMPT: one line from stdin into $answer; 1 on end of input
   printf '%s ' "$1"
   answer=
@@ -192,9 +233,13 @@ run_step() {
             || { step_note="no answer to the scope question (end of input)"; return; }
           [ "$answer" = skip ] && { step_note="scope step skipped"; return; }
         fi
-        probe reset >/dev/null || { step_note="probe-rs reset failed: $(err)"; return; }
+        case ",${L_BEFORE[i]}," in *,listen,*|*,echo,*) serial_start || { step_note="no serial port: $serial_err"; return; } ;; esac
+        probe reset >/dev/null || { serial_stop; step_note="probe-rs reset failed: $(err)"; return; }
+        case ",${L_BEFORE[i]}," in *,echo,*) serial_send ;; esac
         ;;
       power)
+        # a power-on with no flash before it: the marker zeroed first, so a run that did not power-on reads as unfinished
+        case ",${L_BEFORE[i]}," in *,flash,*) ;; *) zero_words || { step_note="probe-rs write (zeroing the marker) failed: $(err)"; return; } ;; esac
         ask ">>> POWER CYCLE: unplug the Nucleo's USB cable, wait 5 s, plug it back in, then press Enter (or type 'skip'):" \
           || { step_note="no answer to the power-cycle question (end of input)"; return; }
         [ "$answer" = skip ] && { step_note="power cycle skipped"; return; }
@@ -205,10 +250,12 @@ run_step() {
           || { step_note="no answer to the RESET question (end of input)"; return; }
         [ "$answer" = skip ] && { step_note="RESET press skipped"; return; }
         ;;
+      listen|echo) ;; # with flash, above
       *) step_note="rows.tsv: unknown action '$act'"; return ;;
     esac
   done
   sleep "${L_SETTLE[i]}"
+  case ",${L_BEFORE[i]}," in *,listen,*|*,echo,*) serial_stop; serial_values ;; esac
   if [ "${L_ASK[i]}" != - ]; then answers "${L_ASK[i]}" || return; fi
   for nv in ${L_READS[i]//,/ }; do
     name=${nv%%=*}; addr=${nv#*=}
@@ -233,8 +280,8 @@ judge() { # judge STEP: the step's verdict from V
   holds "${L_CONF[i]}" && { c=1; cw=$which; }
   holds "${L_REF[i]}" && { r=1; rw=$which; }
   if [ $c = 1 ] && [ $r = 1 ]; then step_state=unclear; step_note="${step_note}both confirms ($cw) and refutes ($rw) hold"
-  elif [ $r = 1 ]; then step_state=refutes; step_note="${step_note}refutes: $rw"
-  elif [ $c = 1 ]; then step_state=confirms; step_note="${step_note}confirms: $cw"
+  elif [ $r = 1 ]; then step_state=refutes; step_note="${step_note}by $rw"
+  elif [ $c = 1 ]; then step_state=confirms; step_note="${step_note}by $cw"
   else step_state=neither; step_note="${step_note}neither confirms nor refutes holds"
   fi
 }
@@ -250,6 +297,9 @@ run_row() {
   echo "=== $id: ${L_WHY[${idx[0]}]}"
   case $id in
     F2|F3) say "WARNING: $id erases bank 2 sector 7 (0x081E0000-0x081FFFFF) and programs one flash word there." ;;
+    F1) say "WARNING: F1 runs the chip OUT OF ENVELOPE: 0 flash wait states at a 200 MHz AXI clock. It may fault or hang; if probe-rs then cannot attach, power-cycle the board." ;;
+    P4) say "WARNING: P4 runs the chip OUT OF ENVELOPE: 400 MHz at voltage Scale 3 for 10 s. It may fault or reset; power-cycle the board after it." ;;
+    R12) say "WARNING: R12 runs the chip OUT OF ENVELOPE: APB1 at 200 MHz at voltage Scale 3 for 10 s, echoing on the VCP. Power-cycle the board after it." ;;
     P5) say "WARNING: P5 writes PWR_CR3 = 0x03, an invalid supply configuration (LDO and bypass at once). Power-cycle the board after it; if probe-rs then cannot attach, flash the next ELF with PROBE_RS_CONNECT_UNDER_RESET=true." ;;
   esac
   for i in "${idx[@]}"; do
@@ -278,7 +328,7 @@ run_row() {
 }
 
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+trap 'serial_stop; rm -rf "$tmp"' EXIT
 command -v "$PROBE" >/dev/null 2>&1 || die "no probe-rs ($PROBE) on PATH"
 v=$("$PROBE" --version 2>/dev/null | head -n 1)
 idc=$(read_word 0x5C001000) || idc=unread
@@ -299,6 +349,7 @@ for id in $(ids "$group"); do
     for i in $(steps "$id"); do case ",${L_BEFORE[i]}," in *,power,*|*,button,*) hand=1 ;; esac; [ "${L_ASK[i]}" = - ] || hand=1; done
     [ $hand = 1 ] && { skipped="$skipped $id(needs a hand: power cycle, RESET or an observation)"; say "$id skipped: it needs a hand (unattended)"; continue; }
     case $id in F2|F3) [ $allow_erase = 1 ] || { skipped="$skipped $id(erases bank 2 sector 7: --allow-erase)"; say "$id skipped: it erases bank 2 sector 7 and --allow-erase was not given"; continue; } ;; esac
+    case $id in F1|P4|R12) [ $allow_envelope = 1 ] || { skipped="$skipped $id(out of envelope: --allow-envelope)"; say "$id skipped: it runs the chip out of envelope and --allow-envelope was not given"; continue; } ;; esac
   fi
   run_row "$id"
   ran=$((ran + 1))
