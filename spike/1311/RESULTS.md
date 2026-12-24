@@ -139,3 +139,4 @@ The predictions are `PREDICTIONS-reads.md`, committed before any of this ran.
 - **`enable-reads`:** with every bus clock off, one read per class serves 0 and passes:
   - GPIOA_MODER, TIM1_ARR, DMA1_S0FCR, DMA1 offset 0xD0, DMAMUX1_C0CR, USART2_ISR (read twice), I2C1_ISR, ADC1_CR and SPI1_CFG1;
   - nine records in all, one per register, the hole named `offset 0xD0`.
+- **After the review fixes, on c502a09** (21:47-21:48Z, load 7.16 → 10.66, 45 GiB available): `enable-reads` (now also SPI1_CFG2 by a 16-bit read and SPI1_CR2 by an 8-bit one, each pinned to its class's rule), `enable-spi` and `conditions` pass. CK47, CK54-CK59 are killed. On 58ba56d, CK40, S5-03 and CK47-CK57 were all killed, and `i2c-clock` and `dmamux-stockspi` passed.

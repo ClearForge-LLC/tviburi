@@ -212,5 +212,47 @@ Ruled at 17:21Z: until 22:16Z, CI's shards are the full gate. On Furnace, outsid
   - `unmodeled`, naming the clash, in the gap where they disagree (PLL1 on that oscillator, but not the system clock).
   - Bench rows R15 (new) and R10 (re-pointed from TVI-RCC-PLL-REF, ruled 2026-12-24T18:10Z), unrun.
 - **The ADC guard no longer stores a write to read-only JDR1-4;** JDR reads 0, as the ledger says.
-- **Clock-off reads are not changed by this stage.** A read with the bus clock off is dropped and returns 0, as the bus lock returned it. SPI still refuses it, as before. The read clause (b) is Scotty's to rule, and the read side is stage 2.
+- **A clock-off read is recorded, not refused** (stage 2; RUL-18's read clause, amended by Scotty 2026-12-24; form ruled 2026-12-24T21:30Z (i)):
+  - it serves 0 and emits one `acknowledged` record per (instance, register), field `<REG> (read, bus clock off)`, citing p373 and the enable bit, counted in the end record's `acknowledged=<n>`;
+  - SPI no longer refuses it (TVI-SPI-ENABLE keeps writes, and still refuses any access unmodeled when no RCC guard or enable rule covers SPI1);
+  - CI's boots now record hsi 1 and hse 11 such reads (ChibiOS's `i2c_lld_start` and `set_options`), in `tests/1301/acknowledged.tsv`;
+  - a read bench row per class (G5 T4 D6 M2 U5 I4 A3 B8), unrun, asks what silicon returns.
+- **Behaviour change in recorded mode (SPI):** a clock-off SPI read now serves 0 where it went on to the stock model.
 - **`usart-hzpllon` expects exit 3 alone** (1312 Q4).
+
+## Stage 2: the read side
+
+RUL-18's read clause as Scotty amended it on 2026-12-24 (#111), in the form ruled 2026-12-24T21:30Z: (i), the existing acknowledged
+record. Branch `wo/tvi-1311-reads`; the predictions are spike/1311/PREDICTIONS-reads.md, committed before any measurement, and the
+measurements are RESULTS §7.
+
+### The predictions, scored
+
+- **R1 (the boots' counts): held exactly.** hsi +1 (i2c1 `I2C_CR1`); hse +11 (i2c1 and i2c2 `I2C_CR1`; usart2, usart3 and usart6 `CR1`-`CR3`). No other instance moved. I had first posted "3-5 reads per boot", then corrected it to these counts before measuring.
+- **R2 (no refusal moves in the boots): held.** Neither boot has a refusal; the only problems against the old counts were those six.
+- **R3 (SPI): held.** `rcc-unenabled` has three TVI-SPI-ENABLE refusals where it had four, and the read is a record; `conditions` lost one tuple. It passes as written; `conditions` needed its list and its bench check changed. That is 1 case, within 1-4.
+- **R4 (other verdicts kept): held where run** (`i2c-clock`, `usart-clock`, `dmamux-clock`, `enable-i2cclear`, the SPI cases). The rest is CI's shards.
+- **R5 (planted cases, one mutant per class): held.** `enable-reads` and all its mutants (S2-F4).
+- **R6 (time and memory):** not measured locally; CI's budget job is the measure.
+
+### Findings
+
+- **S2-F1. The record's (rule, bit) is its bench row's key.** The bit is `<EN> = 0, read`, so `conditions` ties SPI1's read record to B8 as it ties each predicted-fault to its row. One row per class, as stage 1 did, rather than the amendment's singular "a bench row": the architect can rule one shared row instead.
+- **S2-F2. A narrow clock-off read differs by class.** The seven classes judge width before the clock (ruled 15:37Z), so a 16- or 8-bit clock-off read refuses by their width rule, unmodeled, with no read record. SPI judges TVI-SPI-ENABLE before TVI-SPI-WIDTH, as it has since TVI-WO-1300a, so its narrow clock-off read is recorded. Planted both ways for SPI (`enable-reads`); left as ruled for the others. A ruling could align them.
+- **S2-F3. Register names are per class, not per stream or channel.** DMA names a stream's register `DMA_SxCR` and the timer `TIMx_ARR`, so a clock-off read of S0CR and S1CR records once. "Once per (instance, register)" is met by name; per stream would need the guard to pass the stream.
+- **S2-F4. Mutants:** CK47-CK59, one per class's read path, plus SPI's 16- and 8-bit reads, the record, the once-only rule and the hole name, are all killed by `enable-reads`. S5-03 (its anchor now occurs twice) and CK40 (its text is gone) were re-anchored and are killed by `rcc-ackonce` and `enable-usart`.
+- **S2-F5. A fresh reviewer's adversarial pass** found: SPI's 16- and 8-bit reads were unplanted and unmutated; SPI's hole was named by its raw offset (two records for one word); `reads()` did not pin each class's rule; and one stale SPI comment. All four are fixed in c502a09. It also found S2-F2, which is recorded, not changed.
+- **S2-F6. SPI's no-rule branch still refuses a read** (`rcc-unheld`, `dmamux-stockspi`): that is no RCC guard watching, not a clock-off read, so it is out of the amendment. The seven classes let such a read go on (Records.BusClock's `On`), so the two differ there; this predates stage 2.
+
+### Reduction pass (diff)
+
+Reduction pass (diff): −3 net · 0 duplicates removed · 1 dead path removed (SPI RefusedEnable's read text for its predicted-fault branch, now write-only) · 0 protected kept · 2 findings below.
+- Inlined the once-used `ReadNoBaseline` constant.
+- Finding: SPI's `ClockOff()` and `ClockOffRead` each ask `BusClockOn`; folding them needs `ClockOff()` to hand back the enable's name and page. Left for the gate pass.
+- Finding: the read clause is stated in each guard's header and its BusClock comment as well as in Records; trimming the per-method comments is a prose cut for the owner.
+
+### Gates
+
+- Outside the lock, on Furnace: CI's enforcing boots on bc39c40 (RESULTS §7) gave the counts above, now held by acknowledged.tsv. The affected cases (21 checks, then enable-reads, enable-spi and conditions again on c502a09) pass, and all 15 mutants are killed (21:43-21:48Z, load 8.9-10.7, 45 GiB available).
+- CI's shards are the full gate for this PR, run after #110 merges.
+
