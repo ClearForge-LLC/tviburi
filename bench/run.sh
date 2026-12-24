@@ -29,6 +29,8 @@ dir=$(cd "$(dirname "$0")" && pwd)
 ROWS=$dir/rows.tsv
 ELF_DIR=${BENCH_ELF:-$dir/elf}
 PROBE=${PROBE_RS:-probe-rs}
+# A user install (cargo, or probe-rs's installer) puts it in ~/.local/bin, which a non-interactive shell may not have on PATH.
+command -v "$PROBE" >/dev/null 2>&1 || { [ -z "${PROBE_RS:-}" ] && [ -x "$HOME/.local/bin/probe-rs" ] && PROBE=$HOME/.local/bin/probe-rs; }
 CHIP=${PROBE_RS_CHIP:-STM32H753ZITx}
 DATE=$(date -u +%F)
 RESULTS=${BENCH_RESULTS:-$dir}/results-$DATE.tsv
@@ -84,11 +86,11 @@ fi
 # --- probe-rs -------------------------------------------------------------------------------------------------------------
 probe() { "$PROBE" "$@" --chip "$CHIP" </dev/null; }
 read_word() { # read_word ADDRESS: prints 0xXXXXXXXX, or nothing on a failure. probe-rs 0.32's default output is its hex
-  # table, "<address>: <word>" (read.rs write_hex_table); the word is the line's last field.
+  # table, "<address>: <word>" (read.rs write_hex_table); a bare "<word>" line is taken too. The word is the line's last field.
   local out w
   out=$(probe read b32 "$1" 1 2>/dev/null) || return 1
-  w=$(printf '%s\n' "$out" | grep -E '^[0-9a-fA-F]{8}: [0-9a-fA-F]{8}$' | tail -n 1)
-  w=${w##* }
+  w=$(printf '%s\n' "$out" | tr -d '\r' | grep -E '^([0-9a-fA-F]{8}: )?[0-9a-fA-F]{8} *$' | tail -n 1)
+  w=${w%% }; w=${w##* }
   [ ${#w} -eq 8 ] || return 1
   printf '0x%s\n' "${w^^}"
 }

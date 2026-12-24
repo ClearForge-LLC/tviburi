@@ -144,6 +144,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/rel"
           h=$(podman run --rm --network none -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/rel:/out" "$(sed -n 's/^IMAGE=//p' tests/spike.sh)" sh /repo/scripts/build-release /repo /out/release)
           TVIBURI_CI=1 TVIBURI_SCRATCH="$RUNNER_TEMP/tviburi" tests/1301/ci-enforcing.sh "$RUNNER_TEMP/rel/release/tviburi-release.tar" "$h"
+      # TVI-WO-1313: the bench kit's self-test, in the image this job pulled: its ELFs rebuilt to bench/rows.tsv's sha256, each
+      # group 1 row's ELF on the twin with every guard recorded, and bench/run.sh through a probe-rs stand-in.
+      - name: The bench kit's self-test (bench/selftest.sh)
+        run: TVIBURI_CI=1 TVIBURI_SCRATCH="$RUNNER_TEMP/bench" bench/selftest.sh
 
   # The budget's own tests: on a push to main always; on a pull request when the route finds the budget's code changed
   # (tools/tviburi-route's BUDGET list, which its inventory checks against what these tests read).

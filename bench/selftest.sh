@@ -92,7 +92,7 @@ case $1 in
     v=$(awk -v e="$(cat "$k/last-elf" 2>/dev/null)" -v a="$a" '$1 == e && $2 == a { print $3 }' "$k/values.txt")
     [ -n "$v" ] || exit 1
     v=$(printf '%s' "${v#0x}" | tr 'A-F' 'a-f')
-    printf '%s: %s\n' "${a#0x}" "$v"
+    if [ -n "${STUB_BARE:-}" ]; then printf '%s\n' "$v"; else printf '%s: %s\n' "${a#0x}" "$v"; fi
     ;;
   *) exit 1 ;;
 esac
@@ -117,10 +117,12 @@ grep -q '^write b32 0x20000400 0 ' "$kit/calls.log" && ok "D1's DTCM word zeroed
 grep -q '^download --verify .*bench-f2.elf' "$kit/calls.log" && ok "--allow-erase: F2 ran" || fail "--allow-erase: F2 did not run"
 
 for id in P2 P5; do
-  rc=0; (cd "$kit" && printf '\n\n\n\n' | ./run.sh "$id") >"$work/$id.out" 2>&1 || rc=$?
+  # These two take the read's word bare, as a probe-rs that prints it without the address would (run.sh takes either).
+  rc=0; (cd "$kit" && printf '\n\n\n\n' | STUB_BARE=1 ./run.sh "$id") >"$work/$id.out" 2>&1 || rc=$?
   cat "$work/$id.out"
   grep -qE "^$id"$'\t'".*"$'\t'"(confirms|refutes|unclear)$" "$work/$id.out" && ok "$id attended: one result line, its questions answered" || fail "$id attended: no result line"
 done
+grep -qE $'^P5\t.*CR3_AT_BOOT=0x00000046 ' "$work/P5.out" && ok "P5: the read's bare word parsed" || fail "P5: a bare word not parsed"
 grep -q 'POWER CYCLE' "$work/P2.out" && grep -q 'Press RESET' "$work/P2.out" && ok "P2: the power-cycle and RESET questions asked" || fail "P2: a question missing"
 grep -qE $'^P2\t[^\t]+\t[^\t]+\t[0-9a-f]{64}\\+[0-9a-f]{64}\t' "$work/P2.out" && ok "P2: both ELFs' sha256 in its line" || fail "P2: its line does not carry both sha256"
 
