@@ -640,9 +640,8 @@ fn check_guarded(rows: &[Row], restates: &[(String, String)]) -> Result<(), Stri
     Ok(())
 }
 
-/// The bench rows (RUL-18; Q5, ruled 2026-12-02T11:57Z): the rule's eight columns, then its result: board, date, firmware
-/// sha256, read-back, verdict. An unrun row is `-` four times and `unrun`; a run row names all five, its verdict `confirms`
-/// (a `refutes` stops the release: the rule's kind or acknowledgement needs a ruling first, TVI-WO-1309 S7).
+/// The bench rows (RUL-18; Q5, ruled 2026-12-02T11:57Z; the format is the file's header). A `refutes` stops the release:
+/// the rule's kind or acknowledgement needs a ruling first (TVI-WO-1309 S7).
 fn bench_rows(src: &Source, pins: &Pins) -> Result<Vec<Row>, String> {
     let mut rows = Vec::new();
     for f in tsv(&src.path, overlay::text(src)?, 13, 13)? {
@@ -673,9 +672,7 @@ fn bench_rows(src: &Source, pins: &Pins) -> Result<Vec<Row>, String> {
     Ok(rows)
 }
 
-/// A guard's `PredictedFaults` table (TVI-WO-1309 S7; Q5): every rule it refuses as `predicted-fault`, which a text search
-/// cannot find (the kind is often a variable). Each must be a rule the file names elsewhere too; `Records` refuses an
-/// undeclared one as unmodeled.
+/// A guard's `PredictedFaults` table (TVI-WO-1309 S7; Q5): every rule it refuses as `predicted-fault` (see `Records`).
 fn predicted_faults(path: &str, t: &str) -> Result<Vec<String>, String> {
     const DECL: &str = "private static readonly string[] PredictedFaults = {";
     let at: Vec<usize> = t.match_indices(DECL).map(|(i, _)| i).collect();

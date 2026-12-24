@@ -732,9 +732,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
 
         private const string Unmodeled = "unmodeled";
         private const string PredictedFault = "predicted-fault";
-        // TVI-WO-1309 S7 (Q5, ruled 2026-12-02T11:57Z): every rule this guard refuses as predicted-fault (RUL-18), by name, since
-        // the kind is often a variable. tools/tviburi-release refuses one with no row in model/bench-checks.tsv; Records refuses
-        // a rule missing here as unmodeled.
+        // Every rule this guard refuses as predicted-fault, by name (TVI-WO-1309 S7; Records' predictedFaults says what reads it).
         private static readonly string[] PredictedFaults = { "TVI-FLASH-KEY", "TVI-FLASH-LOCK", "TVI-FLASH-WAIT", "TVI-FLASH-PROG" };
 
         // ---- the allow-list (RUL-16, RUL-17): one row per field, every bit 31:0 of every register ---------------

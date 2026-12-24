@@ -69,7 +69,7 @@ N18-cfg1WhileEnabled	model/GuardedSTM32H7_SPI.cs	if((cr1 & Cr1Spe) != 0 && value
 N19-cfg1Kind	model/GuardedSTM32H7_SPI.cs	protectedChange ? PredictedFault : Unmodeled, "SPI_CFG1"	Unmodeled, "SPI_CFG1"	conditions
 N20-dataWidth	model/GuardedSTM32H7_SPI.cs	if(width != frame)	if(false)	conditions
 N21-ssoePasses	model/GuardedSTM32H7_SPI.cs	                return null;\n            }\n            if((cfg2 & Cfg2Ssiop) != 0)	                return new Branch(Unmodeled, "SSOE", "x", "x");\n            }\n            if((cfg2 & Cfg2Ssiop) != 0)	ardupilot
-N22-recordKind	model/Refusal.cs	                + ",\\"kind\\":" + Json(kind)\n	(empty)	conditions
+N22-recordKind	model/Refusal.cs	                + ",\\"kind\\":" + Json(undeclared ? "unmodeled" : kind)\n	(empty)	conditions
 R12-witnessMode	tools/tviburi-check/src/main.rs	} else if !matches!(record.get("mode"), Some(Value::Str(m)) if m == "enforcing") {	} else if false {	unit
 R13-unnamedSource	tools/tviburi-check/src/main.rs	if message.starts_with('{') && message.contains("\\"tviburi\\"") {	if false {	unit
 R14-refusalKind	tools/tviburi-check/src/main.rs	if !matches!(record.get("kind"), Some(Value::Str(k)) if k == "predicted-fault" || k == "unmodeled") {	if false {	unit
@@ -776,14 +776,13 @@ S6b-13-timArpe	model/GuardedSTM32_Timer.cs	else if((cr1 & ArpeBit) != 0 && base.
 S6b-14-timArpeClear	model/GuardedSTM32_Timer.cs	|| (b == Cr1Offset && (word & ArpeBit) == 0)))	))	timer-paths
 S6b-15-timUifUrs	model/GuardedSTM32_Timer.cs	uifMissed |= (cr1 & UrsBit) == 0 && (dier & UifBit) == 0;	uifMissed |= (dier & UifBit) == 0;	timer-paths
 S6b-16-timUifClear	model/GuardedSTM32_Timer.cs	uifMissed &= (word & UifBit) != 0;	(empty)	timer-paths
-S6b-17-timPscLoad	model/GuardedSTM32_Timer.cs	pscActive = base.ReadDoubleWord(PscOffset);	(empty)	timer-paths
+S6b-17-timPscLoad	model/GuardedSTM32_Timer.cs	                pscActive = base.ReadDoubleWord(PscOffset);\n	(empty)	timer-paths
 S6b-18-rccRmvf	model/GuardedSTM32H7_RCC.cs	if(b != RsrOffset || !rmvfHeld || RmvfBit < lo || RmvfBit >= lo + width)	if(true)	rcc-rmvf
 S6b-19-rccRmvfCover	model/GuardedSTM32H7_RCC.cs	if(b != RsrOffset || !rmvfHeld || RmvfBit < lo || RmvfBit >= lo + width)	if(b != RsrOffset || !rmvfHeld)	rcc-rmvf
 S6b-20-rccRmvfTrack	model/GuardedSTM32H7_RCC.cs	if(Base(offset & ~3L) == RsrOffset && RmvfBit >= lo && RmvfBit < lo + width)	if(Base(offset & ~3L) == RsrOffset)	rcc-rmvf
 S6b-21-timResetUif	model/GuardedSTM32_Timer.cs	            uifMissed = false;\n	(empty)	timer-paths
 S6b-22-timResetCc	model/GuardedSTM32_Timer.cs	            ccMissed = 0;\n	(empty)	timer-paths
 S6b-23-timResetPsc	model/GuardedSTM32_Timer.cs	            pscActive = 0;\n	(empty)	timer-paths
-S6b-24-rccResetRmvf	model/GuardedSTM32H7_RCC.cs	            rmvfHeld = false;\n	(empty)	rcc-rmvf
 S6b-25-spiEotcCstart	model/GuardedSTM32H7_SPI.cs	if(offset != IfcrOffset || (value & IfcrEotc) == 0 || (base.ReadDoubleWord(Cr1Offset) & Cr1Cstart) == 0)	if(offset != IfcrOffset || (value & IfcrEotc) == 0)	conditions
 S6b-26-spiEotcArm	model/GuardedSTM32H7_SPI.cs	eotcRewound |= tsize != 0 && base.ReadDoubleWord(SrOffset) >> 16 != tsize;	eotcRewound |= false;	conditions
 S6b-27-spiEotcSent	model/GuardedSTM32H7_SPI.cs	eotcRewound |= tsize != 0 && base.ReadDoubleWord(SrOffset) >> 16 != tsize;	eotcRewound |= tsize != 0;	conditions

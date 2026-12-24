@@ -920,9 +920,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private const string Modf = "TVI-SPI-MODF";
         private const string Field = "TVI-SPI-FIELD";
         private const string PredictedFault = "predicted-fault";
-        // TVI-WO-1309 S7 (Q5, ruled 2026-12-02T11:57Z): every rule this guard refuses as predicted-fault (RUL-18), by name, since
-        // the kind is often a variable. tools/tviburi-release refuses one with no row in model/bench-checks.tsv; Records refuses
-        // a rule missing here as unmodeled.
+        // Every rule this guard refuses as predicted-fault, by name (TVI-WO-1309 S7; Records' predictedFaults says what reads it).
         private static readonly string[] PredictedFaults = { "TVI-SPI-MODF", "TVI-SPI-IOLOCK", "TVI-SPI-CFG2-SPE", "TVI-SPI-CFG1-SPE", "TVI-SPI-ENABLE", "TVI-SPI-KERNEL" };
         private const string Unmodeled = "unmodeled";
         private const long Cr1Offset = 0x00;

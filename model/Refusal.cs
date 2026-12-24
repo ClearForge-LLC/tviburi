@@ -86,7 +86,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         // `witness`: extra fields the guard's witness carries after its mode, each a JSON string (TVI-WO-1301, granted
         // 2026-11-23T19:08Z: `package`, so a consumer sees which package's rule ran, or "none").
         // `predictedFaults`: the guard's PredictedFaults table (TVI-WO-1309 S7; Q5, ruled 2026-12-02T11:57Z), the rules it may
-        // refuse as predicted-fault, each with a row in model/bench-checks.tsv (tools/tviburi-release checks it).
+        // refuse as predicted-fault, listed by name since the kind is often a variable. tools/tviburi-release refuses a listed rule
+        // with no row in model/bench-checks.tsv; Refuse records a predicted-fault not listed as unmodeled.
         public Records(IMachine machine, IPeripheral owner, string guard, string mode, string[] predictedFaults,
             IEnumerable<KeyValuePair<string, string>> witness = null)
         {
