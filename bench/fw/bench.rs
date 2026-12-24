@@ -501,10 +501,10 @@ pub unsafe extern "C" fn reset() -> ! {
     #[cfg(path = "b3")]
     {
         spi1_ready();
-        w(SPI1 + 0x0C, (1 << 22) | (1 << 28)); // CFG2 = MASTER|SSIOP: SSIOP is the proof that a CFG2 write takes
+        w(SPI1 + 0x0C, (1 << 22) | (1 << 31)); // CFG2 = MASTER|AFCNTR: AFCNTR (no SS effect) proves a CFG2 write takes
         cap(0, r(SPI1 + 0x0C));
         w(SPI1, 1 << 16); // CR1 = IOLOCK
-        w(SPI1 + 0x0C, (1 << 22) | (1 << 26) | (1 << 28)); // CFG2 = MASTER|SSM|SSIOP: silicon keeps hardware SS
+        w(SPI1 + 0x0C, (1 << 22) | (1 << 26) | (1 << 31)); // CFG2 = MASTER|SSM|AFCNTR: silicon keeps hardware SS
     }
     #[cfg(path = "b5")]
     {

@@ -125,7 +125,7 @@ The route inventory passes (class=code).
     - X1 now judges SSM, and its ELF is back to the one that ran (7ece66f).
     - The D2CKRDY leg I drafted after the advisor's review is dropped. A wait on D2CKRDY in spi1_ready could hang, since R10 read D2CKRDY = 0 while running.
   - **B3:** `CFG2=0x00000000 CR1=0x00010000`. IOLOCK took, and SSM is 0, but MASTER from the first write was gone too, so a lost write could not be told from a held lock.
-    - The first write now carries SSIOP (bit 28), read back before IOLOCK (`CFG2_FIRST`).
+    - The first write now carries AFCNTR (bit 31), read back before IOLOCK. SSIOP was tried first; the twin then puts TVI-SPI-MODF before the row's rule, since it moves the SS polarity (`CFG2_FIRST`).
     - The row judges SSM only. Its ELF changed; re-run it.
 - **For tvi1311, a silicon finding: MASTER is dropped.** On rev V:
   - MASTER was kept after CR1.SSI = 1 then MASTER|SSM (B2).
@@ -177,7 +177,7 @@ The route inventory passes (class=code).
 
 **Built (bench variants):** F1, P4, R12, P1 (ten steps, one per power-on), P3 and D3.
 
-- **F1, P4 and R12 run out of envelope.** run.sh prints a warning first,; `--unattended` never runs them.
+- **F1, P4 and R12 run out of envelope.** run.sh prints a warning first; `--unattended` never runs them.
   - F1 and P4 fault into a handler that ends the run, with the fault's words, so a fault is the confirmed answer rather than a hang.
   - P4 and R12 count their boots in DTCM: a reset mid-soak shows as BOOTS 2 or more, with RSR at boot.
 - **Serial (D3, R12):** run.sh opens `BENCH_TTY` (default /dev/ttyACM0) with stty, 115200 8N1 raw. It drains what is buffered, and captures from before the reset to after the settle time.
