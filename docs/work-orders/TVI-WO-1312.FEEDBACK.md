@@ -112,3 +112,52 @@ Commits, in order:
   - So the judge compared one artifact with itself, and its verdict here is the level step alone.
   - No fix in this WO. CI's `budget` job is the record.
   - Decision: none.
+
+## Stage 2 — F16 (a)+(b) and F25 (i)
+
+Commits: F25 (the one verifier, and `tviburi-check`); F16 (a) `release.yml`; F16 (b) the weekly tag rebuild; the reduction pass; this FEEDBACK. The adversarial pass's fixes (F16 and F17) are folded into the F25 and F16 (a) commits, since nothing was published between them.
+
+**Evidence (local; the full gate is below):**
+- `cargo test`: tviburi-release 34, tviburi-check 26 (two new tests: the end record's version and guard, and `guard=`).
+- `spike/2100/consumer-verify-test.sh` on main's tarball, through `ci/release.sh consumer`: 17 plants, each refused by the verifier's own line. The image's root passes.
+- `t_verify`: A=0 B=1 C=1 E=1 E2=1 D=1 F=1 G=1 H=1 I=0 J=1 K=1 L=1.
+- `tests/1301/ci-enforcing.sh` on this stage's own tarball: ENFORCING PASS. `guards` and `wrong-guard` held (15:25–15:28Z, load at end 22.58).
+- `ci/release.sh dry HEAD`: two builds byte-identical, `verify` passed.
+- `ci/rebuild-tags.sh` with the live digests: v0.1.0, v0.2.0 and v0.3.0 rebuild to their asset digests. A planted wrong v0.2.0 digest fails, naming it.
+- Mutants VF01–05 and CK01–04 are each killed by the test their row names. Three guards outside the suite were mutated by hand, one mutant each, and all three were killed:
+  - rebuild-tags' digest comparison, by its own plant;
+  - the consumer's tarball copy, by `pass`;
+  - the symlink defence (the verifier writable, no `rm`), by `symlink`.
+
+**Findings:**
+- **F16 · Adversarial pass: a symlink member could replace the verifier** · `ci/release.sh` `consumer()` (as first written in this stage) · defect, fixed before commit · The review was by a fresh agent, read-only, given the diff.
+  - **The flaw:** the extraction shared a writable mount with the verifier binary. A tarball member `tviburi-release.tar -> <the binary>` made the later `cp` write through the link, and a crafted tarball could then print `VERIFY PASS` for any pin. The reviewer reproduced this on the host.
+  - **The fix:**
+    - the verifier is built in one container;
+    - extraction and `verify` run in a second, `--read-only` except their own empty directory, with the binary mounted read-only;
+    - the extracted name is removed before the tarball is copied in;
+    - `verify` refuses any entry that is not a regular file (L, VF05);
+    - the `symlink` plant must fail.
+  - The retired shell verifier did not have this flaw: it extracted into a directory holding no executable.
+- **F17 · Adversarial pass: a dispatch from main could release a commit not on main** · `.github/workflows/release.yml` · defect, fixed · The on-main refusal lived in `ci/release.sh`, the released commit's own script, so a branch's commit dispatched from main could drop it. Main's workflow now checks `git merge-base --is-ancestor "$COMMIT" origin/main` before any of the tree's scripts run. Not runnable locally (F15). O2's `head_branch` check alone would not catch this, because the run's head branch is main. · No decision.
+- **F18 · Adversarial pass, smaller items** ·
+  - fixed: a release with no `v*` tag now fails the rebuild (a v9.9.9 plant);
+  - fixed: a `null` digest is named;
+  - fixed: the upload's unreachable pull-request name was removed.
+  - Left:
+    - GitHub disables a public repository's scheduled workflows after 60 days with no activity (the reviewer's recollection; unchecked), so the weekly rebuild can stop silently. An owner-side check, or a dispatch, would catch that.
+    - Only the HSI boot counts its `guard=` items.
+    - A guard's witness name is a hand-written `nameof`, bound by the pin.
+  - Decision: none.
+- **F19 · Stage 2 moves the next release's hash** · MANIFEST `source … tools/tviburi-release/src/main.rs` · process · The MANIFEST pins the release tool's source, so this stage's verifier change gives a new release hash (`2a604cfd…` on main, `a7d500ff…` here), with the model unchanged. Expected, and said so the next release's notes are not surprised. · No decision.
+- **F13 · The roadmap still says the binding check needs no Tviburi tool** · `docs/roadmap.md:185` · process · Under Q5 (i) the consumer's binding check is `tviburi-release verify`, built from `tools/` at the tag. The roadmap is steering, so its line is the architect's to amend. Published notes v0.1.0–v0.3.0 name `spike/2100/consumer-verify.sh`, which still exists at their own tags; they stay as records. The next release's notes name `ci/release.sh consumer`. · Decision: the architect.
+- **F14 · Aethelgard keeps a port of the retired verifier** · Aethelgard `container/check-tviburi.sh` (TVI-WO-1300d FEEDBACK, "its port of `consumer-verify.sh`") · limit · One verifier in Tviburi does not reach the consumer's own copy. Its replacement by `tviburi-release verify` is an Aethelgard change. · Decision: the architect, for Aethelgard.
+- **F15 · Two of Stage 2's guards run only in CI jobs no local mutant reaches** · `release.yml`'s dispatch-from-main step and its upload condition; `tests/1301/ci-enforcing.sh`'s `guard=` derivation · limit · The workflow conditions run only on GitHub; read them in review. The `guard=` derivation runs in the enforcing job, which holds it by two checks: `guards` (every instance has one, from the MANIFEST) and `wrong-guard` (a planted class fails, by name). Neither has a mutant row, because the mutation runner runs `spike.sh` tests only. · No decision.
+- **Reduction pass (diff): +2 net · 2 duplicates removed · 0 dead paths removed · 0 protected kept · 1 finding below.**
+  - **Duplicates removed:**
+    - the retired shell verifier (−56 lines; the Rust `verify` is the one copy);
+    - the in-image build of the verifier, once in `verify()` and once in `consumer()`, now `build_verifier`.
+  - **Also removed:**
+    - the consumer's pin regex, made needless by passing the pin as an argument;
+    - the upload's unreachable pull-request name.
+  - **R3:** `t_verify` (a release directory) and `consumer-verify-test.sh` (the tarball path) both plant against one verifier. They exercise different paths (the extraction and the root mount), so both stay.
