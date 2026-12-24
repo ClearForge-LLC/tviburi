@@ -116,9 +116,9 @@ for r in $(seq 1 "$runs"); do
     con=$out/2-accept.console.txt cost=$(cat "$out/2-accept.cost.txt" 2>/dev/null || true)
     peak=$(sed -n 's/.*peak_tree_vmrss_kib=\([0-9]*\).*/\1/p' <<<"$cost")
     wall=$(sed -n 's/.*wall_s=\([0-9.]*\).*/\1/p' <<<"$cost")
-    # The kernel's own high-water mark beside the sampled peak (TVI-WO-1309, ruled 2026-12-07T02:41Z): a column, not judged. A peak
-    # well under it is a sample the sampler missed; equal to it, the boot's RSS really was that. Under the pin, 2 of 90 boots on
-    # Furnace were outliers (one 44 MB high, one 130 MB low), each with VmHWM equal to its peak.
+    # The kernel's own high-water mark beside the sampled peak, and judged: the judge weighs each boot at the larger of the two
+    # (TVI-WO-1310, reversing the 2026-12-07T02:41Z ruling that it was a column, not judged). A peak well under VmHWM is a sample
+    # the 0.1 s sampler missed: by up to 31 MiB on a 4-core CI runner, where `spread` refused the miss (#104; spike/1310).
     hwm=$(sed -n 's/.*vmhwm_kib=\([0-9]*\).*/\1/p' <<<"$cost")
     end=$(grep -a -c '^AETHELGARD-BOOT-END' "$con" 2>/dev/null || true)
     mine=$(grep -a -c "\"tviburi\":\"witness\".*\"model_version\":\"${hash[$s]}\"" "$con" 2>/dev/null || true)
