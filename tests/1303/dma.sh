@@ -223,7 +223,7 @@ EOF" ;;
   ledger)
     mkdir -p "$work/ledger"
     rc=0; container -v "$src:/repo:ro,Z" -v "$work/ledger:/out:Z" "$IMAGE" sh -c '/repo/scripts/build-release /repo /out/release >/dev/null' </dev/null >"$work/ledger.stdout" 2>&1 || rc=$?
-    check "ledger: the release carries the DMA guard's field rows over its 10 registers, the acknowledged requests by name (41 to memory; 38, 40, 42 from memory) on DIR, EN's stock-wrong clear (p665) stated, bench row D1 with the (rule, bit) tcm emits, and the MANIFEST restating dma1 and dma2 only" \
+    check "ledger: the release carries the DMA guard's field rows over its 10 registers, the acknowledged requests by name (41 to memory; 38, 40, 42 from memory) on DIR, EN's stock-wrong clear (p665) stated, bench rows D1-D4 with the (rule, bit) tcm, en, route0 and shared emit, and the MANIFEST restating dma1 and dma2 only" \
       "[ \$rc = 0 ] && grep -qx 'class DMA.STM32DMA Tviburi.GuardedSTM32DMA' '$work/ledger/release/MANIFEST' && [ \"\$(grep -c '^restate DMA.STM32DMA dma[12] ' '$work/ledger/release/MANIFEST')\" = 2 ] && python3 -I -c '
 import json, sys
 rows = [json.loads(l) for l in open(sys.argv[1]).read().splitlines()[1:]]
@@ -237,7 +237,7 @@ ok = ok and all(by[(\"DMA_SxCR\", n)][\"allowed\"] == \"any\" and by[(\"DMA_SxCR
 ok = ok and \"inferred from p654 against p665\" in by[(\"DMA_SxCR\", \"CIRC\")][\"behaves_as\"] and by[(\"DMA_LIFCR\", \"CHTIF0\")][\"state\"] == \"guard\"
 ok = ok and by[(\"DMA_SxCR\", \"PL[1:0]\")][\"state\"] == \"stock-wrong\" and by[(\"DMA_SxFCR\", \"FTH[1:0]\")][\"allowed\"] == \"any\"
 bench = sorted((r[\"field\"], r[\"rule\"], r[\"bit\"]) for r in rows if r.get(\"peripheral\") == \"Tviburi.GuardedSTM32DMA\" and r[\"row\"] == \"bench\")
-ok = ok and bench == [(\"D1\", \"TVI-DMA-TCM\", \"DMA_S0M0AR = 0x20000400 (DTCM (0x20000000-0x2001FFFF))\")]
+ok = ok and bench == [(\"D1\", \"TVI-DMA-TCM\", \"DMA_S0M0AR = 0x20000400 (DTCM (0x20000000-0x2001FFFF))\"), (\"D2\", \"TVI-DMA-EN\", \"DMA_SxPAR bits 0x0000000C of stream 0 (EN = 1, running)\"), (\"D3\", \"TVI-DMA-ROUTE\", \"DMAMUX1_C0CR.DMAREQ_ID = 0 (no request)\"), (\"D4\", \"TVI-DMA-SHARED\", \"DMAMUX1_C1CR.DMAREQ_ID = 41 on channels 1 and 0\")]
 sys.exit(0 if ok else 1)
 ' '$work/ledger/release/LEDGER.jsonl'" ;;
   registrations)

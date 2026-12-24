@@ -330,7 +330,7 @@ EOF
   ledger)
     mkdir -p "$work/ledger"
     rc=0; container -v "$src:/repo:ro,Z" -v "$work/ledger:/out:Z" "$IMAGE" sh -c '/repo/scripts/build-release /repo /out/release >/dev/null' </dev/null >"$work/ledger.stdout" 2>&1 || rc=$?
-    check "ledger: the release carries the ADC guard's field rows over its 37 registers (ADC_CR's ADSTART, BOOST and ADCAL, CFGR's DMNGT and RES, CCR's CKMODE modeled; EXTEN, the injected group and CFGR2 0 only; Q6, Q7, Q14's acknowledgements named); the manifest restates adc3 and adcM1S2; the stock type's one model row, guarded, lists the two" \
+    check "ledger: the release carries the ADC guard's field rows, bench row A1 with the (rule, bit) kernel emits (TVI-WO-1309 S7), over its 37 registers (ADC_CR's ADSTART, BOOST and ADCAL, CFGR's DMNGT and RES, CCR's CKMODE modeled; EXTEN, the injected group and CFGR2 0 only; Q6, Q7, Q14's acknowledgements named); the manifest restates adc3 and adcM1S2; the stock type's one model row, guarded, lists the two" \
       "[ \$rc = 0 ] && python3 -I -c '
 import json, sys
 rows = [json.loads(l) for l in open(sys.argv[1]).read().splitlines()[1:]]
@@ -345,6 +345,8 @@ m = [r for r in rows if r[\"row\"] == \"model\" and r[\"peripheral\"] == \"Analo
 ok = ok and len(m) == 1 and m[0].get(\"guarded_by\") == g and sorted(m[0][\"instances\"]) == [\"adc3\", \"adcM1S2\"]
 r = sorted(l.split()[2] for l in open(sys.argv[2]) if l.startswith(\"restate Analog.STM32H7_ADC \"))
 ok = ok and r == [\"adc3\", \"adcM1S2\"]
+b = [(x[\"field\"], x[\"rule\"], x[\"bit\"]) for x in rows if x.get(\"peripheral\") == g and x[\"row\"] == \"bench\"]
+ok = ok and b == [(\"A1\", \"TVI-ADC-KERNEL\", \"RCC_D3CCIPR.ADCSEL = 00\")]
 sys.exit(0 if ok else 1)
 ' '$work/ledger/release/LEDGER.jsonl' '$work/ledger/release/MANIFEST'" ;;
   regen)

@@ -85,9 +85,13 @@ namespace Antmicro.Renode.Peripherals.Tviburi
     {
         // `witness`: extra fields the guard's witness carries after its mode, each a JSON string (TVI-WO-1301, granted
         // 2026-11-23T19:08Z: `package`, so a consumer sees which package's rule ran, or "none").
-        public Records(IMachine machine, IPeripheral owner, string guard, string mode, IEnumerable<KeyValuePair<string, string>> witness = null)
+        // `predictedFaults`: the guard's PredictedFaults table (TVI-WO-1309 S7; Q5, ruled 2026-12-02T11:57Z), the rules it may
+        // refuse as predicted-fault, each with a row in model/bench-checks.tsv (tools/tviburi-release checks it).
+        public Records(IMachine machine, IPeripheral owner, string guard, string mode, string[] predictedFaults,
+            IEnumerable<KeyValuePair<string, string>> witness = null)
         {
             this.machine = machine;
+            this.predictedFaults = predictedFaults;
             this.owner = owner;
             this.guard = guard;
             this.mode = mode;
@@ -132,15 +136,18 @@ namespace Antmicro.Renode.Peripherals.Tviburi
 
         // `space` (TVI-WO-1309 S8 F23, ruled 2026-12-20T18:46Z item 4): the instance whose register map `offset` is in, when it is
         // not this guard's own (the flash guard judging an RCC or PWR write; DMAMUX1's TVI-DMAMUX-PAIR at a DMA controller's write).
+        // A predicted-fault the guard does not declare is refused unmodeled (TVI-WO-1309 S7): without a bench row, RUL-18's kind
+        // is unearned, and the condition says why.
         public void Refuse(string rule, string kind, string register, string bit, string condition, string citation,
             string state, long offset, ulong value, int width, string space = null)
         {
+            var undeclared = kind == "predicted-fault" && Array.IndexOf(predictedFaults, rule) < 0;
             Emit(LogLevel.Error, Recorded ? "would-refuse" : "refusal", ",\"rule\":" + Json(rule)
-                + ",\"kind\":" + Json(kind)
+                + ",\"kind\":" + Json(undeclared ? "unmodeled" : kind)
                 + ",\"peripheral\":" + Json(OwnerName)
                 + ",\"register\":" + Json(register)
                 + ",\"bit\":" + Json(bit)
-                + ",\"condition\":" + Json(condition)
+                + ",\"condition\":" + Json(undeclared ? condition + " (predicted-fault, but " + guard + " does not declare it: no bench row, so unmodeled)" : condition)
                 + ",\"model_version\":" + Json(version)
                 + ",\"citation\":" + Json(citation)
                 + ",\"state\":" + Json(state)
@@ -385,6 +392,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private readonly string guard;
         private readonly string version = TviburiRelease.ManifestSha256;
         private readonly string mode;
+        private readonly string[] predictedFaults;
         private readonly string witness;
         private readonly string loadFailure;
         private readonly object sync = new object();

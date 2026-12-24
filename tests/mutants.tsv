@@ -820,3 +820,15 @@ S6b-57-timSrHalfRead	model/GuardedSTM32_Timer.cs	else if(offset == SrOffset && R
 S6b-58-timSrHalfWrite	model/GuardedSTM32_Timer.cs	if(offset == SrOffset)   // a write at 0x12	if(b == SrOffset)   // a write at 0x12	timer-paths
 S6b-59-vosCfgTrial	model/GuardedSTM32H7_RCC.cs	                cfgUnknown = CfgUnknownAfter(b, value);\n	(empty)	pwr-pllrge
 S7-01-staleSkip	tests/mutants.sh	        print(f[0], n)	        pass	mutstale
+S7-02-undeclaredKind	model/Refusal.cs	var undeclared = kind == "predicted-fault" && Array.IndexOf(predictedFaults, rule) < 0;	var undeclared = false;	adv-bench
+S7-03-benchNoRow	tools/tviburi-release/src/main.rs	    if !unbenched.is_empty() {	    if false {	adv-bench
+S7-04-tableNamed	tools/tviburi-release/src/main.rs	 || t.matches(&format!("\\\"{rule}\\\"")).count() < 2	(empty)	adv-bench
+S7-05-unrunDashes	tools/tviburi-release/src/main.rs	"unrun" => [board, date, sha, read_back] == ["-"; 4],	"unrun" => true,	adv-bench
+S7-06-confirmsChecked	tools/tviburi-release/src/main.rs	"confirms" => board != "-" &&	"confirms" => true || board != "-" &&	adv-bench
+S7-07-refutesStops	tools/tviburi-release/src/main.rs	"refutes" => return Err	"refutez" => return Err	adv-bench
+S7-08-confirmsBuilds	tools/tviburi-release/src/main.rs	"confirms" => board != "-" &&	"confirms" => false && board != "-" &&	adv-bench
+S7-09-timTable	model/GuardedSTM32_Timer.cs	PredictedFaults = { "TVI-TIM-LOCK" };	PredictedFaults = { };	timer-lock2
+S7-10-rmvfReset	model/GuardedSTM32H7_RCC.cs	            divrUnkept = new bool[4];	            rmvfHeld = false;\n            divrUnkept = new bool[4];	rcc-rmvf
+S7-11-parityNine	model/GuardedSTM32F7_USART.cs	var nine = (cr1 & M0Bit) != 0;	var nine = false;	usart-frame
+S7-12-pscOverflow	model/GuardedSTM32_Timer.cs	LimitReached += () => { if((base.ReadDoubleWord(Cr1Offset) & UdisBit) == 0) { pscActive = base.ReadDoubleWord(PscOffset); } };	(empty)	timer-pscovf
+S7-13-pscOverflowUdis	model/GuardedSTM32_Timer.cs	LimitReached += () => { if((base.ReadDoubleWord(Cr1Offset) & UdisBit) == 0)	LimitReached += () => { if((base.ReadDoubleWord(Cr1Offset) & UdisBit) != 0)	timer-pscovf

@@ -64,7 +64,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         {
             this.machine = machine;
             Revision = revision;
-            records = new Records(machine, this, nameof(GuardedSTM32H7_PWR), mode,
+            records = new Records(machine, this, nameof(GuardedSTM32H7_PWR), mode, PredictedFaults,
                 new[] { new KeyValuePair<string, string>("revision", revision ?? "none") });
             // TVI-WO-1300d F11 (ruled Q5): what this guard's rules found around it at the machine's first start, on its end record.
             records.Live = () => new[] { "rcc=" + (machine.GetPeripheralsOfType<GuardedSTM32H7_RCC>().Any() ? "guard" : "none"), "revision=" + (Revision ?? "none") };
@@ -591,6 +591,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
 
         private const string Unmodeled = "unmodeled";
         private const string PredictedFault = "predicted-fault";
+        // TVI-WO-1309 S7 (Q5, ruled 2026-12-02T11:57Z): every rule this guard refuses as predicted-fault (RUL-18), by name, since
+        // the kind is often a variable. tools/tviburi-release refuses one with no row in model/bench-checks.tsv; Records refuses
+        // a rule missing here as unmodeled.
+        private static readonly string[] PredictedFaults = { "TVI-PWR-VOS", "TVI-PWR-SUPPLY" };
         private const ulong PwrBase = 0x58024800;
         private const long Cr1Offset = 0x00;
         private const long Csr1Offset = 0x04;

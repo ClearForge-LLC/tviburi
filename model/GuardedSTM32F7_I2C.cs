@@ -102,7 +102,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         {
             host = machine;
             inner = new STM32F7_I2C(machine);
-            records = new Records(machine, this, nameof(GuardedSTM32F7_I2C), mode);
+            records = new Records(machine, this, nameof(GuardedSTM32F7_I2C), mode, PredictedFaults);
             // TVI-WO-1300d F11 (ruled Q5): what this guard's rules found around it at the machine's first start, on its end record.
             records.Live = () => GuardedSTM32F7_USART.RccItems(host, this, RccName);
             // TVI-WO-1309 S5: the registers holding a stock-wrong or acknowledged row, each with its value at reset: the twin's read
@@ -815,6 +815,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private const string RccName = "sysbus.rcc";
         private const string Unmodeled = "unmodeled";
         private const string PredictedFault = "predicted-fault";
+        // TVI-WO-1309 S7 (Q5, ruled 2026-12-02T11:57Z): every rule this guard refuses as predicted-fault (RUL-18), by name, since
+        // the kind is often a variable. tools/tviburi-release refuses one with no row in model/bench-checks.tsv; Records refuses
+        // a rule missing here as unmodeled.
+        private static readonly string[] PredictedFaults = { "TVI-I2C-KERNEL" };
         private const long Cr1Offset = 0x00;
         private const long Cr2Offset = 0x04;
         private const long Oar1Offset = 0x08;
@@ -864,6 +868,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
 
         // ---- the allow-list (RUL-16, RUL-17): one row per field, every bit 31:0 of every register ---------------
 
+        // TVI-WO-1309 S7 (1309-F20, ruled 2026-12-21: labelled): this Row, its path (TVI-WO-1309 S6b) and its projection to AckRow
+        // are the same in seven guards (the GPIO port's has no path), each kept in its own file as its work order wrote it. Not forced:
+        // the release joins model/ into one Tviburi.cs and reads each file's R(...) rows as text, so one Row beside AckRow in
+        // Refusal.cs would compile; merging them is a reduction for its own work order.
         private sealed class Row
         {
             public Row(string register, long offset, string section, string name, int msb, int lsb, uint[] allowed,

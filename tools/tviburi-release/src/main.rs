@@ -640,25 +640,58 @@ fn check_guarded(rows: &[Row], restates: &[(String, String)]) -> Result<(), Stri
     Ok(())
 }
 
+/// The bench rows (RUL-18; Q5, ruled 2026-12-02T11:57Z): the rule's eight columns, then its result: board, date, firmware
+/// sha256, read-back, verdict. An unrun row is `-` four times and `unrun`; a run row names all five, its verdict `confirms`
+/// (a `refutes` stops the release: the rule's kind or acknowledgement needs a ruling first, TVI-WO-1309 S7).
 fn bench_rows(src: &Source, pins: &Pins) -> Result<Vec<Row>, String> {
     let mut rows = Vec::new();
-    for f in tsv(&src.path, overlay::text(src)?, 9, 9)? {
+    for f in tsv(&src.path, overlay::text(src)?, 13, 13)? {
         if !pins.classes.iter().any(|c| c.1 == f[0]) {
             return Err(format!("{}: {} is not a guard of the class map", src.path, f[0]));
         }
-        if f[8] != "not run" {
-            return Err(format!("{}: {}: a result other than \"not run\" needs its own ruling", src.path, f[1]));
+        let (board, date, sha, read_back) = (f[8], f[9], f[10], f[11]);
+        let run = |d: &str| d.len() == 10 && d.bytes().enumerate().all(|(i, c)| if i == 4 || i == 7 { c == b'-' } else { c.is_ascii_digit() });
+        let ok = match f[12] {
+            "unrun" => [board, date, sha, read_back] == ["-"; 4],
+            "confirms" => board != "-" && read_back != "-" && run(date) && sha.len() == 64 && sha.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f')),
+            "refutes" => return Err(format!("{}: {}: refuted on silicon: its rule needs a ruling before a release (RUL-18)", src.path, f[1])),
+            _ => false,
+        };
+        if !ok {
+            return Err(format!("{}: {}: not a result (board, date YYYY-MM-DD, firmware sha256, read-back, confirms; or - - - - unrun)", src.path, f[1]));
         }
         let mut m = Row::new();
         m.insert("row".into(), s("bench"));
         m.insert("peripheral".into(), s(f[0]));
         m.insert("register".into(), s("bench"));
-        for (k, v) in ["field", "rule", "bit", "procedure", "confirms", "refutes", "citation", "result"].iter().zip(&f[1..]) {
+        let keys = ["field", "rule", "bit", "procedure", "confirms", "refutes", "citation", "board", "date", "firmware_sha256", "read_back", "verdict"];
+        for (k, v) in keys.iter().zip(&f[1..]) {
             m.insert((*k).into(), s(v));
         }
         rows.push(m);
     }
     Ok(rows)
+}
+
+/// A guard's `PredictedFaults` table (TVI-WO-1309 S7; Q5): every rule it refuses as `predicted-fault`, which a text search
+/// cannot find (the kind is often a variable). Each must be a rule the file names elsewhere too; `Records` refuses an
+/// undeclared one as unmodeled.
+fn predicted_faults(path: &str, t: &str) -> Result<Vec<String>, String> {
+    const DECL: &str = "private static readonly string[] PredictedFaults = {";
+    let at: Vec<usize> = t.match_indices(DECL).map(|(i, _)| i).collect();
+    let [at] = at.as_slice() else { return Err(format!("{path}: declares `{DECL} ... }};` {} times, not once", at.len())) };
+    let body = &t[at + DECL.len()..];
+    let body = &body[..body.find("};").ok_or(format!("{path}: PredictedFaults has no closing `}};`"))?];
+    let mut out: Vec<String> = Vec::new();
+    for x in body.split(',').map(str::trim).filter(|x| !x.is_empty()) {
+        let rule = x.strip_prefix('"').and_then(|r| r.strip_suffix('"')).filter(|r| r.starts_with("TVI-") && !r.contains('"'));
+        let Some(rule) = rule else { return Err(format!("{path}: PredictedFaults holds {x}, not a rule name in quotes")) };
+        if out.iter().any(|o| o == rule) || t.matches(&format!("\"{rule}\"")).count() < 2 {
+            return Err(format!("{path}: PredictedFaults names {rule} twice, or no refusal of this file names it"));
+        }
+        out.push(rule.into());
+    }
+    Ok(out)
 }
 
 /// Every peripheral Tviburi class, with its public constructor's properties (TVI-WO-2100 Q23 (B); widened by its adversarial
@@ -729,7 +762,7 @@ fn build(repo: &Path, renode: &Path, out: &Path) -> Result<(String, String), Str
         }
     }
     // The class map: each guard declared in exactly one model file, with a table the ledger can read.
-    let mut rows = Vec::new();
+    let (mut rows, mut faults) = (Vec::new(), Vec::new());
     for (_, guard) in &pins.classes {
         let class = guard.strip_prefix("Tviburi.").ok_or(format!("{guard}: a guard type outside the Tviburi namespace"))?;
         let decl = |t: &str| t.contains(&format!("class {class} ")) || t.contains(&format!("class {class}:"));
@@ -740,6 +773,7 @@ fn build(repo: &Path, renode: &Path, out: &Path) -> Result<(String, String), Str
             return Err(format!("{}: {guard} is not in namespace Antmicro.Renode.Peripherals.Tviburi with a Fields table this release reads", home.path));
         }
         let table = fields::read(&home.path, t)?;
+        faults.push((guard.clone(), predicted_faults(&home.path, t)?));
         for r in &table {
             for rule in r.computed.iter().flat_map(|c| c.split(", ")) {
                 let named = if rule.starts_with("TVI-") {
@@ -760,6 +794,13 @@ fn build(repo: &Path, renode: &Path, out: &Path) -> Result<(String, String), Str
     rows.extend(stock_rows(&chain, &pins));
     let bench = model_files.iter().find(|f| f.path == BENCH).ok_or(format!("{BENCH}: missing"))?;
     rows.extend(bench_rows(bench, &pins)?);
+    // RUL-18 (Q5): each declared predicted-fault rule has a bench row for its guard; a row needs no result, and a row's rule
+    // need not be declared (a row may test an unmodeled or acknowledged rule).
+    let benched = |g: &String, r: &String| rows.iter().any(|x| x.get("row") == Some(&s("bench")) && x.get("peripheral") == Some(&s(g)) && x.get("rule") == Some(&s(r)));
+    let unbenched: Vec<String> = faults.iter().flat_map(|(g, rs)| rs.iter().filter(|r| !benched(g, r)).map(move |r| format!("{g} {r}"))).collect();
+    if !unbenched.is_empty() {
+        return Err(format!("predicted-fault rules with no row in {BENCH} (RUL-18): {}", unbenched.join(", ")));
+    }
 
     // Every source the release read, so that one release hash names one overlay and one ledger.
     let mut sources: Vec<Source> = model_files;

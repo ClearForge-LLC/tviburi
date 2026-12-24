@@ -10,7 +10,7 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
 IMAGE=$(sed -n 's/^IMAGE=//p' "$here/tests/spike.sh")
-CASES="pwm moe0 cce0 force polarity ccrreset ccr0 ossi ccne ccnp lock1 lock2 lock3 lockfrozen locksame dmar half byte aoe read tim8 tim8on reenable lockbelow lockbelow2 halfhigh gen-pwm ap-m fields ledger registrations config recorded reset rccreset regen gconce paths"
+CASES="pwm moe0 cce0 force polarity ccrreset ccr0 ossi ccne ccnp lock1 lock2 lock3 lockfrozen locksame dmar half byte aoe read tim8 tim8on reenable lockbelow lockbelow2 halfhigh gen-pwm ap-m fields ledger registrations config recorded reset rccreset regen gconce paths pscovf"
 # The planted firmware's paths: every case but the monitor-driven ones.
 PATHS=$(for c in $CASES; do case $c in fields|ledger|registrations|config|recorded|reset|rccreset|regen|paths) ;; *) printf '"%s",' "$c" ;; esac; done | sed 's/,$//')
 scratch=${TVIBURI_SCRATCH:-$HOME/.cache/tviburi}
@@ -257,6 +257,14 @@ tviburiTimer8:\
       "$(t 0x28 0xC7)" "$(t 0x14 0x1)" 'machine Reset' "$clk" "$sr" "$(t 0 0x1)"
     check "paths: timer1 recorded: a UG with UIE = 0 then an SR read records TVI-TIM-UIF; SR read with the counter run records TVI-TIM-CCIF; PSC changed with CEN = 1, and CEN set with PSC not loaded by a UG, each TVI-TIM-PSC; UG, then ARPE cleared, with ARR preloaded, each TVI-TIM-ARPE; all unmodeled, in that order, and nothing at the controls (URS = 1; UIF cleared; PSC loaded by UG; after a machine reset, an SR read and CEN set)" \
       "[ \$rc = 1 ] && [ \"\$(wouldrefuse paths)\" = 'TVI-TIM-UIF/unmodeled TVI-TIM-CCIF/unmodeled TVI-TIM-PSC/unmodeled TVI-TIM-PSC/unmodeled TVI-TIM-ARPE/unmodeled TVI-TIM-ARPE/unmodeled' ]" ;;
+  pscovf)
+    # TVI-WO-1309 S7 (1309-F16): timer1 recorded; PSC changed with CEN = 1 records TVI-TIM-PSC; the counter then overflows, whose
+    # update event loads the new PSC (p1609), so CEN cleared and set again records nothing more.
+    t() { printf 'sysbus WriteDoubleWord 0x%08X %s' $((0x40010000 + $1)) "$2"; }
+    PLATFORM_SED='/^tviburiTimer1:$/{n;s/enforcing/recorded/}' run_case pscovf - 'cpu IsHalted true' "$clk" "$(t 0x2C 0x3F)" "$(t 0 0x1)" \
+      "$(t 0x28 0xC7)" 'emulation RunFor "0.001"' "$(t 0 0x0)" "$(t 0 0x1)"
+    check "pscovf: timer1 recorded: PSC changed with CEN = 1 records TVI-TIM-PSC once; after an overflow's update event loads it, CEN set again records nothing" \
+      "[ \$rc = 1 ] && [ \"\$(wouldrefuse pscovf)\" = 'TVI-TIM-PSC/unmodeled' ]" ;;
   reset)
     run_case reset - "$clk" 'sysbus WriteDoubleWord 0x40010044 0x8300' 'machine Reset' "$clk" 'sysbus WriteDoubleWord 0x40010018 0x58' 'sysbus WriteDoubleWord 0x40010044 0x8100' 'echo "R-BDTR"' 'sysbus ReadDoubleWord 0x40010044' 'echo "R-CCR1"' 'sysbus ReadDoubleWord 0x40010034'
     check "reset: LOCK 3, then machine Reset: LOCK clears (p1615: frozen until the next reset), so a CCMR1 change and a new LOCK pass; CCR1 reads 0 (p1610)" \

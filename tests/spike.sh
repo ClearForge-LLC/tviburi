@@ -16,7 +16,7 @@ set -euo pipefail
 
 IMAGE=ghcr.io/clearforge-llc/aethelgard-tools@sha256:1e0ab105ec42bdba66b773464f0b6679d622e4afdafef30ec4931e4326f49c63
 ACCEPTANCE="unit modf modeled ardupilot generated field stable cfg2first iolock rmw forge stock-forge stock-modf modf-page removed-console crash-console crash-runner nomark conditions fields load crash identity verify reproducible manifest lognames guards teardown witnessed recorded allowlist held splitline mutstale"
-ADVERSARIAL="adv-removed adv-extra-arg adv-bad-variant adv-hook adv-loglevel adv-spray adv-noend adv-version adv-recorded adv-noname adv-release adv-cache"
+ADVERSARIAL="adv-removed adv-extra-arg adv-bad-variant adv-hook adv-loglevel adv-spray adv-noend adv-version adv-recorded adv-noname adv-release adv-cache adv-bench"
 # TVI-WO-1300: the RCC guard's cases live in tests/1300/rcc.sh; each is a test here, rcc-<case>, run as part of the
 # acceptance group, so CI and tests/mutants.sh reach them.
 RCC_CASES=$(sed -n 's/^CASES="\(.*\)"$/\1/p' "$(dirname "$0")/1300/rcc.sh")
@@ -959,6 +959,37 @@ t_adv-noname() {
   check "no Environment, Assembly.Location or TVIBURI_MODEL_DIR in model/ or scripts/" \
     "! grep -rnE 'Environment\\.|Assembly\\.Location|GetExecutingAssembly|TVIBURI_MODEL_DIR' '$src/model' '$src/scripts'"
   check "the runner's only identity input is the release it builds (no model-version script)" "[ ! -e '$src/tests/model-version' ]"
+}
+
+t_adv-bench() {
+  # TVI-WO-1309 S7 (Q5, ruled 2026-12-02T11:57Z; the audit's F9): the release refuses a predicted-fault rule with no bench row,
+  # a PredictedFaults entry that names no rule of its file, and a malformed or refuted result, never a row with no result; a
+  # well-formed confirming result builds. And a rule refused as predicted-fault that its guard does not declare is refused
+  # unmodeled, saying so (Records): SPI's table without TVI-SPI-CFG2-SPE, on the conditions.
+  local tail=$'(MCO2)\t-\t-\t-\t-\tunrun' sha=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+  fixture bench-norow model/bench-checks.tsv "$(grep -P '^Tviburi.GuardedSTM32DMA\tD3\t' "$src/model/bench-checks.tsv")"$'\n' ''
+  fixture bench-table model/GuardedSTM32H7_SPI.cs '"TVI-SPI-ENABLE", "TVI-SPI-KERNEL" }' '"TVI-SPI-ENABLE", "TVI-SPI-KERNAL" }'
+  fixture bench-unrun model/bench-checks.tsv "$tail" $'(MCO2)\tNUCLEO-H753ZI\t-\t-\t-\tunrun'
+  fixture bench-malformed model/bench-checks.tsv "$tail" $'(MCO2)\tNUCLEO-H753ZI\t2026-12-24\tnot-a-sha\tDIVM2 reads 32\tconfirms'
+  fixture bench-refutes model/bench-checks.tsv "$tail" $'(MCO2)\tNUCLEO-H753ZI\t2026-12-24\t'$sha$'\tDIVM2 reads 16\trefutes'
+  fixture bench-confirms model/bench-checks.tsv "$tail" $'(MCO2)\tNUCLEO-H753ZI\t2026-12-24\t'$sha$'\tDIVM2 reads 32\tconfirms'
+  local f why
+  for f in bench-norow:'with no row in model/bench-checks.tsv (RUL-18): Tviburi.GuardedSTM32DMA TVI-DMA-ROUTE$' \
+      bench-table:'PredictedFaults names TVI-SPI-KERNAL twice, or no refusal' bench-unrun:'R14: not a result' \
+      bench-malformed:'R14: not a result' bench-refutes:'R14: refuted on silicon'; do
+    why=${f#*:}; f=${f%%:*}
+    pod "$f" "$work/$f.tree" -- /repo/scripts/build-release
+    check "the release refuses ($f): $why" "[ \$rc -ne 0 ] && grep -q 'REFUSED: .*$why' '$work/$f.stdout' && [ ! -e '$work/$f/release/MANIFEST' ]"
+  done
+  pod bench-confirms "$work/bench-confirms.tree" -- /repo/scripts/build-release
+  check "bench-confirms: a row with a board, a date, a firmware sha256, a read-back and confirms builds, and its ledger row carries the five" \
+    "[ \$rc = 0 ] && python3 -I -c 'import json, sys; r = [json.loads(l) for l in open(sys.argv[1])][1:]; b = [x for x in r if x[\"row\"] == \"bench\" and x[\"field\"] == \"R14\"]; sys.exit(0 if len(b) == 1 and (b[0][\"board\"], b[0][\"date\"], b[0][\"firmware_sha256\"], b[0][\"read_back\"], b[0][\"verdict\"]) == (\"NUCLEO-H753ZI\", \"2026-12-24\", \"$sha\", \"DIVM2 reads 32\", \"confirms\") and \"result\" not in b[0] else 1)' '$work/bench-confirms/release/LEDGER.jsonl'"
+  need_check
+  fixture bench-undeclared model/GuardedSTM32H7_SPI.cs '"TVI-SPI-IOLOCK", "TVI-SPI-CFG2-SPE", ' '"TVI-SPI-IOLOCK", '
+  renode_in bench-undeclared "$work/bench-undeclared.tree" /repo/tests/conditions.resc
+  check "bench-undeclared: with TVI-SPI-CFG2-SPE left out of SPI's table, its refusal is unmodeled and says why; MODF and IOLOCK stay predicted-fault" \
+    "records '$work/bench-undeclared.stdout' '(lambda c, k: bool(c) and all(r[\"kind\"] == \"unmodeled\" and r[\"condition\"].endswith(\"(predicted-fault, but GuardedSTM32H7_SPI does not declare it: no bench row, so unmodeled)\") for r in c)
+  and (\"TVI-SPI-MODF\", \"predicted-fault\") in k and (\"TVI-SPI-IOLOCK\", \"predicted-fault\") in k)([r for r in recs if r[\"rule\"] == \"TVI-SPI-CFG2-SPE\"], {(r[\"rule\"], r[\"kind\"]) for r in recs})'"
 }
 
 t_adv-release() {

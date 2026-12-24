@@ -74,7 +74,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         {
             this.machine = machine;
             this.optionBytes = optionBytes;
-            records = new Records(machine, this, nameof(GuardedSTM32H7_Flash), mode);
+            records = new Records(machine, this, nameof(GuardedSTM32H7_Flash), mode, PredictedFaults);
             // TVI-WO-1300d F11 (ruled Q5): what this guard's rules found around it at the machine's first start, on its end record.
             records.Live = () => new[] { "pwr=" + (Pwr() != null ? "guard" : "none"), "rcc=" + (Rcc() != null ? "guard" : "none") };
             if(machine is Machine m)
@@ -732,6 +732,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
 
         private const string Unmodeled = "unmodeled";
         private const string PredictedFault = "predicted-fault";
+        // TVI-WO-1309 S7 (Q5, ruled 2026-12-02T11:57Z): every rule this guard refuses as predicted-fault (RUL-18), by name, since
+        // the kind is often a variable. tools/tviburi-release refuses one with no row in model/bench-checks.tsv; Records refuses
+        // a rule missing here as unmodeled.
+        private static readonly string[] PredictedFaults = { "TVI-FLASH-KEY", "TVI-FLASH-LOCK", "TVI-FLASH-WAIT", "TVI-FLASH-PROG" };
 
         // ---- the allow-list (RUL-16, RUL-17): one row per field, every bit 31:0 of every register ---------------
 

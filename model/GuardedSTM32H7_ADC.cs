@@ -88,7 +88,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             dma = dmaPeripheral;
             request = dmaChannel;
             Revision = revision;
-            records = new Records(machine, this, nameof(GuardedSTM32H7_ADC), mode,
+            records = new Records(machine, this, nameof(GuardedSTM32H7_ADC), mode, PredictedFaults,
                 new[] { new KeyValuePair<string, string>("revision", revision ?? "none") });
             // TVI-WO-1300d F11 (ruled Q5): what this guard's rules found around it at the machine's first start, on its end record.
             records.Live = () => new[] { "rcc=" + (Records.Named<GuardedSTM32H7_RCC>(host, RccName)?.Holds(Alias, this) == true ? "held" : "none"),
@@ -1089,6 +1089,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private const string RccName = "sysbus.rcc";
         private const string Unmodeled = "unmodeled";
         private const string PredictedFault = "predicted-fault";
+        // TVI-WO-1309 S7 (Q5, ruled 2026-12-02T11:57Z): every rule this guard refuses as predicted-fault (RUL-18), by name, since
+        // the kind is often a variable. tools/tviburi-release refuses one with no row in model/bench-checks.tsv; Records refuses
+        // a rule missing here as unmodeled.
+        private static readonly string[] PredictedFaults = { "TVI-ADC-KERNEL" };
         private const double CalCycles = 165010;     // t_CAL, offset and linearity (DS12117 p167, p273)
         private const double OffCalCycles = 1280;    // t_OFF_CAL, offset only (DS12117 p167, p273)
         private const int VregStartupMicros = 10;    // t_ADCVREG_STUP max (DS12117 p167, p273)
