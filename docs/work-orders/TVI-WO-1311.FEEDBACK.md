@@ -109,16 +109,25 @@ Builder: `tvi1311`, 2026-12-24.
 
     Done: R10 is TVI-RCC-OSC / `HSION (bit 0) = 0` with its procedure unchanged, R16 is gone, and `rcc-ledger` lists R1-R15.
 
-- **F13. R10's first bench run (the architect's note, 2026-12-24T19:22Z) does not answer R10.**
-  - **The run:** Tviburi's bench kit, unattended on the Nucleo (rev V). `RCC_CR` went from `0x03074025` to `0x03074000`: HSION and HSIRDY cleared, while PLL1ON and PLL1RDY stayed set. The system clock was on PLL1 from HSE (HSEBYP = 1), and the HSI fed nothing.
-  - **Why it does not answer R10:** R10's procedure has PLLSRC = HSI with PLL1 on, and the system clock on HSE, before HSION is cleared. Its `refutes` outcome is "HSIRDY = 0 … and PLL1 loses its reference", which can only happen when the HSI is PLL1's reference.
-  - **What it does show:** with the HSI unused, the clear takes effect. Both texts agree on that case (p341 and p386 alike), and the twin already passes it with no record (`enable-oscfree`).
-  - **Not written:** a verdict on R10 (neither `confirms` nor `refutes`).
-  - **Consequences:**
-    - The `unmodeled` band (HSI as PLL1's reference, PLL1 on, not sys_ck) is still untested.
-    - "Allowed when not in use" is already the twin's behaviour, not a change a later work order could make.
-    - R10 needs a run whose setup follows its procedure; the kit's variant for R10 is TVI-WO-1313's to check.
-
+- **F13. R10 on silicon: refutes.** The silicon lets firmware stop PLL1's reference, and PLL1 does not flag it.
+  - **The proving run** (the architect's note of 2026-12-24T20:10Z): the bench kit at 6d55870, about 20:08Z, the Nucleo (rev V), `~/bench-kit-results/rerun1.log`:
+    ```
+    CR_BEFORE=0x03074025 PLLCKSELR_BEFORE=0x02020200 CFGR_BEFORE=0x00000012
+    CR_AFTER=0x03074000 CR_1MS=0x03074000 CR_7MS=0x03074000 CFGR_AFTER=0x00000012  -> refutes
+    ```
+  - **The setup R10's procedure asks for is proved** before the clear (decoded independently):
+    - PLLCKSELR.PLLSRC = 00, so the HSI is PLL1's reference (DIVM1 = 32);
+    - PLL1ON = PLL1RDY = 1;
+    - HSION = HSIRDY = 1;
+    - CFGR.SW = SWS = 010, so the system clock is the HSE (HSEBYP = 1: the Nucleo's ST-LINK MCO).
+  - **After the clear:** HSION and HSIRDY are 0 at about 60 µs, 1 ms and 7 ms, while PLL1ON and PLL1RDY still read 1 at 7 ms.
+  - **Verdict:** R10 `refutes`. The bit text's "not allowed" (p384-386) does not hold on rev V. §8.5.2 (p340-342) does: the clear takes effect, a silent loss of PLL1's clock.
+  - **For a later work order:** this is evidence for making TVI-RCC-OSC's `unmodeled` band a `predicted-fault`, so that the twin refuses that clear by name, since silicon won't.
+    - That is a RUL-18 change for the architect to write. It is **not built in #110** (ruled 20:10Z).
+  - **My own error on the first run** (19:22Z, the same CR read-back, no PLLCKSELR):
+    - I argued that PLL1RDY staying 1 after the clear proved PLL1 never depended on the HSI. This run refutes that inference: silicon keeps PLL1RDY = 1 with its reference stopped.
+    - The first run probably had this setup too; it only lacked the proof.
+    - What held was that the first run could not prove its setup. Requiring step 4's PLLCKSELR read (architect, 19:36Z) is what made this run decisive.
 ## Adversarial pass
 
 A fresh read-only reviewer (Sonnet) took the write side's diff, without my conclusions. It found no false refusal or silent pass in any guard's held-value judgement, and no lock leak. I checked each item against the code.
