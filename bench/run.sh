@@ -9,8 +9,6 @@
 #                                         a row that needs a hand (a power cycle, RESET) is skipped and listed, and F2/F3
 #                                         (they erase bank 2 sector 7) run only with --allow-erase. Exit 0 only if every row
 #                                         that ran confirms.
-#                                         --allow-envelope: F1, P4 and R12 (they run the chip out of its envelope) run
-#                                         unattended too; without it they are skipped and listed
 #   ./run.sh --list                       the rows, their groups and ELFs
 #
 # Needs bash, coreutils (sha256sum, date, sleep, stty, od) and probe-rs 0.32 (checked against its v0.32.0 source and its
@@ -48,14 +46,13 @@ say() { printf '%s\n' "$*"; printf '# %s\n' "$*" >>"$RESULTS"; }
 die() { printf 'run.sh: %s\n' "$*" >&2; exit 2; }
 
 [ -f "$ROWS" ] || die "no rows.tsv beside run.sh ($ROWS)"
-mode=; target=; group=; unattended=0; allow_erase=0; allow_envelope=0
+mode=; target=; group=; unattended=0; allow_erase=0
 while [ $# -gt 0 ]; do
   case $1 in
     --list) [ "$mode" = row ] && die "--list with a row id"; mode=list ;;
     --group) [ "$mode" = row ] && die "--group with a row id"; mode=group; group=${2:-}; shift ;;
     --unattended) unattended=1 ;;
     --allow-erase) allow_erase=1 ;;
-    --allow-envelope) allow_envelope=1 ;;
     -h|--help) sed -n '2,/^set -uo/p' "$0" | sed '$d'; exit 0 ;;
     -*) die "unknown option $1" ;;
     *) [ "$mode" = list ] || [ "$mode" = group ] && die "a row id with --list or --group"; mode=row; target="$target${target:+ }$1" ;;
@@ -347,7 +344,7 @@ skip_why() { # skip_why ID: why --unattended skips the row (empty: it runs)
   done
   case $1 in
     F2|F3) [ $allow_erase = 1 ] || echo "erases bank 2 sector 7: --allow-erase" ;;
-    F1|P4|R12) [ $allow_envelope = 1 ] || echo "out of envelope: --allow-envelope" ;;
+    F1|P4|R12) echo "out of envelope, then a power cycle: someone at the board" ;;
   esac
 }
 

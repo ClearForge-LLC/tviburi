@@ -42,7 +42,7 @@ This runs every group 1 row with nobody at the bench:
 
 Run P2 and P5 by hand afterwards, as described below.
 
-`./run.sh --group 2` needs someone at the scope; `--unattended` skips every group 2 row. `./run.sh --group 3 --unattended` runs P3 and D3; F1, P4 and R12 run the chip out of its envelope and run unattended only with `--allow-envelope`; P1 needs ten power cycles and is skipped.
+`./run.sh --group 2` needs someone at the scope; `--unattended` skips every group 2 row. `./run.sh --group 3 --unattended` runs P3 and D3. F1, P4 and R12 run the chip out of its envelope and need a power cycle after, so they never run unattended; nor does P1 (ten power cycles). The sitting with hands at the board is `SITTING.md`.
 
 `./run.sh --list` lists every row, its group and its ELF. `./run.sh R1 B6` runs several rows in one go.
 

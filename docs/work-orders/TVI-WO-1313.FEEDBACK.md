@@ -110,11 +110,29 @@ The route inventory passes (class=code).
 - **Refute (1), where the kit read correctly and silicon disagrees with the prediction:**
   - **F2:** WRHIGHFREQ = 01 at 200 MHz programmed correctly: WORDS_WRONG = 0, no SR2 error bits on erase, program or read, FAULTS = 0. The architect's sentence, to be recorded with it: "One part at room temperature: margin, not a spec. The guard stays: it judges against RM0433's table, never against one sample."
 
-- **R10: unrun** (the architect's ruling, 19:36Z, withdrawing his 19:22Z "refutes").
-  - The 242c7b3 variant did follow the procedure: it wrote PLLSRC = 00 explicitly, PLL1 on and ready, sys_ck to HSE, then the clear.
-  - But it never captured PLLCKSELR, so the run cannot prove HSI was PLL1's reference.
-  - Its read-back: `CR_BEFORE=0x03074025 CR_AFTER=0x03074000 CFGR_AFTER=0x00000012`. That is HSION = HSIRDY = 0, with PLL1ON = PLL1RDY = 1 about 6 ms after the clear (sys_ck 8 MHz).
-  - The new r10 requires the proof (PLL1 on and ready, PLLSRC = 00, SWS = HSE) before it judges, and reads CR at about 60 µs, 1.3 ms and 7 ms after the clear.
+- **R10: refutes,** with the proof, on 6d55870 at about 20:08Z (architect, 20:10Z). The earlier 242c7b3 run was ruled unrun (19:36Z) because it never captured PLLCKSELR.
+  - Read-back: `CR_BEFORE=0x03074025 PLLCKSELR_BEFORE=0x02020200 CFGR_BEFORE=0x00000012 CR_AFTER=0x03074000 CR_1MS=0x03074000 CR_7MS=0x03074000 CFGR_AFTER=0x00000012`.
+  - The premise is proved: PLLSRC = 00 (HSI), PLL1ON and PLL1RDY, and SWS = HSE.
+  - The HSION clear took effect: HSIRDY = 0 at about 60 µs, 1.3 ms and 7 ms.
+  - **PLL1RDY still read 1 at 7 ms with its reference stopped,** so it is a silent loss of clock. The RUL-18 consequence is the architect's (bus, 20:10Z).
+
+**The rerun on 6d55870 (20:06Z, `--unattended B1 B2 B3 B4 B5 X1 R10`):**
+- B1, B2, B4 confirm. B2 reads `CFG2_AFTER=0x04400000`, so the ready-first fix works.
+- B3, B5 and X1 were unclear. **All three were the kit's fault, not the chip's.** Each read-back shows its CFG2 write took: SSM (bit 26) is there every time. But MASTER (bit 22) was dropped in three sequences, and the kit's exact values assumed it would stay:
+  - **B5:** `CFG2_AT_ENABLE=0` (the write made before SPI1EN was ignored, as the row predicts), but `CFG2_ENABLED=0x04000000`. Its requirement now judges SSM, which proves the write took. The ELF is unchanged, so the same read-back would now confirm.
+    - This terms change came after the result was seen. **The architect should re-run B5 rather than re-judge the old line.**
+  - **X1:** `CFG2_NO_KERNEL=0x04000000`, `CFG2_KERNEL=0x04400000`. With SPI1EN read back, **a write takes with no kernel clock**, as the twin takes it. So the B1-B3 zeros at 242c7b3 came from writing before the enable read back, not from a missing kernel clock.
+    - X1 now judges SSM, and its ELF is back to the one that ran (7ece66f).
+    - The D2CKRDY leg I drafted after the advisor's review is dropped. A wait on D2CKRDY in spi1_ready could hang, since R10 read D2CKRDY = 0 while running.
+  - **B3:** `CFG2=0x00000000 CR1=0x00010000`. IOLOCK took, and SSM is 0, but MASTER from the first write was gone too, so a lost write could not be told from a held lock.
+    - The first write now carries SSIOP (bit 28), read back before IOLOCK (`CFG2_FIRST`).
+    - The row judges SSM only. Its ELF changed; re-run it.
+- **For tvi1311, a silicon finding: MASTER is dropped.** On rev V:
+  - MASTER was kept after CR1.SSI = 1 then MASTER|SSM (B2).
+  - It was kept when SSM was already 1 (X1, second write).
+  - It was lost from a first MASTER|SSM write with SSI = 0 (B5, X1 first write).
+  - It was lost from MASTER with SSM = 0 (B3), with SPE = 0 throughout. **That is not the MODF the twin models** (MODF needs SPE = 1).
+  - Four points don't settle the rule. A row is worth adding.
 
 ## Group 2 (scope; best effort)
 
@@ -154,9 +172,12 @@ The route inventory passes (class=code).
 
 ## Group 3 and Group 4
 
+**F1, P4 and R12 never run unattended** (ruled 20:10Z), because each needs a power cycle after it. `--allow-envelope` is removed. They are the last section of `bench/SITTING.md`: one sheet for Scotty's sitting in run order (P2, P5, Group 2, P1, then the envelope rows if he approves), naming connectors, pins and scope settings.
+
+
 **Built (bench variants):** F1, P4, R12, P1 (ten steps, one per power-on), P3 and D3.
 
-- **F1, P4 and R12 run out of envelope.** run.sh prints a warning first, and `--unattended` runs them only with `--allow-envelope`.
+- **F1, P4 and R12 run out of envelope.** run.sh prints a warning first,; `--unattended` never runs them.
   - F1 and P4 fault into a handler that ends the run, with the fault's words, so a fault is the confirmed answer rather than a hang.
   - P4 and R12 count their boots in DTCM: a reset mid-soak shows as BOOTS 2 or more, with RSR at boot.
 - **Serial (D3, R12):** run.sh opens `BENCH_TTY` (default /dev/ttyACM0) with stty, 115200 8N1 raw. It drains what is buffered, and captures from before the reset to after the settle time.
