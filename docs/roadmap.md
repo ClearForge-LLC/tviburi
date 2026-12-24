@@ -124,7 +124,7 @@
   - **`PLLnDIVR`'s read half:** the stock model still narrows `DIVN2`/`DIVQ2` and `DIVN3`/`DIVQ3` on read (Q2 (C)).
   - **`TVI-RCC-PLL`** does not refuse a `PLLxRGE`/`VCOSEL` change under a running PLL; the frequency rule goes to "no rule" instead (A1).
   - **DS12117's wide VCO ceiling** reads 836 MHz in Table 39 and 960 MHz in Table 136; `PllHz` takes RM0433's 960 (A6).
-  - **Bench row R11** (VCOL above 2 MHz), not run.
+  - **Bench row R11** (VCOL above 2 MHz), `unrun` (S7's result format, #104; 1309-F30).
   - **CI's shard plan under-reads by about 15 %** (`1306a`, `1300c`); the longest Intel shard projects to 19.0 min at 1.53. A re-weigh before the next work order that adds a shard's worth. **Done by `TVI-WO-1204` (#63).**
 - **From `TVI-WO-1306a` FEEDBACK §6** (merged #55):
   - **The inferred NACK gap** (F2): ArduPilot passes because ChibiOS's `STOP` lands within one SCL period of `NACKF`, measured with at least 8 µs of margin over 168 probes. RM0433 gives no figure for the automatic STOP's time; a bench row (`RUL-18`) would. An interrupt held off longer would refuse `unmodeled`.
@@ -349,6 +349,7 @@ Not planned until Phase 4 has run once. *(Amended 2026-11-23: was "until Phase 2
 | 2026-12-20 | Phase 1, Phase 2; README | The handover: `docs/process.md` and `docs/handoff.md` added (#97); `AGENTS.md` is the entry point (#98); `1309`'s rulings quoted into its FEEDBACK (#98). The memory bound records the 2026-12-01 tightening to 1 GiB; the v0.1.0 tag row records its publication; `1309`'s S7 is builder work and the release does not wait on the bench (11:57Z Q5) | the handover sweep (#98) and its review |
 | 2026-12-21 | Phase 2 | `TVI-WO-1309` S6b and S8 merged as one stage (#100, `137bea4`). The architect's rulings on its findings are quoted in its FEEDBACK (`docs/process.md` §7). S7 is next, then v0.3.0 | the merge |
 | 2026-12-24 | Phase 2 | `TVI-WO-1309` S7 ordered, then v0.3.0 (the owner's go). The pace becomes as many builders as the architect can keep reviewed (`docs/process.md` §1) | Scotty, 2026-12-24 |
+| 2026-12-24 | Phase 2 | `TVI-WO-1309` S7 merged (#104, `ddeaad6`): each guard's `PredictedFaults` table, the bench result format, 46 rows `unrun`, and F16, F17, F18, F20, F21. The architect's rulings on F24–F33 are quoted in the FEEDBACK. Next: v0.3.0 | the merge |
 
 ## Provenance
 
