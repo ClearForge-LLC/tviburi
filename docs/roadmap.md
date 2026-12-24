@@ -348,6 +348,7 @@ Not planned until Phase 4 has run once. *(Amended 2026-11-23: was "until Phase 2
 | 2026-12-06 | Phase 2; README | `TVI-WO-1309` S3b, S4a, S4b and S5 merged (#90–#93). v0.3.0's notes items and the 1309 backlog recorded in its row. The README notes the `acknowledged` record and its twin baseline | the merges |
 | 2026-12-20 | Phase 1, Phase 2; README | The handover: `docs/process.md` and `docs/handoff.md` added (#97); `AGENTS.md` is the entry point (#98); `1309`'s rulings quoted into its FEEDBACK (#98). The memory bound records the 2026-12-01 tightening to 1 GiB; the v0.1.0 tag row records its publication; `1309`'s S7 is builder work and the release does not wait on the bench (11:57Z Q5) | the handover sweep (#98) and its review |
 | 2026-12-21 | Phase 2 | `TVI-WO-1309` S6b and S8 merged as one stage (#100, `137bea4`). The architect's rulings on its findings are quoted in its FEEDBACK (`docs/process.md` §7). S7 is next, then v0.3.0 | the merge |
+| 2026-12-24 | Phase 2 | `TVI-WO-1309` S7 ordered, then v0.3.0 (the owner's go). The pace becomes up to three builders, one per project (`docs/process.md` §1) | Scotty, 2026-12-24 |
 
 ## Provenance
 

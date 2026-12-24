@@ -21,7 +21,7 @@ Written 2026-12-20 by the outgoing architect (Claude), for whoever drives this r
 
 ## What is next
 
-1. **Finish `1309`.** S6b and S8 merged (#100). S7 is next, builder work; on 2026-12-21 it waits on the owner's go. Then v0.3.0, by `RUL-09` (f). The bench rows themselves are the owner's, whenever he runs them; the release does not wait.
+1. **Finish `1309`.** S6b and S8 merged (#100). S7 is next, builder work, ordered 2026-12-24 (the owner's go). Then v0.3.0, by `RUL-09` (f). The bench rows themselves are the owner's, whenever he runs them; the release does not wait.
 2. **The DShot work order** (named, not written): "after `1300d`", which is now done (roadmap Phase 2).
 3. **The first CI and release work order after `1309`,** reserved for audit findings F15, F16, F18 and F24–F26 (`docs/reviews/2026-11-30-fable-audit.response.md`). Also F27, the timer period convention, coordinated with Aethelgard.
 4. **The spread judge's sensitivity to one outlier boot** (`1309` FEEDBACK, for the backlog; queued after `1309` on 2026-12-03), and **the out-of-process memory sampler**, first among the measurement items (1309-F22, ruled 2026-12-21). Not written.
@@ -49,7 +49,7 @@ Written 2026-12-20 by the outgoing architect (Claude), for whoever drives this r
 ## Traps specific to this repository
 
 - **Renode is the consumer's patched build, from the image pinned by digest.** Renode exits 0 even when a load fails, so its exit status is never a verdict (architecture).
-- **No network.** Containers run one at a time, through the host's capped runner.
+- **No network.** Containers run one at a time per builder, through the host's capped runner. Other projects' builders may share the host (`docs/process.md` §1), which makes Furnace's budget spread noisier still (1309-F22).
 - **`tests/spike.sh` tests `git archive HEAD`,** so commit before you run.
 - **The pre-push order is:** route, then `shard.sh 1 1`, then the budget test.
 - **Mutant anchors must match exactly once.**
