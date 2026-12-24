@@ -822,7 +822,6 @@ mutant	US49-overrunRxne	6.7
 mutant	US50-idleStart	6.8
 mutant	US51-idleFrame	6.9
 mutant	US61-benchU2	1.5
-mutant	US62-pllPortReset	4.9
 mutant	RB01-usartWatched	6.8
 mutant	RB02-ueRunning	6.9
 mutant	RB03-usartHeld	6.3

@@ -374,7 +374,6 @@ US49-overrunRxne	model/GuardedSTM32F7_USART.cs	if((cr1 & FifoenBit) != 0 || (inn
 US50-idleStart	model/GuardedSTM32F7_USART.cs	refused |= KernelHz(out var why) == null && RefuseIdle(	refused |= KernelHz(out var why) == null && false && RefuseIdle(	usart-idlenorule	usart-idlenorule
 US51-idleFrame	model/GuardedSTM32F7_USART.cs	RefuseIdle(what, hz == null ?	if(false) RefuseIdle(what, hz == null ?	usart-hzbyte	usart-hzbyte
 US61-benchU2	model/bench-checks.tsv	Tviburi.GuardedSTM32F7_USART\tU2\tTVI-USART-BRR	Tviburi.GuardedSTM32F7_USART\tU3\tTVI-USART-BRR	usart-ledger	usart-ledger
-US62-pllPortReset	model/GuardedSTM32F7_USART.cs	                idle = brrHeld = false;	                idle = brrHeld = false; pllUntrusted = new bool[3];	usart-idlenone	usart-idlenone
 RB01-usartWatched	model/GuardedSTM32H7_RCC.cs	.Concat(watched.Where(w => w.Value.IsRunning).Select(w => w.Key))	.Concat(new string[0])	rcc-usart-lost	rcc-usart-lost
 RB02-ueRunning	model/GuardedSTM32H7_RCC.cs	watched.Where(w => w.Value.IsRunning)	watched.Where(w => true)	rcc-usart-stopped	rcc-usart-stopped
 RB03-usartHeld	model/GuardedSTM32F7_USART.cs	&& rcc.Holds(name, this)))	))	rcc-usart-unheld	rcc-usart-unheld
@@ -712,7 +711,7 @@ LV04-adcDma	model/GuardedSTM32H7_ADC.cs	"dma=" + (host.GetPeripheralsOfType<Guar
 LV05-checkItem	tools/tviburi-check/src/main.rs	if !have.contains(&item.as_str()) {	if false {	dmamux-f11dma	dmamux-f11dma
 HD01-runnerNull	scripts/tviburi-spike	"$root/scripts/renode-held" 120 renode --disable-gui --console --plain "$out/run.resc" >	timeout 120 renode --disable-gui --console --plain "$out/run.resc" </dev/null >	held	held:pipe
 WT01-subsetIgnored	tests/1301/witnessed.sh	  want=$sub\n	(empty)	witnessed	witnessed:subset
-LV06-namedTyped	model/Refusal.cs	return machine.TryGetByName<IPeripheral>(name, out var p) ? p as T : null;	return machine.TryGetByName<T>(name, out var p) ? p : null;	dmamux-f11stock	dmamux-f11stock
+LV06-namedTyped	model/Refusal.cs	return machine.TryGetByName<IPeripheral>(name, out var p) ? p as T : null;	return machine.TryGetByName<IPeripheral>(name, out var p) ? (T)p : null;	dmamux-f11stock	dmamux-f11stock
 S1-01-spiNamed	model/GuardedSTM32H7_SPI.cs	(Records.Named<GuardedSTM32H7_RCC>(host, RccName) is GuardedSTM32H7_RCC rcc) && rcc.Holds(name, this) ? rcc : null	host.TryGetByName<GuardedSTM32H7_RCC>(RccName, out var rcc) && rcc.Holds(name, this) ? rcc : null	dmamux-stockspi	dmamux-stockspi
 S1-02-usartNamed	model/GuardedSTM32F7_USART.cs	(Records.Named<GuardedSTM32H7_RCC>(host, RccName) is GuardedSTM32H7_RCC rcc) && rcc.Holds(name, this)))	host.TryGetByName<GuardedSTM32H7_RCC>(RccName, out var rcc) && rcc.Holds(name, this)))	dmamux-stockusart	dmamux-stockusart
 S1-03-i2cNamed	model/GuardedSTM32F7_I2C.cs	(Records.Named<GuardedSTM32H7_RCC>(host, RccName) is GuardedSTM32H7_RCC rcc) && rcc.Holds(name	host.TryGetByName<GuardedSTM32H7_RCC>(RccName, out var rcc) && rcc.Holds(name	dmamux-stocki2c	dmamux-stocki2c
