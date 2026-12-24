@@ -26,7 +26,8 @@
 //!                clock, as the twin takes it; C0 = 0 and C1 = 0x04400000: SPI1 ignores writes with no kernel clock.
 //!   path="r10" - R10: PLLSRC = 00 (HSI), PLL1ON, PLL1RDY; HSE on in bypass (the Nucleo's HSE is the ST-LINK's 8 MHz MCO,
 //!                UM2407 Rev 6 §7.5.1 p26: HSEBYP, then HSEON, HSERDY); SW = 010, SWS = 010; HSION cleared.
-//!                C0 = RCC_CR before the clear, C1 = RCC_CR after, C2 = RCC_CFGR after.
+//!                C0 = RCC_CR before the clear, C3 = PLLCKSELR and C4 = CFGR before it (the proof: PLL1 on HSI, sys_ck
+//!                on HSE); RCC_CR after it at about 60 us (C1), 1.3 ms (C5) and 7 ms (C6); C2 = RCC_CFGR after.
 //!   path="r13" - R13: PLLCKSELR and PLL1DIVR at reset (PLLSRC 00, DIVM1 32), PLL1ON, PLL1RDY; then PLLCKSELR written with
 //!                PLLSRC = 01 (CSI) and the rest unchanged. C0 = PLLCKSELR before, C1 = PLLCKSELR after, C2 = RCC_CR after.
 //!   path="d2"  - D2: DMA1EN; A = 0x24000000 filled with 0xFFFF counting bytes, C = 0x24020000 zeroed; DMA1 stream 0
@@ -90,7 +91,7 @@
 //!                 mismatches, C2 = RAM mismatches, C3 = passes, C4 = RCC_RSR at the end. Out of envelope.
 //!   path="r12"    - R12: boots and RSR as p4; PWR_CR3 = LDO, VOS left at Scale 3; ACR 0x24; PLL1 200 MHz (DIVP1 /4), sys_ck
 //!                 on PLL1, every prescaler /1 (APB1 200 MHz); USART3 (PD8, PD9: the VCP) at 115200 on rcc_pclk1 (BRR
-//!                 0x6C8); for about 10 s (120 wraps at 200 MHz) every byte received echoed, between 1 KiB CRC steps. C1 = CRC
+//!                 0x6C8); for about 10 s (120 wraps at 200 MHz) every byte received echoed, between 16-byte CRC steps. C1 = CRC
 //!                 mismatches, C2 = bytes echoed, C3 = passes, C4 = RSR at the end, C7 = ISR's error flags seen. Out of envelope.
 //!   path="p1"     - P1: SysTick on sys_ck (64 MHz HSI); RCC_RSR at boot (C3, then cleared); PWR_CR3 = 0x2, cycles to
 //!                 ACTVOSRDY (C0); PWR_D3CR.VOS = 11, VOSRDY at the first read (C2), cycles to VOSRDY (C1).
@@ -525,10 +526,17 @@ pub unsafe extern "C" fn reset() -> ! {
         wait(2, RCC_CR, 1 << 17, 1 << 17, 10_000_000);
         w(RCC_CFGR, (r(RCC_CFGR) & !7) | 0b010); // SW = HSE
         wait(3, RCC_CFGR, 7 << 3, 0b010 << 3, 10_000_000);
+        // The proof the row needs before its write: PLL1 on and ready, its reference HSI (PLLSRC = 00), sys_ck on HSE.
         cap(0, r(RCC_CR));
+        cap(3, r(RCC_PLLCKSELR));
+        cap(4, r(RCC_CFGR));
         w(RCC_CR, r(RCC_CR) & !1); // HSION = 0, with HSI feeding PLL1 and PLL1 on
-        pause(10_000);
+        pause(100); // sys_ck is HSE's 8 MHz: about 60 us
         cap(1, r(RCC_CR));
+        pause(2_000); // about 1.3 ms more
+        cap(5, r(RCC_CR));
+        pause(10_000); // about 6 ms more
+        cap(6, r(RCC_CR));
         cap(2, r(RCC_CFGR));
     }
     #[cfg(path = "r13")]
@@ -871,8 +879,8 @@ pub unsafe extern "C" fn reset() -> ! {
                             w(u + 0x28, b);
                             echoed += 1;
                         }
-                        c = crc_step(c, 0x0800_0000 + off, 0x400);
-                        off += 0x400;
+                        c = crc_step(c, 0x0800_0000 + off, 16); // 16 bytes between polls: well under a byte time (87 us)
+                        off += 16;
                         if wrapped() {
                             k += 1;
                         }

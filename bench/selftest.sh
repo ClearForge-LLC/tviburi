@@ -156,5 +156,15 @@ grep -q 'F1(out of envelope' "$work/g3.out" && grep -q 'P4(out of envelope' "$wo
   && grep -q 'P1(needs a hand' "$work/g3.out" && ok "group 3 unattended: F1, P4, R12 and P1 skipped and listed" || fail "group 3 unattended: a skip missing"
 grep -q 'no serial port' "$work/g3.out" && grep -qE $'^D3\t.*\tunclear$' "$work/g3.out" && ok "group 3: no serial port is unclear (D3)" || fail "group 3: D3 without a port"
 
+# --unattended holds for a row named too: F2 without --allow-erase is skipped, never flashed.
+: >"$kit/calls.log"
+(cd "$kit" && ./run.sh --unattended F2 </dev/null) >"$work/f2u.out" 2>&1 || true
+grep -q 'F2 skipped (unattended): erases' "$work/f2u.out" && ! grep -q '^download' "$kit/calls.log" \
+  && ok "--unattended F2: skipped without --allow-erase, nothing flashed" || fail "--unattended F2 was not skipped"
+# P1's ten power-ons are ten runs: no step reuses another's read-back.
+(cd "$kit" && yes '' | head -n 20 | ./run.sh P1) >"$work/p1.out" 2>&1 || true
+[ "$(grep -c 'POWER CYCLE' "$work/p1.out")" = 10 ] && ! grep -q 'the run of' "$work/p1.out" \
+  && ok "P1: ten power cycles asked, none reused" || fail "P1: $(grep -c 'POWER CYCLE' "$work/p1.out") power cycles asked"
+
 echo "selftest: $fails failure(s); work in $work"
 [ $fails = 0 ]

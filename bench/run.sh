@@ -51,14 +51,14 @@ die() { printf 'run.sh: %s\n' "$*" >&2; exit 2; }
 mode=; target=; group=; unattended=0; allow_erase=0; allow_envelope=0
 while [ $# -gt 0 ]; do
   case $1 in
-    --list) mode=list ;;
-    --group) mode=group; group=${2:-}; shift ;;
+    --list) [ "$mode" = row ] && die "--list with a row id"; mode=list ;;
+    --group) [ "$mode" = row ] && die "--group with a row id"; mode=group; group=${2:-}; shift ;;
     --unattended) unattended=1 ;;
     --allow-erase) allow_erase=1 ;;
     --allow-envelope) allow_envelope=1 ;;
     -h|--help) sed -n '2,/^set -uo/p' "$0" | sed '$d'; exit 0 ;;
     -*) die "unknown option $1" ;;
-    *) mode=row; target="$target${target:+ }$1" ;;
+    *) [ "$mode" = list ] || [ "$mode" = group ] && die "a row id with --list or --group"; mode=row; target="$target${target:+ }$1" ;;
   esac
   shift
 done
@@ -133,22 +133,22 @@ answers() {
 
 # --- the VCP (USART3 through the ST-LINK) --------------------------------------------------------------------------------
 TTY=${BENCH_TTY:-/dev/ttyACM0}
-serial_pid=
+serial_pid=; serial_sent=1
 serial_start() { # 115200 8N1 raw, what is buffered drained, then everything the board sends captured to $tmp/rx
   serial_err=
   [ -r "$TTY" ] && [ -w "$TTY" ] || { serial_err="$TTY not readable and writable by $(id -un)"; return 1; }
   stty -F "$TTY" 115200 cs8 -cstopb -parenb raw -echo 2>"$tmp/err" || { serial_err="stty: $(err)"; return 1; }
   timeout 0.5 cat "$TTY" >/dev/null 2>&1
-  : >"$tmp/rx"; : >"$tmp/tx"
+  : >"$tmp/rx"; : >"$tmp/tx"; serial_sent=1
   cat "$TTY" >"$tmp/rx" 2>/dev/null &
   serial_pid=$!
 }
-serial_send() { # 20 lines, 0.3 s apart, from 1 s after the reset: what the echo rows send
-  local k line
+serial_send() { # 20 lines, 0.3 s apart, from 1 s after the reset: what the echo rows send; a failed write sends no more
+  local k
   sleep 1
   for k in $(seq 20); do
-    line=$(printf 'TVI1313-%02d-ABCDEFGHIJKLMNOP\n' "$k")
-    printf '%s' "$line" >"$TTY"; printf '%s' "$line" >>"$tmp/tx"
+    printf 'TVI1313-%02d-ABCDEFGHIJKLMNOP\n' "$k" >"$TTY" 2>/dev/null || { serial_sent=0; return; }
+    printf 'TVI1313-%02d-ABCDEFGHIJKLMNOP\n' "$k" >>"$tmp/tx"
     sleep 0.3
   done
 }
@@ -162,7 +162,8 @@ serial_values() { # RX (bytes received), TX (bytes sent), ECHO (y if what came b
   V[RX]=$(printf '0x%08X' "$rx"); V[TX]=$(printf '0x%08X' "$tx")
   hex=$(head -c 8 "$tmp/rx" | od -An -tx1 | tr -d ' \n')
   step_readback="$step_readback${step_readback:+ }RX=$rx TX=$tx RXHEX=${hex:-none}"
-  if [ "$tx" -gt 0 ]; then
+  [ "$serial_sent" = 1 ] || step_readback="$step_readback SEND=failed"
+  if [ "$tx" -gt 0 ] && [ "$serial_sent" = 1 ]; then
     if cmp -s "$tmp/rx" "$tmp/tx"; then V[ECHO]=0x00000001; step_readback="$step_readback ECHO=y"; else V[ECHO]=0x00000000; step_readback="$step_readback ECHO=n"; fi
   fi
 }
@@ -206,7 +207,10 @@ run_step() {
   step_readback=; step_state=unclear; step_note=
   V=()
   local key="${L_ELF[i]}|${L_BEFORE[i]}|${L_SETTLE[i]}|${L_CLEAR[i]}|${L_READS[i]}|${L_ASK[i]}|${L_PROBE[i]}"
-  if [ -n "${DONE_RUN[$key]:-}" ]; then
+  # Only another row's run is reused, and never a step with a hand in it: each power cycle or RESET press is its own run
+  # (P1's ten power-ons share every column but their step).
+  local hand=0; case ",${L_BEFORE[i]}," in *,power,*|*,button,*) hand=1 ;; esac
+  if [ -n "${DONE_RUN[$key]:-}" ] && [ "${DONE_ID[$key]}" != "$CUR_ID" ] && [ $hand = 0 ]; then
     # the same procedure ran earlier in this invocation: its read-back, judged by this row's terms
     step_readback=${DONE_RUN[$key]}
     for nv in $step_readback; do v=${nv#*=}; case $v in y) v=0x00000001 ;; n) v=0x00000000 ;; esac; V[${nv%%=*}]=$v; done
@@ -231,7 +235,7 @@ run_step() {
           echo "  SCOPE: ${L_PROBE[i]}"
           ask ">>> Set the scope as above, then press Enter to reset the board (or type 'skip'):" \
             || { step_note="no answer to the scope question (end of input)"; return; }
-          [ "$answer" = skip ] && { step_note="scope step skipped"; return; }
+          [ "${answer,,}" = skip ] && { step_note="scope step skipped"; return; }
         fi
         case ",${L_BEFORE[i]}," in *,listen,*|*,echo,*) serial_start || { step_note="no serial port: $serial_err"; return; } ;; esac
         probe reset >/dev/null || { serial_stop; step_note="probe-rs reset failed: $(err)"; return; }
@@ -242,13 +246,13 @@ run_step() {
         case ",${L_BEFORE[i]}," in *,flash,*) ;; *) zero_words || { step_note="probe-rs write (zeroing the marker) failed: $(err)"; return; } ;; esac
         ask ">>> POWER CYCLE: unplug the Nucleo's USB cable, wait 5 s, plug it back in, then press Enter (or type 'skip'):" \
           || { step_note="no answer to the power-cycle question (end of input)"; return; }
-        [ "$answer" = skip ] && { step_note="power cycle skipped"; return; }
+        [ "${answer,,}" = skip ] && { step_note="power cycle skipped"; return; }
         sleep 2
         ;;
       button)
         ask ">>> Press RESET (the black button, B2) once, then press Enter (or type 'skip'):" \
           || { step_note="no answer to the RESET question (end of input)"; return; }
-        [ "$answer" = skip ] && { step_note="RESET press skipped"; return; }
+        [ "${answer,,}" = skip ] && { step_note="RESET press skipped"; return; }
         ;;
       listen|echo) ;; # with flash, above
       *) step_note="rows.tsv: unknown action '$act'"; return ;;
@@ -335,25 +339,33 @@ idc=$(read_word 0x5C001000) || idc=unread
 board="NUCLEO-H753ZI, DBGMCU_IDC $idc, ${v:-probe-rs ?}"
 say "run.sh $DATE: $board; chip $CHIP; results to $RESULTS"
 
-if [ "$mode" = row ]; then
-  rc=0
-  for id in $target; do run_row "$id"; [ "$row_verdict" = confirms ] || rc=1; done
-  exit $rc
-fi
+skip_why() { # skip_why ID: why --unattended skips the row (empty: it runs)
+  local i
+  for i in $(steps "$1"); do
+    case ",${L_BEFORE[i]}," in *,power,*|*,button,*) echo "needs a hand: power cycle, RESET or an observation"; return ;; esac
+    [ "${L_ASK[i]}" = - ] || { echo "needs a hand: power cycle, RESET or an observation"; return; }
+  done
+  case $1 in
+    F2|F3) [ $allow_erase = 1 ] || echo "erases bank 2 sector 7: --allow-erase" ;;
+    F1|P4|R12) [ $allow_envelope = 1 ] || echo "out of envelope: --allow-envelope" ;;
+  esac
+}
 
-[[ $group =~ ^[1-4]$ ]] || die "--group wants 1, 2, 3 or 4"
+if [ "$mode" = row ]; then
+  list=$target; what="rows"
+else
+  [[ $group =~ ^[1-4]$ ]] || die "--group wants 1, 2, 3 or 4"
+  list=$(ids "$group"); what="group $group"
+fi
 ran=0; good=0; skipped=; failed=
-for id in $(ids "$group"); do
+for id in $list; do
   if [ $unattended = 1 ]; then
-    hand=0
-    for i in $(steps "$id"); do case ",${L_BEFORE[i]}," in *,power,*|*,button,*) hand=1 ;; esac; [ "${L_ASK[i]}" = - ] || hand=1; done
-    [ $hand = 1 ] && { skipped="$skipped $id(needs a hand: power cycle, RESET or an observation)"; say "$id skipped: it needs a hand (unattended)"; continue; }
-    case $id in F2|F3) [ $allow_erase = 1 ] || { skipped="$skipped $id(erases bank 2 sector 7: --allow-erase)"; say "$id skipped: it erases bank 2 sector 7 and --allow-erase was not given"; continue; } ;; esac
-    case $id in F1|P4|R12) [ $allow_envelope = 1 ] || { skipped="$skipped $id(out of envelope: --allow-envelope)"; say "$id skipped: it runs the chip out of envelope and --allow-envelope was not given"; continue; } ;; esac
+    why=$(skip_why "$id")
+    [ -n "$why" ] && { skipped="$skipped $id($why)"; say "$id skipped (unattended): $why"; continue; }
   fi
   run_row "$id"
   ran=$((ran + 1))
   if [ "$row_verdict" = confirms ]; then good=$((good + 1)); else failed="$failed $id($row_verdict)"; fi
 done
-say "group $group: $ran ran, $good confirm${failed:+; not confirming:$failed}${skipped:+; skipped:$skipped}"
+say "$what: $ran ran, $good confirm${failed:+; not confirming:$failed}${skipped:+; skipped:$skipped}"
 [ $ran -gt 0 ] && [ -z "$failed" ]
