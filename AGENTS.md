@@ -21,6 +21,6 @@ Rules that hold in every work order:
 - Every modeled behaviour cites RM0433 by revision and page. Anything from memory is marked "from memory".
 - The steering documents, `README.md` and `docs/reviews/**` are protected. Findings about them go in your FEEDBACK, never in a feature branch.
 - Close every work order with the adversarial pass, then the reduction pass, then `docs/work-orders/<id>.FEEDBACK.md`, then one PR, left unmerged. The builder never merges.
-- On Furnace: no `sudo`, no system packages, no credentials anywhere. Run containers through `~/bin/capped-run`, one at a time. Push with `gh-write`.
+- On Furnace: no `sudo`, no system packages, no credentials anywhere. Run containers through `~/bin/capped-run`, one at a time per builder (up to three builders run at once, one per project: `docs/process.md` §1). Push with `gh-write`.
 
 This file points; the documents above define.
