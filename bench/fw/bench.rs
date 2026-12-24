@@ -21,9 +21,10 @@
 //!                C1 = CFG1 after, C2 = CR1 (SPE = 1: the start took).
 //!   path="b5"  - B5: PLL1 on and ready, SPI1EN never set, CFG2 = MASTER|SSM; then SPI1EN (read back), then C0 = CFG2; then
 //!                CFG2 written again, C1 = CFG2 (the write takes once enabled: the requirement).
-//!   path="x1"  - not a bench-checks row: the diagnostic for B1-B3. SPI1EN (read back) with PLL1 off; CFG2 = MASTER|SSM, C0 =
-//!                CFG2; then PLL1ON, PLL1RDY; CFG2 written again, C1 = CFG2. C0 = 0x04400000: a write needs only the bus
-//!                clock, as the twin takes it; C0 = 0 and C1 = 0x04400000: SPI1 ignores writes with no kernel clock.
+//!   path="x1"  - not a bench-checks row: the diagnostic for B1-B3. SPI1EN (read back) with PLL1 off, C2 = RCC_CR then;
+//!                leg 1: CFG2 = MASTER|SSM at once, C0 = CFG2; D2CKRDY polled (C3 = polls); leg 2: CFG2 = MASTER, C4 = CFG2;
+//!                PLL1ON, PLL1RDY; leg 3: CFG2 = MASTER|SSM, C1 = CFG2. Leg 2 taken: a write needs the bus and its domain,
+//!                not the kernel clock (the twin's reading); leg 2 lost and leg 3 taken: SPI1 needs its kernel clock.
 //!   path="r10" - R10: PLLSRC = 00 (HSI), PLL1ON, PLL1RDY; HSE on in bypass (the Nucleo's HSE is the ST-LINK's 8 MHz MCO,
 //!                UM2407 Rev 6 §7.5.1 p26: HSEBYP, then HSEON, HSERDY); SW = 010, SWS = 010; HSION cleared.
 //!                C0 = RCC_CR before the clear, C3 = PLLCKSELR and C4 = CFGR before it (the proof: PLL1 on HSI, sys_ck
@@ -98,7 +99,7 @@
 //!   path="p3"     - P3: the supply (LDO, VOS1); ten times USB33DEN cleared, about 1 ms, then set, cycles to USB33RDY. C0 = the
 //!                 most, C1 = the least, C2 = polls that ran out, C3 = times USB33RDY was still 1 before the set, C4 = the
 //!                 first count, C5 = PWR_CR3 at the end.
-//!   path="d3"     - D3: USART3 TX (PD8) at 115200 with TE, DMAT; DMA1EN; DMAMUX1_C0CR = 0 (DMAREQ_ID 0); stream 0 M2P from four
+//!   path="d3"     - D3: USART3 TX (PD8) at 115200 with TE, DMAT; one byte '0' by the CPU (the port's control); DMA1EN; DMAMUX1_C0CR = 0 (DMAREQ_ID 0); stream 0 M2P from four
 //!                 bytes 0x31-0x34 in AXI SRAM to USART3_TDR, bytes, MINC, direct, EN; about 0.26 s. C0 = S0NDTR, C1 = LISR,
 //!                 C2 = S0CR.
 //!   path="p5"  - P5: no supply write before its own. C0 = PWR_CR3 before any write; PWR_CR3 = 0x03, C1 = PWR_CR3,
@@ -519,10 +520,18 @@ pub unsafe extern "C" fn reset() -> ! {
     {
         w(RCC_APB2ENR, r(RCC_APB2ENR) | (1 << 12)); // SPI1EN, PLL1 off
         let _ = r(RCC_APB2ENR);
-        w(SPI1 + 0x0C, (1 << 22) | (1 << 26));
+        cap(2, r(RCC_CR)); // D2CKRDY at the enable
+        w(SPI1 + 0x0C, (1 << 22) | (1 << 26)); // leg 1: at once, as spi1.rs
         cap(0, r(SPI1 + 0x0C));
+        let mut n = 0u32;
+        while r(RCC_CR) & (1 << 15) == 0 && n < 10_000_000 {
+            n += 1;
+        }
+        cap(3, n);
+        w(SPI1 + 0x0C, 1 << 22); // leg 2: D2CKRDY, still no kernel clock (another value: MASTER alone)
+        cap(4, r(SPI1 + 0x0C));
         pll1_ready();
-        w(SPI1 + 0x0C, (1 << 22) | (1 << 26));
+        w(SPI1 + 0x0C, (1 << 22) | (1 << 26)); // leg 3: the kernel clock too
         cap(1, r(SPI1 + 0x0C));
     }
     #[cfg(path = "r10")]
@@ -967,6 +976,10 @@ pub unsafe extern "C" fn reset() -> ! {
             w(u + 0x0C, 0x22C); // BRR: 64 MHz / 115200
             w(u + 0x08, 1 << 7); // CR3: DMAT
             w(u, 0b1001); // CR1: UE, TE
+            // The control: one byte by the CPU ('0'), so that the host's silence after it is the DMA's, not a dead port.
+            wait(13, u + 0x1C, 1 << 7, 1 << 7, 10_000_000); // TXE
+            w(u + 0x28, 0x30);
+            wait(14, u + 0x1C, 1 << 6, 1 << 6, 10_000_000); // TC
             w(0x2400_0000, 0x3433_3231); // the four bytes, 0x31-0x34, in AXI SRAM
             w(RCC_AHB1ENR, r(RCC_AHB1ENR) | 1); // DMA1EN
             let _ = r(RCC_AHB1ENR);
