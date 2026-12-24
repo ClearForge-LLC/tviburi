@@ -34,8 +34,8 @@ command -v "$PROBE" >/dev/null 2>&1 || { [ -z "${PROBE_RS:-}" ] && [ -x "$HOME/.
 CHIP=${PROBE_RS_CHIP:-STM32H753ZITx}
 DATE=$(date -u +%F)
 RESULTS=${BENCH_RESULTS:-$dir}/results-$DATE.tsv
-CLEAR_FROM=0x20000100 # STAGE, MARK and C0..C7: ten words
-CLEAR_WORDS=10
+CLEAR_FROM=0x20000100 # STAGE, MARK, C0..C7 and the fault handler's five words (bench/fw/bench.rs)
+CLEAR_WORDS=15
 
 say() { printf '%s\n' "$*"; printf '# %s\n' "$*" >>"$RESULTS"; }
 die() { printf 'run.sh: %s\n' "$*" >&2; exit 2; }
@@ -84,11 +84,13 @@ if [ "$mode" = list ]; then
 fi
 
 # --- probe-rs -------------------------------------------------------------------------------------------------------------
-probe() { "$PROBE" "$@" --chip "$CHIP" </dev/null; }
+# probe CMD ARGS...: `probe-rs CMD --chip CHIP ARGS...`, the order verified on the bench machine; its stderr kept in $tmp/err.
+probe() { local c=$1; shift; "$PROBE" "$c" --chip "$CHIP" "$@" </dev/null 2>"$tmp/err"; }
+err() { tail -n 1 "$tmp/err" 2>/dev/null | tr -d '\r'; }
 read_word() { # read_word ADDRESS: prints 0xXXXXXXXX, or nothing on a failure. probe-rs 0.32's default output is its hex
   # table, "<address>: <word>" (read.rs write_hex_table); a bare "<word>" line is taken too. The word is the line's last field.
   local out w
-  out=$(probe read b32 "$1" 1 2>/dev/null) || return 1
+  out=$(probe read b32 "$1" 1) || return 1
   w=$(printf '%s\n' "$out" | tr -d '\r' | grep -E '^([0-9a-fA-F]{8}: )?[0-9a-fA-F]{8} *$' | tail -n 1)
   w=${w%% }; w=${w##* }
   [ ${#w} -eq 8 ] || return 1
@@ -97,8 +99,8 @@ read_word() { # read_word ADDRESS: prints 0xXXXXXXXX, or nothing on a failure. p
 zero_words() { # zero_words: the marker, STAGE and C0..C7, then each address given
   local zeros a
   zeros=$(printf '0 %.0s' $(seq "$CLEAR_WORDS"))
-  probe write b32 "$CLEAR_FROM" $zeros >/dev/null 2>&1 || return 1
-  for a in "$@"; do probe write b32 "$a" 0 >/dev/null 2>&1 || return 1; done
+  probe write b32 "$CLEAR_FROM" $zeros >/dev/null || return 1
+  for a in "$@"; do probe write b32 "$a" 0 >/dev/null || return 1; done
 }
 
 ask() { # ask PROMPT: one line from stdin into $answer; 1 on end of input
@@ -147,10 +149,10 @@ run_step() {
     case $act in
       flash)
         echo "  flashing ${L_ELF[i]} (sha256 ${sha:0:16}...)"
-        probe download --verify "$elf" >/dev/null 2>"$tmp/dl.err" || { step_note="probe-rs download failed: $(tail -n 1 "$tmp/dl.err")"; return; }
+        probe download --verify "$elf" >/dev/null || { step_note="probe-rs download failed: $(err)"; return; }
         a=${L_CLEAR[i]}; [ "$a" = - ] && a=
-        zero_words ${a//,/ } || { step_note="probe-rs write (zeroing the marker) failed"; return; }
-        probe reset >/dev/null 2>&1 || { step_note="probe-rs reset failed"; return; }
+        zero_words ${a//,/ } || { step_note="probe-rs write (zeroing the marker) failed: $(err)"; return; }
+        probe reset >/dev/null || { step_note="probe-rs reset failed: $(err)"; return; }
         ;;
       power)
         ask ">>> POWER CYCLE: unplug the Nucleo's USB cable, wait 5 s, plug it back in, then press Enter (or type 'skip'):" \
@@ -169,12 +171,12 @@ run_step() {
   sleep "${L_SETTLE[i]}"
   for nv in ${L_READS[i]//,/ }; do
     name=${nv%%=*}; addr=${nv#*=}
-    v=$(read_word "$addr") || v=unread
+    v=$(read_word "$addr") || { v=unread; step_note="probe-rs read $addr failed: $(err)"; }
     V[$name]=$v
     step_readback="$step_readback${step_readback:+ }$name=$v"
   done
   if ! holds "${L_REQ[i]}"; then
-    step_note="requirement not met (${L_REQ[i]})"
+    step_note="requirement not met (${L_REQ[i]})${step_note:+; $step_note}"
     [ "${V[MARK]:-}" = 0xAF7E00EE ] && step_note="$step_note: a wait ran out at STAGE ${V[STAGE]:-?}"
     [ "${V[MARK]:-}" = 0x00000000 ] && step_note="$step_note: the firmware never reached its end"
     return
@@ -206,7 +208,9 @@ run_row() {
     run_step "$i"
     echo "  step ${L_STEP[i]}: $step_state: $step_note"
     if [ ${#idx[@]} -gt 1 ]; then readback="$readback${readback:+; }step ${L_STEP[i]}: $step_readback"; else readback=$step_readback; fi
-    case " $shas " in *" ${L_SHA[i]} "*) ;; *) shas="$shas${shas:+ }${L_SHA[i]}" ;; esac
+    # bench-checks.tsv's firmware column holds one sha256 (tools/tviburi-release): the first step's ELF; a later step's other
+    # ELF is named in the read-back.
+    if [ -z "$shas" ]; then shas=${L_SHA[i]}; elif [ "${L_SHA[i]}" != "$shas" ]; then readback="$readback (firmware ${L_ELF[i]} sha256 ${L_SHA[i]})"; fi
     notes="$notes${notes:+; }step ${L_STEP[i]} $step_note"
     case $step_state in
       unclear) bad=1 ;;
@@ -219,7 +223,7 @@ run_row() {
   # The result columns of model/bench-checks.tsv (board, date, firmware sha256, read-back, verdict), after the row's id.
   readback=${readback//[[:cntrl:]]/ }
   [ -n "$readback" ] || readback=none
-  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$board" "$DATE" "${shas// /+}" "$readback" "$verdict" | tee -a "$RESULTS"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$board" "$DATE" "$shas" "$readback" "$verdict" | tee -a "$RESULTS"
   say "$id $verdict: $notes"
   row_verdict=$verdict
 }

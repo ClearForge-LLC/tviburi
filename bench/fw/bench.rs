@@ -6,7 +6,9 @@
 //! then spins. A wait that runs out writes MARK = 0xAF7E00EE instead, with STAGE naming the wait, so bench/run.sh reads an
 //! unfinished run as unfinished. Values the row reads at a moment (before a later write, or before a probe read would
 //! change them) are captured by the firmware into C0..C7; the probe reads the rest after the end.
-//!   STAGE 0x20000100, MARK 0x20000104, C0..C7 0x20000108..0x20000124 (bench/run.sh zeroes them before each run).
+//!   STAGE 0x20000100, MARK 0x20000104, C0..C7 0x20000108..0x20000124; the fault handler's own words (f2, f3, f4), FAULTS
+//!   0x20000128, then the first fault's CFSR, HFSR, BFAR and stacked PC 0x2000012C..0x20000138. bench/run.sh zeroes
+//!   0x20000100..0x20000138 before each run.
 //!
 //!   path="b2"  - B2: SPI1 enabled as spi1.rs "modeled" (SPI1's pins, the supply, PLL1ON, SPI1EN, CR1 = SSI, CFG2 =
 //!                MASTER|SSM, CR1 |= SPE), then CFG2 written with SSIOP = 1. C0 = CFG2 before, C1 = CFG2 after.
@@ -28,11 +30,11 @@
 //!                (AXI 200 MHz), bank 2 unlocked, sector 7 erased (SER2, SNB2 = 7, START2; QW2 waited), one 32-byte flash
 //!                word programmed at 0x081E0000 (PG2; QW2 waited), read back, bank 2 locked. C0 = SR2 after the erase,
 //!                C1 = SR2 after the program, C2 = how many of the 8 words read back wrong, C3 = the first word read back,
-//!                C4 = FLASH_ACR.
+//!                C4 = FLASH_ACR, C5 = SR2 after the read-back (SNECCERR2 and DBECCERR2 are raised by a read). The fault
+//!                handler is installed first, as f4's: a read that bus-faults is recorded (FAULTS, BFAR) and stepped past.
 //!   path="f3"  - F3: f2 with FLASH_ACR = 0x32 (WRHIGHFREQ 11, as ArduPilot programs).
-//!   path="f4"  - F4: a fault handler installed (VTOR), then FLASH_KEYR2 = 0x12345678, then KEY1 and KEY2. C0 = faults
-//!                taken, C1 = the first fault's CFSR, C2 = its HFSR, C3 = its BFAR, C4 = its stacked PC, C5 = FLASH_CR2 after the
-//!                right keys.
+//!   path="f4"  - F4: a fault handler installed (VTOR), then FLASH_KEYR2 = 0x12345678, then KEY1 and KEY2. FAULTS and the
+//!                first fault's CFSR, HFSR, BFAR and stacked PC in the handler's words; C5 = FLASH_CR2 after the right keys.
 //!   path="a1"  - A1: ADC12EN; PLL2 started from its reset values (pll2_p_ck, ADCSEL's reset source), PLL2RDY; ADC1 with
 //!                CKMODE = 00 (CCR PRESC /4, BOOST 10, as adc.rs "kernel"), out of deep power-down, regulator on, calibrated
 //!                (ADCALLIN, ADCAL), ADEN, ADRDY; channel 10 preselected and sequenced alone; PLL2ON = 0, PLL2RDY = 0 waited;
@@ -122,6 +124,13 @@ unsafe fn spi1_modeled() {
     w(SPI1, r(SPI1) | 1);
 }
 
+/// VTOR to the bench's table, every exception to `bench_fault`.
+#[cfg(any(path = "f2", path = "f3", path = "f4"))]
+unsafe fn faults_recorded() {
+    w(0xE000_ED08, &fault::VECTORS as *const fault::Table as u32);
+    core::arch::asm!("dsb sy", "isb sy");
+}
+
 #[cfg(any(path = "f2", path = "f3"))]
 unsafe fn flash_word(acr: u32) {
     const KEYR2: usize = FLASH + 0x104;
@@ -170,10 +179,11 @@ unsafe fn flash_word(acr: u32) {
     cap(2, wrong);
     cap(3, r(WORD));
     cap(4, r(FLASH));
+    cap(5, r(SR2));
     w(CR2, r(CR2) | 1); // LOCK2
 }
 
-#[cfg(path = "f4")]
+#[cfg(any(path = "f2", path = "f3", path = "f4"))]
 mod fault {
     // The fault handler: the exception frame's address (MSP: the bench never leaves it) to `fault_frame`. Returning ends the
     // exception, so an imprecise BusFault resumes after the store; a precise one has its stacked PC moved past the store.
@@ -195,20 +205,23 @@ mod fault {
     pub static VECTORS: Table = Table([bench_fault; 16]);
 }
 
-#[cfg(path = "f4")]
+#[cfg(any(path = "f2", path = "f3", path = "f4"))]
+const FAULTS: usize = 0x2000_0128;
+
+#[cfg(any(path = "f2", path = "f3", path = "f4"))]
 #[no_mangle]
 unsafe extern "C" fn fault_frame(frame: *mut u32) {
     const CFSR: usize = 0xE000_ED28;
     const HFSR: usize = 0xE000_ED2C;
     const BFAR: usize = 0xE000_ED38;
-    let n = r(C) + 1;
-    cap(0, n);
+    let n = r(FAULTS) + 1;
+    w(FAULTS, n);
     let (cfsr, hfsr) = (r(CFSR), r(HFSR));
     if n == 1 {
-        cap(1, cfsr);
-        cap(2, hfsr);
-        cap(3, r(BFAR));
-        cap(4, read_volatile(frame.add(6)));
+        w(FAULTS + 4, cfsr);
+        w(FAULTS + 8, hfsr);
+        w(FAULTS + 12, r(BFAR));
+        w(FAULTS + 16, read_volatile(frame.add(6)));
     }
     if n > 8 {
         w(STAGE, 0xF4);
@@ -330,6 +343,8 @@ pub unsafe extern "C" fn reset() -> ! {
         }
         cap(6, jump);
     }
+    #[cfg(any(path = "f2", path = "f3"))]
+    faults_recorded();
     #[cfg(path = "f2")]
     flash_word(0x12);
     #[cfg(path = "f3")]
@@ -337,8 +352,7 @@ pub unsafe extern "C" fn reset() -> ! {
     #[cfg(path = "f4")]
     {
         const KEYR2: usize = FLASH + 0x104;
-        w(0xE000_ED08, &fault::VECTORS as *const fault::Table as u32); // VTOR
-        core::arch::asm!("dsb sy", "isb sy");
+        faults_recorded();
         w(KEYR2, 0x1234_5678); // a first key other than KEY1
         core::arch::asm!("dsb sy", "isb sy");
         w(KEYR2, 0x4567_0123);
@@ -369,6 +383,7 @@ pub unsafe extern "C" fn reset() -> ! {
         w(ADC1 + CR, ADVREGEN | BOOST10 | (1 << 16)); // ADCALLIN
         w(ADC1 + CR, ADVREGEN | BOOST10 | (1 << 16) | (1 << 31)); // ADCAL
         wait(2, ADC1 + CR, 1 << 31, 0, 10_000_000);
+        pause(1_000); // a few ADC clock cycles between ADCAL's end and ADEN (from memory: RM0433 asks some, after ADCAL = 0)
         w(ADC1 + ISR, 1); // ADRDY cleared
         w(ADC1 + CR, r(ADC1 + CR) | 1); // ADEN
         wait(3, ADC1 + ISR, 1, 1, 10_000_000);

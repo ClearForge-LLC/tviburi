@@ -82,12 +82,15 @@ cat >"$kit/bin/probe-rs" <<'EOF'
 # The self-test's probe-rs: logs each call; `download` remembers the ELF; `read b32 A 1` answers from the twin's read-back.
 k=$(cd "$(dirname "$0")/.." && pwd)
 echo "$*" >>"$k/calls.log"
+# run.sh's order, as verified on the bench machine: the subcommand, then --chip and the chip, then the rest.
+[ "$1" = --version ] || { [ "$2" = --chip ] && [ -n "$3" ]; } || { echo "error: --chip not after the subcommand: $*" >&2; exit 2; }
 case $1 in
   --version) echo "probe-rs 0.32.0 (selftest stand-in)" ;;
   download) for a in "$@"; do case $a in *.elf) [ -f "$a" ] || exit 1; basename "$a" >"$k/last-elf" ;; esac; done ;;
   write|reset) ;;
   read)
-    a=$(printf '%s' "$3" | tr 'A-F' 'a-f')
+    [ "$4" = b32 ] && [ "$6" = 1 ] || { echo "error: read grammar: $*" >&2; exit 2; }
+    a=$(printf '%s' "$5" | tr 'A-F' 'a-f')
     [ "$a" = 0x5c001000 ] && { echo "5c001000: 20036450"; exit 0; }
     v=$(awk -v e="$(cat "$k/last-elf" 2>/dev/null)" -v a="$a" '$1 == e && $2 == a { print $3 }' "$k/values.txt")
     [ -n "$v" ] || exit 1
@@ -113,8 +116,8 @@ grep -q 'skipped:.*P2(needs a hand.*P5(needs a hand' "$work/group1.out" && ok "u
 grep -q 'never reached its end\|requirement not met' "$work/group1.out" && ok "unattended: D2's unfinished twin run read as unclear (requirement not met)" || fail "unattended: D2's missing marker not reported"
 seq=$(grep -E '^(download|write|reset)' "$kit/calls.log" | head -n 3 | cut -d' ' -f1 | paste -sd' ' -)
 [ "$seq" = "download write reset" ] && ok "flash order: download, write (the marker zeroed), reset" || fail "flash order: '$seq'"
-grep -q '^write b32 0x20000400 0 ' "$kit/calls.log" && ok "D1's DTCM word zeroed before its run" || fail "D1's 0x20000400 not zeroed"
-grep -q '^download --verify .*bench-f2.elf' "$kit/calls.log" && ok "--allow-erase: F2 ran" || fail "--allow-erase: F2 did not run"
+grep -q '^write --chip [^ ]* b32 0x20000400 0$' "$kit/calls.log" && ok "D1's DTCM word zeroed before its run" || fail "D1's 0x20000400 not zeroed"
+grep -q '^download --chip [^ ]* --verify .*bench-f2.elf' "$kit/calls.log" && ok "--allow-erase: F2 ran" || fail "--allow-erase: F2 did not run"
 
 for id in P2 P5; do
   # These two take the read's word bare, as a probe-rs that prints it without the address would (run.sh takes either).
@@ -124,7 +127,8 @@ for id in P2 P5; do
 done
 grep -qE $'^P5\t.*CR3_AT_BOOT=0x00000046 ' "$work/P5.out" && ok "P5: the read's bare word parsed" || fail "P5: a bare word not parsed"
 grep -q 'POWER CYCLE' "$work/P2.out" && grep -q 'Press RESET' "$work/P2.out" && ok "P2: the power-cycle and RESET questions asked" || fail "P2: a question missing"
-grep -qE $'^P2\t[^\t]+\t[^\t]+\t[0-9a-f]{64}\\+[0-9a-f]{64}\t' "$work/P2.out" && ok "P2: both ELFs' sha256 in its line" || fail "P2: its line does not carry both sha256"
+grep -qE $'^P2\t[^\t]+\t[^\t]+\t[0-9a-f]{64}\t[^\t]*\\(firmware bench-p2r.elf sha256 [0-9a-f]{64}\\)' "$work/P2.out" \
+  && ok "P2: one sha256 in its firmware column (as tools/tviburi-release reads it), its second ELF's in the read-back" || fail "P2: its firmware column or read-back"
 
 cp "$kit/elf/spi1-modf.elf" "$work/modf.elf"; printf 'x' >>"$kit/elf/spi1-modf.elf"
 (cd "$kit" && ./run.sh B1 </dev/null) >"$work/tamper.out" 2>&1 && fail "a changed ELF ran" || true
