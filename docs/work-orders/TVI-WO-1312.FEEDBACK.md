@@ -106,5 +106,9 @@ Commits, in order:
 - **F21 · `budget` refused on spread on both sides, which a median cannot resolve** · `tests/1301/ci-memory.sh` on Furnace · limit · Stage 1 changes no model, firmware or tool code: only `tests/`, `spike/`, `docs/` and `.github/`.
   - Main's peaks spanned 754120–847784 KiB (93664 KiB) and the branch's 675568–886420 KiB (210852 KiB). The medians were 3812 KiB apart.
   - It is the levels step that 1310-F7 measured: about 48 MiB apart, and on Furnace 49 of 70 boots sat above the base level. 1310-F7 also found it is not background GC. Here it showed at load 6–20 while other builders ran.
+  - **Measured again on the merged head `6625f4a`** (18:58:56Z, load 9 to 14): REFUSE `budget`, at +36.4 MiB (main median 754964 KiB, branch 792280 KiB), and REFUSE `spread` (the branch's floor band holds 1 of 5).
+  - Main's and the branch's release tarballs are byte-identical: sha256 `672842c2…`, v0.3.0's.
+  - Both sides' boots sit on the same levels, about 755, 790, 800 and 842 MiB. Main drew three low boots and the branch one.
+  - So the judge compared one artifact with itself, and its verdict here is the level step alone.
   - No fix in this WO. CI's `budget` job is the record.
   - Decision: none.
