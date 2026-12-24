@@ -843,5 +843,8 @@ T10-03-smallerNotLarger	tools/tviburi-budget/src/main.rs	self.peak_kib.max(self.
 T10-02-noVmhwmUnnamed	tools/tviburi-budget/src/main.rs	.filter(|b| b.vmhwm_kib.unwrap_or(0) == 0 && b.faults().is_empty())	.filter(|_| false)	unit
 T10-04-vmhwmAlone	tools/tviburi-budget/src/main.rs	self.peak_kib.max(self.vmhwm_kib)	self.vmhwm_kib.filter(|&h| h > 0).or(self.peak_kib)	unit
 T10-05-noVmhwmAnyBoot	tools/tviburi-budget/src/main.rs	 && b.faults().is_empty()).map(	).map(	unit
-T10-06-medianOfAll	tools/tviburi-budget/src/main.rs	med[k] = median(floor.iter().map(|c| c.1).collect());	med[k] = median(counted.iter().map(|c| c.1).collect());	unit
-T10-07-noMajority	tools/tviburi-budget/src/main.rs	if 2 * floor.len() <= counted.len() && !counted.is_empty()	if floor.is_empty() && !counted.is_empty()	unit
+T10-06-medianOfAll	tools/tviburi-budget/src/main.rs	med[k] = median(window.iter().map(|c| c.1).collect());	med[k] = median(counted.iter().map(|c| c.1).collect());	unit
+T10-07-noMajority	tools/tviburi-budget/src/main.rs	if 2 * window.len() <= counted.len() && !counted.is_empty()	if window.is_empty() && !counted.is_empty()	unit
+T10-08-lowestWindow	tools/tviburi-budget/src/main.rs	let lo = starts.iter().fold((0, min), |best, &s| if size(s) > best.0 { (size(s), s) } else { best }).1;	let lo = min;	unit
+T10-09-tieToHigher	tools/tviburi-budget/src/main.rs	if size(s) > best.0 {	if size(s) >= best.0 {	unit
+T10-10-budgetUnderSpread	tools/tviburi-budget/src/main.rs	medians.filter(|_| !refusals.iter().any(|r| r.0 == "spread"))	medians	unit
