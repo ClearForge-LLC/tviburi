@@ -1,0 +1,224 @@
+# TVI-WO-1313 FEEDBACK: the Nucleo bench kit
+
+Branch `wo/tvi-1313-bench-kit`. Built by tvi1313 on 2026-12-24.
+
+## What was built
+
+- **`bench/` holds the kit's source:**
+  - `bench/fw/bench.rs`: the bench-only variants. It is built with rustc alone, like `firmware/*.rs`, and includes `firmware/supply.rs`, `firmware/pins.rs` and `firmware/link.x` as they are.
+  - `bench/rows.tsv`: one line per step of a `model/bench-checks.tsv` row.
+  - `bench/run.sh`: bash plus probe-rs.
+  - `bench/build.sh` and `bench/elf.sh`: build the ELFs in the pinned image, by `capped-run`.
+  - `bench/twin.sh`: runs each row's ELF on the twin with every guard recorded.
+  - `bench/selftest.sh`: the self-test.
+  - `bench/README.md` and `bench/.gitignore`.
+- **ELFs are not committed.** `rows.tsv` carries each one's sha256. The build reproduces them byte for byte, so the self-test refuses a tree whose ELFs differ.
+- **One CI step**, in `.github/workflows/ci.yml`'s `enforcing` job (lines 147-150). It runs `bench/selftest.sh` in the image the job already pulled. It is tvi1312's ground, and I told them on the bus.
+- **The delivered kit** is in `/home/forge/bench-kit/`: `run.sh`, `rows.tsv`, `README.md`, `KIT-COMMIT` and `elf/` (ELFs plus `SHA256SUMS`).
+  - Group 1 was delivered at 18:53Z (commit 4d781c0).
+  - It was replaced whole at 19:03Z (242c7b3), after the first advisor review: SR2 after the read-back, the fault handler in F2/F3, a pause before ADEN, probe-rs's argument order, and one sha256 per result line. 242c7b3 is the kit that ran on silicon at 19:17Z.
+  - Group 2 is added as listed below.
+
+### run.sh
+
+- **Modes:** `ROW...`, `--group N [--unattended] [--allow-erase]`, and `--list`.
+- **Each step:**
+  1. Checks the ELF's sha256 against `rows.tsv`. A mismatch is REFUSED, and the step is unclear.
+  2. Runs `probe-rs download --chip C --verify ELF`.
+  3. Zeroes the marker and capture words with `probe-rs write --chip C b32 0x20000100 0 ...`.
+  4. For a scope row, prints where to probe and waits for the scope.
+  5. Runs `probe-rs reset --chip C`.
+  6. Asks for the power cycle or RESET press, if the row has one.
+  7. Waits the settle time.
+  8. For a scope row, asks its y/n questions.
+  9. Reads the marker first, then the row's words (`probe-rs read --chip C b32 ADDR 1`).
+- **Argument order:** `--chip` comes straight after the subcommand. That is the grammar Scotty's 18:50Z note verified on t9o777.
+- **Errors:** probe-rs's last stderr line goes into the step's note.
+- **Output:** one result line per row, in bench-checks.tsv's result format (id, board, date, firmware sha256, read-back, verdict), plus a `#` line saying why. All of it goes to `results-<date>.tsv`.
+- **Verdict:**
+  - A failed requirement (the marker, the reset that happened, an observation the row needs) gives unclear.
+  - If confirms and refutes both hold, the step is unclear.
+  - Otherwise the row refutes if any step refutes, and confirms if every step confirms.
+  - Anything else is unclear.
+  - No answer, end of input, or `skip` gives unclear, never a guess. Nothing assumes a tty.
+- **Unattended:** `--unattended` skips and lists every row that needs a hand (a power cycle, RESET, or an observation). That means P2, P5, and all of Group 2. F2 and F3 run only with `--allow-erase` (Scotty, 18:52Z). The exit code is 0 only if every row that ran confirms.
+- **Shared runs:** a step whose ELF, actions, settle time, reads and questions match an earlier step of another row in the same invocation reuses that read-back, unless the step has a power cycle or RESET in it. That is how R1+B6 and R2+B7 are one run each, as the work order asks.
+
+## Group 1: the 20 rows (and X1, a diagnostic)
+
+**Self-test** on Furnace, commit 8d91c72 (Groups 1-3): 117 checks ok, 0 failures, loadavg 14.27 18.58 19.98. The FLAGs it prints are each a rows.tsv twin entry stated on purpose:
+- D2: another rule, unfinished.
+- R1, R2: TVI-SPI-KERNEL.
+- R11, R14: TVI-GPIO-MCO.
+- P4, R12: their 10 s soak is not run to its end on the twin.
+
+The route inventory passes (class=code).
+
+**On the twin, every guard recorded, the first would-refuse is the row's rule for 19 of the 20 rows.** F3, P2 steps 2 and 3 pass, as their rows predict.
+
+**The exception is D2.** The twin's first would-refuse is TVI-DMA-DONE, not the row's TVI-DMA-EN, and its run never reaches the marker.
+- The twin completes the M2M transfer at the EN write and leaves EN = 1. The firmware's wait for EN = 0, before the PAR write, never ends.
+- `rows.tsv` records this (`refuses:TVI-DMA-DONE,unfinished`), and the self-test prints it as a FLAG.
+- **The acceptance's "the right refusal each time" is therefore met for 19 rows, not 20.** That is a twin finding for tvi1311, not a kit defect. On silicon the wait ends when the transfer does (from the row's own text).
+
+**Variants the kit uses from `firmware/` as they are** (B1 and B3 used spi1-modf and spi1-iolock until the silicon run below):
+
+| Row | ELF |
+|---|---|
+| R3 | rcc-pll |
+| R9 | rcc-divr |
+| T1 | timer-lock2 |
+| T2 | timer-lockfrozen |
+| D1 | dma-tcm |
+| F5 | flash-lockedcr |
+
+**Bench variants, and why no `firmware/` variant runs the row as written:**
+
+| Row | Bench variant | Why not firmware/ |
+|---|---|---|
+| B1, B3 | b1, b3 | spi1.rs's modf and iolock, with SPI1 made ready first (PLL1RDY, the enable read back): as they are, every SPI1 write was lost on silicon (below). |
+| B2 | b2 | spi1.rs has no variant that captures CFG2 before and after the SSIOP write. |
+| B4 | b4 | The same, for CFG1 around MBR. |
+| B5 | b5 | spi1.rs's `unenabled` never sets SPI1EN; the row sets it after the CFG2 write and reads CFG2. |
+| R10 | r10 | Captures PLLCKSELR and CFGR before the HSION clear, and CR three times after it. HSE in bypass. The Nucleo's HSE is the ST-LINK's 8 MHz MCO; the crystal X3 is not fitted (UM2407 Rev 6 §7.5.1 p26). The RCC guard acknowledges HSEBYP by name (p384). |
+| R13 | r13 | Captures PLLCKSELR around the PLLSRC write. |
+| D2 | d2 | dma.rs's `en` is P2M; the row needs M2M of 0xFFFF bytes with PAR moved mid-transfer. FCR is 0x21, as dma.rs writes it. With 0x25 (DMDIS) the twin refuses TVI-DMA-FIELD first. Silicon sets DMDIS itself in M2M (from memory, not checked). |
+| F2, F3 | f2, f3 | flash.rs's `wrhlow` stops at START2; the rows erase, program and read back. |
+| F4 | f4 | flash.rs's `badkey` would lock up on silicon (a bus fault with no handler). The bench variant installs a vector table that records CFSR, HFSR, BFAR and the stacked PC, and steps past the fault. |
+| A1 | a1 | adc.rs's `kernel` neither calibrates nor waits for PLL2RDY. |
+| P2 step 1 | p2a | The same writes as pwr.rs `second`, plus an RCC_RSR capture, so step 1 proves its power-on (PORRSTF). |
+| P2 steps 2, 3 | p2r | |
+| P5 | p5 | pwr.rs's `invalid` makes one write. The row needs RSR at boot (a power-on, not a stale flag) and CR3 around both writes. |
+
+**`firmware/` is unchanged.** No variant needed it changed.
+
+**"Then halt" cannot be done as written.** probe-rs 0.32 has no halt subcommand; attaching halts, and `read` resumes the core after it. The firmware therefore captures what the row reads at its moment into DTCM words (C0..C7). The probe reads them after the done-marker.
+
+### Group 1 on silicon (t9o777, kit 242c7b3, 19:17-19:22Z, the architect's run)
+
+- **Ran:** 18 of 20, unattended with `--allow-erase`, in about 8 minutes, with no hangs.
+- **Skipped:** P2 and P5, which need Scotty at the board.
+- **Confirm (13):** B4, B5, R3, R9, R13, T1, T2, D1, D2, F3, F4, F5, A1.
+  - **B4's and B5's confirms must not be recorded.** See the next point: B4 confirms if no write takes at all, and B5's run had no kernel clock, so the missing bus enable it tests is confounded.
+- **Unclear (3): B1, B2, B3, a kit defect.** Every SPI1 write read back 0, while SR read its reset value 0x1002.
+  - spi1.rs (modf, iolock) and my b2/b4, copied from its "modeled" path, all write SPI1 straight after PLL1ON and SPI1EN, with no wait for PLL1RDY and no read-back of the enable (RM0433 p372 b)).
+  - **Fixed:**
+    - B1-B4 make SPI1 ready first. B1 and B3 become bench variants: spi1.rs's modf and iolock, with SPI1 made ready first.
+    - B5 starts PLL1 first, so only the bus enable is missing.
+    - Each row now requires proof that its writes took: B1 SSM, B2 CFG2 before, B3 IOLOCK, B4 SPE, B5 a write after the enable.
+  - **X1** (a diagnostic, not a bench-checks row) tells the two causes apart on silicon. If SPI1 ignores writes until its kernel clock runs, the twin's SPI guard and spi1.rs are both wrong about silicon. That would be a finding for tvi1311.
+- **Refute (1), where the kit read correctly and silicon disagrees with the prediction:**
+  - **F2:** WRHIGHFREQ = 01 at 200 MHz programmed correctly: WORDS_WRONG = 0, no SR2 error bits on erase, program or read, FAULTS = 0. The architect's sentence, to be recorded with it: "One part at room temperature: margin, not a spec. The guard stays: it judges against RM0433's table, never against one sample."
+
+- **R10: unrun** (the architect's ruling, 19:36Z, withdrawing his 19:22Z "refutes").
+  - The 242c7b3 variant did follow the procedure: it wrote PLLSRC = 00 explicitly, PLL1 on and ready, sys_ck to HSE, then the clear.
+  - But it never captured PLLCKSELR, so the run cannot prove HSI was PLL1's reference.
+  - Its read-back: `CR_BEFORE=0x03074025 CR_AFTER=0x03074000 CFGR_AFTER=0x00000012`. That is HSION = HSIRDY = 0, with PLL1ON = PLL1RDY = 1 about 6 ms after the clear (sys_ck 8 MHz).
+  - The new r10 requires the proof (PLL1 on and ready, PLLSRC = 00, SWS = HSE) before it judges, and reads CR at about 60 µs, 1.3 ms and 7 ms after the clear.
+
+## Group 2 (scope; best effort)
+
+**Built and in `rows.tsv`:** R1+B6 (one run), R2+B7 (one run), R4, R5, R6, R7, R8, G1, U3, I2, G3 (two steps), R11 (two steps), R14. All are bench variants. Each prints where to probe, waits for Scotty to set the scope before it resets the board, then asks y/n questions. The answers sit in the read-back beside the registers.
+
+**Pins, verified against UM2407 Rev 6 and DS12117 Rev 10 Table 9:**
+
+| Signal | Pin | Where on the board |
+|---|---|---|
+| SPI1_SCK | PA5 | Zio D13: CN7 pin 10 (Table 18), or CN12 pin 11 (Table 22). LD1 is on PB0 by default (SB39 ON, SB47 OFF), so PA5 is free. |
+| MCO1 | PA8 | CN12 pin 23, or TP4 (Tables 9 and 22). |
+| MCO2 | PC9 | CN12 pin 1, or CN8 pin 4 (Tables 19 and 22). |
+| USART1_TX | PB6, AF7 (p90) | CN12 pin 17. |
+| I2C1_SCL | PB8, AF4 (p90) | Zio D15: CN7 pin 2. |
+| I2C1_SDA | PB9, AF4 (p90) | Zio D14: CN7 pin 4. |
+
+- **U3 deviates from `pins.rs`:** pins.rs's USART1_TX is PA9, but PA9 is USB VBUS on this board (SB23 ON by default, UM2407 Table 9), so U3 probes PB6. UM2407 Table 11 says PB6 can also reach Zio D1 or the ST-LINK through SB8 and SB9, and the probe text says so.
+- **I2C1 uses PB8/PB9, not pins.rs's PB6/PB7,** because they are the Zio header's I2C pins.
+- **R4-R8 run, then stop.** SPI1 sends continuously for about 3 s (12 SysTick wraps), then the loss, then about 2 s more. The firmware counts the bytes TXDR accepted after the loss: at most the FIFO if SCK stopped. Questions: "did SCK toggle for 3 s" (required) and "is it toggling now".
+  - Confirms needs "not toggling" and the small count.
+  - Refutes needs "toggling" and the large count.
+  - A disagreement between the scope and the count is neither, so unclear.
+  - After the marker, SPI1 is fed for ever, so a clock the loss did not stop stays on the scope.
+- **SCK speed:** MBR = /256 on every SPI row, so any scope sees it. That gives 781 kHz on pll1_q_ck at 200 MHz, 250 kHz on per_ck from HSI, and 31 kHz on HSE.
+- **R7 uses HSE in bypass,** as R10 does.
+
+**Deviations from the rows' text, each forced:**
+- **Two TXDR bytes with TSIZE = 2, not "one TXDR byte"** (R1, B6, R2, B7, G1). The twin does not implement TSIZE = 1 (TVI-SPI-FIELD, implemented values 0, 2, 4, 7 by ruling), so TVI-SPI-FIELD would come before the row's rule. With TSIZE = 0, EOT never sets, and EOT is what these rows read.
+- **R1's "SR.TXC stays 0" is not judged.** TXC is 1 at reset (SPI_SR resets to 0x1002, RM0433 p2224), so the read-back records it and SCK and EOT decide.
+- **R1 and R2 name TVI-RCC-KERNEL, but the twin's first would-refuse for their firmware is TVI-SPI-KERNEL.** The SPI guard asks the RCC guard's kernel-clock query at SPE. `tests/1300/rcc.sh`'s own `scar` case expects TVI-SPI-KERNEL for the same firmware. `rows.tsv` records it (`refuses:TVI-SPI-KERNEL`), and the self-test FLAGs it. bench-checks.tsv's rule column for R1 and R2 needs a ruling: it is not mine to edit.
+- **OSPEEDR = very high on PA8 and PC9** (G3, R11, R14), so 16-64 MHz reaches the counter. The rows don't mention speed, and it changes no clock.
+- **I2's pins are open-drain with their internal pull-ups on,** plus the two external pull-ups the work order names. TIMINGR is i2c.rs's config value (0x10C7123C). It is never clocked here, so its rate doesn't matter.
+
+**Frequency bands are Scotty's reading (G3, R11, R14).** "About 64 MHz", "about 16 MHz", "18.000 MHz within the HSI's own tolerance" and "about 12.9 / 25.8 MHz" are asked as y/n. I did not invent a tolerance figure: DS12117's HSI accuracy was not checked.
+
+**On the twin:** R1, B6, R2, B7, G1, U3, I2, G3, R11 and R14 run there in the self-test. R4-R8 do not: their 5 s of fed SPI is too slow there (each feed is a peripheral access), and `rows.tsv`'s twin column is `-` for them.
+
+## Group 3 and Group 4
+
+**Built (bench variants):** F1, P4, R12, P1 (ten steps, one per power-on), P3 and D3.
+
+- **F1, P4 and R12 run out of envelope.** run.sh prints a warning first, and `--unattended` runs them only with `--allow-envelope`.
+  - F1 and P4 fault into a handler that ends the run, with the fault's words, so a fault is the confirmed answer rather than a hang.
+  - P4 and R12 count their boots in DTCM: a reset mid-soak shows as BOOTS 2 or more, with RSR at boot.
+- **Serial (D3, R12):** run.sh opens `BENCH_TTY` (default /dev/ttyACM0) with stty, 115200 8N1 raw. It drains what is buffered, and captures from before the reset to after the settle time.
+  - R12 also sends 20 lines from 1 s after the reset and compares the echo byte for byte.
+  - A port it cannot open makes the row unclear.
+  - The architect reported that the VCP is open to `claude` on t9o777 from 18:51Z.
+- **Thresholds (P1, P3):** "small" and "a count a firmware could not ignore" became powers of two in SysTick cycles at 64 MHz, because the term grammar has only masks. Under 512 cycles (8 µs) confirms; 1024 (16 µs) or more refutes; between is unclear.
+- **P1 zeroing:** a power-only step now zeroes the marker before the power cycle, so a cycle that didn't happen reads as unfinished, not as the previous boot. P2 step 3 benefits too.
+
+**Not built: U1 and U2. They can't be done as written with this bench.**
+- U1(d) needs an inverted serial source.
+- U2 needs a logic analyser on TX and RX, and baud and frame captures the host's serial port can't stand in for.
+- U1(a)-(c) could run through the VCP with the host changing its own baud and parity. That's a follow-up if wanted.
+
+Group 4 (I1, D4, G2) was not built, as the work order says.
+
+## Adversarial pass
+
+**A fresh reviewer read run.sh, rows.tsv and bench.rs with the work order's contract**, and nothing else. It found three real defects; all were fixed, and the self-test now checks each:
+1. **P1 would have run only two of its ten power-ons.** The reuse cache keyed every column but the step, so steps 3-10 would have reused step 2's read-back. Reuse now happens only across rows (R1+B6, R2+B7), never within one, and never for a step with a power cycle or RESET.
+2. **`--unattended` did nothing for a row named on the command line,** so `./run.sh --unattended F2` would have erased flash. Row mode and group mode now share one skip rule.
+3. **R12's echo could fail by overrun.** The firmware polled RX once per 1 KiB of CRC, at about 200 µs a step against an 87 µs byte. That would have confirmed with nothing wrong on the chip. It now polls every 16 bytes, and a wrong echo confirms only with no overrun (ORE = 0).
+
+**Smaller fixes:**
+- G3's contradictory answers (16 MHz and quiet both "y") now read unclear, not refutes.
+- `skip` is matched in any case.
+- A failed serial write leaves no ECHO, so the row is unclear.
+- The 20 echo lines keep their newlines.
+
+**Checked clean, by the reviewer:**
+- The verdict core: a non-hex value (`unread`, unset) holds neither as `=` nor as `!=`.
+- Every early return is unclear.
+- Every term's name is one that is read or answered.
+- Every `cap(i)` slot matches its row's address.
+- The register addresses and bits in bench.rs.
+
+**Before the reviewer:**
+- An advisor review found SR2 not read after F2/F3's read-back, ADEN set too soon after ADCAL, and `--chip` after positional arguments. All three fixed in 242c7b3.
+- My own pass found P5's PORRSTF possibly stale (it now captures RSR at boot and clears it) and P2 step 1 with no proof of power-on (p2a).
+
+## Reduction pass
+
+Reduction pass (diff), done by me rather than a fresh subagent, given the time: +8 net lines in bench.rs, 1 duplicate removed, 4 dead paths removed, 1 protected kept, 1 finding below.
+- **Duplicate removed:** two SysTick helpers (`scope::systick`, `soak::systick`) became one, with `wrapped`, `now` and `since` beside it. Two `pins_spi1()` gates became one.
+- **Dead paths removed:** four SysTick starts nothing read: the u3/i2/g3/r11/r14 block, d3, and the sscar/sstuck/g1 paths. Earlier, the second CRC-32 table became `crc32 = !crc_step(!0, ..)`.
+- **Protected (unlabelled; reported, not removed):** `flash_word`'s PLL setup repeats `soak::sys_pll1`. Merging them would move F2's and F3's sha256s, and those ran on silicon at 19:17Z with results recorded against those hashes. For the owner: merge it once those results are in bench-checks.tsv.
+- **Lines:** the net line count rose because each shared helper carries its `cfg` path list. Copies and mechanisms fell.
+
+## Findings for others
+
+- **For tvi1311 / the architect: the kit's sha256s are coupled to `firmware/`.** A byte-changing edit to `firmware/{spi1,rcc,timer,dma,flash}.rs`, or to `supply.rs`, `pins.rs` or `link.x`, moves hashes, and the second PR to merge goes red in `enforcing` until `rows.tsv` is refreshed (`bench/build.sh OUT`, then its `SHA256SUMS`). Posted on the bus at 19:00Z. Ruled 19:19Z: a mismatch stays a failure, and whichever PR merges second refreshes the column.
+- **For tvi1311 (the twin):** D2's EN wait never ends on the twin (see Group 1).
+- **For the ruling:** R1 and R2's rule column (see Group 2).
+- **From memory, not checked against a document:**
+  - Silicon setting DMDIS itself in M2M (D2).
+  - The Armv7-M fault registers' addresses and the stacked-PC offset (F4, F2, F3).
+  - SysTick's registers (R4-R8's feed, and the timer counts of P1 and P3).
+  - PWR_CR3's USB33DEN (bit 24) and USB33RDY (bit 26) positions, which the PWR guard's table agrees with.
+  - The ADC's wait between ADCAL's end and ADEN (A1; the firmware now pauses there regardless).
+
+## Costs
+
+- Wall time: about 18:15Z-20:00Z for Groups 1-3 and the fixes.
+- Each self-test is one container (capped-run, 8 GiB, swap 0). It took 2.5-6 minutes, depending on Furnace's load (loadavg 7-35 during the evening; the self-test prints it).
+- One subagent: the adversarial review, about 140k tokens.
