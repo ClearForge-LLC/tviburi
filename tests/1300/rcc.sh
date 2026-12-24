@@ -269,9 +269,9 @@ sys.exit(0 if [r[\"rule\"] for r in recs] == [$want] and all(r[\"access\"][\"val
       'sysbus WriteDoubleWord 0x58024498 0x1' 'sysbus WriteDoubleWord 0x58024498 0x0' 'echo "R-TIM1-AFTER"' 'sysbus ReadDoubleWord 0x40010028' \
       'sysbus SetHookBeforePeripheralWrite sysbus.rcc "print(\"R-HOOK\")"' 'sysbus LogPeripheralAccess sysbus.rcc true' \
       'sysbus WriteDoubleWord 0x58024454 0x00000100' 'echo "R-AFTER-HOOK"' 'sysbus ReadDoubleWord 0x58024454' \
-      'sysbus WriteDoubleWord 0x580244F0 0x0' 'sysbus WriteDoubleWord 0x40010028 0x7' 'echo "R-TIM1-LOCKED"' 'sysbus ReadDoubleWord 0x40010028'
-    check "reset: TIM1RST through the guard resets TIM1 (PSC 63 -> 0, a value TVI-WO-1206 read; RM0433 Rev 9 §8.7.35 p442); a hook and logging on the guard do not displace it; TIM1 with TIM1EN cleared locks (reads 0, the write dropped)" \
-      "[ \$rc = 0 ] && console reset | grep -A1 -x 'R-TIM1-BEFORE' | tail -n1 | grep -qx '0x0000003F' && console reset | grep -A1 -x 'R-TIM1-AFTER' | tail -n1 | grep -qx '0x00000000' && console reset | grep -A1 -x 'R-AFTER-HOOK' | tail -n1 | grep -qx '0x00000100' && grep -q 'R-HOOK' '$work/reset/renode.out' && console reset | grep -A1 -x 'R-TIM1-LOCKED' | tail -n1 | grep -qx '0x00000000' && grep -q 'Tried to write a locked peripheral: machine-0.timer1' '$work/reset/renode.out'" ;;
+      'sysbus WriteDoubleWord 0x580244F0 0x0' 'sysbus WriteDoubleWord 0x40010028 0x7' 'echo "R-TIM1-OFF"' 'sysbus ReadDoubleWord 0x40010028'
+    check "reset: TIM1RST through the guard resets TIM1 (PSC 63 -> 0, a value TVI-WO-1206 read; RM0433 Rev 9 §8.7.35 p442); a hook and logging on the guard do not displace it; a PSC write with TIM1EN cleared refuses TVI-TIM-ENABLE, predicted-fault, and is dropped (reads 0; TVI-WO-1311, was the bus lock)" \
+      "[ \$rc = 3 ] && records reset 'len(recs) == 1 and recs[0][\"rule\"] == \"TVI-TIM-ENABLE\" and recs[0][\"kind\"] == \"predicted-fault\" and recs[0][\"bit\"] == \"RCC_APB2ENR.TIM1EN = 0\"' && console reset | grep -A1 -x 'R-TIM1-BEFORE' | tail -n1 | grep -qx '0x0000003F' && console reset | grep -A1 -x 'R-TIM1-AFTER' | tail -n1 | grep -qx '0x00000000' && console reset | grep -A1 -x 'R-AFTER-HOOK' | tail -n1 | grep -qx '0x00000100' && grep -q 'R-HOOK' '$work/reset/renode.out' && console reset | grep -A1 -x 'R-TIM1-OFF' | tail -n1 | grep -qx '0x00000000' && ! grep -q 'locked peripheral: machine-0.timer1' '$work/reset/renode.out'" ;;
   divq)
     run_case divq divq "$run"
     check "divq: PLL1 started with DIVQ1EN = 0: pll1_q_ck is disabled, SPI1 starts with no kernel clock, predicted-fault (p401)" \
@@ -360,10 +360,12 @@ sys.exit(0 if [r[\"rule\"] for r in recs] == [$want] and all(r[\"access\"][\"val
     check "oscclear: PLL2 running on the HSE, then HSEON cleared with PLL2ON kept: PLL2 has no reference, TVI-RCC-PLL-REF, unmodeled (p384; p399)" \
       "[ \$rc = 3 ] && records oscclear 'len(recs) == 1 and recs[0][\"rule\"] == \"TVI-RCC-PLL-REF\" and recs[0][\"kind\"] == \"unmodeled\" and \"PLL2ON\" in recs[0][\"bit\"]'" ;;
   oscsys)
-    run_case oscsys - 'sysbus WriteDoubleWord 0x58024430 0x0103038F' 'sysbus WriteDoubleWord 0x58024400 0x01000001' \
+    # TVI-WO-1311: recorded, so the blocked clear reaches the twin (RUL-19). TVI-RCC-OSC records it and the stock model keeps
+    # HSION, and the guard's trial (KeptCr) must keep it too: nothing else may record (PLL1 keeps its reference).
+    PLATFORM_SED='/^tviburiRcc:$/,/mode:/s/enforcing/recorded/' run_case oscsys - 'sysbus WriteDoubleWord 0x58024430 0x0103038F' 'sysbus WriteDoubleWord 0x58024400 0x01000001' \
       'sysbus WriteDoubleWord 0x58024400 0x01000000' 'echo "R-CR"' 'sysbus ReadDoubleWord 0x58024400'
-    check "oscsys: HSION cleared while the HSI is the system clock (SW = 000) and PLL1's source: the stock model keeps it (p386), so PLL1 keeps its reference and nothing refuses" \
-      "[ \$rc = 0 ] && grep -qx 'CHECK PASS' '$work/oscsys.stdout' && console oscsys | grep -A1 -x 'R-CR' | tail -n1 | grep -q '^0x03000025\$'" ;;
+    check "oscsys: recorded, HSION cleared while the HSI is the system clock (SW = 000) and PLL1's source records TVI-RCC-OSC, predicted-fault, and nothing else (p341, p386; TVI-WO-1311, was a silent keep): the stock model keeps HSION, so PLL1 keeps its reference" \
+      "[ \$rc = 1 ] && [ \$(grep -c 'rcc: {\"tviburi\":\"would-refuse\".*\"rule\":\"TVI-RCC-OSC\",\"kind\":\"predicted-fault\".*\"bit\":\"HSION (bit 0) = 0\"' '$work/oscsys/renode-log.txt') = 1 ] && [ \$(grep -c '\"tviburi\":\"\\(refusal\\|would-refuse\\)\"' '$work/oscsys/renode-log.txt') = 1 ] && console oscsys | grep -A1 -x 'R-CR' | tail -n1 | grep -q '^0x03000025\$'" ;;
   rsrbyte)
     run_case rsrbyte - 'sysbus WriteByte 0x580244D2 0x01' 'sysbus WriteWord 0x58024474 0x0000'
     check "rsrbyte: a byte write to RCC_RSR (RMVF) and a half-word write to RCC_CSR are valid (p450, p429: word, half-word and byte access) and pass" \
@@ -375,7 +377,7 @@ sys.exit(0 if [r[\"rule\"] for r in recs] == [$want] and all(r[\"access\"][\"val
   ledger)
     mkdir -p "$work/ledger"
     rc=0; container -v "$src:/repo:ro,Z" -v "$work/ledger:/out:Z" "$IMAGE" sh -c '/repo/scripts/build-release /repo /out/release >/dev/null' </dev/null >"$work/ledger.stdout" 2>&1 || rc=$?
-    check "ledger: the release carries the RCC guard's 677 field rows; each acknowledged row cites TVI-WO-1300.rm0433.md §8 or TVI-WO-1206.rm0433.md §3, never 0100b's; the RCC bench rows R1-R14 are in it, with the (rule, bit) the cases emit (RUL-18; R13, R14 pllsrcon and divmon, TVI-WO-1309 S7), R11 the VCOL acknowledgement's (TVI-WO-1300c Q1)" \
+    check "ledger: the release carries the RCC guard's 677 field rows; each acknowledged row cites TVI-WO-1300.rm0433.md §8 or TVI-WO-1206.rm0433.md §3, never 0100b's; the RCC bench rows R1-R15 are in it, with the (rule, bit) the cases emit (RUL-18; R13, R14 pllsrcon and divmon, TVI-WO-1309 S7; R15 oscsys, TVI-WO-1311; R10 pll1src, re-pointed to TVI-RCC-OSC, ruled 2026-12-24T18:10Z), R11 the VCOL acknowledgement's (TVI-WO-1300c Q1)" \
       "[ \$rc = 0 ] && python3 -I -c '
 import json, sys
 rows = [json.loads(l) for l in open(sys.argv[1]).read().splitlines()[1:]]
@@ -387,8 +389,9 @@ pairs = sorted((r[\"rule\"], r[\"bit\"]) for r in rcc if r[\"row\"] == \"bench\"
 want = sorted([(\"TVI-RCC-KERNEL\", \"RCC_D2CCIP1R.SPI123SEL = 000\"), (\"TVI-RCC-KERNEL\", \"RCC_D2CCIP1R.SPI123SEL = 100\"), (\"TVI-RCC-PLL\", \"DIVP1EN/DIVQ1EN/DIVR1EN\"),
   (\"TVI-RCC-CLOCK\", \"RCC_CR.PLL1ON (bit 24) = 0\"), (\"TVI-RCC-CLOCK\", \"RCC_D2CCIP1R.SPI123SEL (14:12) = 001\"), (\"TVI-RCC-CLOCK\", \"RCC_APB2ENR.SPI1EN (bit 12) = 0\"),
   (\"TVI-RCC-CLOCK\", \"RCC_CR.HSEON (bit 16) = 0\"), (\"TVI-RCC-CLOCK\", \"RCC_D1CCIPR.CKPERSEL (29:28) = 01\"), (\"TVI-RCC-PLL\", \"DIVN1/DIVP1/DIVQ1/DIVR1\"),
-  (\"TVI-RCC-PLL-REF\", \"PLL1ON (bit 24) = 1\"), (\"KernelHz (VCOL above 2 MHz, acknowledged by name)\", \"RCC_PLLCFGR.PLL2VCOSEL (bit 5) = 1\"), (\"TVI-RCC-VOS\", \"APB1 (rcc_pclk1) above VOS3\"), (\"TVI-RCC-PLL\", \"PLLSRC\"), (\"TVI-RCC-PLL\", \"DIVM2\")])
-sys.exit(0 if len(f) == 677 and a and all(r[\"reason\"].startswith((\"TVI-WO-1300.rm0433.md §8 A\", \"TVI-WO-1206.rm0433.md §3 A\")) for r in a) and b == sorted(\"R%d\" % i for i in range(1, 15)) and pairs == want else 1)
+  (\"KernelHz (VCOL above 2 MHz, acknowledged by name)\", \"RCC_PLLCFGR.PLL2VCOSEL (bit 5) = 1\"), (\"TVI-RCC-VOS\", \"APB1 (rcc_pclk1) above VOS3\"), (\"TVI-RCC-PLL\", \"PLLSRC\"), (\"TVI-RCC-PLL\", \"DIVM2\"),
+  (\"TVI-RCC-OSC\", \"HSION (bit 0) = 0\"), (\"TVI-RCC-OSC\", \"HSION (bit 0) = 0\")])
+sys.exit(0 if len(f) == 677 and a and all(r[\"reason\"].startswith((\"TVI-WO-1300.rm0433.md §8 A\", \"TVI-WO-1206.rm0433.md §3 A\")) for r in a) and b == sorted(\"R%d\" % i for i in range(1, 16)) and pairs == want else 1)
 ' '$work/ledger/release/LEDGER.jsonl'" ;;
   alias17c)
     run_case alias17c - 'echo "R-17C"' 'sysbus ReadDoubleWord 0x5802457C'
@@ -429,12 +432,17 @@ sys.exit(0 if len(f) == 677 and a and all(r[\"reason\"].startswith((\"TVI-WO-130
     esac
     check "$t: with SPI1 running, $bit stops its kernel clock: refused at the RCC write, TVI-RCC-CLOCK, predicted-fault, citing p371 and $page" \
       "[ \$rc = 3 ] && records $t 'len(recs) == 1 and recs[0][\"rule\"] == \"TVI-RCC-CLOCK\" and recs[0][\"kind\"] == \"predicted-fault\" and recs[0][\"peripheral\"] == \"sysbus.rcc\" and recs[0][\"bit\"] == \"$bit\" and \"p371\" in recs[0][\"citation\"] and \"$page\" in recs[0][\"citation\"] and \"spi1 is enabled\" in recs[0][\"condition\"] and recs[0][\"access\"][\"pc\"] != \"none\"'" ;;
-  stopped|ckper-live|blocked|cfg2same)
+  blocked)
+    # TVI-WO-1311: recorded (RUL-19), so the clear reaches the twin: the stock model keeps HSION, and the guard's trial (KeptCr)
+    # must keep SPI1's kernel clock too, or TVI-RCC-CLOCK would record beside TVI-RCC-OSC.
+    PLATFORM_SED='/^tviburiRcc:$/,/mode:/s/enforcing/recorded/' run_case blocked blocked "$run" 'echo "TVIBURI-MARK-AFTER"' "$after"
+    check "blocked: recorded, SPI1 running on per_ck (hsi_ker_ck), HSION cleared while HSI is the system clock records TVI-RCC-OSC, predicted-fault, at the firmware's store and nothing else (p341, p386; TVI-WO-1311, was a silent keep): the clock stays and the firmware runs past its last write" \
+      "[ \$rc = 1 ] && [ \$(grep -c 'rcc: {\"tviburi\":\"would-refuse\".*\"rule\":\"TVI-RCC-OSC\",\"kind\":\"predicted-fault\"' '$work/blocked/renode-log.txt') = 1 ] && [ \$(grep -c '\"tviburi\":\"\\(refusal\\|would-refuse\\)\"' '$work/blocked/renode-log.txt') = 1 ] && ! grep -q 'would-refuse.*\"pc\":\"none\"' '$work/blocked/renode-log.txt' && console blocked | grep -A1 -x 'TVIBURI-MARK-AFTER' | tail -n1 | grep -qx '0xAF7E0002'" ;;
+  stopped|ckper-live|cfg2same)
     run_case "$t" "$t" "$run" 'echo "TVIBURI-MARK-AFTER"' "$after"
     case $t in
       stopped) what="SPI1 stopped (SPE = 0), then SPI123SEL changed: nothing runs, a valid order" ;;
       ckper-live) what="SPI1 running on per_ck, CKPERSEL from hsi_ker_ck to hse_ck with both running: the mux switches (p371)" ;;
-      blocked) what="SPI1 running on per_ck (hsi_ker_ck), HSION cleared while HSI is the system clock: blocked (p386), the clock stays" ;;
       cfg2same) what="SPI1 running, CFG2 written with the value it holds (TVI-WO-1300a (4), p2221)" ;;
     esac
     check "$t: $what; passes enforcing, past its last write" \
@@ -474,8 +482,8 @@ sys.exit(0 if len(f) == 677 and a and all(r[\"reason\"].startswith((\"TVI-WO-130
   pll1src)
     run_case pll1src - 'sysbus WriteDoubleWord 0x58024400 0x00010001' 'sysbus WriteDoubleWord 0x58024410 0x2' 'sysbus WriteDoubleWord 0x58024400 0x01010001' \
       'sysbus WriteDoubleWord 0x58024400 0x01010000'
-    check "pll1src (TVI-WO-1300a (5)): HSION cleared while HSI feeds PLL1 (on, not the system clock): RM0433 contradicts itself (p384-386 against p340-342), so TVI-RCC-PLL-REF, unmodeled, as 1300 ruled; bench row R10 asks the Nucleo" \
-      "[ \$rc = 3 ] && records pll1src 'len(recs) == 1 and recs[0][\"rule\"] == \"TVI-RCC-PLL-REF\" and recs[0][\"kind\"] == \"unmodeled\" and recs[0][\"bit\"] == \"PLL1ON (bit 24) = 1\"'" ;;
+    check "pll1src (TVI-WO-1300a (5)): HSION cleared while HSI feeds PLL1 (on, not the system clock): RM0433 contradicts itself (p384-386 against p340-342), so unmodeled, by name: TVI-RCC-OSC, naming the clash (TVI-WO-1311, ruled 2026-12-24T15:37Z; was TVI-RCC-PLL-REF on PLL1ON, as 1300 ruled); bench row R10 asks the Nucleo (re-pointed to TVI-RCC-OSC, ruled 2026-12-24T18:10Z)" \
+      "[ \$rc = 3 ] && records pll1src 'len(recs) == 1 and recs[0][\"rule\"] == \"TVI-RCC-OSC\" and recs[0][\"kind\"] == \"unmodeled\" and recs[0][\"bit\"] == \"HSION (bit 0) = 0\" and \"contradicts itself\" in recs[0][\"condition\"]'" ;;
   spi1off)
     run_case spi1off - 'sysbus WriteDoubleWord 0x580244F0 0x00001000' 'sysbus WriteDoubleWord 0x580244F0 0x0' 'sysbus WriteDoubleWord 0x4001300C 0x04400000'
     check "spi1off: SPI1EN set, then cleared (SPI1 stopped), then a CFG2 write: SPI1 stays unlocked on the bus, so its guard refuses, TVI-SPI-ENABLE, predicted-fault" \
@@ -507,8 +515,8 @@ sys.exit(0 if [(r[\"rule\"], r[\"bit\"]) for r in recs] == [(\"TVI-RCC-CLOCK\", 
   adc3)
     on='python "print(\"ADC3-ON \" + str(self.Machine.SystemBus.IsPeripheralEnabled(self.Machine[\"sysbus.adc3\"])))"'
     run_case adc3 - "$on" 'sysbus WriteDoubleWord 0x580244E0 0x01000000' "$on" 'echo "R-ENR"' 'sysbus ReadDoubleWord 0x580244E0'
-    check "adc3: ADC3EN is a modeled bus enable (TVI-WO-1300b (3), ruled 2026-11-25T03:03Z Q1, superseding 1300a's 17:52Z): adc3 is locked at reset and unlocked by ADC3EN = 1, with no record; AHB4ENR reads it back" \
-      "[ \$rc = 0 ] && grep -qx 'CHECK PASS' '$work/adc3.stdout' && [ \"\$(grep -o 'ADC3-ON [A-Za-z]*' '$work/adc3/renode.out' | tr '\n' ' ')\" = 'ADC3-ON False ADC3-ON True ' ] && console adc3 | grep -A1 -x R-ENR | tail -n1 | grep -qx 0x01000000" ;;
+    check "adc3: ADC3EN is a modeled bus enable (TVI-WO-1300b (3), ruled 2026-11-25T03:03Z Q1, superseding 1300a's 17:52Z): adc3 is never locked on the bus (TVI-WO-1311: its guard judges a clock-off access), ADC3EN = 1 passes with no record; AHB4ENR reads it back" \
+      "[ \$rc = 0 ] && grep -qx 'CHECK PASS' '$work/adc3.stdout' && [ \"\$(grep -o 'ADC3-ON [A-Za-z]*' '$work/adc3/renode.out' | tr '\n' ' ')\" = 'ADC3-ON True ADC3-ON True ' ] && console adc3 | grep -A1 -x R-ENR | tail -n1 | grep -qx 0x01000000" ;;
   unheld)
     PLATFORM=/repo/tests/1300/unregistered.repl run_case unheld - 'sysbus WriteDoubleWord 0x580244F0 0x00001000' 'sysbus WriteDoubleWord 0x4001300C 0x04400000'
     check "unheld (adversarial): a guarded SPI1 not registered on the RCC guard refuses its access, TVI-SPI-ENABLE, unmodeled: unwatched, it cannot pass" \

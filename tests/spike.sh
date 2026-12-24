@@ -50,6 +50,9 @@ ACCEPTANCE="$ACCEPTANCE $(for c in $DMAMUX_CASES; do printf 'dmamux-%s ' "$c"; d
 # TVI-WO-1308: the PWR guard's cases live in tests/1308/pwr.sh; each is a test here, pwr-<case>, in the acceptance group.
 PWR_CASES=$(sed -n 's/^CASES="\(.*\)"$/\1/p' "$(dirname "$0")/1308/pwr.sh")
 ACCEPTANCE="$ACCEPTANCE $(for c in $PWR_CASES; do printf 'pwr-%s ' "$c"; done)"
+# TVI-WO-1311: the clock-off rule's cases live in tests/1311/enable.sh; each is a test here, enable-<case>, in the acceptance group.
+ENABLE_CASES=$(sed -n 's/^CASES="\(.*\)"$/\1/p' "$(dirname "$0")/1311/enable.sh")
+ACCEPTANCE="$ACCEPTANCE $(for c in $ENABLE_CASES; do printf 'enable-%s ' "$c"; done)"
 ALL="$ACCEPTANCE $ADVERSARIAL"
 if [ "${TVIBURI_TESTS:-}" = list ]; then printf '%s\n' $ALL; exit 0; fi
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -1170,6 +1173,17 @@ t_1308() { # t_1308 <suite> <case>: one case of tests/1308/<suite>.sh on this so
 }
 for c in $DMAMUX_CASES; do eval "t_dmamux-$c() { t_1308 dmamux $c; }"; done
 for c in $PWR_CASES; do eval "t_pwr-$c() { t_1308 pwr $c; }"; done
+t_1311() { # t_1311 <case>: one case of tests/1311/enable.sh on this source, its ok/FAIL lines counted here (TVI-WO-1311)
+  local out trc=0
+  out=$(TVIBURI_TESTS="$1" TVIBURI_SCRATCH="$work" "$src/tests/1311/enable.sh" "$src" 2>&1) || trc=$?
+  grep -E '^(ok|FAIL) ' <<<"$out" || true
+  local f; f=$(grep -c '^FAIL ' <<<"$out" || true)
+  if [ "$trc" -ne 0 ] && [ "$f" -eq 0 ]; then
+    echo "FAIL enable-$1: tests/1311/enable.sh exited $trc with no verdict"; f=1
+  fi
+  fails=$((fails + f))
+}
+for c in $ENABLE_CASES; do eval "t_enable-$c() { t_1311 $c; }"; done
 
 for t in ${TVIBURI_TESTS:-acceptance}; do
   case "$t" in

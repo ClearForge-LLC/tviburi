@@ -12,8 +12,9 @@
 // controller it is comes from its own bus registration (DMA1 0x40020000: DMAMUX1 channels 0-7; DMA2 0x40020400: 8-15,
 // p696), never from a name.
 //
-// The clock (WO (2), ruled Q7): with DMA1EN/DMA2EN = 0 the RCC guard locks this peripheral on the bus, so an access is
-// dropped there (a read returns 0) with no record, which is silicon's ignored write (p373). It is covered, not refused.
+// The clock (TVI-WO-1311, RUL-18 amended 2026-12-24; in place of WO (2) Q7's bus lock): with DMA1EN/DMA2EN = 0 a write that
+// changes a register refuses TVI-DMA-ENABLE, predicted-fault (p373); one that changes nothing by effect, and a read, are dropped
+// (a read returns 0) with no record. The RCC guard keeps this controller unlocked on the bus (Records.BusClock).
 //
 // A stream's state, for the rules on writes while it is enabled (ruled Q2, Q3 (c)):
 //   off        EN = 0 (as the stock model holds it: as software wrote it, or cleared by the guard at the end of a
@@ -131,7 +132,7 @@ using Antmicro.Renode.Peripherals.Miscellaneous;
 namespace Antmicro.Renode.Peripherals.Tviburi
 {
     public class GuardedSTM32DMA : IDoubleWordPeripheral, IWordPeripheral, IBytePeripheral, IKnownSize, IGPIOReceiver,
-        INumberedGPIOOutput, IDisposable
+        INumberedGPIOOutput, IDisposable, IRccGated
     {
         // `dmamux`: the stock DMAMUX1, whose channels route this controller's requests (stm32h7.repl's `dmamux1`).
         // `mode` (RUL-19) is this guard's.
@@ -239,6 +240,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 return 0;
             }
+            if(BusClock(false, offset, 0, width) == Records.Clock.Dropped)
+            {
+                return 0;
+            }
             if(RegisterOffset(offset) < 0)
             {
                 records.Refuse("TVI-DMA-READ", Unmodeled, "DMA+0x" + offset.ToString("X"), "no register at offset 0x" + offset.ToString("X"),
@@ -270,9 +275,15 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 }
                 return;
             }
+            var clock = BusClock(true, offset, word, width);
+            if(clock == Records.Clock.Dropped)
+            {
+                return;
+            }
+            refused = clock == Records.Clock.Refused;
             if(s >= 0)
             {
-                refused = RefusedEnabled(offset, s, r, ref word);
+                refused |= RefusedEnabled(offset, s, r, ref word);
             }
             if(!refused || records.Recorded)
             {
@@ -885,6 +896,33 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 + (ChannelBase < 0 || dmamux == null ? "" : " DMAMUX1_C" + (ChannelBase + s) + "CR=0x" + dmamux.ReadDoubleWord(4 * (ChannelBase + s)).ToString("X"));
         }
 
+        // TVI-DMA-ENABLE (TVI-WO-1311; RUL-18, amended 2026-12-24): an access with DMA1EN/DMA2EN = 0 (Records.BusClock). A write that
+        // changes nothing by effect (ruled 2026-12-24T14:48Z (a)) and every read are dropped, as silicon ignores them (p373). A write
+        // to an offset with no register is TVI-DMA-FIELD's, unmodeled whether clocked or not.
+        private Records.Clock BusClock(bool write, long offset, uint word, int width)
+        {
+            if(records.BusClockOn(out var known, out var enableName, out var page))
+            {
+                return Records.Clock.On;
+            }
+            var r = RegisterOffset(offset);
+            return records.BusClock("TVI-DMA-ENABLE", write, Name(r), offset, word, width, write && Unchanged(offset, r, word), State(Stream(offset)),
+                known, enableName, page);
+        }
+
+        // By effect: LIFCR and HIFCR (write-only) clear the LISR or HISR flag at each bit written 1 (p660-661), so a write changes
+        // nothing when every flag it would clear is already 0 (as served, with the guard's own HTIF); LISR and HISR are read-only;
+        // any other register on the bits its rows can change (Records.Writable), as served (EN as the stock model holds it).
+        private bool Unchanged(long offset, long r, uint word)
+        {
+            var mask = Records.Writable(Fields.Where(f => f.Offset == r).Select(f => Tuple.Create(f.Msb, f.Lsb, f.Class)));
+            if(r == LifcrOffset || r == HifcrOffset)
+            {
+                return (word & mask & Served(r - (LifcrOffset - LisrOffset))) == 0;
+            }
+            return mask == 0 || ((word ^ Served(offset)) & mask) == 0;
+        }
+
         // The register an offset decodes to, as stream 0's offset (0x00-0x24), or -1 when there is none.
         private static long RegisterOffset(long offset)
         {
@@ -974,7 +1012,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private const string Unmodeled = "unmodeled";
         private const string PredictedFault = "predicted-fault";
         // Every rule this guard refuses as predicted-fault, by name (TVI-WO-1309 S7; Records' predictedFaults says what reads it).
-        private static readonly string[] PredictedFaults = { "TVI-DMA-EN", "TVI-DMA-TCM", "TVI-DMA-ROUTE", "TVI-DMA-SHARED" };
+        private static readonly string[] PredictedFaults = { "TVI-DMA-EN", "TVI-DMA-TCM", "TVI-DMA-ROUTE", "TVI-DMA-SHARED", "TVI-DMA-ENABLE" };
 
         // The regions Table 7 maps (RM0433 Rev 9 p130-131) besides the TCMs, which TVI-DMA-TCM judges first. System memory
         // bank 2 (0x1FF40000-0x1FF5FFFF) is left out: p131 prints it inside a Reserved row (0x1FF20000-0x1FFFFFFF), so the
