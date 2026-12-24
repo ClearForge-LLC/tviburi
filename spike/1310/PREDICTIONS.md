@@ -1,6 +1,6 @@
 # TVI-WO-1310 (1): predictions, committed before the measurement
 
-Written 2026-12-24 at about 13:05Z, on `main` `feab70a`.
+Written 2026-12-24 by 12:56Z (its commit, `9cebd1b`, is authored 12:56:18Z, before the measurement's at 12:59:07Z; "about 13:05Z" here was a wrong stamp, corrected 2026-12-24 after the rebase), on `main` `feab70a`.
 
 **What I had already seen before the work order.** These were in my 12:3xZ bus post for the architect (TVI-WO-1309 S7):
 - six CI budget logs (jobs 159421010373, 156500907808, 156438676991, 146438315850, 146413204387 and 146386088189);
