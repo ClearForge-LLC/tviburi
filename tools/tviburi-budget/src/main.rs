@@ -17,7 +17,9 @@
 //! one high boot of five refused `spread` that the window's median resolves (#109, CI job 159542779679). The window replaces
 //! 1310's floor band (its side's lowest boot plus 32 MiB), which let one low boot become a side's whole median (CI jobs
 //! 159627704233 and 159652231833). Its known limit: a main that draws only high boots against a real +33 MiB branch passes
-//! under every rule, this one included; the step (48 MiB) is larger than the budget (32 MiB).
+//! under every rule, this one included; the step (48 MiB) is larger than the budget (32 MiB). The window's own: when the
+//! two sides' majorities sit on different levels of the step, it claims a false `budget` where the floor refused `spread`
+//! (CI job 159299291520, +48,696 KiB with no change).
 //! The number judged for each boot (TVI-WO-1310, reversing the 2026-12-07T02:41Z ruling that VmHWM is a column, not
 //! judged): the larger of `peak_kib`, the sampled peak (the matched processes' VmRSS summed, every 0.1 s), and
 //! `vmhwm_kib`, the largest VmHWM (one process's own kernel high-water mark) the sampler read. On a 4-core CI runner the sampler missed the high-water

@@ -221,11 +221,13 @@ Reduction pass (diff): −2 net · 1 duplicate removed · 1 dead alternative rem
   - T10-09 (ties to the higher window) added;
   - T10-10 (`budget` claimed under `spread`) added.
 
-**1310b-F1 · 159299291520 refuses `budget`, not `spread`** · ruling's expectation vs the rule · pinned as the rule gives it, flagged 19:2xZ.
+**1310b-F1 · 159299291520 refuses `budget`, not `spread`** · ruling's expectation vs the rule · pinned as the rule gives it, flagged 19:24Z.
 - Main's three low boots (718,292 / 718,388 / 718,904) are a strict majority, and so are the branch's three high (766,876 / 767,084 / 767,512).
 - The medians differ by +48,696 KiB.
 - With 5 boots on two levels some window always holds 3, so `spread` fires only on three levels or an even split.
 - This is the window rule's one null-table refusal of 23 (`rules.txt`).
+- **It is a regression on the criterion that chose the floor at 17:21Z.** That table marked `now` and `inner` "`budget`, falsely" on this split, and the window does the same. So does `rules.txt`'s "main 0, branch 3 high", a true +0 MiB.
+- The window turns the floor's honest `spread` into a false `budget` whenever the two sides' majorities sit on different levels of the step.
 
 **1310b-F2 · #112's plant reads +59,212 KiB under the window rule** · `test-budget.sh`'s bound · flagged, test untouched.
 - `budget` refuses it, but `planted-256-MiB` still fails its 131,072 KiB lower bound on that runner.
@@ -237,9 +239,10 @@ Reduction pass (diff): −2 net · 1 duplicate removed · 1 dead alternative rem
 
 **Scored** (`spike/1310/rules.py` → `rules.txt`, with a `window` column and the two plant tables in `steps/`):
 
-| rule | null pass (23) | null + 31 MiB passes | null + 33 MiB as `budget` | plants |
-|---|---|---|---|---|
-| window | 22 | 19 | 19 | all 3 refused `budget` alone |
+| rule | null pass (23) | null refused by `budget` | null + 31 MiB passes | null + 33 MiB as `budget` | plants | F3's 3/2 vs 2/3 |
+|---|---|---|---|---|---|---|
+| floor (1310) | 18 | 0 | 16 | 20 | 1 `budget`, 2 `spread` with `budget` | `spread`, honestly |
+| **window** | **22** | **1** | 19 | 19 | all 3 `budget` alone | **`budget`, falsely** |
 
 **Re-judged** (`spike/1310/rejudge-window.txt`): this judge, on all 26 tables, gives `rules.py`'s window column on every one. The plants differ by +206,706 (Furnace), +212,140 and +59,212 KiB.
 
