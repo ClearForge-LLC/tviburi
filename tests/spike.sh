@@ -15,7 +15,7 @@
 set -euo pipefail
 
 IMAGE=ghcr.io/clearforge-llc/aethelgard-tools@sha256:1e0ab105ec42bdba66b773464f0b6679d622e4afdafef30ec4931e4326f49c63
-ACCEPTANCE="unit modf modeled ardupilot generated field stable cfg2first iolock rmw forge stock-forge stock-modf modf-page removed-console crash-console crash-runner nomark conditions fields load crash identity verify reproducible manifest lognames guards teardown witnessed recorded allowlist held splitline mutstale"
+ACCEPTANCE="unit modf modeled ardupilot generated field stable cfg2first iolock rmw forge stock-forge stock-modf modf-page removed-console crash-console crash-runner nomark conditions fields load crash identity verify reproducible manifest lognames guards teardown witnessed recorded allowlist held splitline mutstale mutverdict"
 ADVERSARIAL="adv-removed adv-extra-arg adv-bad-variant adv-hook adv-loglevel adv-spray adv-noend adv-version adv-recorded adv-noname adv-release adv-cache adv-bench"
 # TVI-WO-1300: the RCC guard's cases live in tests/1300/rcc.sh; each is a test here, rcc-<case>, run as part of the
 # acceptance group, so CI and tests/mutants.sh reach them.
@@ -760,10 +760,35 @@ t_mutstale() { # TVI-WO-1309 S7 (1309-F21, ruled 2026-12-21): a mutant row whose
   local t=$work/mutstale.tree rc=0
   mkdir "$t"
   tar -C "$src" --exclude=.git -cf - . | tar -C "$t" -xf -
-  printf 'stale-row\ttests/1309/split-line.out\tthree\tfour\tsplitline\ngone-row\tno/such.file\tone\ttwo\tsplitline\nlive-row\ttests/1309/split-line.out\tQ adc12: running\tQ adc12: stopped\tsplitline\n' >"$t/tests/mutants.tsv"
+  printf 'stale-row\ttests/1309/split-line.out\tthree\tfour\tsplitline\tsplitline:raw\ngone-row\tno/such.file\tone\ttwo\tsplitline\tsplitline:raw\nlive-row\ttests/1309/split-line.out\tQ adc12: running\tQ adc12: stopped\tsplitline\tsplitline:raw\n' >"$t/tests/mutants.tsv"
   env -u TVIBURI_MUTANTS TVIBURI_SCRATCH="$work" "$src/tests/mutants.sh" "$t" >"$work/mutstale.out" 2>&1 || rc=$?
   check "mutstale: a stale row, its anchor absent or its file gone, is reported as that row (STALE, its count or the error) and not run; the next row still runs; exit 1" \
     "[ $rc = 1 ] && grep -nE '^(STALE|ALIVE|killed)' '$work/mutstale.out' | cut -d' ' -f1-3 | tr '\n' ' ' | grep -qx '1:STALE  stale-row 2:STALE  gone-row 3:ALIVE  live-row ' && grep -qF 'stale-row (its old text is in tests/1309/split-line.out 0 times, not once: not run)' '$work/mutstale.out' && grep -qF 'gone-row (its old text cannot be read (FileNotFoundError): not run)' '$work/mutstale.out'"
+}
+
+t_mutverdict() { # TVI-WO-1312 F24 (ruled 2026-12-24T14:48Z Q3): a mutant is killed only by the check its row expects. On a planted
+  # tree (pwr.sh given an empty case, zero), five rows: a comment in pwr.sh turned into a raw renode.out read fails splitline's
+  # raw lint alone, so it is killed when the row expects splitline:raw, WRONG when it expects splitline:through, and WRONG when it
+  # names splitline without a label; H21's text before 1312 (CS1061) is BROKEN, not killed; a mutant whose expected case makes
+  # no check is BROKEN (no verdict). Then a test whose checks share a label fails by itself.
+  local t=$work/mutverdict.tree rc=0 c='# tests/1308/pwr.sh [SRC]' r="# grep -q 'Q x' 'w/renode.out' [SRC]"
+  mkdir "$t"
+  tar -C "$src" --exclude=.git -cf - . | tar -C "$t" -xf -
+  sed -i 's/^CASES="second /CASES="zero second /; s/^  \*) echo "unknown case: $t" >&2; exit 2 ;;$/  zero) ;;\n&/' "$t/tests/1308/pwr.sh"
+  { printf 'right\ttests/1308/pwr.sh\t%s\t%s\tsplitline\tsplitline:raw\n' "$c" "$r"
+    printf 'wrong\ttests/1308/pwr.sh\t%s\t%s\tsplitline\tsplitline:through\n' "$c" "$r"
+    printf 'unnamed\ttests/1308/pwr.sh\t%s\t%s\tsplitline\tsplitline\n' "$c" "$r"
+    printf 'broken\tmodel/GuardedSTM32_GPIOPort.cs\tm == 2 ? Peripheral(pin) ?? Outside(pin, m)\tm == 2 ? Peripheral(pin) ?? false\tgpio-afnosrc\tgpio-afnosrc\n'
+    printf 'silent\ttests/1308/pwr.sh\t%s\t%s\tpwr-zero\tpwr-zero\n' "$c" "# a comment [SRC]"; } >"$t/tests/mutants.tsv"
+  env -u TVIBURI_MUTANTS TVIBURI_SCRATCH="$work" "$t/tests/mutants.sh" "$t" >"$work/mutverdict.out" 2>&1 || rc=$?
+  check "mutverdict: each row by its expected check: right killed, wrong and unnamed WRONG, broken BROKEN (it does not build), silent BROKEN (no verdict); exit 1" \
+    "[ $rc = 1 ] && grep -E '^(killed|ALIVE|STALE|WRONG|BROKEN) ' '$work/mutverdict.out' | tr -s ' ' | cut -d' ' -f1-4 | tr '\n' '|' \
+       | grep -qx 'killed right by: splitline:raw|WRONG wrong (expects splitline:through;|WRONG unnamed (expects splitline,|BROKEN broken (it does|BROKEN silent (pwr-zero gave|' \
+       && grep -q '^BROKEN broken (it does not build: error CS1061' '$work/mutverdict.out'"
+  sed -i 's/check "through: splitline:/check "plant: splitline:/' "$t/tests/spike.sh"
+  rc=0; TVIBURI_TESTS=splitline TVIBURI_SCRATCH="$work" "$t/tests/spike.sh" "$t" >"$work/mutverdict-labels.out" 2>&1 || rc=$?
+  check "mutverdict-labels: a test whose checks share a label (splitline's plant, twice) fails, naming the label" \
+    "[ $rc = 1 ] && grep -qx 'FAIL splitline: its 4 checks need distinct labels (<label>: <text>), not: plant' '$work/mutverdict-labels.out'"
 }
 
 t_held() { # TVI-WO-1300d F14: every line in scripts/ and tests/ that starts Renode gives it the held pipe, never /dev/null

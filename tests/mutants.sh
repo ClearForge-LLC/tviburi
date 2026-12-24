@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
 # tests/mutants.sh [SRC] — the diff-sized mutation run: for each row of tests/mutants.tsv, a copy of
-# the source with that one edit, then the named tests of tests/spike.sh on it. A mutant is killed
-# only when those tests exit 1 with a FAIL line; any other failure (a setup error, an aborted
-# fixture) counts as not killed.
+# the source with that one edit, then the named tests of tests/spike.sh on it. A mutant is killed only
+# when the check its row expects fails (TVI-WO-1312 F24): its sixth column, `<test>` or `<test>:<label>`,
+# one of the tests named, and for a test that makes several checks, the check's label (spike.sh's check:
+# its text up to the first ": "). Each FAIL belongs to the test whose `RAN` line follows it. Otherwise:
+#   WRONG   the run failed, but not by the expected check (the first FAIL is named): not killed;
+#   BROKEN  the mutant does not build (a C# error on the release's Tviburi.cs, or a Rust compile error, in
+#           the run's outputs), or the expected test gave no verdict: not killed;
+#   ALIVE   nothing failed, or the run did not finish its tests (spike.sh exit other than 1).
 #   TVIBURI_MUTANTS="M01-slave ..."  run only these rows (TVI-WO-1202: one CI shard's share, from tools/tviburi-route
 #                                    plan); every id must be a row. Unset: every row.
 # Exit 0 only if every mutant run was killed. Same environment as tests/spike.sh (TVIBURI_CI, scratch).
@@ -44,10 +49,11 @@ for line in open(src + "/tests/mutants.tsv", encoding="ascii"):
 PY
 
 alive=0
-while IFS=$'\t' read -r id file old new tests; do
+while IFS=$'\t' read -r id file old new tests expect extra; do
   case "$id" in ''|'#'*) continue ;; esac
   [ -z "${TVIBURI_MUTANTS+set}" ] || case " $TVIBURI_MUTANTS " in *" $id "*) ;; *) continue ;; esac
-  [ -n "$tests" ] && [ -z "${tests##*[a-z]*}" ] || { echo "bad row $id: five non-empty fields required" >&2; exit 2; }
+  [ -n "$expect" ] && [ -z "$extra" ] && [ -z "${tests##*[a-z]*}" ] && case " $tests " in *" ${expect%%:*} "*) true ;; *) false ;; esac \
+    || { echo "bad row $id: six non-empty fields required, the sixth one of the tests named, or a test and a label" >&2; exit 2; }
   if n=$(awk -F'\t' -v m="$id" '$1 == m { print $2; f = 1 } END { exit !f }' "$work/stale"); then
     echo "STALE  $id (its old text $n: not run)"
     alive=$((alive + 1))
@@ -64,8 +70,35 @@ s = open(p).read()   # read before the write opens it: open(p, "w") empties the 
 open(p, "w").write(s.replace(o, n))' "$tree/$file" "$old" "$new"
   rc=0
   TVIBURI_TESTS="$tests" TVIBURI_SCRATCH="$work" "$here/tests/spike.sh" "$tree" >"$work/$id.log" 2>&1 || rc=$?
-  if [ $rc -eq 1 ] && grep -q '^FAIL ' "$work/$id.log"; then
-    echo "killed $id by: $(grep '^FAIL ' "$work/$id.log" | head -1 | cut -c6-)"
+  # The expected test's block: its lines before its `RAN` line, after the previous one.
+  got=$(awk -v t="${expect%%:*}" -v l="${expect#*:}" -v labelled="$([ "$expect" != "${expect#*:}" ] && echo 1)" '
+    /^RAN / { if (substr($0, 5) == t) for (i = 0; i < n; i++) {
+                if (b[i] ~ /^FAIL [^ ]+: no verdict \(/) nv = 1
+                else if (b[i] ~ /^FAIL / && (!labelled || index(b[i], "FAIL " l ": ") == 1)) hit = 1
+                if (b[i] ~ /^(ok  |FAIL) /) { c++; x = substr(b[i], 6); sub(/: .*/, "", x); if (x !~ /^[a-z0-9][a-z0-9.-]*$/ || seen[x]++) plain = 1 } }
+              n = 0; next }
+    { b[n++] = $0 }
+    END { print nv ? "noverdict" : (!labelled && c > 1 && !plain) ? "needlabel" : hit ? "hit" : "miss" }' "$work/$id.log")
+  # The run's own outputs: not the source trees it copies, nor a nested mutants.sh's (mutverdict plants a broken mutant). From
+  # $work, because grep matches --exclude-dir against a command-line directory's whole path too.
+  built() { (cd "$work" && grep -rhoE --include='*.stdout' --include='*.out' --include='*.txt' --include='*.log' --exclude-dir='*.tree' \
+    --exclude-dir=src --exclude-dir='mutants.*' 'Tviburi\.cs\([0-9]+,[0-9]+\): error CS[0-9]{4}|error\[E[0-9]{4}\]|error: could not compile' spike.*) \
+    | sed -E 's/^.*(error CS[0-9]{4}|error\[E[0-9]{4}\]|error: could not compile).*$/\1/' | head -1; }
+  why=$(built || true)
+  if [ -n "$why" ]; then
+    echo "BROKEN $id (it does not build: $why; log $work/$id.log)"
+    alive=$((alive + 1))
+  elif [ "$got" = noverdict ]; then
+    echo "BROKEN $id (${expect%%:*} gave no verdict; log $work/$id.log)"
+    alive=$((alive + 1))
+  elif [ $rc -eq 1 ] && [ "$got" = needlabel ]; then
+    echo "WRONG  $id (expects $expect, a test that makes several labelled checks: the row must name one; log $work/$id.log)"
+    alive=$((alive + 1))
+  elif [ $rc -eq 1 ] && [ "$got" = hit ]; then
+    echo "killed $id by: $expect"
+  elif [ $rc -eq 1 ] && grep -q '^FAIL ' "$work/$id.log"; then
+    echo "WRONG  $id (expects $expect; failed first: $(grep '^FAIL ' "$work/$id.log" | head -1 | cut -c6- | cut -c1-120); log $work/$id.log)"
+    alive=$((alive + 1))
   else
     echo "ALIVE  $id (tests: $tests; spike.sh exit $rc; log $work/$id.log)"
     alive=$((alive + 1))
@@ -74,4 +107,4 @@ open(p, "w").write(s.replace(o, n))' "$tree/$file" "$old" "$new"
 done <"$src/tests/mutants.tsv"
 
 echo "outputs: $work"
-[ $alive -eq 0 ] && echo "ALL MUTANTS KILLED" || { echo "$alive ALIVE"; exit 1; }
+[ $alive -eq 0 ] && echo "ALL MUTANTS KILLED" || { echo "$alive not killed (ALIVE, WRONG, BROKEN or STALE)"; exit 1; }
