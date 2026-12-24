@@ -540,7 +540,7 @@ pub unsafe extern "C" fn reset() -> ! {
         spi1en();
         #[cfg(any(path = "sscar", path = "sstuck", path = "g1"))]
         {
-            spi1_go(1);
+            spi1_go(2);
             idle(4);
             cap(0, r(SR));
             cap(1, r(SPI1));
