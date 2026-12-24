@@ -1,4 +1,4 @@
-# TVI-WO-1312 (1): measured on `main` (`1f6dfd4`), 2026-12-24 14:30–15:00Z
+# TVI-WO-1312 (1): measured on `main` (`1f6dfd4`), 2026-12-24 14:28–14:37Z
 
 By `tvi1312`. The predictions are in `PREDICTIONS.md` (commit `ec13e31`, made before any of this ran). Every container ran through `~/bin/capped-run` in the pinned image `1e0ab105…`, unless a row names another image. The work was under `/scratch/forge/tvi1312-work`. The load average is given with each timed figure.
 
