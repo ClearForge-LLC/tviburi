@@ -22,10 +22,11 @@
 // Rules, in the order they are evaluated. A refused access is not passed to the model. Recorded mode (RUL-19) is
 // model/Refusal.cs's contract: every rule is evaluated and records, and the access goes on. TVI-LOAD always refuses.
 //   TVI-LOAD          (Records) the guard failed to load (a mode other than the two): every access refuses.
-//   TVI-SPI-ENABLE    (TVI-WO-1300a (1)) any access while the RCC guard's copy of this SPI's bus-clock enable is 0: silicon
-//                     ignores the write and returns invalid data for the read (p373). predicted-fault. With no RCC guard at
-//                     "sysbus.rcc", or none that covers this instance's name, unmodeled. The RCC guard keeps this SPI unlocked
-//                     on the bus, so the access reaches this rule.
+//   TVI-SPI-ENABLE    (TVI-WO-1300a (1)) a write while the RCC guard's copy of this SPI's bus-clock enable is 0: silicon
+//                     ignores the write (p373). predicted-fault. A read then is not refused (TVI-WO-1311 stage 2, RUL-18 amended
+//                     2026-12-24): Records.ClockOffRead records it as acknowledged, and it serves 0 in either mode. With no RCC
+//                     guard at "sysbus.rcc", or none that covers this instance's name, any access is unmodeled. The RCC guard
+//                     keeps this SPI unlocked on the bus, so the access reaches this rule.
 //   TVI-SPI-WIDTH     any access other than an aligned 32-bit one, except at TXDR and RXDR, where the
 //                     access must be as wide as the frame (whole bytes of DSIZE+1 bits).
 //   TVI-SPI-ORDER     a write the manual orders against SPE, where it does not say what silicon does:
@@ -219,6 +220,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
 
         public new uint ReadDoubleWord(long offset)
         {
+            if(ClockOffRead(offset, 32))
+            {
+                return 0;
+            }
             var fired = RefusedAccess(offset, 0, 32, "read");
             fired |= records.Evaluates(fired) && RefusedRead(offset, 32);
             if(fired && !records.Recorded)
@@ -280,6 +285,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
 
         public new ushort ReadWord(long offset)
         {
+            if(ClockOffRead(offset, 16))
+            {
+                return 0;
+            }
             var fired = RefusedAccess(offset, 0, 16, "read");
             fired |= records.Evaluates(fired) && RefusedRead(offset, 16);
             return fired && !records.Recorded ? (ushort)0 : base.ReadWord(offset);
@@ -287,6 +296,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
 
         public new byte ReadByte(long offset)
         {
+            if(ClockOffRead(offset, 8))
+            {
+                return 0;
+            }
             var fired = RefusedAccess(offset, 0, 8, "read");
             fired |= records.Evaluates(fired) && RefusedRead(offset, 8);
             return fired && !records.Recorded ? (byte)0 : base.ReadByte(offset);
@@ -497,7 +510,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             return fired;
         }
 
-        // TVI-SPI-ENABLE (TVI-WO-1300a (1)): any access while the RCC guard's copy of this SPI's bus-clock enable is 0.
+        // TVI-SPI-ENABLE (TVI-WO-1300a (1)): a write while the RCC guard's copy of this SPI's bus-clock enable is 0 (a read is
+        // ClockOffRead's, TVI-WO-1311 stage 2), or any access the twin cannot judge for want of an enable rule.
         // Silicon ignores the write and returns invalid data for the read (p373). The RCC guard leaves its guarded
         // peripherals unlocked on the bus, so this guard sees the access and refuses it by name.
         private bool RefusedEnable(long offset, ulong value, int width, string access)
@@ -530,11 +544,23 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 kind = PredictedFault;
                 bit = enableName + " = 0";
-                condition = width + "-bit " + access + " of " + name + " while its bus clock is not enabled: silicon " + (access == "write" ? "ignores the write" : "returns invalid data")
+                condition = width + "-bit write of " + name + " while its bus clock is not enabled: silicon ignores the write"
                     + " (\"When the bus interface clock is not active, read or write accesses to the peripheral registers are not supported\")";
                 citation = "RM0433 Rev 9 §8.5.10 p373 (an access with the bus interface clock off); " + enablePage + " (" + enableName + ")";
             }
             records.Refuse("TVI-SPI-ENABLE", kind, RegisterAt(offset), bit, condition, citation, State(), offset, value, width);
+            return true;
+        }
+
+        // TVI-WO-1311 stage 2 (RUL-18's read clause, amended 2026-12-24): a read with the bus clock known off is recorded by
+        // Records.ClockOffRead, not refused, and serves 0 in either mode, with no later rule and no stock read (RXDR would pop).
+        private bool ClockOffRead(long offset, int width)
+        {
+            if(records.LoadFailed || records.BusClockOn(out var known, out var name, out var page) || !known)
+            {
+                return false;
+            }
+            records.ClockOffRead("TVI-SPI-ENABLE", RegisterAt(offset), offset, width, name, page);
             return true;
         }
 

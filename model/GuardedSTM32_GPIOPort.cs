@@ -361,8 +361,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         }
 
         // TVI-GPIO-ENABLE (TVI-WO-1311; RUL-18, amended 2026-12-24): an access with GPIOxEN = 0 (Records.BusClock). A write that
-        // changes nothing by effect (ruled 2026-12-24T14:48Z (a)) and every read are dropped, as silicon ignores them (p373).
-        // A write to an offset with no register goes on to TVI-GPIO-FIELD, unmodeled whether clocked or not.
+        // changes nothing by effect (ruled 2026-12-24T14:48Z (a)) is dropped, as silicon ignores it (p373); a read serves 0 and is
+        // recorded (Records.ClockOffRead). A write to an offset with no register goes on to TVI-GPIO-FIELD, unmodeled whether clocked or not.
         private Records.Clock BusClock(bool write, long b, uint word, long offset, uint value, int width)
         {
             if(records.BusClockOn(out var known, out var name, out var page) || (write && Hole(b)))

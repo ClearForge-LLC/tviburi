@@ -14,6 +14,8 @@
 //             evidence, not on a rule. Recorded at the first write, with no rule fired for the access in either mode, that
 //             gives the field a value other than its value at reset; once per (instance, field), never again for that field
 //             (a reset does not re-arm it). A stream's or a channel's register is its own field (DMA_S3CR.MINC).
+//             Also (TVI-WO-1311 stage 2, RUL-18 amended 2026-12-24): a read with the bus clock off, once per (instance, register),
+//             from Records.ClockOffRead, the twin serving 0 (p373).
 //             The value at reset is the twin's, not silicon's (B): the guard's copy where it keeps one, else the stock model
 //             read once when the guard is named and again at each reset, and 0, unread, for a write-only register or one
 //             whose stock read has side effects. A stock read refreshes the stock cache to its provider's value, and has no
@@ -126,9 +128,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         // Read and Write ask BusClockOn first, after their load and width checks: it allocates nothing, so a clocked access costs one
         // lookup. Only when it answers false does the guard build what BusClock needs and take its answer:
         //   On       (a read) the twin cannot say: the access goes on.
-        //   Dropped  a read, or a write that changes nothing by effect (`unchanged`; ruled 2026-12-24T14:48Z (a)): the read serves 0
-        //            and the write reaches nothing, with no record, as the RCC guard's bus lock did. The read's kind waits for the
-        //            owner's ruling (2026-12-24T14:48Z (b)).
+        //   Dropped  a read (ClockOffRead: recorded, not refused, in either mode), or a write that changes nothing by effect
+        //            (`unchanged`; ruled 2026-12-24T14:48Z (a)): the read serves 0 and the write reaches nothing, with no record.
         //   Refused  (recorded mode) any other write: `rule`, predicted-fault, naming the enable bit; unmodeled when no RCC guard at
         //            sysbus.rcc holds this guard under an alias with an enable rule (`known` false). The caller goes on. In enforcing
         //            mode the same record, and the answer is Dropped: the write reaches nothing.
@@ -150,7 +151,12 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 return Clock.On;
             }
-            if(!write || (known && unchanged))
+            if(!write)
+            {
+                ClockOffRead(rule, register, offset, width, enableName, enablePage);
+                return Clock.Dropped;
+            }
+            if(known && unchanged)
             {
                 return Clock.Dropped;
             }
@@ -168,6 +174,40 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             }
             return Recorded ? Clock.Refused : Clock.Dropped;
         }
+
+        // TVI-WO-1311 stage 2 (RUL-18's read clause, amended by the owner 2026-12-24; its form ruled 2026-12-24T21:30Z (i)): a read with
+        // the bus clock known off is not refused. The twin serves 0, where silicon returns invalid data (p373), and the read changes
+        // nothing, so it is an acknowledged record: non-failing, once per (instance, register), counted in the end record's
+        // `acknowledged=<n>`. Its `field` holds a space, so it never equals a row's Register.Field. A hole is named by its offset.
+        // model/bench-checks.tsv holds one read row per class under `rule`, asking what silicon returns.
+        public void ClockOffRead(string rule, string register, long offset, int width, string enableName, string enablePage)
+        {
+            var reg = register == "none" ? "offset 0x" + (offset & ~3L).ToString("X") : register;
+            var field = reg + " (read, bus clock off)";
+            lock(sync)
+            {
+                if(!acknowledged.Add(field))
+                {
+                    return;
+                }
+            }
+            Emit(LogLevel.Info, "acknowledged", ",\"class\":\"acknowledged\""
+                + ",\"peripheral\":" + Json(OwnerName)
+                + ",\"register\":" + Json(reg)
+                + ",\"field\":" + Json(field)
+                + ",\"value\":\"0x0\""
+                + ",\"reset\":" + Json(ReadNoBaseline)
+                + ",\"rule\":" + Json(rule)
+                + ",\"bit\":" + Json(enableName + " = 0")
+                + ",\"row\":" + Json(width + "-bit read of " + reg + " while " + OwnerName + "'s bus clock is not enabled: silicon returns invalid data (\"When the bus interface clock is not active, read or write accesses to the peripheral registers are not supported\"); the read changes nothing, so it is recorded, not refused")
+                + ",\"behaves_as\":" + Json("the twin serves 0; what silicon returns is the question of " + rule + "'s read row in model/bench-checks.tsv")
+                + ",\"citation\":" + Json("RM0433 Rev 9 §8.5.10 p373 (an access with the bus interface clock off); " + enablePage + " (" + enableName + "); RUL-18, amended 2026-12-24")
+                + ",\"model_version\":" + Json(version)
+                + Access(OwnerName, offset, 0, width));
+        }
+
+        // A clock-off read's `reset`: it has no baseline, since a read changes no field.
+        public const string ReadNoBaseline = "none: a read changes no field";
 
         // The bits of a register a write can change, from its ledger rows (msb, lsb, class): every row but a reserved or read-only
         // one. Zero for an offset with no row (a hole holds nothing a write could change). For a guard's `unchanged`, given to BusClock.
