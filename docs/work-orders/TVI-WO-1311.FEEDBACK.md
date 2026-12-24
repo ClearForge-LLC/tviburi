@@ -166,6 +166,12 @@ Ruled at 17:21Z: until 22:16Z, CI's shards are the full gate. On Furnace, outsid
   - route, enforcing, budget-tests, release and 10 of the 11 shards passed.
   - budget refused on spread: main 37.0 MB, branch 65.9 MB (one boot in the +48 MB GC band); medians +4.9 MiB. TVI-WO-1310's.
   - Shard 5 failed on `rcc-pll1src` (F12), fixed in the next commit.
+- **CI on #110 at 94457e8** (main f21ee53 with #109 merged in, plus R10/R16):
+  - **Green:** route, budget (the floor rule), enforcing, release, and all 11 shards.
+  - **Red:** budget-tests' `planted-256-MiB`, and with it the `ci` aggregate.
+    - That test compares main with main plus the plant, so it never runs 1311's code.
+    - Four planted boots peaked at about 955 MB and one at 839 MB. The floor rule took 839 MB as its floor and left the other four out, so the median showed +95.7 MB, under the 128 MiB the test wants.
+    - Reported to the architect for TVI-WO-1310.
 
 ## For the next release's notes
 
