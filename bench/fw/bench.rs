@@ -201,7 +201,6 @@ mod scope {
     pub const TXDR8: *mut u8 = (SPI1 + 0x20) as *mut u8;
     pub const D1CCIPR: usize = RCC + 0x04C;
     pub const D2CCIP1R: usize = RCC + 0x050;
-    const SYST_CSR: usize = 0xE000_E010;
 
     /// PLL1 as firmware/rcc.rs pll1_on: DIVN1 = 399, DIVP1 /2, DIVQ1 /4 (pll1_q_ck 200 MHz from HSI / 32), PLL1ON, PLL1RDY.
     pub unsafe fn pll1_on() {
@@ -232,17 +231,12 @@ mod scope {
         core::ptr::write_volatile(TXDR8, 0x55);
         w(SPI1, r(SPI1) | (1 << 9));
     }
-    /// Runs SysTick on the core clock, wrapping every 2^24 cycles.
-    pub unsafe fn systick() {
-        w(SYST_CSR + 4, 0x00FF_FFFF);
-        w(SYST_CSR + 8, 0);
-        w(SYST_CSR, 0b101);
-    }
     /// Feeds TXDR whenever TXP = 1 until `wraps` SysTick wraps have passed (for ever if 0); the bytes written.
+    #[cfg(any(path = "spll", path = "ssel", path = "sen", path = "sosc", path = "sckper"))]
     pub unsafe fn feed(wraps: u32) -> u32 {
         let (mut n, mut k) = (0u32, 0u32);
         loop {
-            if r(SYST_CSR) & (1 << 16) != 0 {
+            if wrapped() {
                 k += 1;
                 if wraps != 0 && k >= wraps {
                     return n;
@@ -260,28 +254,44 @@ mod scope {
     }
 }
 
+#[cfg(any(path = "spll", path = "ssel", path = "sen", path = "sosc", path = "sckper", path = "f1", path = "p4", path = "r12",
+    path = "p1", path = "p3"))]
+const SYST: usize = 0xE000_E010;
+
+/// SysTick on the core clock, wrapping every 2^24 cycles; its counter counts down.
+#[cfg(any(path = "spll", path = "ssel", path = "sen", path = "sosc", path = "sckper", path = "f1", path = "p4", path = "r12",
+    path = "p1", path = "p3"))]
+unsafe fn systick() {
+    w(SYST + 4, 0x00FF_FFFF);
+    w(SYST + 8, 0);
+    w(SYST, 0b101);
+}
+
+/// SysTick's count (down), and the cycles since `t0`.
+#[cfg(any(path = "spll", path = "ssel", path = "sen", path = "sosc", path = "sckper", path = "f1", path = "p4", path = "r12",
+    path = "p1", path = "p3"))]
+unsafe fn now() -> u32 {
+    r(SYST + 8)
+}
+#[cfg(any(path = "spll", path = "ssel", path = "sen", path = "sosc", path = "sckper", path = "f1", path = "p4", path = "r12",
+    path = "p1", path = "p3"))]
+unsafe fn since(t0: u32) -> u32 {
+    t0.wrapping_sub(now()) & 0x00FF_FFFF
+}
+
+/// A wrap since the last read (COUNTFLAG, which the read clears).
+#[cfg(any(path = "spll", path = "ssel", path = "sen", path = "sosc", path = "sckper", path = "f1", path = "p4", path = "r12",
+    path = "p1", path = "p3"))]
+unsafe fn wrapped() -> bool {
+    r(SYST) & (1 << 16) != 0
+}
+
 #[cfg(any(path = "f1", path = "p4", path = "r12", path = "p1", path = "p3", path = "d3"))]
 mod soak {
     use super::*;
-    pub const SYST: usize = 0xE000_E010;
     /// CRC-32 (0xEDB88320, by nibbles) of `len` bytes from `a`.
     pub unsafe fn crc32(a: usize, len: usize) -> u32 {
         !crc_step(!0, a, len)
-    }
-    /// SysTick on the core clock, wrapping every 2^24 cycles; its counter counts down.
-    pub unsafe fn systick() {
-        w(SYST + 4, 0x00FF_FFFF);
-        w(SYST + 8, 0);
-        w(SYST, 0b101);
-    }
-    pub unsafe fn now() -> u32 {
-        r(SYST + 8)
-    }
-    pub unsafe fn since(t0: u32) -> u32 {
-        t0.wrapping_sub(now()) & 0x00FF_FFFF
-    }
-    pub unsafe fn wrapped() -> bool {
-        r(SYST) & (1 << 16) != 0
     }
     /// One step of the CRC: `len` more bytes from `a` into `c` (not yet inverted).
     pub unsafe fn crc_step(mut c: u32, a: usize, len: usize) -> u32 {
@@ -444,10 +454,9 @@ unsafe extern "C" fn fault_frame(frame: *mut u32) {
 
 #[no_mangle]
 pub unsafe extern "C" fn reset() -> ! {
-    #[cfg(any(path = "b1", path = "b2", path = "b3", path = "b4"))]
+    #[cfg(any(path = "b1", path = "b2", path = "b3", path = "b4", path = "sscar", path = "sstuck", path = "spll", path = "ssel",
+        path = "sen", path = "sosc", path = "sckper"))]
     pins_spi1(); // as spi1.rs: SPI1's pins first (firmware/pins.rs)
-    #[cfg(any(path = "sscar", path = "sstuck", path = "spll", path = "ssel", path = "sen", path = "sosc", path = "sckper"))]
-    pins_spi1();
     #[cfg(path = "u3")]
     route(PB, &[(6, 7)]); // USART1_TX
     #[cfg(path = "i2")]
@@ -660,7 +669,8 @@ pub unsafe extern "C" fn reset() -> ! {
     #[cfg(any(path = "sscar", path = "sstuck", path = "g1", path = "spll", path = "ssel", path = "sen", path = "sosc", path = "sckper"))]
     {
         use scope::*;
-        systick();
+        #[cfg(any(path = "spll", path = "ssel", path = "sen", path = "sosc", path = "sckper"))]
+        systick(); // feed's clock
         #[cfg(path = "sstuck")]
         spi123sel(0b100);
         #[cfg(path = "g1")]
@@ -717,7 +727,6 @@ pub unsafe extern "C" fn reset() -> ! {
     #[cfg(any(path = "u3", path = "i2", path = "g3a", path = "g3b", path = "r11a", path = "r11b", path = "r14"))]
     {
         use scope::*;
-        systick();
         #[cfg(path = "u3")]
         {
             let usart1 = 0x4001_1000;
@@ -967,7 +976,6 @@ pub unsafe extern "C" fn reset() -> ! {
             w(s0 + 0x04, 4); // NDTR
             w(s0, (1 << 10) | (1 << 6)); // CR: MINC, DIR = 01 (memory to peripheral), bytes
             w(s0, r(s0) | 1); // EN
-            soak::systick();
             pause(3_000_000);
             cap(0, r(s0 + 0x04));
             cap(1, r(DMA1));
