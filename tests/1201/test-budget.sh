@@ -99,7 +99,7 @@ if [ "${1:-}" = --no-boots ]; then shift; else
   for s in $(ls -tr "$probe"/*.series 2>/dev/null); do
     b=$(basename "$s" .series)
     awk -v b="$b" '
-      { n++; if ($2 > pk) { pk = $2; line = $0 } }
+      n++ == 0 { t0 = $1 } { $1 -= t0; if ($2 > pk) { pk = $2; line = $0 } }
       int($1 / 1000) > last || n == 1 { last = int($1 / 1000); rs = rs " " int($2 / 1024); an = an " " int($4 / 1024); pl = pl " " ($8 == "-" ? "-" : int($8 / 1024)) }
       END { split(line, p, " ")
         printf "     probe %s: %d samples over %.1f s; highest VmRSS %d KiB at %.1f s: VmHWM %d, RssAnon %d, RssFile %d, VmSwap %s; plant mapping Size %s Rss %s KiB\n", b, n, $1 / 1000, p[2], p[1] / 1000, p[3], p[4], p[5], p[6], p[7], p[8]
