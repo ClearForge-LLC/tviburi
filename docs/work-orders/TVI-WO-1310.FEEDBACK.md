@@ -228,14 +228,26 @@ Reduction pass (diff): −2 net · 1 duplicate removed · 1 dead alternative rem
 - This is the window rule's one null-table refusal of 23 (`rules.txt`).
 - **It is a regression on the criterion that chose the floor at 17:21Z.** That table marked `now` and `inner` "`budget`, falsely" on this split, and the window does the same. So does `rules.txt`'s "main 0, branch 3 high", a true +0 MiB.
 - The window turns the floor's honest `spread` into a false `budget` whenever the two sides' majorities sit on different levels of the step.
+- **Ruled 20:07Z: yes, it is the window's known limit.** "It's a false red, never a false green: fail-closed, which is the side I'll accept." It is named with 159299291520 in the judge's header, and the test pins it as the rule gives it.
 
 **1310b-F2 · #112's plant reads +59,212 KiB under the window rule** · `test-budget.sh`'s bound · flagged, test untouched.
 - `budget` refuses it, but `planted-256-MiB` still fails its 131,072 KiB lower bound on that runner.
 - No rule can reach the bound there: the branch's highest boot minus main's lowest is 126,624 KiB.
 - On the Xeon 6975P-C the 256 MiB plant measured about 58 MiB over main's majority, against about 212 MiB on the EPYC 9V74 and on Furnace. That gap is the plant's or the runner's, not the judge's.
+- **Ruled 20:07Z: a question about the plant.** Is its memory all resident? Does it touch every page, and can the GC or the allocator hand it back? If the plant is the cause, make it deterministic in this PR; if not, report and don't widen.
+- **Measured: the plant is not the cause, so it is unchanged** (`spike/1310/plant.py` → `plant.txt`; Furnace, main `ac68070` against the plant, 5 rounds, smaps at each sampled peak, one container outside the lock, 20:10–20:13Z, load 7.1 → 20.3).
+  - **By construction** (`PlantedUnmanaged256MiB.cs`): it writes one byte in every 4 KiB page (AnonHugePages is 0 on every runner row, so these are 4 KiB pages). It is unmanaged, so the GC never sees it. `Marshal.AllocHGlobal` of 256 MiB is above glibc's mmap threshold, so it gets its own mmap, and it is never freed: a static field holds it. The kernel could take it back only by swap, and the CI runner has 14.8 GiB available of 16.
+  - **At the peak, in all 5 branch boots,** there is a mapping of 262,148–299,148 KiB with 262,144–262,224 KiB resident: the plant, whole. In 4 boots the kernel merged it with an adjacent anonymous mapping. TVIBURI-PLANTED was printed in 5 of 5 boots.
+  - **What falls short is the rest of the process.** Its anonymous Rss without the plant: main 681–728 MiB (median 683), the branch 581–729 (median 641).
+    - The moving parts are glibc's 64 MiB-aligned arenas and one anonymous mapping of 50–74 MiB that is not aligned. That mapping is in 4 of 5 main boots and in 1 of 5 branch boots.
+    - So the judged difference here is +223,140 KiB (the medians of every boot), the plant less about 33 MiB.
+  - **On #112's runner the same holds in its own numbers.** RssAnon at the peak was main 775 MiB against 657 on the EPYC 9V74, while the branch's was 829 against 862. Main's non-plant memory sat about 118 MiB higher on that Xeon, and the branch's lower. The judged difference moved with the rest, not with the plant.
+  - **Not reached, and not widened:** whether the plant itself moves the rest. Over 5 boots, the branch's rest sits about 42 MiB lower on Furnace, inside the levels' own spread. The Xeon cannot be probed from here.
 
-**1310b-F3 · `test-budget.sh`'s {budget, spread} can no longer occur** · flagged, test untouched.
+**1310b-F3 · `test-budget.sh`'s {budget, spread} can no longer occur** · ruled 20:07Z (b).
 - With no `budget` claimed under `spread`, a plant run with no majority window fails as `spread` alone. It is still red, under a different name.
+- **Ruled (b):** keep the clause; `test-budget.sh`'s planted case also accepts {spread} alone when the MEDIANS line is tagged advisory and its difference is in the same window (over 131,072 KiB, at most 524,288), beside {budget} and {budget, spread}. "A `spread` refusal fails CI either way, so the plant still proves a real growth can't pass." The test is in the fence by that ruling.
+- Built: the case reads the advisory tag from the judge's MEDIANS line; the difference is parsed as before.
 
 **Scored** (`spike/1310/rules.py` → `rules.txt`, with a `window` column and the two plant tables in `steps/`):
 
