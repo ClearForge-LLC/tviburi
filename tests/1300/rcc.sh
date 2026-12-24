@@ -377,7 +377,7 @@ sys.exit(0 if [r[\"rule\"] for r in recs] == [$want] and all(r[\"access\"][\"val
   ledger)
     mkdir -p "$work/ledger"
     rc=0; container -v "$src:/repo:ro,Z" -v "$work/ledger:/out:Z" "$IMAGE" sh -c '/repo/scripts/build-release /repo /out/release >/dev/null' </dev/null >"$work/ledger.stdout" 2>&1 || rc=$?
-    check "ledger: the release carries the RCC guard's 677 field rows; each acknowledged row cites TVI-WO-1300.rm0433.md §8 or TVI-WO-1206.rm0433.md §3, never 0100b's; the RCC bench rows R1-R16 are in it, with the (rule, bit) the cases emit (RUL-18; R13, R14 pllsrcon and divmon, TVI-WO-1309 S7; R15, R16 oscsys and oscgap, TVI-WO-1311), R11 the VCOL acknowledgement's (TVI-WO-1300c Q1)" \
+    check "ledger: the release carries the RCC guard's 677 field rows; each acknowledged row cites TVI-WO-1300.rm0433.md §8 or TVI-WO-1206.rm0433.md §3, never 0100b's; the RCC bench rows R1-R15 are in it, with the (rule, bit) the cases emit (RUL-18; R13, R14 pllsrcon and divmon, TVI-WO-1309 S7; R15 oscsys, TVI-WO-1311; R10 pll1src, re-pointed to TVI-RCC-OSC, ruled 2026-12-24T18:10Z), R11 the VCOL acknowledgement's (TVI-WO-1300c Q1)" \
       "[ \$rc = 0 ] && python3 -I -c '
 import json, sys
 rows = [json.loads(l) for l in open(sys.argv[1]).read().splitlines()[1:]]
@@ -389,9 +389,9 @@ pairs = sorted((r[\"rule\"], r[\"bit\"]) for r in rcc if r[\"row\"] == \"bench\"
 want = sorted([(\"TVI-RCC-KERNEL\", \"RCC_D2CCIP1R.SPI123SEL = 000\"), (\"TVI-RCC-KERNEL\", \"RCC_D2CCIP1R.SPI123SEL = 100\"), (\"TVI-RCC-PLL\", \"DIVP1EN/DIVQ1EN/DIVR1EN\"),
   (\"TVI-RCC-CLOCK\", \"RCC_CR.PLL1ON (bit 24) = 0\"), (\"TVI-RCC-CLOCK\", \"RCC_D2CCIP1R.SPI123SEL (14:12) = 001\"), (\"TVI-RCC-CLOCK\", \"RCC_APB2ENR.SPI1EN (bit 12) = 0\"),
   (\"TVI-RCC-CLOCK\", \"RCC_CR.HSEON (bit 16) = 0\"), (\"TVI-RCC-CLOCK\", \"RCC_D1CCIPR.CKPERSEL (29:28) = 01\"), (\"TVI-RCC-PLL\", \"DIVN1/DIVP1/DIVQ1/DIVR1\"),
-  (\"TVI-RCC-PLL-REF\", \"PLL1ON (bit 24) = 1\"), (\"KernelHz (VCOL above 2 MHz, acknowledged by name)\", \"RCC_PLLCFGR.PLL2VCOSEL (bit 5) = 1\"), (\"TVI-RCC-VOS\", \"APB1 (rcc_pclk1) above VOS3\"), (\"TVI-RCC-PLL\", \"PLLSRC\"), (\"TVI-RCC-PLL\", \"DIVM2\"),
+  (\"KernelHz (VCOL above 2 MHz, acknowledged by name)\", \"RCC_PLLCFGR.PLL2VCOSEL (bit 5) = 1\"), (\"TVI-RCC-VOS\", \"APB1 (rcc_pclk1) above VOS3\"), (\"TVI-RCC-PLL\", \"PLLSRC\"), (\"TVI-RCC-PLL\", \"DIVM2\"),
   (\"TVI-RCC-OSC\", \"HSION (bit 0) = 0\"), (\"TVI-RCC-OSC\", \"HSION (bit 0) = 0\")])
-sys.exit(0 if len(f) == 677 and a and all(r[\"reason\"].startswith((\"TVI-WO-1300.rm0433.md §8 A\", \"TVI-WO-1206.rm0433.md §3 A\")) for r in a) and b == sorted(\"R%d\" % i for i in range(1, 17)) and pairs == want else 1)
+sys.exit(0 if len(f) == 677 and a and all(r[\"reason\"].startswith((\"TVI-WO-1300.rm0433.md §8 A\", \"TVI-WO-1206.rm0433.md §3 A\")) for r in a) and b == sorted(\"R%d\" % i for i in range(1, 16)) and pairs == want else 1)
 ' '$work/ledger/release/LEDGER.jsonl'" ;;
   alias17c)
     run_case alias17c - 'echo "R-17C"' 'sysbus ReadDoubleWord 0x5802457C'
@@ -482,7 +482,7 @@ sys.exit(0 if len(f) == 677 and a and all(r[\"reason\"].startswith((\"TVI-WO-130
   pll1src)
     run_case pll1src - 'sysbus WriteDoubleWord 0x58024400 0x00010001' 'sysbus WriteDoubleWord 0x58024410 0x2' 'sysbus WriteDoubleWord 0x58024400 0x01010001' \
       'sysbus WriteDoubleWord 0x58024400 0x01010000'
-    check "pll1src (TVI-WO-1300a (5)): HSION cleared while HSI feeds PLL1 (on, not the system clock): RM0433 contradicts itself (p384-386 against p340-342), so unmodeled, by name: TVI-RCC-OSC, naming the clash (TVI-WO-1311, ruled 2026-12-24T15:37Z; was TVI-RCC-PLL-REF on PLL1ON, as 1300 ruled); bench rows R10 and R16 ask the Nucleo" \
+    check "pll1src (TVI-WO-1300a (5)): HSION cleared while HSI feeds PLL1 (on, not the system clock): RM0433 contradicts itself (p384-386 against p340-342), so unmodeled, by name: TVI-RCC-OSC, naming the clash (TVI-WO-1311, ruled 2026-12-24T15:37Z; was TVI-RCC-PLL-REF on PLL1ON, as 1300 ruled); bench row R10 asks the Nucleo (re-pointed to TVI-RCC-OSC, ruled 2026-12-24T18:10Z)" \
       "[ \$rc = 3 ] && records pll1src 'len(recs) == 1 and recs[0][\"rule\"] == \"TVI-RCC-OSC\" and recs[0][\"kind\"] == \"unmodeled\" and recs[0][\"bit\"] == \"HSION (bit 0) = 0\" and \"contradicts itself\" in recs[0][\"condition\"]'" ;;
   spi1off)
     run_case spi1off - 'sysbus WriteDoubleWord 0x580244F0 0x00001000' 'sysbus WriteDoubleWord 0x580244F0 0x0' 'sysbus WriteDoubleWord 0x4001300C 0x04400000'

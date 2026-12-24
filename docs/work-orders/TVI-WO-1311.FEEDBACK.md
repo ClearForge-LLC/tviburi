@@ -49,7 +49,7 @@ Builder: `tvi1311`, 2026-12-24.
   - **Built as ruled:** `TVI-RCC-OSC`.
     - `predicted-fault` with the oscillator the system clock, or PLL1's reference with PLL1 the system clock (both texts);
     - `unmodeled` in the gap, its condition naming the clash ("RM0433 contradicts itself here");
-    - bench rows R15 (agreed) and R16 (the gap).
+    - bench rows R15 (agreed) and R10 (the gap; TVI-WO-1300a (5)'s row, re-pointed as F12 records).
   - **Before, the gap was refused only indirectly:** the stock model clears the bit, then `TVI-RCC-PLL-REF` finds PLL1 with no reference. `TVI-RCC-OSC` now runs first and names the cause.
 - **F4. The ADC guard's `Pass` stored a write to read-only JDR1-4** and served it back, where silicon reads 0. It was found by the read-only audit.
   - **Fixed here, as ruled:** JDR1-4 join DR, CSR, CDR and CDR2 as ignored writes.
@@ -88,7 +88,7 @@ Builder: `tvi1311`, 2026-12-24.
     - **Why recorded:** enforcing, TVI-RCC-OSC now drops the clear before the guard's trial of it (`KeptCr`). C23-keptCr and C30-trialKeptCr then survived (spike/1311 `mut19`), and the trial is only reached when the write lands.
     - The enforcing refusal is `enable-oscsys`'s and `enable-oscpll`'s (CK41-CK46).
   - **The ledger cases (7, not seen by the probe):** `rcc`, `gpio`, `timer`, `dma`, `usart`, `i2c` and `adc` list their guard's bench rows exactly. Each now lists the stage-1 rows.
-  - **R15 and R16 bits:** the bit column now names `HSION (bit 0) = 0`, as the refusal does (the file's header), not a description.
+  - **R15's bit** (and R10's, since F12) names `HSION (bit 0) = 0`, as the refusal does (the file's header), not a description.
 - **F11. Mutant rows:**
   - **Re-anchored:** C26-syncAtRegister, TM20-read and S7-09-timTable, which lost their text to this diff (TM20 to the reduction's `Hole`). Each keeps its mutation.
   - **Retired: I231-lockedWhileOff** ("unlock the watched guards too"). It tested TVI-WO-1300b (2)'s "never unlocked", which F9 reverses; CK38 (`gated` to `guarded`) now mutates the inverse.
@@ -96,12 +96,18 @@ Builder: `tvi1311`, 2026-12-24.
     - 17 were killed by their own cases.
     - C23-keptCr and C30-trialKeptCr were ALIVE; after the two cases went recorded, both were killed by them.
 
-- **F12. R16 repeats R10.** CI's shard 5 on #110 found `rcc-pll1src` (TVI-WO-1300a (5)), which the probe could not flag and I had not run.
+- **F12. `rcc-pll1src` and the gap's bench row.** CI's shard 5 on #110 found `rcc-pll1src` (TVI-WO-1300a (5)), which I had not run.
   - **The case:** it is the gap itself, HSION cleared while HSI feeds PLL1, PLL1 on, not sys_ck. It expected TVI-RCC-PLL-REF on PLL1ON; TVI-RCC-OSC now fires first, unmodeled, naming the clash. The case now expects that and passes.
-  - **The duplicate:** its bench row R10 (TVI-RCC-PLL-REF, `PLL1ON (bit 24) = 1`) already asks the Nucleo the gap's question. R16, added under the 15:37Z ruling, asks it again.
-  - **R10's pair is no longer emitted by any case,** because OSC drops the clear before PLL-REF's trial.
-  - **For the architect:** retire R16 and re-point R10 to TVI-RCC-OSC and `HSION (bit 0) = 0`, or keep both. Both are unrun, so nothing is lost either way. Left as is: R10 is an earlier ruling's row.
+  - **Why the probe could not flag it (the lesson):** the probe's OSCCLEAR hook wrapped the guard's one inner `RCC_CR` write, so it saw only clears that passed every rule.
+    - On main, TVI-RCC-PLL-REF refused `pll1src`'s clear in enforcing mode, so the write never reached the hook.
+    - A probe meant to find the cases a new rule will change must sit at the entry of the write path, before any rule can refuse, not where the write lands.
+  - **R10 and R16:** R10 already asked the Nucleo the gap's question, so R16 repeated it. The amendment of TVI-WO-1300a (5)'s row, the architect's ruling at 2026-12-24T18:10Z:
+    > **R10/R16:** keep R10's id, because the bench checklist I gave Scotty names it.
+    > - Re-point R10's rule column to TVI-RCC-OSC / `HSION (bit 0) = 0`, and keep its procedure.
+    > - Drop R16, which is new in this PR, so nothing published loses a row.
+    > - Quote this note in FEEDBACK as the amendment of 1300a (5)'s row.
 
+    Done: R10 is TVI-RCC-OSC / `HSION (bit 0) = 0` with its procedure unchanged, R16 is gone, and `rcc-ledger` lists R1-R15.
 ## Adversarial pass
 
 A fresh read-only reviewer (Sonnet) took the write side's diff, without my conclusions. It found no false refusal or silent pass in any guard's held-value judgement, and no lock leak. I checked each item against the code.
@@ -178,7 +184,7 @@ Ruled at 17:21Z: until 22:16Z, CI's shards are the full gate. On Furnace, outsid
 - **A clear of HSION, CSION or HSEON that silicon blocks now refuses `TVI-RCC-OSC`:**
   - `predicted-fault` where RM0433's two texts agree;
   - `unmodeled`, naming the clash, in the gap where they disagree (PLL1 on that oscillator, but not the system clock).
-  - Bench rows R15 and R16, unrun.
+  - Bench rows R15 (new) and R10 (re-pointed from TVI-RCC-PLL-REF, ruled 2026-12-24T18:10Z), unrun.
 - **The ADC guard no longer stores a write to read-only JDR1-4;** JDR reads 0, as the ledger says.
 - **Clock-off reads are not changed by this stage.** A read with the bus clock off is dropped and returns 0, as the bus lock returned it. SPI still refuses it, as before. The read clause (b) is Scotty's to rule, and the read side is stage 2.
 - **`usart-hzpllon` expects exit 3 alone** (1312 Q4).
