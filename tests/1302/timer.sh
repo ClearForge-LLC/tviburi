@@ -259,12 +259,15 @@ tviburiTimer8:\
       "[ \$rc = 1 ] && [ \"\$(wouldrefuse paths)\" = 'TVI-TIM-UIF/unmodeled TVI-TIM-CCIF/unmodeled TVI-TIM-PSC/unmodeled TVI-TIM-PSC/unmodeled TVI-TIM-ARPE/unmodeled TVI-TIM-ARPE/unmodeled' ]" ;;
   pscovf)
     # TVI-WO-1309 S7 (1309-F16): timer1 recorded; PSC changed with CEN = 1 records TVI-TIM-PSC; the counter then overflows, whose
-    # update event loads the new PSC (p1609), so CEN cleared and set again records nothing more.
+    # update event loads the new PSC (p1609), so CEN cleared and set again records nothing more. Then with UDIS = 1 (its own
+    # TVI-TIM-FIELD, 0 only) an overflow raises no update event (p1589), so a PSC changed under it stays unloaded: CEN set again
+    # records TVI-TIM-PSC.
     t() { printf 'sysbus WriteDoubleWord 0x%08X %s' $((0x40010000 + $1)) "$2"; }
     PLATFORM_SED='/^tviburiTimer1:$/{n;s/enforcing/recorded/}' run_case pscovf - 'cpu IsHalted true' "$clk" "$(t 0x2C 0x3F)" "$(t 0 0x1)" \
-      "$(t 0x28 0xC7)" 'emulation RunFor "0.001"' "$(t 0 0x0)" "$(t 0 0x1)"
-    check "pscovf: timer1 recorded: PSC changed with CEN = 1 records TVI-TIM-PSC once; after an overflow's update event loads it, CEN set again records nothing" \
-      "[ \$rc = 1 ] && [ \"\$(wouldrefuse pscovf)\" = 'TVI-TIM-PSC/unmodeled' ]" ;;
+      "$(t 0x28 0xC7)" 'emulation RunFor "0.001"' "$(t 0 0x0)" "$(t 0 0x1)" \
+      "$(t 0 0x3)" "$(t 0x28 0x63)" 'emulation RunFor "0.001"' "$(t 0 0x2)" "$(t 0 0x3)"
+    check "pscovf: timer1 recorded: PSC changed with CEN = 1 records TVI-TIM-PSC once; after an overflow's update event loads it, CEN set again records nothing; with UDIS = 1 (TVI-TIM-FIELD, as PSC 0x63 is) the overflow loads nothing, so CEN set again records TVI-TIM-PSC" \
+      "[ \$rc = 1 ] && [ \"\$(wouldrefuse pscovf)\" = 'TVI-TIM-PSC/unmodeled TVI-TIM-FIELD/unmodeled TVI-TIM-FIELD/unmodeled TVI-TIM-PSC/unmodeled TVI-TIM-PSC/unmodeled' ]" ;;
   reset)
     run_case reset - "$clk" 'sysbus WriteDoubleWord 0x40010044 0x8300' 'machine Reset' "$clk" 'sysbus WriteDoubleWord 0x40010018 0x58' 'sysbus WriteDoubleWord 0x40010044 0x8100' 'echo "R-BDTR"' 'sysbus ReadDoubleWord 0x40010044' 'echo "R-CCR1"' 'sysbus ReadDoubleWord 0x40010034'
     check "reset: LOCK 3, then machine Reset: LOCK clears (p1615: frozen until the next reset), so a CCMR1 change and a new LOCK pass; CCR1 reads 0 (p1610)" \

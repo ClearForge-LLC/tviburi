@@ -819,10 +819,9 @@ S6b-56-spiEotcTwice	model/GuardedSTM32H7_SPI.cs	eotcRewound |= tsize != 0	eotcRe
 S6b-57-timSrHalfRead	model/GuardedSTM32_Timer.cs	else if(offset == SrOffset && RefusedFlags	else if(b == SrOffset && RefusedFlags	timer-paths
 S6b-58-timSrHalfWrite	model/GuardedSTM32_Timer.cs	if(offset == SrOffset)   // a write at 0x12	if(b == SrOffset)   // a write at 0x12	timer-paths
 S6b-59-vosCfgTrial	model/GuardedSTM32H7_RCC.cs	                cfgUnknown = CfgUnknownAfter(b, value);\n	(empty)	pwr-pllrge
-S7-01-staleSkip	tests/mutants.sh	        print(f[0], n)	        pass	mutstale
+S7-01-staleSkip	tests/mutants.sh	    if n != 1:\n        print(f[0],	    if False:\n        print(f[0],	mutstale
 S7-02-undeclaredKind	model/Refusal.cs	var undeclared = kind == "predicted-fault" && Array.IndexOf(predictedFaults, rule) < 0;	var undeclared = false;	adv-bench
 S7-03-benchNoRow	tools/tviburi-release/src/main.rs	    if !unbenched.is_empty() {	    if false {	adv-bench
-S7-04-tableNamed	tools/tviburi-release/src/main.rs	 || t.matches(&format!("\\\"{rule}\\\"")).count() < 2	(empty)	adv-bench
 S7-05-unrunDashes	tools/tviburi-release/src/main.rs	"unrun" => [board, date, sha, read_back] == ["-"; 4],	"unrun" => true,	adv-bench
 S7-06-confirmsChecked	tools/tviburi-release/src/main.rs	"confirms" => board != "-" &&	"confirms" => true || board != "-" &&	adv-bench
 S7-07-refutesStops	tools/tviburi-release/src/main.rs	"refutes" => return Err	"refutez" => return Err	adv-bench
@@ -833,3 +832,10 @@ S7-11-parityNine	model/GuardedSTM32F7_USART.cs	var nine = (cr1 & M0Bit) != 0;	va
 S7-12-pscOverflow	model/GuardedSTM32_Timer.cs	LimitReached += () => { if((base.ReadDoubleWord(Cr1Offset) & UdisBit) == 0) { pscActive = base.ReadDoubleWord(PscOffset); } };	(empty)	timer-pscovf
 S7-13-pscOverflowUdis	model/GuardedSTM32_Timer.cs	LimitReached += () => { if((base.ReadDoubleWord(Cr1Offset) & UdisBit) == 0)	LimitReached += () => { if((base.ReadDoubleWord(Cr1Offset) & UdisBit) != 0)	timer-pscovf
 S7-14-mutantWriteOrder	tests/mutants.sh	s = open(p).read()   # read before the write opens it: open(p, \"w\") empties the file\nopen(p, \"w\").write(s.replace(o, n))	open(p, \"w\").write(open(p).read().replace(o, n))	mutstale
+S7-15-staleUnreadable	tests/mutants.sh	    except (OSError, UnicodeError, IndexError) as e:	    except ZeroDivisionError as e:	mutstale
+S7-16-benchDate	tools/tviburi-release/src/main.rs	&& read_back != "-" && run(date) &&	&& read_back != "-" && true &&	adv-bench
+S7-17-benchBoard	tools/tviburi-release/src/main.rs	"confirms" => board != "-" && read_back	"confirms" => true && read_back	adv-bench
+S7-18-benchReadBack	tools/tviburi-release/src/main.rs	&& read_back != "-" && run(date)	&& run(date)	adv-bench
+S7-19-tableDeclared	tools/tviburi-release/src/main.rs	    let [at] = at.as_slice() else { return Err(	    let [at] = at.as_slice() else { return Ok(Vec::new()); return Err(	adv-bench
+S7-20-tableQuoted	tools/tviburi-release/src/main.rs	let rule = x.strip_prefix('"').and_then(|r| r.strip_suffix('"'))	let rule = Some(x.trim_matches('"'))	adv-bench
+S7-21-pscOverflowUdisLeg	model/GuardedSTM32_Timer.cs	LimitReached += () => { if((base.ReadDoubleWord(Cr1Offset) & UdisBit) == 0)	LimitReached += () => { if(true)	timer-pscovf

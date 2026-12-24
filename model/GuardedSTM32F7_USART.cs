@@ -595,12 +595,11 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             else if((offset == TdrOffset || offset == RdrOffset) && (cr1 & PceBit) != 0)
             {
                 rule = "TVI-USART-PARITY"; bit = "CR1.PCE = 1, " + (offset == TdrOffset ? "TDR written" : "RDR read");
-                // M = 01 (9-bit frames, TVI-WO-1309 S7, 1309-F17): the parity bit is the ninth, bit 8 (Table 408 p2042), so the byte is sent whole.
+                // M = 01 (9-bit frames, TVI-WO-1309 S7, 1309-F17): the parity bit is the ninth, bit 8 (Table 408 p2042), so the byte goes whole.
                 var nine = (cr1 & M0Bit) != 0;
                 condition = (offset == TdrOffset ? "a byte sent" : "a byte read") + " with parity on: silicon "
-                    + (nine ? "sends 8 data bits and the parity bit as the ninth (M = 01)" : "replaces the frame's most significant bit by the parity bit")
-                    + ", while the stock model neither generates nor checks parity and " + (offset == TdrOffset ? "sends the byte as written" : "reads that bit as 0")
-                    + (nine && offset == TdrOffset ? ", a bit-time short" : "");
+                    + (nine ? "frames 8 data bits with the parity bit as the ninth (M = 01)" : "replaces the frame's most significant bit by the parity bit")
+                    + ", while the stock model neither generates nor checks parity and " + (offset == TdrOffset ? "sends the byte as written" : "reads that bit as 0");
                 citation = "RM0433 Rev 9 §48.5.12 p2042 (parity control, Table 408); §48.8.1 p2069 (PCE, PS)";
             }
             if(rule == null)

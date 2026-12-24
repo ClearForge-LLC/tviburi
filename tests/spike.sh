@@ -754,10 +754,10 @@ t_mutstale() { # TVI-WO-1309 S7 (1309-F21, ruled 2026-12-21): a mutant row whose
   local t=$work/mutstale.tree rc=0
   mkdir "$t"
   tar -C "$src" --exclude=.git -cf - . | tar -C "$t" -xf -
-  printf 'stale-row\ttests/1309/split-line.out\tthree\tfour\tsplitline\nlive-row\ttests/1309/split-line.out\tQ adc12: running\tQ adc12: stopped\tsplitline\n' >"$t/tests/mutants.tsv"
+  printf 'stale-row\ttests/1309/split-line.out\tthree\tfour\tsplitline\ngone-row\tno/such.file\tone\ttwo\tsplitline\nlive-row\ttests/1309/split-line.out\tQ adc12: running\tQ adc12: stopped\tsplitline\n' >"$t/tests/mutants.tsv"
   env -u TVIBURI_MUTANTS TVIBURI_SCRATCH="$work" "$src/tests/mutants.sh" "$t" >"$work/mutstale.out" 2>&1 || rc=$?
-  check "mutstale: a stale row is reported as that row (STALE, its count in the file) and not run; the next row still runs; exit 1" \
-    "[ $rc = 1 ] && grep -nE '^(STALE|ALIVE|killed)' '$work/mutstale.out' | cut -d' ' -f1-3 | tr '\n' ' ' | grep -qx '1:STALE  stale-row 2:ALIVE  live-row '"
+  check "mutstale: a stale row, its anchor absent or its file gone, is reported as that row (STALE, its count or the error) and not run; the next row still runs; exit 1" \
+    "[ $rc = 1 ] && grep -nE '^(STALE|ALIVE|killed)' '$work/mutstale.out' | cut -d' ' -f1-3 | tr '\n' ' ' | grep -qx '1:STALE  stale-row 2:STALE  gone-row 3:ALIVE  live-row ' && grep -qF 'stale-row (its old text is in tests/1309/split-line.out 0 times, not once: not run)' '$work/mutstale.out' && grep -qF 'gone-row (its old text cannot be read (FileNotFoundError): not run)' '$work/mutstale.out'"
 }
 
 t_held() { # TVI-WO-1300d F14: every line in scripts/ and tests/ that starts Renode gives it the held pipe, never /dev/null
@@ -962,8 +962,9 @@ t_adv-noname() {
 }
 
 t_adv-bench() {
-  # TVI-WO-1309 S7 (Q5, ruled 2026-12-02T11:57Z; the audit's F9): the release refuses a predicted-fault rule with no bench row,
-  # a PredictedFaults entry that names no rule of its file, and a malformed or refuted result, never a row with no result; a
+  # TVI-WO-1309 S7 (Q5, ruled 2026-12-02T11:57Z; the audit's F9): the release refuses a predicted-fault rule with no bench row
+  # (a misspelt table entry among them), a guard with no PredictedFaults table or an entry not in quotes, and a malformed (sha,
+  # date, board, read-back) or refuted result, never a row with no result; a
   # well-formed confirming result builds. And a rule refused as predicted-fault that its guard does not declare is refused
   # unmodeled, saying so (Records): SPI's table without TVI-SPI-CFG2-SPE, on the conditions.
   local tail=$'(MCO2)\t-\t-\t-\t-\tunrun' sha=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
@@ -971,12 +972,19 @@ t_adv-bench() {
   fixture bench-table model/GuardedSTM32H7_SPI.cs '"TVI-SPI-ENABLE", "TVI-SPI-KERNEL" }' '"TVI-SPI-ENABLE", "TVI-SPI-KERNAL" }'
   fixture bench-unrun model/bench-checks.tsv "$tail" $'(MCO2)\tNUCLEO-H753ZI\t-\t-\t-\tunrun'
   fixture bench-malformed model/bench-checks.tsv "$tail" $'(MCO2)\tNUCLEO-H753ZI\t2026-12-24\tnot-a-sha\tDIVM2 reads 32\tconfirms'
+  fixture bench-date model/bench-checks.tsv "$tail" $'(MCO2)\tNUCLEO-H753ZI\t24-12-2026\t'$sha$'\tDIVM2 reads 32\tconfirms'
+  fixture bench-noboard model/bench-checks.tsv "$tail" $'(MCO2)\t-\t2026-12-24\t'$sha$'\tDIVM2 reads 32\tconfirms'
+  fixture bench-noread model/bench-checks.tsv "$tail" $'(MCO2)\tNUCLEO-H753ZI\t2026-12-24\t'$sha$'\t-\tconfirms'
+  fixture bench-nodecl model/GuardedSTM32H7_SPI.cs 'string[] PredictedFaults = {' 'string[] PredictedFaultz = {'
+  fixture bench-unquoted model/GuardedSTM32H7_SPI.cs '"TVI-SPI-ENABLE", "TVI-SPI-KERNEL" }' '"TVI-SPI-ENABLE", TVI-SPI-KERNEL }'
   fixture bench-refutes model/bench-checks.tsv "$tail" $'(MCO2)\tNUCLEO-H753ZI\t2026-12-24\t'$sha$'\tDIVM2 reads 16\trefutes'
   fixture bench-confirms model/bench-checks.tsv "$tail" $'(MCO2)\tNUCLEO-H753ZI\t2026-12-24\t'$sha$'\tDIVM2 reads 32\tconfirms'
   local f why
   for f in bench-norow:'with no row in model/bench-checks.tsv (RUL-18): Tviburi.GuardedSTM32DMA TVI-DMA-ROUTE$' \
-      bench-table:'PredictedFaults names TVI-SPI-KERNAL twice, or no refusal' bench-unrun:'R14: not a result' \
-      bench-malformed:'R14: not a result' bench-refutes:'R14: refuted on silicon'; do
+      bench-table:'with no row in model/bench-checks.tsv (RUL-18): Tviburi.GuardedSTM32H7_SPI TVI-SPI-KERNAL$' \
+      bench-nodecl:'GuardedSTM32H7_SPI.cs: declares .* 0 times, not once' bench-unquoted:'PredictedFaults holds TVI-SPI-KERNEL, not a rule' \
+      bench-unrun:'R14: not a result' bench-malformed:'R14: not a result' bench-date:'R14: not a result' bench-noboard:'R14: not a result' \
+      bench-noread:'R14: not a result' bench-refutes:'R14: refuted on silicon'; do
     why=${f#*:}; f=${f%%:*}
     pod "$f" "$work/$f.tree" -- /repo/scripts/build-release
     check "the release refuses ($f): $why" "[ \$rc -ne 0 ] && grep -q 'REFUSED: .*$why' '$work/$f.stdout' && [ ! -e '$work/$f/release/MANIFEST' ]"

@@ -35,9 +35,12 @@ for line in open(src + "/tests/mutants.tsv", encoding="ascii"):
     f = line.rstrip("\n").split("\t")
     if f[0] in ("", "*") or f[0].startswith("#") or (only != ["*"] and f[0] not in only):
         continue
-    n = open(src + "/" + f[1]).read().count("" if f[2] == "(empty)" else f[2].encode().decode("unicode_escape"))
+    try:   # a missing file or a bad escape fails that row, never the run
+        n = open(src + "/" + f[1]).read().count("" if f[2] == "(empty)" else f[2].encode().decode("unicode_escape"))
+    except (OSError, UnicodeError, IndexError) as e:
+        n = "cannot be read (" + type(e).__name__ + ")"
     if n != 1:
-        print(f[0], n)
+        print(f[0], n if isinstance(n, str) else "is in %s %d times, not once" % (f[1], n), sep="\t")
 PY
 
 alive=0
@@ -45,8 +48,8 @@ while IFS=$'\t' read -r id file old new tests; do
   case "$id" in ''|'#'*) continue ;; esac
   [ -z "${TVIBURI_MUTANTS+set}" ] || case " $TVIBURI_MUTANTS " in *" $id "*) ;; *) continue ;; esac
   [ -n "$tests" ] && [ -z "${tests##*[a-z]*}" ] || { echo "bad row $id: five non-empty fields required" >&2; exit 2; }
-  if n=$(awk -v m="$id" '$1 == m { print $2; f = 1 } END { exit !f }' "$work/stale"); then
-    echo "STALE  $id (its old text is in $file $n times, not once: not run)"
+  if n=$(awk -F'\t' -v m="$id" '$1 == m { print $2; f = 1 } END { exit !f }' "$work/stale"); then
+    echo "STALE  $id (its old text $n: not run)"
     alive=$((alive + 1))
     continue
   fi

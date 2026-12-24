@@ -66,7 +66,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             connections = Enumerable.Range(0, Channels).ToDictionary(i => i, i => (IGPIO)outs[i]);
             records = new Records(machine, this, nameof(GuardedSTM32_Timer), mode, PredictedFaults);
             // TVI-WO-1309 S7 (1309-F16): an overflow's update event loads PSC into the active prescaler too (p1609), as a UG does
-            // (Track), unless UDIS = 1, so a PSC loaded by an overflow is not judged again.
+            // (Track), unless UDIS = 1 (p1589), so a PSC loaded by an overflow is not judged again.
             LimitReached += () => { if((base.ReadDoubleWord(Cr1Offset) & UdisBit) == 0) { pscActive = base.ReadDoubleWord(PscOffset); } };
             // TVI-WO-1309 S5: the registers holding a stock-wrong or acknowledged row, each with its value at reset: the twin's read
             // (Served: the guard's copy, else the stock model), or 0 for EGR, which is write-only.
