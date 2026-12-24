@@ -15,7 +15,7 @@
 set -euo pipefail
 
 IMAGE=ghcr.io/clearforge-llc/aethelgard-tools@sha256:1e0ab105ec42bdba66b773464f0b6679d622e4afdafef30ec4931e4326f49c63
-ACCEPTANCE="unit modf modeled ardupilot generated field stable cfg2first iolock rmw forge stock-forge stock-modf modf-page removed-console crash-console crash-runner nomark conditions fields load crash identity verify reproducible manifest lognames guards teardown witnessed recorded allowlist held splitline"
+ACCEPTANCE="unit modf modeled ardupilot generated field stable cfg2first iolock rmw forge stock-forge stock-modf modf-page removed-console crash-console crash-runner nomark conditions fields load crash identity verify reproducible manifest lognames guards teardown witnessed recorded allowlist held splitline mutstale"
 ADVERSARIAL="adv-removed adv-extra-arg adv-bad-variant adv-hook adv-loglevel adv-spray adv-noend adv-version adv-recorded adv-noname adv-release adv-cache"
 # TVI-WO-1300: the RCC guard's cases live in tests/1300/rcc.sh; each is a test here, rcc-<case>, run as part of the
 # acceptance group, so CI and tests/mutants.sh reach them.
@@ -745,6 +745,19 @@ t_splitline() { # TVI-WO-1309 S6b+S8 (ruled 2026-12-07T00:06Z): Renode logs from
   printf '%s\n' "\"passed registrations && grep -q 'usart1 (GuardedSTM32F7_USART)' '\$work/registrations/renode.out'\"" > "$old"
   check "splitline: the lint finds a raw read of a peripherals listing (usart.sh's, before TVI-WO-1309 S6b+S8)" "raw '$old' | grep -q ."
   check "splitline: no case reads a monitor line from renode.out raw (a query line, a peripherals listing, REGISTERED, HSE guard=, or the console with \\r removed): $(raw | cut -d: -f1,2 | sed "s|^$src/||" | tr '\n' ' ')" '! raw | grep -q .'
+}
+
+t_mutstale() { # TVI-WO-1309 S7 (1309-F21, ruled 2026-12-21): a mutant row whose old text is not in its file exactly once fails as
+  # that row (STALE), before any run, and the run goes on with the next row; it never aborts. On the host: the planted live
+  # row's only test is splitline, which reads nothing the row changes, so it runs and stays alive.
+  local t=$work/mutstale.tree rc=0
+  mkdir "$t"
+  tar -C "$src" --exclude=.git -cf - . | tar -C "$t" -xf -
+  echo one >"$t/mutstale.txt"
+  printf 'stale-row\tmutstale.txt\tthree\tfour\tsplitline\nlive-row\tmutstale.txt\tone\ttwo\tsplitline\n' >"$t/tests/mutants.tsv"
+  env -u TVIBURI_MUTANTS TVIBURI_SCRATCH="$work" "$src/tests/mutants.sh" "$t" >"$work/mutstale.out" 2>&1 || rc=$?
+  check "mutstale: a stale row is reported as that row (STALE, its count in the file) and not run; the next row still runs; exit 1" \
+    "[ $rc = 1 ] && grep -nE '^(STALE|ALIVE|killed)' '$work/mutstale.out' | cut -d' ' -f1-3 | tr '\n' ' ' | grep -qx '1:STALE  stale-row 2:ALIVE  live-row '"
 }
 
 t_held() { # TVI-WO-1300d F14: every line in scripts/ and tests/ that starts Renode gives it the held pipe, never /dev/null
