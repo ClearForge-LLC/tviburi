@@ -9,7 +9,7 @@
 #   - the tarball holds exactly MANIFEST, Tviburi.cs, LEDGER.jsonl and each `file` line's member, each once (no other member,
 #     no dotfile, no duplicate a reader might take);
 #   - `file <sha> <name>`: each listed member's bytes, the template and (format 3, TVI-WO-1300d Q4) the ten restatements;
-#   - LEDGER.jsonl's first line names the release, and its other lines hash to `ledger-rows`;
+#   - LEDGER.jsonl's first line names the release and schema 3 (TVI-WO-1309 S7), and its other lines hash to `ledger-rows`;
 #   - with RENODE_ROOT (the consumer's Renode, e.g. /opt/renode): its Renode.dll and Infrastructure.dll have the sha256s the
 #     MANIFEST's `build` lines name (the strings alone cannot name a rebuilt assembly, TVI-WO-2100 (3)).
 # Exit 0 and "CONSUMER VERIFY PASS" only if all hold; otherwise the first that failed, and exit 1.
@@ -41,7 +41,7 @@ n=$(sed -n 's/^overlay [0-9a-f]\{64\} \([0-9]*\) Tviburi\.cs$/\1/p' MANIFEST)
 sed "s/@@MANIFEST_SHA256@@/$m/" TviburiRelease.cs.template >tail.expected
 [ "$(wc -c <Tviburi.cs)" -eq $((n + $(wc -c <tail.expected))) ] || no "Tviburi.cs's length is not the overlay's plus the filled template's"
 [ "$(tail -c +$((n + 1)) Tviburi.cs | sha)" = "$(sha <tail.expected)" ] || no "Tviburi.cs's tail is not the template filled with sha256:$m"
-[ "$(head -n 1 LEDGER.jsonl)" = "{\"ledger\":\"tviburi\",\"release\":\"sha256:$m\",\"schema\":2}" ] || no "LEDGER.jsonl's first line does not name the release"
+[ "$(head -n 1 LEDGER.jsonl)" = "{\"ledger\":\"tviburi\",\"release\":\"sha256:$m\",\"schema\":3}" ] || no "LEDGER.jsonl's first line does not name the release"
 r=$(sed -n 's/^ledger-rows \([0-9a-f]\{64\}\) LEDGER\.jsonl$/\1/p' MANIFEST)
 [ -n "$r" ] && [ "$(tail -n +2 LEDGER.jsonl | sha)" = "$r" ] || no "LEDGER.jsonl's rows"
 a=""
