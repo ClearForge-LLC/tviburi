@@ -325,6 +325,7 @@ run_row() {
   [ -n "$readback" ] || readback=none
   printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$board" "$DATE" "$shas" "$readback" "$verdict" | tee -a "$RESULTS"
   say "$id $verdict: $notes"
+  case $id in F1|P4|R12) say "$id ran out of envelope with the owner's approval: Scotty, 2026-12-24 about 20:33Z, \"Yes to the envelope rows\". Power-cycle the board now." ;; esac
   row_verdict=$verdict
 }
 

@@ -172,7 +172,7 @@ The route inventory passes (class=code).
 
 ## Group 3 and Group 4
 
-**F1, P4 and R12 never run unattended** (ruled 20:10Z), because each needs a power cycle after it. `--allow-envelope` is removed. They are the last section of `bench/SITTING.md`: one sheet for Scotty's sitting in run order (P2, P5, Group 2, P1, then the envelope rows if he approves), naming connectors, pins and scope settings.
+**F1, P4 and R12 never run unattended** (ruled 20:10Z), because each needs a power cycle after it. `--allow-envelope` is removed. They are the last section of `bench/SITTING.md`: one sheet for Scotty's sitting in run order (the owner's order, 20:35Z: P2, P5, P1, Group 2, then F1, P4 and R12; he approved those out of envelope at about 20:33Z, "Yes to the envelope rows", and run.sh records that beside each one's result), naming connectors, pins and scope settings.
 
 
 **Built (bench variants):** F1, P4, R12, P1 (ten steps, one per power-on), P3 and D3.

@@ -166,5 +166,10 @@ grep -q 'F2 skipped (unattended): erases' "$work/f2u.out" && ! grep -q '^downloa
 [ "$(grep -c 'POWER CYCLE' "$work/p1.out")" = 10 ] && ! grep -q 'the run of' "$work/p1.out" \
   && ok "P1: ten power cycles asked, none reused" || fail "P1: $(grep -c 'POWER CYCLE' "$work/p1.out") power cycles asked"
 
+# An out-of-envelope row, run by name, carries the owner's approval beside its result.
+(cd "$kit" && ./run.sh F1 </dev/null) >"$work/f1.out" 2>&1 || true
+grep -qE $'^F1\t' "$work/f1.out" && grep -q "F1 ran out of envelope with the owner's approval" "$work/f1.out" \
+  && ok "F1: the owner's approval recorded with its result" || fail "F1: no approval beside the result"
+
 echo "selftest: $fails failure(s); work in $work"
 [ $fails = 0 ]

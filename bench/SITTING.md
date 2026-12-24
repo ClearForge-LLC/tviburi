@@ -1,5 +1,7 @@
 # The sitting: every row that needs hands, in run order
 
+The run order is the owner's (2026-12-24, 20:35Z): P2, P5, P1, Group 2, then F1, P4 and R12.
+
 Run each command in `~/bench-kit/` on the bench machine, with the Nucleo on its ST-LINK USB cable and nothing else attached unless a step says so.
 - `run.sh` prints what to do before each step and waits for Enter.
 - **Never guess an answer.** Type `skip` instead: the row is then recorded as unclear.
@@ -9,7 +11,7 @@ Run each command in `~/bench-kit/` on the bench machine, with the Nucleo on its 
 
 ## 1. P2: power path first (3 steps, 2 power cycles, 1 RESET)
 
-`./run.sh P2`. P2 goes first because the power-cycle path (USB re-enumeration, then probe-rs attaching again) has never run on this board. If it fails here, stop the sitting and report it: P1 is ten of those.
+`./run.sh P2`. P2 goes first because the power-cycle path (USB re-enumeration, then probe-rs attaching again) has never run on this board. If it fails here, stop the sitting and report it: P1, next but one, is ten of those.
 - **Power cycle:** when asked, unplug the Nucleo's USB cable, wait 5 s, plug it back in, then press Enter.
 - **RESET:** when asked, press the black RESET button once.
 
@@ -17,7 +19,11 @@ Run each command in `~/bench-kit/` on the bench machine, with the Nucleo on its 
 
 `./run.sh P5`. It locks PWR_CR3 until the next power cycle. **Power-cycle the board after it, before the next row.**
 
-## 3. Group 2: the scope (15 rows)
+## 3. P1 (10 power cycles)
+
+`./run.sh P1`. Ten power-ons, each its own run: unplug, wait 5 s, replug, Enter, ten times. No step reuses another's read-back.
+
+## 4. Group 2: the scope (15 rows)
 
 `./run.sh --group 2`. Ground the probe on any GND pin. Each row prints its own pin and settings before the reset. The table is the plan. Answer only `y`, `n` or `skip`.
 
@@ -33,11 +39,9 @@ Run each command in `~/bench-kit/` on the bench machine, with the Nucleo on its 
 
 Take the pull-ups off PB8 and PB9 after I2.
 
-## 4. P1 (10 power cycles)
+## 5. Out of envelope: F1, P4, R12 (approved)
 
-`./run.sh P1`. Ten power-ons, each its own run: unplug, wait 5 s, replug, Enter, ten times. No step reuses another's read-back.
-
-## 5. Out of envelope: F1, P4, R12, only with Scotty's approval
+**Approved by Scotty, about 20:33Z on 2026-12-24: "Yes to the envelope rows".** run.sh records that approval in the results file beside each row's result. They come last, so that any odd state they leave cannot touch the rows before them.
 
 They run the chip outside its rating:
 - **F1:** 0 flash wait states at 200 MHz.
