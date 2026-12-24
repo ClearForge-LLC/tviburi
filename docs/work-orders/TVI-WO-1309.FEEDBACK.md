@@ -1145,3 +1145,191 @@ Reduction pass (diff): −6 net (`05f5db2`; the TIMING correction, −6 more in 
   - **g2** (`08d7402`, 21:38-23:48Z, load 3.58 at the start): route 21:38-21:39Z passed; shard 21:39-23:41Z, every case passed and ALL MUTANTS KILLED, 1,368 of 1,368 planned runs recorded (the six re-anchored rows among them); budget 23:41-23:44Z refused `spread`, both sides (1309-F22); budget-tests 23:44-23:46Z ALL PASS; enforcing 23:46-23:48Z ENFORCING PASS (HSI and HSE, `tviburi-check --expect` against the re-pinned counts, the three-guard plant refused).
   - **b3** (`08d7402`, budget only, 23:49-23:51Z, load 8.91): refused `spread`, both sides. The one re-run the 23:51Z ruling allowed; CI's budget job decides.
   - Fail-then-pass: the shard (g1 aborted, g2 passed, after `08d7402`). The budget job did not pass on Furnace in three runs.
+
+## S7 — the bench (Q5), with 1309-F16, F17, F18, F20 and F21
+
+### What this stage is for
+
+The 2026-11-30 audit (F9, F13) found `predicted-fault` rules with no bench row, although `RUL-18` requires one of every `predicted-fault`. Q5 (quoted below) ruled the fix: each guard names its own `predicted-fault` rules, and the release checks those names against `model/bench-checks.tsv`. A text search cannot do the job, because a refusal's kind is often a variable. The stage also carries the five companions ruled on 2026-12-21. Ordered 2026-12-24 (the architect's kickoff, on the owner's go), off `main` `e759580`, rebased onto `a796956` (#103, docs only).
+
+### What was built
+
+- **Each guard's table.** All eleven guards declare `private static readonly string[] PredictedFaults = { … }` and pass it to `Records`. There are 26 rules in ten guards; DMAMUX's table is empty.
+  - SPI 6: MODF, IOLOCK, CFG2-SPE, CFG1-SPE, ENABLE, KERNEL.
+  - RCC 4: KERNEL, PLL, CLOCK, VOS.
+  - DMA 4: EN, TCM, ROUTE, SHARED.
+  - Flash 4: KEY, LOCK, WAIT, PROG.
+  - GPIO 2: AF, PACKAGE.
+  - PWR 2: VOS, SUPPLY.
+  - Timer 1: LOCK.
+  - I2C, USART and ADC: one KERNEL rule each.
+- **The table at run time (`model/Refusal.cs`).** If a guard refuses a rule as `predicted-fault` but its table does not list that rule, `Records.Refuse` records it as `unmodeled`. The condition then gains "(predicted-fault, but <guard> does not declare it: no bench row, so unmodeled)". With every table complete, no record moves.
+- **The release check (`tools/tviburi-release`).** It reads each guard's table and refuses the release when:
+  - a declared rule has no row for its guard;
+  - a guard has no table, or more than one;
+  - a table entry is not a rule name in quotes;
+  - a result is malformed;
+  - a verdict is `refutes`.
+
+  It never refuses a row with no result. A misspelt entry fails as a declared rule with no row.
+- **The result format** (Q5). The bench file's ninth column, `not run`, becomes five columns: `board`, `date`, `firmware_sha256`, `read_back`, `verdict`. An unrun row is `- - - - unrun`. A run row needs a board, a `YYYY-MM-DD` date, 64 lowercase hex digits, a read-back, and `confirms`. The ledger's bench rows carry the five keys, and `LEDGER.jsonl`'s schema goes 2 → 3.
+- **Eight rows, 38 → 46.** All are `unrun`, and each is keyed by the bit its existing case emits:
+  - U3 `TVI-USART-KERNEL`, `RCC_D2CCIP2R.USART16SEL = 010`;
+  - I2 `TVI-I2C-KERNEL`, `RCC_D2CCIP2R.I2C123SEL = 01`;
+  - A1 `TVI-ADC-KERNEL`, `RCC_D3CCIPR.ADCSEL = 00`;
+  - D2 `TVI-DMA-EN`, PAR written with EN = 1;
+  - D3 `TVI-DMA-ROUTE`, `DMAMUX1_C0CR.DMAREQ_ID = 0`;
+  - D4 `TVI-DMA-SHARED`, request 41 on two channels;
+  - R13 `TVI-RCC-PLL` `PLLSRC` and R14 `TVI-RCC-PLL` `DIVM2`: the two `PLLCKSELR` branches, on S2's cases `rcc-pllsrcon` and `rcc-divmon`.
+
+  The `rcc`, `dma`, `usart`, `i2c` and `adc` ledger cases pin them.
+- **1309-F21.** Before any run, `tests/mutants.sh` counts the anchor of every row it will run. A row whose anchor is not in its file exactly once, or whose file cannot be read, prints `STALE <id> (<why>): not run`. It counts as not killed, and the run goes on. `shard.sh` counts `STALE` lines as runs. Test: `mutstale`.
+- **1309-F18.** `ResetCopies` keeps `rmvfHeld`. `rcc-rmvf`'s read after `machine Reset` now records a third `TVI-RCC-RMVF`.
+- **1309-F17.** With M = 01, `TVI-USART-PARITY`'s condition says silicon "frames 8 data bits with the parity bit as the ninth (M = 01)" (Table 408 p2042). `usart-frame` gains a TDR leg with CR1 = 0x140D.
+- **1309-F20.** Each of the seven `Row` copies carries a four-line label (see 1309-F27).
+- **1309-F16.** A `LimitReached` handler loads `pscActive` at an overflow's update event, unless UDIS = 1 (p1609, p1589). It is 3 model lines, plus a 13-line case, `timer-pscovf`, which has a UDIS = 1 leg. That is under the 30-line limit, so it is included.
+- **Tests:** `adv-bench` (11 release fixtures and one Renode run), `mutstale` and `timer-pscovf`. **Mutants:** S7-01..21, without S7-04, which was dropped with the check it guarded: 20 in all.
+
+### Rulings quoted
+
+- **Q5 (2026-12-02T11:57Z,** quoted above under "Rulings quoted (2026-12-20)"): "Each guard declares its predicted-fault rules in its own table, and the release check compares that table with `model/bench-checks.tsv`. The result format: rule, board, date, firmware sha256, read-back, verdict. **Condition: the check refuses a rule with no row, never a row with no result.** A row may be `unrun`. v0.3.0's notes list every `unrun` row, B1–B4 among them, as waiting on a Nucleo with SWD."
+- **The kickoff (2026-12-24):** "The rows the audit named: the six with no row … `TVI-RCC-PLL`'s two `PLLCKSELR` branches, each with a case; every `predicted-fault` rule S6b+S8 added, and S6b+S8's bench row I1." Then: "**Stop** if a case's verdict or rule changes beyond what a quoted ruling names, or if the guards declare a `predicted-fault` rule the audit didn't name and you can't give it a row." Neither stop was reached.
+- **The companions:** 1309-F16, F17, F18, F20 and F21 as ruled on 2026-12-21 ("The architect's rulings on the findings", above). The kickoff adds: F21 "fails as that row; it never aborts the shard"; F18 "Give it a case and a mutant"; F16 "Include it only if it stays under 30 lines with its case".
+
+### Predictions and what failed
+
+`spike/1309/PREDICTIONS-S7.md` was committed (`08fbd8d`) before any measurement. Commits are named by their SHAs after the rebase onto `a796956`; each run named here was on the same tree before it.
+
+| | Predicted | Measured | |
+|---|---|---|---|
+| P1 | 26 rules in ten guards, DMAMUX none | 26, as listed | held |
+| P2 | Without new rows, the release refuses exactly the audit's six | Refused exactly DMA-EN, DMA-ROUTE, DMA-SHARED, USART-KERNEL, I2C-KERNEL and ADC-KERNEL (load 2.34; 45 GiB available) | held |
+| P3 | 8 rows, **37 → 45**; R14 on DIVM1 with PLL1ON; **new** rcc cases `pllsrc` and `divmon`; S6b+S8 adds none | 8 rows, **38 → 46**: S6b+S8's I1 made 38. S2 had already added `pllsrcon` and `divmon`, which emit PLLSRC and DIVM2 (PLL2), so R13 and R14 are keyed to them and no case was added. S6b+S8 adds none | **failed twice**: the count, and the cases |
+| P4 | Only `rcc-rmvf` moves (F18); the rcc, dma and usart ledgers move by design | As predicted. The `i2c` and `adc` ledger cases, which pinned no bench row, now pin I2 and A1 | held |
+| P5 | 0 stale anchors on `main` | 806 rows, 0 stale on `e759580`. This stage's own edits then staled three older rows (below), and the new check found them | held |
+| P6 | Neither ArduPilot boot changes | the gate's enforcing job: `ci-enforcing.sh` on the release built from `a3de453` (sha256:2a604cfd…, the same as `225cc6c`'s): Sentinel-02's HSI ELF and Sentinel-03's HSE ELF, from the tarball, every guard enforcing, each pass `tviburi-check --expect`; the plant is refused | **held** (g3). On `225cc6c` the job stopped first, at the consumer check (1309-F33), before any boot |
+| P7 | About 400 lines | +384 / −92 over 27 files before this FEEDBACK | held |
+| P8 | F16 fits under 30 lines | 3 + 13 | held |
+
+The predictions file also said a stale row would print `FAIL <id>`. It prints `STALE <id>`, so that it cannot be mistaken for a test's FAIL line.
+
+**Older mutants re-anchored:**
+- **`N22-recordKind`:** its line now carries the downgrade. Re-anchored to it.
+- **`S6b-17-timPscLoad`:** its text now also occurs in F16's handler. Re-anchored to the UG load's whole line.
+- **`S6b-24-rccResetRmvf`** (deleting `rmvfHeld = false;`) is retired. F18 deletes that line on purpose, and S7-10 restores it as the inverse mutant.
+
+N22 and S6b-17 were re-run on the new anchors and were killed by `conditions` and `timer-paths`.
+
+### Measured
+
+Each figure below was taken on `/scratch/forge/tviburi-1309s7`. The commands are `TVIBURI_SCRATCH=… TVIBURI_TESTS="…" tests/spike.sh <tree>` and `TVIBURI_MUTANTS="…" tests/mutants.sh`.
+- **The affected cases on the working tree** passed: `rcc-rmvf`, `usart-frame`, `timer-pscovf`, `timer-paths`, `adv-bench`, the five ledger cases, `conditions`, `rcc-pllsrcon`, `rcc-divmon`, `timer-lock2`, `mutstale` and `unit`.
+- **The mutants:** S7-01..21 (20 rows) were run on `b40c15d`, 08:55:43-09:00:13Z, at load 2.11 rising to 6.40 with 45 GiB available. **All 20 were killed, each by the check it names.** Each kill was read from its log's first FAIL and its run time; see 1309-F23 for why that matters:
+  - the release mutants die at their own fixtures, in 21-22 s each;
+  - the model mutants die at their case, in 5-6 s;
+  - the harness mutants die at `mutstale`.
+- **The gate:** CI's five jobs in one run under the suite lock (`/scratch/forge/tvi-1309s7/gate.sh`), on `225cc6c` (g2, all five), then `a3de453` (g3: route, the budget and enforcing, after 1309-F33's fix; the shard was not re-run, as no shard case runs `consumer-verify.sh`): route passed (585 tracked files, 0 failures; class code, budget yes). The shard recorded 1390 of 1390 planned: every case passed and all 825 mutants were killed. The budget's own tests: ALL PASS. Enforcing failed on `225cc6c` (1309-F33) and passed on `a3de453`. **The budget refused on spread both times**, on main's boots as well as the branch's (main's peaks spread 41.9 and 47.5 MiB, the branch's 53.0 and 51.9 MiB, over the 32 MiB it must resolve; medians −29.7 MiB, then +1.0 MiB). That is the known background-GC banding. Having had its one re-run, the budget is CI's to decide.
+
+### Findings
+
+These continue the numbering after 1309-F22. Each gives the finding · where · type · recommendation · decision.
+
+- **1309-F23 · The F21 change emptied every mutated file, and its test passed anyway** · `tests/mutants.sh` at `e80fd5c` and `5d7d8ff` · defect (the builder's own, caught in this stage before any push) · fixed (`8ef4ebc`) · none.
+  - **The fault.** The apply step became `open(p, "w").write(open(p).read().replace(o, n))`. Python opens the file for writing, which truncates it, before it reads. So every mutant built an empty file, the build failed, and the mutant read as "killed".
+  - **How it was found.** The first run of this stage's 13 mutants "killed" them all in about 2 s each, and the release mutants all died at `adv-bench`'s first fixture. A C#-only mutant failing every release fixture gave it away.
+  - **The fix.** Read first, then write. `mutstale`'s live row now edits the plant `splitline` reads, so a mangled apply fails `splitline` and shows as killed, not ALIVE. S7-14 restores the bad line and dies at `mutstale`.
+  - **The reach.** No run on `main` was affected; `main`'s apply step reads first. **A mutant run's "killed" was trusted here only after reading which check killed it.**
+- **1309-F24 · A `refutes` verdict stops the release** · `tools/tviburi-release/src/main.rs` `bench_rows` · scope (the builder's addition) · ratify, or make `refutes` legal and send it to the notes · **ratified, 2026-12-24T09:53Z:** "a `refutes` result stops the release. A bench row that refutes a `predicted-fault` rule means the guard predicts the chip wrongly, and shipping it would ship a known-wrong guard."
+  - Q5 says only "refuses a rule with no row, never a row with no result". The lean is that a refuted row means the rule's kind, or its acknowledgement, is wrong, which is `RUL-18`'s "confident wrong answer", and needs a ruling before it ships.
+  - It applies to the rows for `unmodeled` and acknowledged rules too (U1, U2, P1, P3, R11).
+  - No row is run, so nothing is refused today.
+- **1309-F25 · The table also acts at run time** · `model/Refusal.cs` `Refuse` · scope (the builder's addition, stated in the predictions) · ratify · **the architect's**.
+  - Q5 asks for a release check. Without the run-time half, a guard could refuse a rule as `predicted-fault` that its table omits, and the release would never see it, since the kind is often computed.
+  - With it, such a refusal is recorded `unmodeled` and says why, so a missing table entry cannot ship a `predicted-fault` with no row.
+  - Test: `bench-undeclared` takes CFG2-SPE out of SPI's table and runs `conditions.resc`. S7-02 dies there.
+- **1309-F26 · The check is by rule, not by branch** · the release check · limit · backlog: a branch-level table, if wanted · the architect's.
+  - The release checks (guard, rule) pairs, as Q5 says, so a new `predicted-fault` branch of a rule that already has a row passes unseen.
+  - Today `TVI-DMA-EN` has three branches: PAR (D2), FCR (the `fth` case, p667) and CR (`enoff`), and D2 covers PAR only.
+- **1309-F27 · F20's premise: the copies are not forced** · the seven guards' `Row` classes · backlog · a reduction work order: one `Row` beside `AckRow` in `Refusal.cs` · **the architect's**.
+  - The ruling says each overlay is compiled as one file. But the release joins `model/` into one `Tviburi.cs` (`tools/tviburi-release/src/main.rs` L5, L44), and every guard already uses `Records` from `Refusal.cs`. So one shared `Row` would compile.
+  - The label says so. The independent reviewer read the same and agreed.
+  - Merging would remove about 43 lines × 6 copies, plus the 28 label lines.
+- **1309-F28 · The bench text the adversarial pass corrected** · `model/bench-checks.tsv` · defect (fixed, `b40c15d`) · none.
+  - **A1** converted VREFINT on ADC1. VREFINT is ADC3's VINP[19] (p925) and needs VREFEN, so as written the procedure could not run. It now converts any ADC1 channel preselected in `ADC_PCSEL`.
+  - **U3** judged on ISR.TC "stays 0". TC is 1 at reset (p2091) and a TDR write clears it (p2089), but no page says whether that write clears it with no `usart_ker_ck`. U3 is now judged by the TX probe alone, and TC is read for the record.
+  - **R14**'s quote is now verbatim (p398, "when PLL2 is enabled (PLL2ON = '1')"), and MCO2PRE is spelled `1010`.
+  - **The header** no longer says every row runs on SPI1.
+- **1309-F29 · Parts of three new rows are from memory, and marked so** · U3 (the TX header pin), R14 (PC9 in AF0 for MCO2), D4 (its `confirms`) · limit · the bench pass confirms them · none.
+- **1309-F30 · The old bench wording outside this stage's files** · `docs/roadmap.md` L127 ("Bench row R11 …, not run"), and `spike/1309/RESULTS.md` L50 ("37 rows … all 'not run' … refuses any other result") · process · the roadmap is protected, so this is for the architect's next docs PR. RESULTS.md is S1's spike record and stays as it was · the architect's.
+- **1309-F31 · F16 ignores the repetition counter** · `model/GuardedSTM32_Timer.cs` L70 · limit · none.
+  - With TIMx_RCR = N, the update event comes every N + 1 overflows (p1544), but the handler loads at every overflow.
+  - REP is allowed only at 0, so this is reachable only in recorded mode after a would-refuse. The stock model ignores REP for its own ARR reload too.
+- **1309-F32 · `GuardedSTM32H7_RCC.cs` L861 paraphrases p398** ("when PLLx is enabled") · nit (from before this stage) · fix it with the next RCC change · none.
+- **1309-F33 · Schema 3 broke the consumer's binding check, and the shard could not see it** · `spike/2100/consumer-verify.sh` L44 · defect (the builder's own, caught by the pre-push gate's enforcing job on `225cc6c`) · fixed (`a3de453`) · **the architect's, for Aethelgard**.
+  - The check compared the ledger's first line with `"schema":2` exactly, so `ci-enforcing.sh` refused S7's release: "LEDGER.jsonl's first line does not name the release". `release.yml` runs the same check, so the merge commit's release job would have failed too.
+  - No shard case runs `consumer-verify.sh`. Only the enforcing job and the release job do.
+  - **Aethelgard has the same exact-match literal** on its `main` (`5ffbdc67`): `container/check-tviburi.sh` L57 and `crates/aethelgard-twin/src/tviburi.rs` L131 (and the test at L249). It reads no bench key. So the Aethelgard PR that pins v0.3.0 must also change those literals to 3, or its binding check refuses the release.
+
+### For the v0.3.0 notes (consumer-visible)
+
+- **The ledger is schema 3.** A bench row's `result` ("not run") is replaced by five keys: `board`, `date`, `firmware_sha256`, `read_back` and `verdict` (`unrun`, or `confirms` once run). A reader of schema 2's `result` must change, and so must a check of the first line's exact text: Aethelgard's two (1309-F33).
+- **Eight bench rows join the `unrun` list:** U3, I2, A1, D2, D3, D4, R13 and R14 (46 rows, all `unrun`).
+- **A refusal of a `predicted-fault` rule its guard does not declare is recorded `unmodeled`, saying so.** No such refusal exists in this release; every guard declares all its rules.
+- **The release refuses a bench row whose verdict is `refutes`** (1309-F24, ratified 2026-12-24T09:53Z).
+- **RMVF's held 1 survives `machine Reset`** (1309-F18). A firmware that leaves RMVF = 1 now also records `TVI-RCC-RMVF` at a read after a machine Reset.
+- **`TVI-USART-PARITY`'s text names 9-bit frames** (1309-F17).
+- **In recorded mode, an overflow's update event loads the prescaler** (1309-F16). After a `TVI-TIM-PSC` would-refuse, a later CEN no longer records again once the counter has overflowed.
+
+### Adversarial pass
+
+**The mutants.** Twenty, S7-01..21; S7-04 was dropped with the check it guarded (see the reduction). All were killed by the check each names (above). The first run of 13 was void (1309-F23).
+
+**An independent read** of `git diff e759580..8ef4ebc`, by a fresh reviewer given the code, the pages, the stock source and the rulings, not this account:
+
+| # | Finding | Verified | Done |
+|---|---|---|---|
+| 1 | The anchor pre-check runs under `set -e`, so a row whose file is gone (or whose escape is bad) aborted the whole run before any row | yes, by reading | **fixed** (`b40c15d`): each row's count is caught and printed as that row's reason; `mutstale` plants a missing-file row; S7-15 |
+| 2 | A1's VREFINT on ADC1 | yes, p923, p925 | **fixed**: 1309-F28 |
+| 3 | U3's TC judge | yes, p2089, p2091 | **fixed**: 1309-F28 |
+| 4 | The header's "SPI1", R14's MCO2PRE and its quote | yes, p398 | **fixed**: 1309-F28; L861's copy is 1309-F32 |
+| 5 | `refutes` stops the release, beyond Q5's words | yes | 1309-F24 |
+| 6 | Of the release's checks, only the sha256 had a fixture: the date, board, read-back, missing-table and unquoted-entry checks had none, and "named elsewhere" catches only a typo | yes | **fixed**: five fixtures, S7-16..20. The duplicate and "named elsewhere" checks were removed: a typo already fails as a rule with no row (`bench-table` now expects that) |
+| 7 | By rule, not by branch | yes | 1309-F26 |
+| 8 | F16 ignores RCR; no case sets UDIS = 1, so `if(true)` survived | yes | RCR: 1309-F31. **UDIS leg added** to `timer-pscovf`; S7-21 |
+| 9 | F17's RDR text said "sends"; "a bit-time short" means nothing against the stock TC | yes (stock `STM32F7_USART.cs` L372-378) | **fixed**: "frames"; the clause removed |
+| 10 | Kills at `e80fd5c` and `5d7d8ff` prove nothing | yes | 1309-F23; every kill above is on `b40c15d` or later |
+| 11 | The v0.3.0 notes | — | above |
+| 12 | F20's comment contradicts the ruling's premise; the builder's claim is right | yes | 1309-F27 |
+
+The reviewer found correct:
+- **The tables.** Every site that can refuse `predicted-fault` names a rule in its own guard's table, including the computed kinds: DMA L552, 700/716, 787; Flash L399, 442; PWR L175 via `Exceeds` → PWR L511 and RCC L1099; SPI L438, 459, 523, and the `Branch` at L698. No guard's `Records` refuses another's rule.
+- **The rows.** Every bench bit equals the bit its case emits. The new rows' citations and the selector encodings are right.
+- **The mutants.** Each anchor occurs once. The STALE handling in `mutants.sh` and `shard.sh` is right.
+- **F18 and F16.** F18's reach is right (`ResetCopies` is called from the constructor and `Reset()` only). F16's overflow comes within the case's 1 ms.
+
+The reviewer also claimed that `spike/1150`'s `new Records(…)` no longer matches. **Not so:** that spike has its own `Records`, in namespace `Tviburi1150`.
+
+### Reduction pass
+
+Run by a fresh subagent over `git diff e759580..HEAD` (the four questions). Each proposal was checked here.
+- **Removed:**
+  - **The duplicate and "named elsewhere" table checks** (the adversarial pass). A misspelt entry already fails as unbenched.
+  - **The eleven copies of the table's 3-line comment,** now one line each; the explanation lives once, at `Records`' `predictedFaults`.
+  - **Two release doc comments** that restated the bench header and a check that no longer exists.
+- **Considered, not done:**
+  - **Deriving the table from the refusal sites.** About 12 of the 26 rules take a computed kind, so the release would have to follow C# data flow, and a miss would under-declare silently. The table is smaller.
+  - **Dropping `bench-norow`,** since `bench-table` reaches the same branch. Kept: `bench-norow` is the ruling's own case, a real rule losing its row.
+  - **Folding the anchor pre-check into the apply step** (about −12 lines). That loses F21's "before any run" and the per-row reason.
+  - **Making `predictedFaults` optional** to drop DMAMUX's empty table. That loses "declared exactly once".
+- **Reported, not removed:** the seven `Row` copies (1309-F27).
+
+Reduction pass (diff): −24 net in `6676ac5` (comments), plus the two checks removed in `b40c15d` · 1 duplicate removed (the table's comment) · 2 dead checks removed · 0 protected kept · 1 finding (1309-F27)
+
+### Costs
+
+- **Lines:** 27 files, +384 / −92 against `a796956` before this FEEDBACK.
+- **CI time:**
+  - **Cases:** `adv-bench` (11 release builds and one Renode run, about 25 s), `mutstale` (host only, seconds) and `timer-pscovf` (one Renode run, about 5 s).
+  - **Mutants:** 20, 4.5 min in the run above. The release mutants take about 21 s each, since each runs all of `adv-bench`.
+- **Disk:** `/scratch/forge/tvi-1309s7`, 46 GiB, of which 40 GiB is the shard's spike directory. Pruned at merge.
+- **Gate:** g2 09:01–11:50Z: route under a minute (load 5.35), the shard 2 h 43 min (load 10 to 14 from the other builders' runs), the budget 3 min, its tests 3 min, enforcing under a minute to its failure (load 8.28, 45 GiB free). g3 11:51–11:56Z: the budget 3 min, enforcing 2 min (load 11.66 to 16.57, 44 GiB free).
