@@ -12,7 +12,6 @@ On Furnace the kit is in `/home/forge/bench-kit/`:
 | `rows.tsv` | One line per step of a row: its ELF, sha256, addresses, and what confirms or refutes it. |
 | `elf/*.elf` | The firmware, built in the pinned tools image. The ELFs are not committed; `rows.tsv` carries their sha256. |
 | `elf/SHA256SUMS` | The same hashes, for `sha256sum -c`. |
-| `README.md` | This file. |
 
 ## The bench
 
