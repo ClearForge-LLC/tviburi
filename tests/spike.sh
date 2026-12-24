@@ -413,16 +413,16 @@ t_conditions() {
  (\"TVI-SPI-READ\", \"unmodeled\", \"SR.EOT (bit 3) set by the stock model at CSUSP\", \"0x14\", 32),
  (\"TVI-SPI-ORDER\", \"unmodeled\", \"CR1.CSUSP (bit 10) = 1 with SPE = 0\", \"0x0\", 32),
  (\"TVI-SPI-ENABLE\", \"predicted-fault\", \"RCC_APB2ENR.SPI1EN = 0\", \"0xC\", 32),
- (\"TVI-SPI-ENABLE\", \"predicted-fault\", \"RCC_APB2ENR.SPI1EN = 0\", \"0xC\", 32),
  (\"TVI-SPI-KERNEL\", \"predicted-fault\", \"RCC_D2CCIP1R.SPI123SEL = 000\", \"0x0\", 32),
  (\"TVI-SPI-KERNEL\", \"predicted-fault\", \"RCC_D2CCIP1R.SPI123SEL = 100\", \"0x0\", 32),
  (\"TVI-SPI-EOTC\", \"unmodeled\", \"SPI_IFCR.EOTC = 1 with CR1.CSTART = 1\", \"0x18\", 32),
  (\"TVI-SPI-EOTC\", \"unmodeled\", \"SR.CTSIZE after EOTC with TSIZE = 4\", \"0x14\", 32)]' \
       && grep -qx 'CHECK REFUSED' '$work/conditions.stdout'"
-  check "every predicted-fault the conditions produce has a bench row in the release's ledger, and every bench row is produced (RUL-18)" \
+  check "every predicted-fault the conditions produce, and every clock-off read they record (TVI-WO-1311 stage 2), has a bench row in the release's ledger, and every bench row is produced (RUL-18)" \
     "python3 -I - '$work/conditions.stdout' '$work/conditions/release/LEDGER.jsonl' <<'EOF'
 import json, sys
 faults = {(r['rule'], r['bit']) for r in (json.loads(l[8:]) for l in open(sys.argv[1]) if l.startswith('REFUSAL ')) if r['kind'] == 'predicted-fault'}
+faults |= {(r['rule'], r['bit']) for r in (json.loads(l[13:]) for l in open(sys.argv[1]) if l.startswith('ACKNOWLEDGED ')) if r['peripheral'] == 'sysbus.spi1' and 'rule' in r}
 bench = {(r['rule'], r['bit']) for r in (json.loads(l) for l in list(open(sys.argv[2]))[1:]) if r['row'] == 'bench' and r['peripheral'] == 'Tviburi.GuardedSTM32H7_SPI'}
 print('predicted-fault', sorted(faults), 'bench', sorted(bench))
 sys.exit(0 if faults and faults == bench else 1)

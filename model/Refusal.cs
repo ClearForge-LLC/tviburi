@@ -179,7 +179,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         // the bus clock known off is not refused. The twin serves 0, where silicon returns invalid data (p373), and the read changes
         // nothing, so it is an acknowledged record: non-failing, once per (instance, register), counted in the end record's
         // `acknowledged=<n>`. Its `field` holds a space, so it never equals a row's Register.Field. A hole is named by its offset.
-        // model/bench-checks.tsv holds one read row per class under `rule`, asking what silicon returns.
+        // Its `rule` and `bit` are its bench row's (model/bench-checks.tsv, one read row per class), which asks what silicon returns.
         public void ClockOffRead(string rule, string register, long offset, int width, string enableName, string enablePage)
         {
             var reg = register == "none" ? "offset 0x" + (offset & ~3L).ToString("X") : register;
@@ -198,9 +198,9 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 + ",\"value\":\"0x0\""
                 + ",\"reset\":" + Json(ReadNoBaseline)
                 + ",\"rule\":" + Json(rule)
-                + ",\"bit\":" + Json(enableName + " = 0")
+                + ",\"bit\":" + Json(enableName + " = 0, read")
                 + ",\"row\":" + Json(width + "-bit read of " + reg + " while " + OwnerName + "'s bus clock is not enabled: silicon returns invalid data (\"When the bus interface clock is not active, read or write accesses to the peripheral registers are not supported\"); the read changes nothing, so it is recorded, not refused")
-                + ",\"behaves_as\":" + Json("the twin serves 0; what silicon returns is the question of " + rule + "'s read row in model/bench-checks.tsv")
+                + ",\"behaves_as\":" + Json("the twin serves 0; what silicon returns is the question of the bench row with this rule and bit")
                 + ",\"citation\":" + Json("RM0433 Rev 9 §8.5.10 p373 (an access with the bus interface clock off); " + enablePage + " (" + enableName + "); RUL-18, amended 2026-12-24")
                 + ",\"model_version\":" + Json(version)
                 + Access(OwnerName, offset, 0, width));
