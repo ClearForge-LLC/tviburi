@@ -8,6 +8,9 @@
 #    with tests/1201/fixtures/PlantedUnmanaged256MiB.cs in its model/, booted against MAIN by the real step. The step must
 #    refuse it by `budget`, with the medians more than 128 MiB and at most 512 MiB apart; `spread` may refuse beside it,
 #    and nothing else may (TVI-WO-1309, ruled 2026-12-02T20:27Z: the set is {budget} or {budget, spread}, exactly).
+#    Or `spread` alone, with the medians it prints as advisory in the same window (TVI-WO-1310b, ruled 2026-12-24T20:07Z):
+#    the judge claims no `budget` while `spread` refuses, and a `spread` refusal fails CI either way, so the plant still
+#    proves a real growth cannot pass.
 #    Why (TVI-WO-1309): on three CI runs of #86 the 64 MiB managed plant failed three ways, one per runner. On a Xeon 8573
 #    its large-object allocation set off a full GC that freed as much as it added (+2.8 MiB). On an EPYC 7763 two of its
 #    boots came in low (a 38.9 MiB spread). On a Xeon 8370 main's own boots spread 70 MiB (bimodal), which no plant can
@@ -59,10 +62,11 @@ if [ "${1:-}" = --no-boots ]; then shift; else
   ran=$(cat "$outs"/out-branch-*/2-accept.console.txt 2>/dev/null | grep -a -c '^TVIBURI-PLANTED 268435456 ' || true)
   boots=$(ls -d "$outs"/out-branch-* 2>/dev/null | wc -l)
   echo "     the plant ran in $ran of $boots branch boots"
-  if [ $rc = 1 ] && { [ "$names" = budget ] || [ "$names" = "budget spread" ]; } && [ "$boots" -ge 5 ] && [ "$ran" = "$boots" ] && [ -n "$d" ] && [ "$d" -gt $((128 * 1024)) ] && [ "$d" -le $((512 * 1024)) ]; then
+  advisory=$(grep -c '^MEDIANS .* (advisory: `spread` refused, so no budget is claimed)$' <<<"$out")
+  if [ $rc = 1 ] && { [ "$names" = budget ] || [ "$names" = "budget spread" ] || { [ "$names" = spread ] && [ "$advisory" = 1 ]; }; } && [ "$boots" -ge 5 ] && [ "$ran" = "$boots" ] && [ -n "$d" ] && [ "$d" -gt $((128 * 1024)) ] && [ "$d" -le $((512 * 1024)) ]; then
     echo "ok   planted-256-MiB: refused by '$names', the medians $d KiB apart"
   else
-    echo "FAIL planted-256-MiB: exit $rc, refusals '$names', difference '${d:-none}' KiB, the plant in $ran of $boots boots (want exit 1, 'budget' or 'budget spread', over 131072 and at most 524288, every boot)"
+    echo "FAIL planted-256-MiB: exit $rc, refusals '$names', difference '${d:-none}' KiB, the plant in $ran of $boots boots (want exit 1, 'budget', 'budget spread' or 'spread' with advisory medians, over 131072 and at most 524288, every boot)"
     fails=$((fails + 1))
   fi
 fi
