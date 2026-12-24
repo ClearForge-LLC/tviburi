@@ -1,0 +1,82 @@
+# TVI-WO-1312 FEEDBACK
+
+## (1) Measure (stop posted 2026-12-24T14:41Z; branch head `f544aea`)
+
+The predictions are `spike/1312/PREDICTIONS.md` (`ec13e31`); the measurements are `spike/1312/RESULTS.md`, and the commands that reproduce each row are in its last section. The rulings this stage awaits are listed in `RESULTS.md`, Q1–Q7.
+
+- **F1 · `H21-afNoSourceHold` does not compile and counts as killed** · `tests/mutants.tsv` (H21), `tests/spike.sh` `t_gpio` · defect · Its new text (`?? false`) makes `Tviburi.cs` fail with CS1061, so no guard loads, `gpio.sh` exits 1 with no verdict, and the wrapper's "no verdict" `FAIL` counts as the kill (main's run `51589351279`, and locally). The audit's "latent today (the mutants compile)" is wrong for this row. The guard it targets (the AF hold with no source) has no live mutant. · Recommendation: F24 (2), a non-compiling mutant is `BROKEN`, never killed, and H21's text is changed to compile. · Decision: the architect (Q3).
+- **F2 · The tools image has drifted from Aethelgard's for 24 days** · `tests/spike.sh:17` against Aethelgard `container/IMAGE` (#442, 2026-11-30) · defect · `1e0ab105` against `5072d92f`. These are identical: the two Renode assemblies, the three stock `.repl`, and v0.3.0's tarball built in each. The suite on `5072d92f` is unmeasured. · Recommendation: Q6 (a). · Decision: the architect, told to 1310.
+- **F3 · Prediction P4 failed: v0.3.0 already has an attestation** · GitHub's attestations API · process · It is GitHub's automatic release attestation for an immutable release (in-toto `release/v0.2`), binding tag, commit and the asset's digest. It is not build provenance. This weakens the case for adding provenance (F16 (c)). · Recommendation: no provenance; the scheduled rebuild instead. · Decision: the architect (Q2).
+- **F4 · A careless router edit is already caught; a deliberate one is not** · `tools/tviburi-route` tests and inventory; `tests/ci/route.sh` · limit · The router's 14 tests catch an `is_docs` that returns true everywhere (5 fail). The inventory catches a narrower one (43 failures). An edit to `route.sh`'s last line passes both and exits 0 with `class=docs`. In-PR fixes protect only against edits outside `ci.yml`. · GitHub's "Available rules for rulesets" page (read 2026-12-24) says a required status check is matched by check name, optionally pinned to a source app. That page documents no rule requiring a workflow taken from a fixed ref. So whether any ruleset can stop a PR redefining `ci` is unconfirmed. · Recommendation: Q1 (a); (c) to the owner, with that question. · Decision: the owner, for (c).
+- **F5 · No status check is required on `main`** · rulesets `21606545`, `23911800`, `30400898` · limit · `ci`'s verdict binds only through review. Already open in `docs/handoff.md` ("whether a required status check names `ci`"). · Decision: the owner.
+- **F6 · The audit's F18 figures are stale** · `git ls-files '*.py'` · process · 47 files and 5,374 lines today, against the audit's 38 and 4,426. Python 3.13.5 is in the pinned image. · No decision.
+- **F7 · The flakes did not recur** · `adc-rate2`, `i2c-nackpll` · limit · 0 of 20, with the load at 4.42–13.11. Widening rate2 to one ADC cycle would lose its 395.5-against-396 cycle separation. · Recommendation: roadmap row 132 stands. · Decision: the architect (Q4).
+
+**What (1) cost:**
+- containers: about 30, each under 6 GiB;
+- 20 case runs of about 5 s each;
+- four release builds;
+- disk: under 1 GiB in `/scratch/forge/tvi1312-work`, pruned at merge.
+
+### The architect's rulings on (1) (2026-12-24T14:48Z, on the bus to `tvi1312`; quoted)
+
+- **Q1, F15:**
+  - (a) yes: inline forcing in `ci.yml`, so any path under `tools/tviburi-route/`, `tests/ci/` or `.github/` is classed code;
+  - (b) no: the base router adds code and closes the same hole no better, since a PR runs its own `ci.yml`;
+  - (c), a required workflow from `main`, goes in FEEDBACK as the owner's (the architect carries it);
+  - plant (a): a commit that edits the router must run the suite.
+- **Q2, F16:**
+  - (a) yes: no upload from a PR run, and a main-only dispatch;
+  - (b) yes: a scheduled rebuild of each tag, compared with the asset's digest;
+  - (c) no provenance work: the scheduled rebuild is the evidence;
+  - don't contact the S25 architect: the `head_branch == main` check for `s25_create_release` is recorded in FEEDBACK as an owner item (the architect carries it).
+- **Q3, F24:**
+  - check-level `expect` (`<test>[:<label>]`), and `BROKEN` for a mutant that does not compile, on every row;
+  - fix H21's row text in the format commit;
+  - the format commit lands first, and 1311 merges main after it.
+- **Q4:** the windows stay as they are; `hzpllon`'s exit code is 1311's.
+- **Q5, F25:** (i), the Rust `verify` as the one verifier; no format 4 and no minor bump. The fence widens to its callers: `spike/2100/*`, `tests/1301/ci-enforcing.sh` and `ci/release.sh`.
+- **Q6, F26:** re-pin to `5072d92f`, in its own commit, run under the full suite, **after 1310 merges** (1310's budget figures were measured on today's image). If Stage 1 is otherwise ready first, it ships without the re-pin, which follows in its own PR.
+- **Q7, F18:** not built in 1312; the table goes in FEEDBACK as recorded. RUL-14's amendment ("say what is true") is the architect's, in a docs PR; an in-image run is a later work order.
+- **Staging:**
+  - Stage 1: F24 (format first), F15 (a), F26 (per Q6);
+  - Stage 2: F16 (a)+(b), F25 (i).
+
+**For the owner (carried by the architect):**
+- **(O1)** a ruleset requiring a workflow taken from `main`. Without it, any in-PR routing guard can be undone by an edit to `ci.yml`. GitHub's ruleset page documents required status checks by name only (F4).
+- **(O2)** `s25_create_release` refusing a run whose `head_branch` is not `main` or whose event is not `workflow_dispatch`.
+
+## Stage 1 — F24 and F15 (F26 deferred per Q6)
+
+Commits, in order:
+- `9838e81`: labels; one sub-suite wrapper.
+- The format commit: six columns; WRONG and BROKEN; H21; `mutverdict`; MV01–05.
+- F15: the `ROUTE-SELF` forcing; `routeself`; RS01–02 (RS03 was added with the hardening).
+- The adversarial-pass commit.
+
+**Evidence, all local; the full gate is below:**
+- 13 sample rows: each `killed … by: <expect>`, H21 by `gpio-afnosrc` (143 s, load 4.54).
+- MV01–06 and RS01–06: each killed by the check its row names.
+- `mutverdict` and `routeself` (8 checks): ALL PASS.
+- `route`: inventory 0 failures, `class=code`.
+
+- **F8 · The adversarial pass found the forcing beatable by the change's own `route.sh`** · `.github/workflows/ci.yml` route step · defect, fixed · The reviewer was a fresh agent given the diff and not my conclusions.
+  - **Finding 1:** a `route.sh` or router that makes an empty commit moved HEAD, so `HEAD^1..HEAD` was empty and its `class=docs` stood (reproduced). The paths are now read before `route.sh` runs; plant `moved`, mutant RS04.
+  - **Finding 2:** a failed diff (no `HEAD^1`) left the forcing silent. It now stops the job; `shallow`, RS05.
+  - **Finding 6:** git quoted a non-ASCII path, so the grep missed it. Now read with `core.quotePath=false`; `quoted`, RS06.
+  - **Finding 4:** nothing planted a FAIL in one test while expecting another. The `cross` row does now, on `verify` after `splitline`; MV06 drops the block reset and is killed.
+  - **Finding 7:** `labelled()`'s line now reads `FAIL <test> labels: …`, so it cannot pass for a check labelled with the test's name.
+  - Also before the pass: the forcing now writes `class=code` and `budget=yes` whatever the router printed, not only over an exact `class=docs` (`silent`, RS03).
+  - Decision: none; fixed in this stage.
+- **F9 · Sub-suite cases with several checks stay test-level** · `tests/1300/rcc.sh`, `tests/1301/gpio.sh` · limit · `t_sub` passes the sub-suites' own `ok`/`FAIL` lines through; they never reach `spike.sh`'s `check`, so `labelled` does not see them.
+  - Six cases make two checks that share a label or have a non-slug one: gpio-opendrain, gpio-analogout, rcc-ardupilot, rcc-gen-hc16, rcc-gen-s03 and rcc-registrations.
+  - Their eight rows (C04, C19, H02, S6b-47 to S6b-51) expect the case unlabelled, so any FAIL in the case kills them. That is the old granularity.
+  - Labelling those checks means editing 1311's sub-suites, outside this stage's files.
+  - Recommendation: a later WO labels the sub-suite checks, and `mutants.sh` then treats several checks with an unusable label as `needlabel`.
+  - Decision: the architect.
+- **F10 · Under `class=code` the change's own router still decides the plan and the expected set** · `tests/ci/shard.sh` (`route plan`), `tests/ci/aggregate.sh` (`route aggregate`) · limit · A router edit that drops a case from the shared case-list parsing drops it from both, and CI is green. The forcing closes the skip; only O1 closes this. · Decision: the owner (O1).
+- **F11 · The expects are derived, not re-proven** · `tests/mutants.tsv` · limit · Every converted row's expect is the check that failed first for it in main's green run `51589351279` (`spike/1312/convert-mutants.py`). The 13 sampled rows and the new MV and RS rows were run locally; every row runs in this stage's full gate. `tests/ci/shard.sh`'s record regex has no mutant of its own: a missing verdict word fails CI's aggregate as a missing row. · No decision.
+- **Reduction pass (diff): −68 net · 1 duplicate removed (nine identical sub-suite wrappers, now `t_sub`) · 0 dead paths removed · 0 protected kept · 2 findings below.**
+  - **R1:** the map from suite to file is stated twice in `tests/spike.sh`: in the `*_CASES` lines near the top and in the `t_sub` lines near the bottom. `tools/tviburi-route` parses the top ones, so making them one table is a router change, for a later WO.
+  - **R2:** the label grammar (`[a-z0-9][a-z0-9.-]*`) is stated in both `labelled()` and `mutants.sh`'s awk. The awk needs it for the sub-suite lines (F9). If F9's WO routes those lines through `check`, the awk copy can go.
+- **F12 · Citations name all of `tests/spike.sh`** · `tests/ci/citations.tsv` · nit · The two new rows (`docs/`, `roadmap.md`) cover `routeself`'s planted path, but the format is per file, so a later read of `docs/roadmap.md` in `spike.sh` would pass the inventory unlisted. · No decision.
