@@ -29,6 +29,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             }
             // Its address, for test-budget.sh's probe of the mapping that holds it (TVI-WO-1310c).
             System.Console.WriteLine("TVIBURI-PLANTED " + Size + " bytes written and held, unmanaged, at 0x" + Held.ToInt64().ToString("x"));
+            // The GC so far, for the probe (TVI-WO-1310c): bytes allocated over gen0 collections estimates the gen0 budget.
+            System.Console.WriteLine("TVIBURI-PLANTED-GC collections " + GC.CollectionCount(0) + "/" + GC.CollectionCount(1) + "/" + GC.CollectionCount(2) + " allocated " + GC.GetTotalAllocatedBytes(false));
         }
     }
 }

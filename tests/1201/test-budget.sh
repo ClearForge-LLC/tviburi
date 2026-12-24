@@ -104,6 +104,7 @@ if [ "${1:-}" = --no-boots ]; then shift; else
       END { split(line, p, " ")
         printf "     probe %s: %d samples over %.1f s; highest VmRSS %d KiB at %.1f s: VmHWM %d, RssAnon %d, RssFile %d, VmSwap %s; plant mapping Size %s Rss %s KiB\n", b, n, $1 / 1000, p[2], p[1] / 1000, p[3], p[4], p[5], p[6], p[7], p[8]
         print "       VmRSS by s:" rs; print "       RssAnon by s:" an; print "       plant Rss by s:" pl }' "$s"
+    tr -d '\r' <"$work"/memory.*/"$b"/2-accept.console.txt 2>/dev/null | grep -a -m1 '^TVIBURI-PLANTED-GC ' | sed 's/^/       /'
     a=$(sed -n 's/^TVIBURI-PLANTED 268435456 .* at 0x\([0-9a-f]*\).*/\1/p' "$work"/memory.*/"$b"/2-accept.console.txt 2>/dev/null | head -1)
     awk -v a="$a" '
       function pad(x) { x = sprintf("%16s", x); gsub(/ /, "0", x); return x }
