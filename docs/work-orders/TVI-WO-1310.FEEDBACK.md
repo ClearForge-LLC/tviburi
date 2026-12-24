@@ -62,6 +62,7 @@ Scored in full in `spike/1310/RESULTS.md`: **P1-P3 and P5-P9 held, and P4 failed
   - Both sides carry the same release. Their boots fall in two bands, about 718 MB and 767 MB: the 48 MB step of 2026-12-07, here in VmHWM, so real RSS.
   - Main drew 3 low and 2 high, the branch 2 low and 3 high. The medians differ by +46.9 MiB, and `budget` refused a change that costs nothing.
   - No candidate cures it. Its cure would touch the boot count or the GC, which this work order fences out.
+  - **Measured and ruled after #109's CI hit it** (2026-12-24T17:21Z, the floor rule): see the last section, and 1310-F7.
 - **1310-F4 · The EPYC 9V45 is where the sampler misses** · `tests/1301/replay-1301.sh`'s 0.1 s poll · limit · none (VmHWM now bounds it).
   - On the 4-core 9V45, 6 of 6 runs miss by 12 to 31 MiB. On the EPYC 7763 and the Xeons the miss is at most 4.3 MiB.
   - The out-of-process sampler (1309-F22) would not change the judged number now. It stays in the backlog only for the breakdown at the peak.
@@ -106,3 +107,88 @@ Reduction pass (diff): −2 net · 1 duplicate removed · 1 dead alternative rem
     - The commits after `90316f9` touch only the judge, its tests, `mutants.tsv`, `spike/1310/` and `ci-memory.sh`'s comment. The shard's other cases do not reach them. The commits after `fac12a5` are text only: `rejudge.txt`'s header, PREDICTIONS' stamp, and this file.
   - **g2, on the final head:** the budget, its tests and enforcing again, since `test-budget.sh` drives the judge directly. **It did not run.** It was queued at 15:29Z behind TVI-WO-1311's spike and 1312's full gate on the suite lock. It was withdrawn unstarted at 15:38Z on the architect's ruling (15:37Z): "CI is the authority, so don't wait for g2 on Furnace." CI runs the same steps on the PR.
 - **Disk:** `/scratch/forge/tvi-1310` holds 42 GiB, mostly the gate's boot outputs. It is pruned to text at merge (the CI logs and `runs.tsv` that this file cites are kept).
+
+## After #109's CI: the step, and the floor rule (ruled 2026-12-24T17:21Z)
+
+**What happened.** #109's CI `budget` (run 51616705816, job 159542779679, an EPYC 9V45, on `9376de5`) refused `spread` on both sides.
+- Boots 1–4 of each side sat at 718–724 MiB of VmHWM. Boot 5 of each sat one step up: main at 765,884 KiB, the branch at 766,264 KiB.
+- The medians differed by +0.6 MiB.
+- This time the kernel's own high-water mark spread, not the sampler. The judge refused correctly, as built. The architect ruled no re-run until the cause was known.
+
+**1310-F7 · My premise was too narrow** · `spike/1310/RESULTS.md` · measurement (my error) · ruled.
+- I read #104's 4.7 MiB VmHWM span as typical of the 9V45, and 1310-F3 named the step without a rate. So "CI green" was exposed to it.
+- The rate, from `spike/1310/STEP.md` (`steps.py`, 23 tables, the plant left out):
+  - **Levels.** The judged number sits on levels about 48 MiB apart.
+  - **By runner,** boots above their runner's base level:
+    - EPYC 9V45: 7 of 70, in 2 of 7 runs;
+    - EPYC 7763: 0 of 50;
+    - Xeons: 0 of 40;
+    - Furnace: 49 of 70, on three levels.
+  - **Position.** The step is not the last boot: by position 1 to 10 the counts are 4 3 2 3 3 4 4 3 5 2.
+  - **Clustering.** It is weakly clustered by run: 5 of 7 9V45 runs are clean, P = 0.055 if boots were independent.
+  - **Kind.** It is RssAnon, with AnonHugePages 0 on every row. Threads, RssFile and wall time are the same in both bands.
+  - **Not background GC.** Every boot reported `concurrent=False`.
+
+**The cause, probed on Furnace** (one container, outside the lock, as ruled; `spike/1310/probe.txt`): the step is **not the GC's sequence, nor the managed heap left at the end.**
+- **What the probe recorded.** 20 boots of one tree sat on all three levels: 1 at level 0, 9 at level 1, 10 at level 2. Their peak RssAnon was about 640, 690 and 735 MiB.
+- **The GC state was the same in every boot.** Each ended with 7 gen2 collections and 285 to 287 gen0. The last GC left 230 to 240 MiB committed, about 215 MiB of heap and 6 to 9 MiB fragmented.
+- **What that does not rule out.** The step is either native memory, or a managed commit that the GC returned before the end; a probe read at the end cannot tell the two apart. Its gen1 count (7 or 20) does not follow the level either.
+- **The next probe, if ordered,** is per mapping (`/proc/PID/smaps`) at the peak. A 64 MiB-aligned anonymous arena would point at glibc's malloc (`MALLOC_ARENA_MAX`). GC regions would point at the heap (`DOTNET_GCgen0size`, `GCRetainVM`).
+- **Caveat.** Furnace runs under capped-run's GC hard limit and CI runs bare, so this is evidence of the mechanism, not proof for CI.
+- **First try.** The probe's first try (`Process`, which Renode's Python cannot import) printed nothing. Its 20 boots also sat on Furnace's levels.
+- **Not built.** No knob is built in 1310, as ruled.
+
+**The rules, scored offline** (`spike/1310/rules.py` → `rules.txt`, on the judged number):
+
+| rule | null tables pass (23) | plant | null + 31 MiB passes | null + 33 MiB refused as `budget` | F3's 3/2 vs 2/3 |
+|---|---|---|---|---|---|
+| now: spread ≤ 32 MiB a side, the medians | 14 | refused | 12 | 19 | `budget`, falsely |
+| inner: spread over the inner 3 | 17 | refused | 15 | 19 | `budget`, falsely |
+| min: minimum against minimum | 23 | refused | 19 | 19 | pass |
+| **floor: a majority in the floor band, its medians** | **18** | refused | 16 | 20 | **`spread`, honestly** |
+
+**The ruling (17:21Z):**
+- (ii) the floor rule, built inside the fence;
+- (i) the probe runs outside the lock, and a knob is not built in 1310;
+- (iii) min: no, since "it can never say that it couldn't resolve";
+- more boots: no, for now.
+
+**Built:**
+- **The floor band.** Each side's floor band is its counted boots within the budget (32 MiB) of its lowest.
+  - A side is judged by its floor band's median.
+  - `spread` refuses by name when the band is not a majority of the side's counted boots.
+  - A boot above the band is named: `NOTE above-floor: main boot 5 at 765884 KiB, 47136 KiB over its side's floor of 718748 KiB, left out of its median`.
+- **The known limit,** in the judge's header and here: **a main that draws only high boots against a real +33 MiB branch passes under every rule, this one included; the step (48 MiB) is larger than the budget (32 MiB).**
+- **Tests,** from 23 to 26:
+  - #109's ten boots, verbatim: they pass on their floor medians, with both high boots named.
+  - 159299291520's ten boots, verbatim: refused `spread` by name, because the branch's floor holds 2 of 5.
+  - A step that every branch boot takes is refused `budget`.
+- **Two tests re-planted under the new rule, not weakened.** One high boot of five now passes, by the ruling. So `a_spread_wider_than_the_budget_refuses` and `a_spread_that_vmhwm_confirms_is_still_refused` each plant three of five over the floor. Each still refuses `spread` at 1 KiB over the band, and passes at its edge.
+- **Mutants:**
+  - T10-06 judges all counted boots' median instead of the floor's;
+  - T10-07 drops the majority check.
+
+**Re-judged offline** (`spike/1310/rejudge.txt`, this judge, every table): equal to `rules.py`'s floor column on all 24 tables.
+- #109's job (159542779679) passes, with both boot 5s named above the floor.
+- 159299291520 is refused `spread` (the branch's floor holds 2 of 5).
+- The plant is refused `budget` alone, at +201.9 MiB, inside test-budget's 128 to 512 MiB window.
+- On Furnace, 4 of 7 tables are refused `spread`, because their majority is off the floor.
+
+**Gate for this push**, per the 17:21Z lock note:
+- **Outside the lock, one container at a time** (g3, on `975b7cf`, 17:36–17:44Z, load 8.97 → 17.28, MemAvailable 43–45 GiB):
+  - route: pass.
+  - `test-budget.sh`: ALL PASS. The plant is refused by 'budget spread', the medians 259,320 KiB apart.
+  - Enforcing: PASS.
+  - `ci-memory.sh`, for the record: refused `spread` by name, as predicted for Furnace. Main's floor band held 2 of 5 boots, the branch's 1 of 5, and the other boots were named above it, 37–51 MiB up. The floor medians differ by +9.2 MiB.
+- **On the final judge** (`unit`, `ALL PASS`, 26 tests): T10-01..07 are all killed in the harness, and each kill was read by hand.
+  - The reviewer's `<` for `<=` now fails the spread test.
+- **CI's shards are the full gate.** Per the lock note, the shard sweep ran only in CI.
+
+**Adversarial pass on the floor rule.** A fresh reviewer read the diff and `rules.py`'s floor, without my conclusions.
+- **It found no defect.** The band's edge, the majority, failed boots and the ceiling all match the ruling and the model. T10-06 and T10-07 are each killed for their stated reason. The two re-planted tests still pin their edges.
+- **Taken:** the majority edge had no even-count case, and `<` for `<=` survived. One assertion now pins it: 3 of 6 in the band refuses.
+- **Left, as minor:**
+  - `NOTE above-floor` also prints on a side refused `spread`, where the medians are advisory.
+  - One anomalously low boot anchors the floor and refuses `spread`, as the old rule and the model also do.
+
+**Reduction pass (diff):** the #104 test's own (peak, VmHWM) builder became the shared `pairs` helper, used by three tests. −1 duplicate · nothing else to remove.

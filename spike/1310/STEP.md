@@ -21,13 +21,14 @@ Run 51616705816, job 159542779679, on `9376de55`: EPYC 9V45, 4 cores. The table 
 - **It is not background GC.** Every boot reported `concurrent=False` (ci-memory.sh refuses one that does not); the 12-07
   pin removed the background-GC band, and this step persists under it.
 
-## 2. The cause
+## 2. The cause (`probe.txt`, `probe.diff`)
 
-Not yet measured. A probe (20 boots, both sides this tree, one more console line after each boot with GC counts per
-generation, committed and heap bytes, fragmentation, total pause and the process's peak working set) is queued on the
-suite lock. It separates the managed heap (the step in committed bytes or a different GC count) from native memory (equal
-GC state, the step outside it). Furnace runs under capped-run, which sets a GC hard limit; CI runs bare. So it is evidence
-of mechanism, not proof for CI.
+- **What it is not.** 20 boots of one tree on Furnace sat on all three levels (1, 9 and 10 boots). Every one ended with the same
+  GC state: gen2 7, gen0 285–287, and the last GC's committed bytes 230–240 MiB. So the step is not the GC's sequence, nor the
+  managed heap left at the end.
+- **What it may be.** It is native memory, or a managed commit returned before the end. The next probe, if ordered, reads
+  smaps per mapping at the peak.
+- **Caveat.** Furnace has capped-run's GC hard limit and CI runs bare, so this is evidence of mechanism, not proof for CI.
 
 ## 3. Candidate rules (`rules.py` → `rules.txt`), on the judged number
 
