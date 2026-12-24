@@ -134,6 +134,26 @@ The route inventory passes (class=code).
   - It was lost from MASTER with SSM = 0 (B3), with SPE = 0 throughout. **That is not the MODF the twin models** (MODF needs SPE = 1).
   - Four points don't settle the rule. A row is worth adding.
 
+**Every unattended row has run** on t9o777 (the architect, 20:50Z; `results-2026-12-24.tsv` keeps every line, and nothing is overwritten):
+
+| Row | Verdict | Kit | ELF sha256 (first 8) |
+|---|---|---|---|
+| B1, B2, B4 | confirm | 6d55870 | 745366b0, e418b4ff, 44c2b2a5 |
+| B3 | confirms (`CFG2=0x80000000 CR1=0x00010000`: AFCNTR from the first write, then SSM held off by IOLOCK) | fbc2047 | daff3d14 |
+| B5 | confirms (`CFG2_AT_ENABLE=0`, `CFG2_ENABLED=0x04000000`) | fbc2047 | d1c0aee1 |
+| X1 | confirms (`CFG2_NO_KERNEL=0x04000000`) | fbc2047 | 7ece66fb |
+| R10 | refutes, with its proof | 6d55870 | 221ef5f5 |
+| P3 | confirms | 6d55870 | 034398d8 |
+| D3 | confirms (`RX=1 RXHEX=30`, the CPU's control byte only; `NDTR=4`, `LISR=0`; UE, TE, DMAT read back) | fbc2047 | 7c4d18b5 |
+| R3, R9, R13, T1, T2, D1, D2, F3, F4, F5, A1 | confirm | 242c7b3 | unchanged since |
+| F2 | refutes (ruled margin, not a spec) | 242c7b3 | unchanged since |
+
+B3, B5 and X1 were also run on 6d55870 and came back unclear. That was the kit's fault: the exact values assumed MASTER would stay set, as described above. Those lines stay in the results file.
+
+**The delay loop's rate is confirmed on silicon.** R14's marker read `AF7E0002` at both 12 s and 20 s, so `pause()` runs at the assumed rate, and Group 2's settle times stand.
+
+**Left for Scotty's sitting** (approved, in SITTING.md's order): P2, P5, P1, Group 2 (15 rows), then F1, P4 and R12.
+
 ## Group 2 (scope; best effort)
 
 **Built and in `rows.tsv`:** R1+B6 (one run), R2+B7 (one run), R4, R5, R6, R7, R8, G1, U3, I2, G3 (two steps), R11 (two steps), R14. All are bench variants. Each prints where to probe, waits for Scotty to set the scope before it resets the board, then asks y/n questions. The answers sit in the read-back beside the registers.
