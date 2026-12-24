@@ -55,6 +55,7 @@ Scored in full in `spike/1310/RESULTS.md`: **P1-P3 and P5-P9 held, and P4 failed
 
 ## Findings
 
+
 - **1310-F1 · The judge's mutants need `tests/spike.sh`** · `tests/spike.sh` `t_unit` · scope (a reading of the fence) · asked 12:57Z · **ruled 2026-12-24T13:20Z:** "one cargo test line for tools/tviburi-budget in tests/spike.sh t_unit is inside 'their tests'. The mutants must die in the harness, not by hand." Done (`90316f9`).
 - **1310-F2 · `ci-memory.sh`'s comment was false** · `tests/1301/ci-memory.sh` L119-121 · process · **fence widened 13:20Z:** "rewrite it to say what is now judged and why (cite TVI-WO-1310)". Rewritten. `docs/handoff.md` L28 (protected) still names the draft branch `wo/tvi-budget-vmhwm`, now `wo/tvi-1310-budget-vmhwm`: for the architect's docs pass.
 - **1310-F3 · The bands are on CI too, and they refuse `budget`** · CI job 159299291520 (`e759580`, a docs-only push to `main`, EPYC 9V45) · limit (measurement) · beside 1309-F22, for a later work order · **the architect's**.
@@ -66,6 +67,7 @@ Scored in full in `spike/1310/RESULTS.md`: **P1-P3 and P5-P9 held, and P4 failed
   - The out-of-process sampler (1309-F22) would not change the judged number now. It stays in the backlog only for the breakdown at the peak.
 - **1310-F5 · VmHWM is read only while Renode lives** · the same loop · limit · none.
   - A rise in the last 0.1 s before exit is missed by the sample and by the VmHWM read alike. Every gap measured is ≥ 0, so it has not shown.
+- **1310-F6 · PREDICTIONS.md carried a wrong time** · `spike/1310/PREDICTIONS.md` L3 · process (my error) · none. It said "written at about 13:05Z", which is after the measurement's 12:58Z. Its commit (`9cebd1b`, authored 12:56:18Z) precedes the measurement's (`913ace7`, 12:59:07Z), so the order the work order asks for held. Only the stamp was wrong. It is corrected in its own commit, and the predictions are untouched.
 
 ## Adversarial pass
 
@@ -97,9 +99,10 @@ Reduction pass (diff): −2 net · 1 duplicate removed · 1 dead alternative rem
 ## Costs
 
 - **Gate,** run on Furnace under the suite lock.
-  - **g1** ran on `bb99cf1`, the head before the adversarial and reduction passes.
+  - **g1** ran on `bb99cf1`: before the rebase, the form of `90316f9`, the head before the adversarial and reduction passes.
     - Route exit 0. The shard: cases and mutants, 1393 of 1393, exit 0 (13:01-15:19Z, load 9.13 → 3.00, MemAvailable 45-46 GiB). `test-budget.sh` exit 0, and enforcing PASS (15:26Z, load 17.30).
     - **`ci-memory.sh` refused `spread` on both sides, as predicted:** this box's bands are in VmHWM too. Every boot's VmHWM equals its sampled peak. Main spans 747,364-848,376 KiB, the branch 749,928-851,448 KiB, and the medians differ by −86.0 MiB. This is 1309-F22's bimodality, which this work order does not touch.
-  - **On the final head** (`fac12a5`, rebased; 15:26Z, load 18.24): `unit` ALL PASS, and T10-01..05 ALL MUTANTS KILLED. Each kill was also read by hand. The offline re-judge was unchanged on all 22 tables.
-    - The commits after `bb99cf1` touch only the judge, its tests, `mutants.tsv`, `spike/1310/` and `ci-memory.sh`'s comment. The shard's other cases do not reach them.
+  - **On `fac12a5`** (rebased, the judge's last change; 15:26Z, load 18.24): `unit` ALL PASS, and T10-01..05 ALL MUTANTS KILLED. Each kill was also read by hand. The offline re-judge was unchanged on all 22 tables.
+    - The commits after `90316f9` touch only the judge, its tests, `mutants.tsv`, `spike/1310/` and `ci-memory.sh`'s comment. The shard's other cases do not reach them. The commits after `fac12a5` are text only: `rejudge.txt`'s header, PREDICTIONS' stamp, and this file.
+  - **g2, on the final head:** the budget, its tests and enforcing again, since `test-budget.sh` drives the judge directly. It was queued at 15:29Z behind TVI-WO-1311's spike and 1312's full gate on the suite lock, and had not started when the window closed. CI runs the same steps on the PR.
 - **Disk:** `/scratch/forge/tvi-1310` holds 42 GiB, mostly the gate's boot outputs. It is pruned to text at merge (the CI logs and `runs.tsv` that this file cites are kept).
