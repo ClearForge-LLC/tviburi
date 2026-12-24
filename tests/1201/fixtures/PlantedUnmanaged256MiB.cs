@@ -27,7 +27,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 Marshal.WriteByte(Held, i, 1);
             }
-            System.Console.WriteLine("TVIBURI-PLANTED " + Size + " bytes written and held, unmanaged");
+            // Its address, for test-budget.sh's probe of the mapping that holds it (TVI-WO-1310c).
+            System.Console.WriteLine("TVIBURI-PLANTED " + Size + " bytes written and held, unmanaged, at 0x" + Held.ToInt64().ToString("x"));
         }
     }
 }

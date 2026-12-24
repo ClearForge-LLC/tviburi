@@ -52,10 +52,66 @@ if [ "${1:-}" = --no-boots ]; then shift; else
   mkdir "$plant"
   if [ -d "$main" ]; then cp -r "$main/." "$plant/"; else git -C "$here" archive "$main" | tar -x -C "$plant"; fi
   cp "$here/tests/1201/fixtures/PlantedUnmanaged256MiB.cs" "$plant/model/"
-  out=$(TVIBURI_MEMORY_LABEL="the planted 256 MiB (unmanaged) branch against main (the step's own test; it must refuse by budget)" \
+  # The probe (TVI-WO-1310c, ruled 2026-12-24T22:53Z): measurement only, it judges nothing. On a Xeon 6975P-C the plant read
+  # +53 to +60 MiB, on other runners +214 to +223. From the host, every 0.2 s while the step runs: the Renode of the boot in
+  # progress (the process whose /out is the step's newest out-* directory), its status, and the Size and Rss of the mapping
+  # that holds the plant (the fixture prints its address); at that boot's highest VmRSS, its smaps.
+  probe=$work/probe
+  mkdir "$probe"
+  echo "     runner: kernel $(uname -r); $(awk '/^(MemTotal|MemAvailable|SwapTotal):/ {printf "%s %s kB; ", $1, $2}' /proc/meminfo)swappiness $(cat /proc/sys/vm/swappiness); THP $(cat /sys/kernel/mm/transparent_hugepage/enabled), defrag $(cat /sys/kernel/mm/transparent_hugepage/defrag)"
+  sample() {
+    local t0 o b p r top topr a
+    t0=$(date +%s%N)
+    while :; do
+      o=$(ls -td "$work"/memory.*/out-* 2>/dev/null | head -1)
+      top=0 topr=0
+      for p in $(pgrep -f enode); do
+        [ -n "$o" ] && [ /proc/$p/root/out -ef "$o" ] || continue
+        r=$(awk '/^VmRSS:/ {print $2}' /proc/$p/status 2>/dev/null)
+        [ "${r:-0}" -gt $topr ] && { topr=$r; top=$p; }
+      done
+      if [ $top != 0 ] && cat /proc/$top/status >"$probe/status" 2>/dev/null && cat /proc/$top/smaps >"$probe/smaps" 2>/dev/null; then
+        b=${o##*/}
+        a=$(sed -n 's/^TVIBURI-PLANTED 268435456 .* at 0x\([0-9a-f]*\).*/\1/p' "$o/2-accept.console.txt" 2>/dev/null | head -1)
+        awk -v a="$a" -v t=$((($(date +%s%N) - t0) / 1000000)) '
+          function pad(x) { x = sprintf("%16s", x); gsub(/ /, "0", x); return x }
+          FNR == NR { if ($1 ~ /^(VmRSS|VmHWM|RssAnon|RssFile|VmSwap):$/) v[$1] = $2; next }
+          /^[0-9a-f]+-[0-9a-f]+ / { split($1, m, "-"); in_p = a != "" && pad(m[1]) <= pad(a) && pad(a) < pad(m[2]); next }
+          in_p && $1 == "Size:" { ps = $2 } in_p && $1 == "Rss:" { pr = $2 }
+          END { print t, v["VmRSS:"], v["VmHWM:"], v["RssAnon:"], v["RssFile:"], v["VmSwap:"], (ps == "" ? "-" : ps), (pr == "" ? "-" : pr) }
+        ' "$probe/status" "$probe/smaps" >>"$probe/$b.series"
+        r=$(awk '/^VmRSS:/ {print $2}' "$probe/status")
+        [ "$r" -gt "$(cat "$probe/$b.peak" 2>/dev/null || echo 0)" ] && { echo "$r" >"$probe/$b.peak"; mv "$probe/smaps" "$probe/$b.smaps"; }
+      fi
+      sleep 0.2
+    done
+  }
+  sample &
+  sampler=$!
+  out=$(TVIBURI_SCRATCH="$work" TVIBURI_MEMORY_LABEL="the planted 256 MiB (unmanaged) branch against main (the step's own test; it must refuse by budget)" \
     "$step" "$main" "$plant" 2>&1)
   rc=$?
+  kill $sampler 2>/dev/null; wait $sampler 2>/dev/null
   echo "$out" | sed 's/^/     /'
+  # Each boot, in the order run: its samples' VmRSS, RssAnon and the plant mapping's Rss, one a second (MiB); the highest
+  # sample; and at it, the anonymous mappings of 16 MiB or more by Rss (MiB; a = 64 MiB-aligned, as glibc's arenas are,
+  # u = not; P = it holds the plant).
+  for s in $(ls -tr "$probe"/*.series 2>/dev/null); do
+    b=$(basename "$s" .series)
+    awk -v b="$b" '
+      { n++; if ($2 > pk) { pk = $2; line = $0 } }
+      int($1 / 1000) > last || n == 1 { last = int($1 / 1000); rs = rs " " int($2 / 1024); an = an " " int($4 / 1024); pl = pl " " ($8 == "-" ? "-" : int($8 / 1024)) }
+      END { split(line, p, " ")
+        printf "     probe %s: %d samples over %.1f s; highest VmRSS %d KiB at %.1f s: VmHWM %d, RssAnon %d, RssFile %d, VmSwap %s; plant mapping Size %s Rss %s KiB\n", b, n, $1 / 1000, p[2], p[1] / 1000, p[3], p[4], p[5], p[6], p[7], p[8]
+        print "       VmRSS by s:" rs; print "       RssAnon by s:" an; print "       plant Rss by s:" pl }' "$s"
+    a=$(sed -n 's/^TVIBURI-PLANTED 268435456 .* at 0x\([0-9a-f]*\).*/\1/p' "$work"/memory.*/"$b"/2-accept.console.txt 2>/dev/null | head -1)
+    awk -v a="$a" '
+      function pad(x) { x = sprintf("%16s", x); gsub(/ /, "0", x); return x }
+      /^[0-9a-f]+-[0-9a-f]+ / { split($1, m, "-"); lo = m[1]; anon = NF == 5 || $6 ~ /^\[(heap|anon)/; p = a != "" && pad(lo) <= pad(a) && pad(a) < pad(m[2]); next }
+      anon && $1 == "Rss:" && $2 >= 16384 { k++; r[k] = $2; t[k] = int($2 / 1024) (lo ~ /[048c]000000$/ ? "a" : "u") (p ? "P" : "") }
+      END { for (i = 1; i <= k; i++) for (j = i + 1; j <= k; j++) if (r[j] > r[i]) { x = r[i]; r[i] = r[j]; r[j] = x; x = t[i]; t[i] = t[j]; t[j] = x }
+        s = ""; for (i = 1; i <= k; i++) s = s " " t[i]; print "       anonymous mappings at the highest sample:" s }' "$probe/$b.smaps" 2>/dev/null
+  done
   names=$(sed -n 's/^REFUSE \([a-z-]*\):.*/\1/p' <<<"$out" | sort -u | paste -sd' ')
   d=$(sed -n 's/^MEDIANS .* difference \(-\{0,1\}[0-9]*\) KiB.*/\1/p' <<<"$out")
   outs=$(sed -n 's/^outputs: //p' <<<"$out")
