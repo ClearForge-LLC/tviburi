@@ -1,0 +1,33 @@
+ci-146386088189        EPYC 7763    base   708 MiB  levels 0000000000  off-step max  2.4 MiB  
+ci-146413204387        6975P-C      base   829 MiB  levels 0000000000  off-step max 18.5 MiB  
+ci-146438315850        6975P-C      base   829 MiB  levels 0000000000  off-step max 20.3 MiB  
+ci-156305325017        EPYC 9V45    base   698 MiB  levels 0000000000  off-step max  8.2 MiB  
+ci-156315672828        EPYC 9V45    base   698 MiB  levels 0000000000  off-step max  7.0 MiB  
+ci-156317119601        EPYC 7763    base   708 MiB  levels 0000000000  off-step max  1.1 MiB  
+ci-156438676991        EPYC 7763    base   708 MiB  levels 0000000000  off-step max  1.7 MiB  
+ci-156500907808        EPYC 7763    base   708 MiB  levels 0000000000  off-step max  2.4 MiB  
+ci-156502119235        EPYC 9V45    base   698 MiB  levels 0000000000  off-step max  4.6 MiB  
+ci-159299291520        EPYC 9V45    base   698 MiB  levels 0100011110  off-step max  6.4 MiB  b1 b3 b4 m4 m5
+ci-159302816985        6973P-C      base   709 MiB  levels 0000000000  off-step max  1.5 MiB  
+ci-159421010373        EPYC 9V45    base   698 MiB  levels 0000000000  off-step max  7.5 MiB  
+ci-159436616124        EPYC 9V45    base   698 MiB  levels 0000000000  off-step max  6.8 MiB  
+ci-159441480422        EPYC 7763    base   708 MiB  levels 0000000000  off-step max  1.9 MiB  
+ci-159443420512        6975P-C      base   829 MiB  levels 0000000000  off-step max 19.3 MiB  
+furnace-1310-b1        Furnace 265K base   728 MiB  levels 2111112112  off-step max  7.3 MiB  m1 b4 b5
+furnace-f22-b3         Furnace 265K base   728 MiB  levels 2022200000  off-step max 17.7 MiB  m1 b2 m2 m3
+furnace-f22-g1         Furnace 265K base   728 MiB  levels 0001000000  off-step max 16.5 MiB  m2
+furnace-f22-g2         Furnace 265K base   728 MiB  levels 2222122121  off-step max  6.2 MiB  m1 b1 b2 m2 b3 b4 m5
+furnace-s7-g2          Furnace 265K base   728 MiB  levels 2111222121  off-step max 15.4 MiB  m1 m3 b3 b4 m5
+furnace-s7-g3          Furnace 265K base   728 MiB  levels 1111121211  off-step max 11.6 MiB  b3 m4
+ci-159542779679        EPYC 9V45    base   698 MiB  levels 0000000011  off-step max  8.7 MiB  m5 b5
+furnace-1310-g1        Furnace 265K base   728 MiB  levels 0200200220  off-step max 16.7 MiB  b1 m3 m4 m5
+
+by runner: boots, above its base level, tables, tables with two levels
+  6973P-C       10 boots,   0 above base (0%), 0 of 1 tables mixed
+  6975P-C       30 boots,   0 above base (0%), 0 of 3 tables mixed
+  EPYC 7763     50 boots,   0 above base (0%), 0 of 5 tables mixed
+  EPYC 9V45     70 boots,   7 above base (10%), 2 of 7 tables mixed
+  Furnace 265K  70 boots,  49 above base (70%), 7 of 7 tables mixed
+by position in the run (above the table's lowest level / boots): 1:4/23 2:3/23 3:2/23 4:3/23 5:3/23 6:4/23 7:4/23 8:3/23 9:5/23 10:2/23
+  EPYC 9V45: per-run high counts [0, 0, 0, 5, 0, 0, 2]; rate 0.10; P(clean run) 0.35; clean 5 of 7; P(>= 5 clean | independent) 0.055
+  Furnace 265K: per-run high counts [3, 4, 1, 7, 5, 2, 4]; rate 0.37; P(clean run) 0.01; clean 0 of 7; P(>= 0 clean | independent) 1.000
