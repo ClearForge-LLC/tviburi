@@ -80,3 +80,31 @@ Commits, in order:
   - **R1:** the map from suite to file is stated twice in `tests/spike.sh`: in the `*_CASES` lines near the top and in the `t_sub` lines near the bottom. `tools/tviburi-route` parses the top ones, so making them one table is a router change, for a later WO.
   - **R2:** the label grammar (`[a-z0-9][a-z0-9.-]*`) is stated in both `labelled()` and `mutants.sh`'s awk. The awk needs it for the sub-suite lines (F9). If F9's WO routes those lines through `check`, the awk copy can go.
 - **F12 · Citations name all of `tests/spike.sh`** · `tests/ci/citations.tsv` · nit · The two new rows (`docs/`, `roadmap.md`) cover `routeself`'s planted path, but the format is per file, so a later read of `docs/roadmap.md` in `spike.sh` would pass the inventory unlisted. · No decision.
+
+### Stage 1's gate (`c4f4446`, under the suite lock, 16:16:10Z–18:51:59Z, load 6–20)
+
+- **Green:**
+  - route: `class=code`, `budget=yes`;
+  - cases: 567, shard 1/1, exit 0;
+  - aggregate: 1404 of 1404, 0 failures;
+  - budget-tests: ALL PASS;
+  - enforcing: ENFORCING PASS.
+- The 12 MV and RS rows were each killed by the check their rows name.
+- **Red:** two mutants BROKEN (F20), and `budget` REFUSE on spread (F21).
+- Main then moved: 1310 (#109) and #111. Stage 1 merged it (`ebd0fb4`), and 1310's seven T10 rows got the sixth column `unit`.
+- **After the fix (`3ecb43a`):**
+  - cases `unit` and `dmamux-f11stock`: ALL PASS;
+  - LV06 was killed by `dmamux-f11stock`, and T10-01 to T10-07 each by `unit`;
+  - every row's old text occurs exactly once (0 stale).
+- Under the architect's 17:21Z rule, the shard sweep on this head ran only in CI. Its short steps ran on Furnace (the PR body).
+
+- **F20 · Two rows had been "killed" only because their mutant did not build** · `tests/mutants.tsv` · defect, fixed · The BROKEN verdict found what it was built for:
+  - **LV06-namedTyped** (`TryGetByName<T>`, CS0311): it now casts (`(T)p`). That is the failure 1300d guarded against: a stock rcc under the guard's type throws in a StateChanged handler. Killed by `dmamux-f11stock`.
+  - **US62-pllPortReset** (CS0103) assigned the USART's `pllUntrusted`. That state left the USART in #57 (TVI-WO-1300c) for the RCC guard's `KernelHz`, so the USART holds no copy to reset. The row is retired, with its `times.tsv` line.
+  - Both had been vacuous since their last change. 1309-F (CI on `a807e60`) saw LV06's "killed" on an old tree and stopped there.
+  - Decision: none; fixed in this stage.
+- **F21 · `budget` refused on spread on both sides, which a median cannot resolve** · `tests/1301/ci-memory.sh` on Furnace · limit · Stage 1 changes no model, firmware or tool code: only `tests/`, `spike/`, `docs/` and `.github/`.
+  - Main's peaks spanned 754120–847784 KiB (93664 KiB) and the branch's 675568–886420 KiB (210852 KiB). The medians were 3812 KiB apart.
+  - It is the levels step that 1310-F7 measured: about 48 MiB apart, and on Furnace 49 of 70 boots sat above the base level. 1310-F7 also found it is not background GC. Here it showed at load 6–20 while other builders ran.
+  - No fix in this WO. CI's `budget` job is the record.
+  - Decision: none.
