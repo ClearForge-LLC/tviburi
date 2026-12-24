@@ -894,6 +894,8 @@ CK54-spiRead	model/GuardedSTM32H7_SPI.cs	if(ClockOffRead(offset, 32))	if(false)	
 CK55-readRecord	model/Refusal.cs	ClockOffRead(rule, register, offset, width, enableName, enablePage);	;	enable-reads
 CK56-readOnce	model/Refusal.cs	var field = reg + " (read, bus clock off)";\n            lock(sync)\n            {\n                if(!acknowledged.Add(field))	var field = reg + " (read, bus clock off)";\n            lock(sync)\n            {\n                if(!acknowledged.Add(field + seq))	enable-reads
 CK57-readHole	model/Refusal.cs	var reg = register == "none" ?	var reg = false ?	enable-reads
+CK58-spiReadWord	model/GuardedSTM32H7_SPI.cs	if(ClockOffRead(offset, 16))	if(false)	enable-reads
+CK59-spiReadByte	model/GuardedSTM32H7_SPI.cs	if(ClockOffRead(offset, 8))	if(false)	enable-reads
 T10-01-peakOnly	tools/tviburi-budget/src/main.rs	self.peak_kib.max(self.vmhwm_kib)	self.peak_kib	unit
 T10-03-smallerNotLarger	tools/tviburi-budget/src/main.rs	self.peak_kib.max(self.vmhwm_kib)	self.peak_kib.min(self.vmhwm_kib)	unit
 T10-02-noVmhwmUnnamed	tools/tviburi-budget/src/main.rs	.filter(|b| b.vmhwm_kib.unwrap_or(0) == 0 && b.faults().is_empty())	.filter(|_| false)	unit

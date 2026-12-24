@@ -512,8 +512,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
 
         // TVI-SPI-ENABLE (TVI-WO-1300a (1)): a write while the RCC guard's copy of this SPI's bus-clock enable is 0 (a read is
         // ClockOffRead's, TVI-WO-1311 stage 2), or any access the twin cannot judge for want of an enable rule.
-        // Silicon ignores the write and returns invalid data for the read (p373). The RCC guard leaves its guarded
-        // peripherals unlocked on the bus, so this guard sees the access and refuses it by name.
+        // Silicon ignores the write (p373). The RCC guard leaves its guarded peripherals unlocked on the bus, so this guard sees
+        // the access and refuses it by name.
         private bool RefusedEnable(long offset, ulong value, int width, string access)
         {
             if(access == "write" && !Fields.Any(f => f.Offset == offset))
@@ -553,14 +553,16 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         }
 
         // TVI-WO-1311 stage 2 (RUL-18's read clause, amended 2026-12-24): a read with the bus clock known off is recorded by
-        // Records.ClockOffRead, not refused, and serves 0 in either mode, with no later rule and no stock read (RXDR would pop).
+        // Records.ClockOffRead, not refused, and serves 0 in either mode, with no later rule and no stock read (RXDR would pop). Before
+        // TVI-SPI-WIDTH, as TVI-SPI-ENABLE has been since TVI-WO-1300a: a narrow clock-off read is recorded here, where the seven
+        // classes judge width first (ruled 2026-12-24T15:37Z) and refuse it by their width rule.
         private bool ClockOffRead(long offset, int width)
         {
             if(records.LoadFailed || records.BusClockOn(out var known, out var name, out var page) || !known)
             {
                 return false;
             }
-            records.ClockOffRead("TVI-SPI-ENABLE", RegisterAt(offset), offset, width, name, page);
+            records.ClockOffRead("TVI-SPI-ENABLE", RegisterAt(offset & ~3L), offset, width, name, page);   // a hole by its word
             return true;
         }
 

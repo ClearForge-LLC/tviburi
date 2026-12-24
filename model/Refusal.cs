@@ -196,7 +196,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 + ",\"register\":" + Json(reg)
                 + ",\"field\":" + Json(field)
                 + ",\"value\":\"0x0\""
-                + ",\"reset\":" + Json(ReadNoBaseline)
+                + ",\"reset\":\"none: a read changes no field\""
                 + ",\"rule\":" + Json(rule)
                 + ",\"bit\":" + Json(enableName + " = 0, read")
                 + ",\"row\":" + Json(width + "-bit read of " + reg + " while " + OwnerName + "'s bus clock is not enabled: silicon returns invalid data (\"When the bus interface clock is not active, read or write accesses to the peripheral registers are not supported\"); the read changes nothing, so it is recorded, not refused")
@@ -205,9 +205,6 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 + ",\"model_version\":" + Json(version)
                 + Access(OwnerName, offset, 0, width));
         }
-
-        // A clock-off read's `reset`: it has no baseline, since a read changes no field.
-        public const string ReadNoBaseline = "none: a read changes no field";
 
         // The bits of a register a write can change, from its ledger rows (msb, lsb, class): every row but a reserved or read-only
         // one. Zero for an offset with no row (a hole holds nothing a write could change). For a guard's `unchanged`, given to BusClock.
