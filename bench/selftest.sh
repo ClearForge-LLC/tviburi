@@ -48,6 +48,7 @@ done <"$rows"
 while IFS=$'\t' read -r id step group elf sha before settle clear reads req conf ref twin _; do
   case $id in \#*|'') continue ;; esac
   [ "$twin" != - ] || continue
+  twin=${twin%@*} # the virtual time the twin runs it, if not bench/twin.sh's default
   line=$(awk -F'\t' -v i="$id" -v s="$step" '$1 == i && $2 == s' "$work/out/twin.tsv")
   [ -n "$line" ] || { fail "$id step $step: no twin run"; continue; }
   IFS=$'\t' read -r _ _ _ got wit vals <<<"$line"

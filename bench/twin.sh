@@ -17,7 +17,8 @@ sed -e 's#^using "\./#using "/repo/model/#' -e 's/^    mode: "enforcing"$/    mo
 grep -q 'mode: "enforcing"' /out/platform.repl && { echo "twin: a guard left enforcing" >&2; exit 5; }
 
 : >/out/twin.tsv
-awk -F'\t' '!/^#/ && NF > 1 && $13 != "-" { print $1 "\t" $2 "\t" $4 "\t" $9 }' "$rows" | while IFS=$'\t' read -r id step elf reads; do
+awk -F'\t' '!/^#/ && NF > 1 && $13 != "-" { print $1 "\t" $2 "\t" $4 "\t" $9 "\t" $13 }' "$rows" | while IFS=$'\t' read -r id step elf reads twin; do
+  t=$TWIN_TIME; case $twin in *@*) t=${twin##*@} ;; esac
   if [ $# -gt 0 ] && ! printf '%s\n' "$@" | grep -qx "$id"; then continue; fi
   d=/out/twin/$id-$step
   mkdir -p "$d"
@@ -29,7 +30,7 @@ awk -F'\t' '!/^#/ && NF > 1 && $13 != "-" { print $1 "\t" $2 "\t" $4 "\t" $9 }' 
     echo "machine LoadPlatformDescription @/out/platform.repl"
     echo "sysbus LoadELF @/out/elf/$elf"
     echo "cpu VectorTableOffset 0x08000000"
-    echo "emulation RunFor \"$TWIN_TIME\""
+    echo "emulation RunFor \"$t\""
     echo "logFile @$d/read-log.txt"
     for nv in ${reads//,/ }; do echo "echo \"R-${nv%%=*}\""; echo "sysbus ReadDoubleWord ${nv#*=}"; done
     echo 'echo "TVIBURI-END"'

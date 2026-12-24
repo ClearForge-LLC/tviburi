@@ -47,16 +47,30 @@
 //!                C4 = boots since bench/run.sh zeroed it (DTCM survives a system reset, not a power cycle).
 //! Group 2 (a scope on SPI1's SCK, PA5: Zio D13, CN7 pin 10, UM2407 Rev 6 Table 18). SPI1 is a master at MBR = 111 (/256),
 //! so SCK is slow enough for any scope: 781 kHz on pll1_q_ck at 200 MHz, 250 kHz on per_ck at 64 MHz, 31 kHz on HSE's 8 MHz.
-//!   path="sscar"  - R1 and B6: SPI1EN with SPI123SEL at 000 and PLL1 never started; then one byte (TSIZE = 1, TXDR, CSTART).
-//!   path="sstuck" - R2 and B7: SPI123SEL = 100 (per_ck) with PLL1 never started, SPI1EN; then one byte as sscar.
-//!   path="g1"     - G1: PA5 AFSEL = 6 (blank, DS12117 Rev 10 Table 9 p89), MODER5 = 10; PLL1 started, SPI1EN; one byte.
-//!                 These three: C0 = SPI1 SR about 1 s after the byte, C1 = CR1, C2 = CR2.
+//!   path="sscar"  - R1 and B6: SPI1EN with SPI123SEL at 000 and PLL1 never started; then two bytes (TSIZE = 2, TXDR, CSTART: see spi1_go).
+//!   path="sstuck" - R2 and B7: SPI123SEL = 100 (per_ck) with PLL1 never started, SPI1EN; then two bytes as sscar.
+//!   path="g1"     - G1: PA5 AFSEL = 6 (blank, DS12117 Rev 10 Table 9 p89), MODER5 = 10; PLL1 started, SPI1EN; two bytes as sscar.
+//!                 These three: C0 = SPI1 SR about 1 s after the bytes, C1 = CR1, C2 = CR2.
 //!   path="spll", "ssel", "sen", "sosc", "sckper" - R4, R5, R6, R7, R8: SPI1 sending continuously (TSIZE = 0, CSTART, TXDR fed
 //!                 whenever TXP = 1) for about 3 s (12 SysTick wraps of 2^24 core cycles at 64 MHz), then the loss (PLL1ON
 //!                 cleared; SPI123SEL = 001; SPI1EN cleared; HSEON cleared; CKPERSEL = 01), then fed for about 2 s more.
 //!                 C0 = bytes sent before the loss, C1 = bytes accepted after it (the FIFO's 16 at most if SCK stopped),
 //!                 C2 = SR after, C3 = RCC_CR before the loss, C4 = RCC_CR after, C5 = RCC_D1CCIPR after. Then the marker,
 //!                 and SPI1 is fed for ever, so that a clock the loss did not stop shows on the scope.
+//! Group 2, the other pins (UM2407 Rev 6 Tables 18, 19 and 22; DS12117 Rev 10 Table 9):
+//!   path="u3"     - U3: PB6 in AF7 (USART1_TX, p90; CN12 pin 17: PA9, pins.rs's, is USB VBUS on this board, UM2407 Table 9 SB23),
+//!                 USART16SEL = 010 (pll3_q_ck, PLL3 never started), USART1EN, BRR 0x22C (115200 baud at 64 MHz, as rcc.rs),
+//!                 CR1 = UE|TE, TDR = 0x55, about 0.26 s. C0 = ISR, C1 = CR1.
+//!   path="i2"     - I2: PB8, PB9 in AF4 (I2C1_SCL, I2C1_SDA, p90; Zio D15 and D14, CN7 pins 2 and 4), open-drain with their
+//!                 pull-ups on; I2C123SEL = 01 (pll3_r_ck, PLL3 never started), I2C1EN, CR1 = 0, TIMINGR 0x10C7123C (i2c.rs's
+//!                 config), CR1 = PE; CR2 = a one-byte write to 0x50 with START; about 0.26 s. C0 = ISR, C1 = CR2.
+//!   path="g3a", "g3b" - G3: PA8 in AF0 (MCO1, p89; CN12 pin 23, TP4), very high speed; RCC_CFGR.MCO1 = 000 (hsi_ck) with
+//!                 MCO1PRE = 0000 (g3a), then (g3b) MCO1PRE = 0100 (/4). C0 = RCC_CFGR.
+//!   path="r11a", "r11b" - R11: ArduPilot's PLL2 (PLLCKSELR 0x00408040, PLL2DIVR 0x0704022C, PLLCFGR 0x01BF0FFD, or (r11b) the
+//!                 same with PLL2VCOSEL = 0), PLL2ON, PLL2RDY waited about 0.5 s without stopping; PC9 in AF0 (MCO2, p92; CN12
+//!                 pin 1, CN8 pin 4), very high speed; MCO2 = 001 (pll2_p_ck), MCO2PRE = 1010 (/10). C0 = RCC_CR, C1 = CFGR.
+//!   path="r14"    - R14: PC9 as r11; PLL2ON at reset values, PLL2RDY; MCO2 as r11; about 10.5 s; then PLLCKSELR written with
+//!                 DIVM2 = 16. C0 = PLLCKSELR before, C1 = PLLCKSELR after, C2 = RCC_CR.
 //!   path="p5"  - P5: no supply write before its own. C0 = PWR_CR3 before any write; PWR_CR3 = 0x03, C1 = PWR_CR3,
 //!                C2 = PWR_CSR1; PWR_CR3 = 0x02, C3 = PWR_CR3, C4 = PWR_CSR1; C5 = RCC_RSR at boot (then cleared, as p2r).
 //! Registers: RM0433 Rev 9 (RCC §8.7: CR p383-386, CFGR p391, PLLCKSELR p398-399, PLL1DIVR p403-404, RSR p450-451; SPI §50.11;
@@ -136,7 +150,8 @@ unsafe fn spi1_modeled() {
     w(SPI1, r(SPI1) | 1);
 }
 
-#[cfg(any(path = "sscar", path = "sstuck", path = "g1", path = "spll", path = "ssel", path = "sen", path = "sosc", path = "sckper"))]
+#[cfg(any(path = "sscar", path = "sstuck", path = "g1", path = "spll", path = "ssel", path = "sen", path = "sosc", path = "sckper",
+    path = "u3", path = "i2", path = "g3a", path = "g3b", path = "r11a", path = "r11b", path = "r14"))]
 mod scope {
     use super::*;
     pub const SR: usize = SPI1 + 0x14;
@@ -162,13 +177,15 @@ mod scope {
         let _ = r(RCC_APB2ENR); // p372 b)
     }
     /// The SPI guard's modeled start with SCK at kernel/256: CR1 = SSI, CFG1 = MBR 111 (reset otherwise), CR2.TSIZE = tsize,
-    /// CFG2 = MASTER|SSM, SPE; one byte in TXDR, CSTART.
+    /// CFG2 = MASTER|SSM, SPE; two bytes in TXDR, CSTART. Two, not the rows' one: TSIZE = 1 is a value the twin does not
+    /// implement (TVI-SPI-FIELD would come first), and TSIZE = 0 never sets EOT, which the rows read.
     pub unsafe fn spi1_go(tsize: u32) {
         w(SPI1, 1 << 12);
         w(SPI1 + 0x08, (7 << 28) | 0x0007_0007);
         w(SPI1 + 0x04, tsize);
         w(SPI1 + 0x0C, (1 << 22) | (1 << 26));
         w(SPI1, r(SPI1) | 1);
+        core::ptr::write_volatile(TXDR8, 0x55);
         core::ptr::write_volatile(TXDR8, 0x55);
         w(SPI1, r(SPI1) | (1 << 9));
     }
@@ -194,14 +211,9 @@ mod scope {
             }
         }
     }
-    /// About `wraps` SysTick wraps of nothing.
+    /// About `wraps` quarter-seconds of nothing, by the CPU alone (no peripheral read, so that the twin runs it fast).
     pub unsafe fn idle(wraps: u32) {
-        let mut k = 0;
-        while k < wraps {
-            if r(SYST_CSR) & (1 << 16) != 0 {
-                k += 1;
-            }
-        }
+        pause(wraps.saturating_mul(3_000_000));
     }
 }
 
@@ -326,6 +338,24 @@ pub unsafe extern "C" fn reset() -> ! {
     pins_spi1(); // as spi1.rs: SPI1's pins first (firmware/pins.rs)
     #[cfg(any(path = "sscar", path = "sstuck", path = "spll", path = "ssel", path = "sen", path = "sosc", path = "sckper"))]
     pins_spi1();
+    #[cfg(path = "u3")]
+    route(PB, &[(6, 7)]); // USART1_TX
+    #[cfg(path = "i2")]
+    {
+        route(PB, &[(8, 4), (9, 4)]); // I2C1_SCL, I2C1_SDA
+        w(0x5802_0404, r(0x5802_0404) | (3 << 8)); // OTYPER: PB8, PB9 open-drain
+        w(0x5802_040C, (r(0x5802_040C) & !(0xF << 16)) | (0b0101 << 16)); // PUPDR: PB8, PB9 pull-up
+    }
+    #[cfg(any(path = "g3a", path = "g3b"))]
+    {
+        route(PA, &[(8, 0)]); // MCO1
+        w(0x5802_0008, r(0x5802_0008) | (3 << 16)); // OSPEEDR8 = 11
+    }
+    #[cfg(any(path = "r11a", path = "r11b", path = "r14"))]
+    {
+        route(PC, &[(9, 0)]); // MCO2
+        w(0x5802_0808, r(0x5802_0808) | (3 << 18)); // OSPEEDR9 = 11
+    }
     #[cfg(not(any(path = "p2a", path = "p2r", path = "p5")))]
     supply_vos1(); // as every planted firmware but pwr.rs (firmware/supply.rs)
     #[cfg(path = "b2")]
@@ -538,6 +568,79 @@ pub unsafe extern "C" fn reset() -> ! {
             w(STAGE, 0);
             w(MARK, DONE);
             feed(0);
+        }
+    }
+    #[cfg(any(path = "u3", path = "i2", path = "g3a", path = "g3b", path = "r11a", path = "r11b", path = "r14"))]
+    {
+        use scope::*;
+        systick();
+        #[cfg(path = "u3")]
+        {
+            let usart1 = 0x4001_1000;
+            w(RCC + 0x054, (r(RCC + 0x054) & !(7 << 3)) | (2 << 3)); // USART16SEL = 010
+            w(RCC_APB2ENR, r(RCC_APB2ENR) | (1 << 4)); // USART1EN
+            let _ = r(RCC_APB2ENR);
+            w(usart1 + 0x0C, 0x22C); // BRR
+            w(usart1, 0b1001); // CR1 = TE | UE
+            w(usart1 + 0x28, 0x55); // TDR
+            idle(1);
+            cap(0, r(usart1 + 0x1C));
+            cap(1, r(usart1));
+        }
+        #[cfg(path = "i2")]
+        {
+            let i2c1 = 0x4000_5400;
+            w(RCC + 0x054, (r(RCC + 0x054) & !(3 << 12)) | (1 << 12)); // I2C123SEL = 01
+            w(RCC + 0x0E8, r(RCC + 0x0E8) | (1 << 21)); // I2C1EN (RCC_APB1LENR)
+            let _ = r(RCC + 0x0E8);
+            w(i2c1, 0);
+            w(i2c1 + 0x10, 0x10C7_123C); // TIMINGR
+            w(i2c1, 1); // PE
+            w(i2c1 + 0x04, (1 << 16) | (1 << 13) | (0x50 << 1)); // NBYTES = 1, START, SADD = 0x50 (write)
+            idle(1);
+            cap(0, r(i2c1 + 0x18));
+            cap(1, r(i2c1 + 0x04));
+        }
+        #[cfg(any(path = "g3a", path = "g3b"))]
+        {
+            w(RCC_CFGR, r(RCC_CFGR) & !((7 << 22) | (0xF << 18))); // MCO1 = 000 (hsi_ck), MCO1PRE = 0000
+            #[cfg(path = "g3b")]
+            w(RCC_CFGR, r(RCC_CFGR) | (4 << 18)); // MCO1PRE = 0100: /4
+            cap(0, r(RCC_CFGR));
+        }
+        #[cfg(any(path = "r11a", path = "r11b"))]
+        {
+            w(RCC_PLLCKSELR, 0x0040_8040);
+            w(RCC + 0x038, 0x0704_022C); // PLL2DIVR
+            #[cfg(path = "r11a")]
+            w(RCC + 0x02C, 0x01BF_0FFD); // PLLCFGR: PLL2RGE 11, PLL2VCOSEL 1
+            #[cfg(path = "r11b")]
+            w(RCC + 0x02C, 0x01BF_0FDD); // PLLCFGR: PLL2RGE 11, PLL2VCOSEL 0
+            w(RCC_CR, r(RCC_CR) | (1 << 26)); // PLL2ON
+            let mut k = 0;
+            while r(RCC_CR) & (1 << 27) == 0 && k < 2 {
+                idle(1);
+                k += 1;
+            }
+            cap(0, r(RCC_CR));
+        }
+        #[cfg(path = "r14")]
+        {
+            w(RCC_CR, r(RCC_CR) | (1 << 26)); // PLL2ON, PLLCKSELR and PLL2DIVR at reset (DIVM2 = 32; x129, /2)
+            wait(12, RCC_CR, 1 << 27, 1 << 27, 10_000_000);
+        }
+        #[cfg(any(path = "r11a", path = "r11b", path = "r14"))]
+        {
+            w(RCC_CFGR, (r(RCC_CFGR) & !(0x7F << 25)) | (1 << 29) | (0b1010 << 25)); // MCO2 = 001, MCO2PRE = 1010
+            cap(1, r(RCC_CFGR));
+        }
+        #[cfg(path = "r14")]
+        {
+            cap(0, r(RCC_PLLCKSELR));
+            idle(40);
+            w(RCC_PLLCKSELR, (r(RCC_PLLCKSELR) & !(0x3F << 12)) | (16 << 12)); // DIVM2 = 16 with PLL2ON = 1
+            cap(1, r(RCC_PLLCKSELR));
+            cap(2, r(RCC_CR));
         }
     }
     #[cfg(path = "p2a")]
