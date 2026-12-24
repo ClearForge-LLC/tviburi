@@ -9,6 +9,12 @@
 //!   budget         the branch's median more than 32 MiB over main's (Scotty, 2026-11-23 evening)
 //!   spread         a side's counted peaks spread over more than the budget, so a 32 MiB step cannot be told from noise
 //!                  (TVI-WO-1300d F14: with Renode's stdin on a held pipe the boot's spread fell from 81 to 7 MiB)
+//! The number judged for each boot (TVI-WO-1310, reversing the 2026-12-07T02:41Z ruling that VmHWM is a column, not
+//! judged): the larger of `peak_kib`, the sampled peak (the matched processes' VmRSS summed, every 0.1 s), and
+//! `vmhwm_kib`, the kernel's high-water mark of the largest one. On a 4-core CI runner the sampler missed the high-water
+//! by up to 31 MiB, and `spread` refused that miss, not memory (#104, CI job 159421010373; spike/1310). The larger, not
+//! VmHWM alone: with one process (every boot measured) VmHWM bounds every sample; with more, the sum may exceed it.
+//! A boot with no VmHWM is judged at its sampled peak, and the report names it (`NOTE no-vmhwm`).
 //! A boot counts only if a peak was sampled, Renode reached the boot's end exactly once, at least one witness
 //! reports the release of the boot's own side and none another, and, on the branch, no GPIO would-refuse.
 //! Exit 0: PASS. Exit 1: refused. Exit 2: the table cannot be read, which fails the step too.
@@ -18,7 +24,7 @@ const MIN_BOOTS: usize = 5;
 const CEILING_KIB: u64 = 1_572_864;
 const BUDGET_KIB: i64 = 32 * 1024;
 /// The columns the judge reads, by header name; the table may carry others (the peak's breakdown), which it ignores.
-const COLUMNS: [&str; 7] = ["side", "run", "peak_kib", "boot_end", "witnesses_own", "witnesses_other", "would_refuse"];
+const COLUMNS: [&str; 8] = ["side", "run", "peak_kib", "vmhwm_kib", "boot_end", "witnesses_own", "witnesses_other", "would_refuse"];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Side {
@@ -41,6 +47,8 @@ struct Boot {
     run: u32,
     /// None: no peak was sampled.
     peak_kib: Option<u64>,
+    /// None: no VmHWM was read.
+    vmhwm_kib: Option<u64>,
     boot_end: u32,
     witnesses_own: u32,
     witnesses_other: u32,
@@ -48,6 +56,10 @@ struct Boot {
 }
 
 impl Boot {
+    /// What the judge weighs: the sampled peak or VmHWM, whichever is larger.
+    fn peak(&self) -> Option<u64> {
+        self.peak_kib.max(self.vmhwm_kib)
+    }
     /// Why this boot does not count; empty if it counts.
     fn faults(&self) -> Vec<String> {
         let mut f = Vec::new();
@@ -92,18 +104,21 @@ fn parse(text: &str) -> Result<Vec<Boot>, String> {
             "branch" => Side::Branch,
             s => return Err(format!("line {}: side `{s}`, neither main nor branch", n + 1)),
         };
-        let peak_kib = match f[at[2]] {
-            "" => None,
-            p => Some(p.parse().map_err(|_| format!("line {}: peak_kib is `{p}`, not KiB", n + 1))?),
+        let kib = |i: usize| -> Result<Option<u64>, String> {
+            match f[at[i]] {
+                "" => Ok(None),
+                p => p.parse().map(Some).map_err(|_| format!("line {}: {} is `{p}`, not KiB", n + 1, COLUMNS[i])),
+            }
         };
         boots.push(Boot {
             side,
             run: num(1)?,
-            peak_kib,
-            boot_end: num(3)?,
-            witnesses_own: num(4)?,
-            witnesses_other: num(5)?,
-            would_refuse: num(6)?,
+            peak_kib: kib(2)?,
+            vmhwm_kib: kib(3)?,
+            boot_end: num(4)?,
+            witnesses_own: num(5)?,
+            witnesses_other: num(6)?,
+            would_refuse: num(7)?,
         });
     }
     Ok(boots)
@@ -124,6 +139,8 @@ struct Verdict {
     /// (refusal name, its line), in the order found.
     refusals: Vec<(&'static str, String)>,
     medians: Option<(u64, u64)>,
+    /// The boots judged at their sampled peak, having no VmHWM.
+    no_vmhwm: Vec<String>,
 }
 
 fn judge(boots: &[Boot]) -> Verdict {
@@ -141,7 +158,7 @@ fn judge(boots: &[Boot]) -> Verdict {
             refusals.push(("too-few-boots", format!("{} has {n} boots, at least {MIN_BOOTS} are needed", side.name())));
         }
         let counted = boots.iter().filter(|b| b.side == side && b.faults().is_empty());
-        let peaks: Vec<u64> = counted.filter_map(|b| b.peak_kib).collect();
+        let peaks: Vec<u64> = counted.filter_map(|b| b.peak()).collect();
         if let (Some(lo), Some(hi)) = (peaks.iter().min(), peaks.iter().max()) {
             if (hi - lo) as i64 > BUDGET_KIB {
                 refusals.push(("spread", format!("{}'s peaks span {lo}-{hi} KiB, {} KiB, more than the {BUDGET_KIB} KiB budget it must resolve", side.name(), hi - lo)));
@@ -153,7 +170,7 @@ fn judge(boots: &[Boot]) -> Verdict {
         }
     }
     for b in boots.iter().filter(|b| b.side == Side::Branch) {
-        if let Some(p) = b.peak_kib.filter(|&p| p > CEILING_KIB) {
+        if let Some(p) = b.peak().filter(|&p| p > CEILING_KIB) {
             refusals.push(("ceiling", format!("branch boot {} peaked at {p} KiB, over {CEILING_KIB} KiB", b.run)));
         }
     }
@@ -164,11 +181,13 @@ fn judge(boots: &[Boot]) -> Verdict {
             refusals.push(("budget", format!("the branch's median is {d} KiB over main's, more than {BUDGET_KIB} KiB (32 MiB)")));
         }
     }
-    Verdict { refusals, medians }
+    let no_vmhwm = boots.iter().filter(|b| b.vmhwm_kib.unwrap_or(0) == 0).map(|b| format!("{} boot {}", b.side.name(), b.run)).collect();
+    Verdict { refusals, medians, no_vmhwm }
 }
 
 fn report(v: &Verdict) -> Vec<String> {
-    let mut out: Vec<String> = v.refusals.iter().map(|(name, line)| format!("REFUSE {name}: {line}")).collect();
+    let mut out: Vec<String> = v.no_vmhwm.iter().map(|b| format!("NOTE no-vmhwm: {b} has no VmHWM, judged at its sampled peak")).collect();
+    out.extend(v.refusals.iter().map(|(name, line)| format!("REFUSE {name}: {line}")));
     if let Some((m, b)) = v.medians {
         let d = b as i64 - m as i64;
         out.push(format!("MEDIANS main {m} KiB, branch {b} KiB, difference {d} KiB ({:+.1} MiB)", d as f64 / 1024.0));
@@ -206,7 +225,7 @@ mod tests {
     use super::*;
 
     fn boot(side: Side, run: u32, peak: u64) -> Boot {
-        Boot { side, run, peak_kib: Some(peak), boot_end: 1, witnesses_own: 14, witnesses_other: 0, would_refuse: 0 }
+        Boot { side, run, peak_kib: Some(peak), vmhwm_kib: Some(peak), boot_end: 1, witnesses_own: 14, witnesses_other: 0, would_refuse: 0 }
     }
     /// `k` boots on a side at `peak` KiB each, numbered from `from`.
     fn rows(side: Side, peak: u64, k: u32, from: u32) -> Vec<Boot> {
@@ -357,16 +376,66 @@ mod tests {
         assert_eq!(judge(&b).medians, None);
     }
 
+    // The number judged is the larger of the sample and VmHWM (TVI-WO-1310).
+    #[test]
+    fn a_sampler_that_missed_the_high_water_is_not_a_spread() {
+        // CI job 159421010373 (#104, an EPYC 9V45): its sampled peaks refused `spread` on main (686,188-721,600 KiB);
+        // their VmHWMs span 3,960 KiB on main and 4,032 on the branch.
+        let m = [(721_600, 721_600), (701_924, 718_488), (709_104, 718_948), (686_188, 717_640), (718_832, 718_832)];
+        let b = [(693_452, 718_988), (715_344, 718_964), (713_336, 718_292), (722_324, 722_324), (719_112, 719_112)];
+        let at = |side, v: &[(u64, u64)]| -> Vec<Boot> {
+            v.iter().enumerate().map(|(i, &(p, h))| Boot { vmhwm_kib: Some(h), ..boot(side, i as u32 + 1, p) }).collect()
+        };
+        let boots = [at(Side::Main, &m), at(Side::Branch, &b)].concat();
+        assert!(names(&boots).is_empty());
+        assert_eq!(judge(&boots).medians, Some((718_832, 718_988)));
+    }
+    #[test]
+    fn a_vmhwm_over_the_sample_counts_against_the_budget_and_the_ceiling() {
+        let mut b = both(1_000_000, 1_000_000);
+        for x in b.iter_mut().filter(|x| x.side == Side::Branch) {
+            x.vmhwm_kib = Some(1_032_769);   // the samples stay at 1,000,000
+        }
+        assert_eq!(names(&b), ["budget"]);
+        let mut b = both(1_550_000, 1_550_000);
+        b[9].vmhwm_kib = Some(1_572_865);
+        assert_eq!(names(&b), ["ceiling"]);
+    }
+    #[test]
+    fn a_boot_with_no_vmhwm_is_judged_at_its_peak_and_named() {
+        for h in [None, Some(0)] {
+            let mut b = both(1_000_000, 1_000_000);
+            for x in b.iter_mut().filter(|x| x.side == Side::Branch) {
+                x.peak_kib = Some(1_032_769);
+                x.vmhwm_kib = h;
+            }
+            let v = judge(&b);
+            assert_eq!(names(&b), ["budget"]);
+            assert_eq!(v.medians, Some((1_000_000, 1_032_769)));
+            assert_eq!(v.no_vmhwm, ["branch boot 1", "branch boot 2", "branch boot 3", "branch boot 4", "branch boot 5"]);
+            assert_eq!(report(&v)[0], "NOTE no-vmhwm: branch boot 1 has no VmHWM, judged at its sampled peak");
+        }
+        assert!(judge(&both(1_000_000, 1_000_000)).no_vmhwm.is_empty());
+    }
+    #[test]
+    fn a_spread_that_vmhwm_confirms_is_still_refused() {
+        let mut b = both(1_000_000, 1_000_000);
+        b[0].vmhwm_kib = Some(1_000_000 + 32 * 1024 + 1);   // its sample stays at 1,000,000: the sampler missed a real high
+        assert_eq!(names(&b), ["spread"]);
+    }
+
     // The handoff: read by header name; anything unreadable is an error, never a pass.
-    const HEADER: &str = "side\trun\tpeak_kib\twall_s\tboot_end\twitnesses_own\twitnesses_other\twould_refuse\trss_anon";
+    const HEADER: &str = "side\trun\tpeak_kib\tvmhwm_kib\twall_s\tboot_end\twitnesses_own\twitnesses_other\twould_refuse\trss_anon";
     #[test]
     fn parses_by_header_name_and_an_empty_peak_is_none() {
-        let t = format!("{HEADER}\nmain\t1\t809404\t13.2\t1\t14\t0\t0\t700000\nbranch\t1\t\tnone\t0\t0\t0\t0\t\n");
+        let t = format!("{HEADER}\nmain\t1\t809404\t812000\t13.2\t1\t14\t0\t0\t700000\nbranch\t1\t\t\tnone\t0\t0\t0\t0\t\n");
         let b = parse(&t).unwrap();
         assert_eq!(b.len(), 2);
         assert_eq!(b[0].peak_kib, Some(809_404));
+        assert_eq!(b[0].peak(), Some(812_000));
         assert_eq!(b[0].witnesses_own, 14);
         assert_eq!(b[1].peak_kib, None);
+        assert_eq!(b[1].vmhwm_kib, None);
         assert_eq!(b[1].faults(), ["no peak sampled", "boot end 0", "no witness of its release"]);
     }
     #[test]
@@ -375,10 +444,11 @@ mod tests {
             String::new(),
             "side\trun\tpeak_kib\n".to_string(),
             format!("{HEADER}\nmain\t1\t809404\n"),
-            format!("{HEADER}\nmain\t1\t809404\t1\t1\t14\t0\t0\t0\textra\n"),
-            format!("{HEADER}\nmaster\t1\t809404\t1\t1\t14\t0\t0\t0\n"),
-            format!("{HEADER}\nmain\t1\t809 MiB\t1\t1\t14\t0\t0\t0\n"),
-            format!("{HEADER}\nmain\t1\t809404\t1\t-1\t14\t0\t0\t0\n"),
+            format!("{HEADER}\nmain\t1\t809404\t809404\t1\t1\t14\t0\t0\t0\textra\n"),
+            format!("{HEADER}\nmaster\t1\t809404\t809404\t1\t1\t14\t0\t0\t0\n"),
+            format!("{HEADER}\nmain\t1\t809 MiB\t809404\t1\t1\t14\t0\t0\t0\n"),
+            format!("{HEADER}\nmain\t1\t809404\t809 MiB\t1\t1\t14\t0\t0\t0\n"),
+            format!("{HEADER}\nmain\t1\t809404\t809404\t1\t-1\t14\t0\t0\t0\n"),
         ] {
             assert!(parse(&bad).is_err(), "accepted: {bad:?}");
         }
