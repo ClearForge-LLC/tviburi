@@ -22,9 +22,9 @@ Written 2026-12-20 by the outgoing architect (Claude), for whoever drives this r
 
 1. **`1309` is done and v0.3.0 is published** (2026-12-24). Aethelgard's pin of v0.3.0 changes its `"schema":2` literals (1309-F33). The bench rows themselves are the owner's, whenever he runs them; the release does not wait.
 2. **The DShot work order** (named, not written): "after `1300d`", which is now done (roadmap Phase 2).
-3. **The first CI and release work order after `1309`,** reserved for audit findings F15, F16, F18 and F24–F26 (`docs/reviews/2026-11-30-fable-audit.response.md`). Also F27, the timer period convention, coordinated with Aethelgard.
+3. **`TVI-WO-1312`, ordered 2026-12-24:** CI and the release made to prove what they claim (the audit's F15, F16, F24, F25, F26; F18 measured, not built). F27, the timer period convention, stays for a coordinated work order with Aethelgard.
 4. **The spread judge's sensitivity to one outlier boot** (`1309` FEEDBACK, for the backlog; queued after `1309` on 2026-12-03), and **the out-of-process memory sampler**, first among the measurement items (1309-F22, ruled 2026-12-21). Not written.
-5. **The clock-off access, ruled once for every guard** (1309-F14, with F15's blocked oscillator clear): its own work order after v0.3.0; `RUL-18`'s amendment is written when it is ordered.
+5. **`TVI-WO-1311`, ordered 2026-12-24:** the clock-off access, ruled once for every guard (`RUL-18` amended that day by Scotty), with the blocked oscillator clear.
 6. **`TVI-WO-1310`, ordered 2026-12-24: the budget judge on the kernel's high-water mark**: on #104's first CI run every boot's VmHWM sat within 4.7 MiB on both sides while the sampled peak read up to 31 MiB under it, so the spread check refused the sampler, not the memory. The first item of the next Tviburi work order; a draft is on the builder's local branch `wo/tvi-budget-vmhwm`.
 7. **Backlog from S7** (FEEDBACK, "The architect's rulings on S7's findings"): a bench row per branch where one rule has several (F26); the seven `Row` copies merged into one (F27, a reduction).
 
