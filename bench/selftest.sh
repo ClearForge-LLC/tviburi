@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # bench/selftest.sh [SRC] — the bench kit's self-test on Furnace and in CI (TVI-WO-1313 (4)): no silicon, every script path and
 # every address exercised. One container in the pinned tools image (bench/twin.sh) builds every ELF bench/rows.tsv names and
-# boots each group 1 step on the guarded twin with every guard recorded. Then, on the host:
+# boots each step with a twin (column 13) on the guarded twin with every guard recorded. Then, on the host:
 #   (1) each ELF's sha256 is the one rows.tsv carries (the kit's ELFs are reproducible from this tree);
 #   (2) each step's twin run: every guard witnessed, the monitor's reads all made, the done-marker written, and the first
 #       would-refuse the row's rule as model/bench-checks.tsv names it (rows.tsv's twin column: "refuses"), or none ("passes");
@@ -47,7 +47,7 @@ done <"$rows"
 # (2) the twin's runs
 while IFS=$'\t' read -r id step group elf sha before settle clear reads req conf ref twin _; do
   case $id in \#*|'') continue ;; esac
-  [ "$group" = 1 ] && [ "$twin" != - ] || continue
+  [ "$twin" != - ] || continue
   line=$(awk -F'\t' -v i="$id" -v s="$step" '$1 == i && $2 == s' "$work/out/twin.tsv")
   [ -n "$line" ] || { fail "$id step $step: no twin run"; continue; }
   IFS=$'\t' read -r _ _ _ got wit vals <<<"$line"
@@ -136,6 +136,17 @@ grep -q 'REFUSED: spi1-modf.elf sha256' "$work/tamper.out" && grep -qE $'^B1\t.*
 cp "$work/modf.elf" "$kit/elf/spi1-modf.elf"
 (cd "$kit" && ./run.sh P5 </dev/null) >"$work/eof.out" 2>&1 || true
 grep -q 'no answer to the power-cycle question' "$work/eof.out" && grep -qE $'^P5\t.*\tunclear$' "$work/eof.out" && ok "no answer (end of input) is unclear, never a guess" || fail "end of input not read as unclear"
+
+# Group 2: one run serves R1 and B6 (one scope prompt, one flash); an answer other than y/n is asked again; G1's line.
+: >"$kit/calls.log"
+rc=0; (cd "$kit" && printf '\nmaybe\nn\n\nn\n' | ./run.sh R1 B6 G1) >"$work/g2.out" 2>&1 || rc=$?
+cat "$work/g2.out"
+[ "$(grep -c '^download' "$kit/calls.log")" = 2 ] && [ "$(grep -c 'Set the scope' "$work/g2.out")" = 2 ] \
+  && ok "group 2: R1 and B6 one run (one flash, one scope prompt), G1 its own" || fail "group 2: R1 and B6 not one run"
+grep -qE $'^B6\t.*SCK=n .*\t' "$work/g2.out" && grep -q 'the run of R1' "$work/g2.out" && grep -q 'answer y, n or skip' "$work/g2.out" \
+  && ok "group 2: B6 judged on R1's read-back, its answer recorded; a stray answer asked again" || fail "group 2: B6's reuse or the y/n check"
+[ "$(grep -cE $'^(R1|B6|G1)\t[^\t]+\t[^\t]+\t[0-9a-f]{64}\t[^\t]+\t(confirms|refutes|unclear)$' "$work/g2.out")" = 3 ] \
+  && ok "group 2: three result lines" || fail "group 2: result lines"
 
 echo "selftest: $fails failure(s); work in $work"
 [ $fails = 0 ]

@@ -2,7 +2,8 @@
 # run.sh — the Nucleo bench kit's one command (TVI-WO-1313): runs model/bench-checks.tsv's rows on a NUCLEO-H753ZI through
 # probe-rs, from rows.tsv beside it, and prints one result line per row in bench-checks.tsv's result format.
 #
-#   ./run.sh ROW                          one row, e.g. ./run.sh B1 (asks before a power cycle or a RESET press)
+#   ./run.sh ROW...                       the rows named, e.g. ./run.sh B1 (asks before a power cycle or a RESET press;
+#                                         a scope row says where to probe, waits for the scope, and asks what it showed)
 #   ./run.sh --group 1 [--unattended] [--allow-erase]
 #                                         every row of the group, in rows.tsv's order. --unattended: no question is asked;
 #                                         a row that needs a hand (a power cycle, RESET) is skipped and listed, and F2/F3
@@ -20,7 +21,9 @@
 #
 # Each step: the ELF's sha256 checked against rows.tsv (a mismatch is refused); `probe-rs download --verify`; the marker, the
 # capture words and the step's other RAM words zeroed by `probe-rs write`; `probe-rs reset`; then the step's power cycle or
-# RESET press, if any; the settle time; the marker read first, then the step's addresses. A run whose marker is not
+# RESET press, if any; the settle time; a scope row's questions (y/n); the marker read first, then the step's addresses. A
+# step whose ELF, actions, settle time, reads and questions equal an earlier step's in the same run reuses that step's
+# read-back: one run serves two rows (R1 and B6, R2 and B7), as the work order asks. A run whose marker is not
 # 0xAF7E0002 never reached its end, and is unclear. Verdict: unclear if a step's requirement fails or both its confirms and
 # its refutes hold; else refutes if any step's refutes holds; confirms if every step's confirms holds; unclear otherwise.
 set -uo pipefail
@@ -50,7 +53,7 @@ while [ $# -gt 0 ]; do
     --allow-erase) allow_erase=1 ;;
     -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
     -*) die "unknown option $1" ;;
-    *) mode=row; target=$1 ;;
+    *) mode=row; target="$target${target:+ }$1" ;;
   esac
   shift
 done
@@ -103,6 +106,26 @@ zero_words() { # zero_words: the marker, STAGE and C0..C7, then each address giv
   for a in "$@"; do probe write b32 "$a" 0 >/dev/null || return 1; done
 }
 
+# answers QUESTIONS: each NAME=text of a ';;'-separated list asked; y is 1, n is 0, into V and the read-back; 1 on no answer
+answers() {
+  local q name tries
+  local IFS=$'\n'
+  for q in $(printf '%s\n' "$1" | sed 's/;;/\n/g'); do
+    name=${q%%=*}
+    for tries in 1 2 3; do
+      ask ">>> ${q#*=}" || { step_note="no answer to $name (end of input)"; return 1; }
+      case ${answer,,} in
+        y|yes) V[$name]=0x00000001; answer=y; break ;;
+        n|no) V[$name]=0x00000000; answer=n; break ;;
+        skip) step_note="$name skipped"; return 1 ;;
+        *) echo "  (answer y, n or skip)"; [ $tries = 3 ] && { step_note="no y/n answer to $name"; return 1; } ;;
+      esac
+    done
+    step_readback="$step_readback${step_readback:+ }$name=$answer"
+  done
+  return 0
+}
+
 ask() { # ask PROMPT: one line from stdin into $answer; 1 on end of input
   printf '%s ' "$1"
   answer=
@@ -111,7 +134,8 @@ ask() { # ask PROMPT: one line from stdin into $answer; 1 on end of input
 }
 
 # --- terms ----------------------------------------------------------------------------------------------------------------
-declare -A V
+declare -A V DONE_RUN DONE_ID
+CUR_ID=
 term() { # term SPEC: NAME[&MASK](=|!=)VALUE against V
   local t=$1 name mask op want val
   [[ $t =~ ^([A-Z0-9_]+)(\&([0-9A-Fa-f]+))?(!?=)([0-9A-Fa-f]+)$ ]] || { echo "run.sh: rows.tsv: bad term '$t'" >&2; return 1; }
@@ -140,6 +164,15 @@ run_step() {
   local i=$1 elf sha act a nv name addr v
   step_readback=; step_state=unclear; step_note=
   V=()
+  local key="${L_ELF[i]}|${L_BEFORE[i]}|${L_SETTLE[i]}|${L_CLEAR[i]}|${L_READS[i]}|${L_ASK[i]}|${L_PROBE[i]}"
+  if [ -n "${DONE_RUN[$key]:-}" ]; then
+    # the same procedure ran earlier in this invocation: its read-back, judged by this row's terms
+    step_readback=${DONE_RUN[$key]}
+    for nv in $step_readback; do v=${nv#*=}; case $v in y) v=0x00000001 ;; n) v=0x00000000 ;; esac; V[${nv%%=*}]=$v; done
+    step_note="(the run of ${DONE_ID[$key]}) "
+    judge "$i"
+    return
+  fi
   elf=$ELF_DIR/${L_ELF[i]}
   [ -f "$elf" ] || { step_note="no ELF $elf"; return; }
   sha=$(sha256sum "$elf" | cut -d' ' -f1)
@@ -152,6 +185,13 @@ run_step() {
         probe download --verify "$elf" >/dev/null || { step_note="probe-rs download failed: $(err)"; return; }
         a=${L_CLEAR[i]}; [ "$a" = - ] && a=
         zero_words ${a//,/ } || { step_note="probe-rs write (zeroing the marker) failed: $(err)"; return; }
+        if [ "${L_PROBE[i]}" != - ]; then
+          # the core is halted (probe-rs write): the last firmware's SCK has stopped, so a trigger armed now is this run's
+          echo "  SCOPE: ${L_PROBE[i]}"
+          ask ">>> Set the scope as above, then press Enter to reset the board (or type 'skip'):" \
+            || { step_note="no answer to the scope question (end of input)"; return; }
+          [ "$answer" = skip ] && { step_note="scope step skipped"; return; }
+        fi
         probe reset >/dev/null || { step_note="probe-rs reset failed: $(err)"; return; }
         ;;
       power)
@@ -169,14 +209,22 @@ run_step() {
     esac
   done
   sleep "${L_SETTLE[i]}"
+  if [ "${L_ASK[i]}" != - ]; then answers "${L_ASK[i]}" || return; fi
   for nv in ${L_READS[i]//,/ }; do
     name=${nv%%=*}; addr=${nv#*=}
     v=$(read_word "$addr") || { v=unread; step_note="probe-rs read $addr failed: $(err)"; }
     V[$name]=$v
     step_readback="$step_readback${step_readback:+ }$name=$v"
   done
+  DONE_RUN[$key]=$step_readback; DONE_ID[$key]=$CUR_ID
+  step_note=${step_note:+$step_note; }
+  judge "$i"
+}
+
+judge() { # judge STEP: the step's verdict from V
+  local i=$1
   if ! holds "${L_REQ[i]}"; then
-    step_note="requirement not met (${L_REQ[i]})${step_note:+; $step_note}"
+    step_note="${step_note}requirement not met (${L_REQ[i]})"
     [ "${V[MARK]:-}" = 0xAF7E00EE ] && step_note="$step_note: a wait ran out at STAGE ${V[STAGE]:-?}"
     [ "${V[MARK]:-}" = 0x00000000 ] && step_note="$step_note: the firmware never reached its end"
     return
@@ -184,10 +232,10 @@ run_step() {
   local c=0 r=0 cw rw
   holds "${L_CONF[i]}" && { c=1; cw=$which; }
   holds "${L_REF[i]}" && { r=1; rw=$which; }
-  if [ $c = 1 ] && [ $r = 1 ]; then step_state=unclear; step_note="both confirms ($cw) and refutes ($rw) hold"
-  elif [ $r = 1 ]; then step_state=refutes; step_note="refutes: $rw"
-  elif [ $c = 1 ]; then step_state=confirms; step_note="confirms: $cw"
-  else step_state=neither; step_note="neither confirms nor refutes holds"
+  if [ $c = 1 ] && [ $r = 1 ]; then step_state=unclear; step_note="${step_note}both confirms ($cw) and refutes ($rw) hold"
+  elif [ $r = 1 ]; then step_state=refutes; step_note="${step_note}refutes: $rw"
+  elif [ $c = 1 ]; then step_state=confirms; step_note="${step_note}confirms: $cw"
+  else step_state=neither; step_note="${step_note}neither confirms nor refutes holds"
   fi
 }
 
@@ -196,6 +244,7 @@ board=
 row_verdict=
 run_row() {
   local id=$1 i readback= shas= verdict=confirms notes= any_ref=0 all_conf=1 bad=0
+  CUR_ID=$id
   local idx=($(steps "$id"))
   [ ${#idx[@]} -gt 0 ] || die "no row $id in rows.tsv"
   echo "=== $id: ${L_WHY[${idx[0]}]}"
@@ -237,9 +286,9 @@ board="NUCLEO-H753ZI, DBGMCU_IDC $idc, ${v:-probe-rs ?}"
 say "run.sh $DATE: $board; chip $CHIP; results to $RESULTS"
 
 if [ "$mode" = row ]; then
-  run_row "$target"
-  [ "$row_verdict" = confirms ]
-  exit $?
+  rc=0
+  for id in $target; do run_row "$id"; [ "$row_verdict" = confirms ] || rc=1; done
+  exit $rc
 fi
 
 [[ $group =~ ^[1-4]$ ]] || die "--group wants 1, 2, 3 or 4"

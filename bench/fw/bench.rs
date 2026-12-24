@@ -45,6 +45,18 @@
 //!   path="p2r" - P2's second and third steps: no supply write before its own. C0 = PWR_CR3 before any write, C1 = RCC_RSR
 //!                (then cleared: RMVF set and reset, p451), then PWR_CR3 = 0x06; C2 = PWR_CR3 after, C3 = PWR_CSR1,
 //!                C4 = boots since bench/run.sh zeroed it (DTCM survives a system reset, not a power cycle).
+//! Group 2 (a scope on SPI1's SCK, PA5: Zio D13, CN7 pin 10, UM2407 Rev 6 Table 18). SPI1 is a master at MBR = 111 (/256),
+//! so SCK is slow enough for any scope: 781 kHz on pll1_q_ck at 200 MHz, 250 kHz on per_ck at 64 MHz, 31 kHz on HSE's 8 MHz.
+//!   path="sscar"  - R1 and B6: SPI1EN with SPI123SEL at 000 and PLL1 never started; then one byte (TSIZE = 1, TXDR, CSTART).
+//!   path="sstuck" - R2 and B7: SPI123SEL = 100 (per_ck) with PLL1 never started, SPI1EN; then one byte as sscar.
+//!   path="g1"     - G1: PA5 AFSEL = 6 (blank, DS12117 Rev 10 Table 9 p89), MODER5 = 10; PLL1 started, SPI1EN; one byte.
+//!                 These three: C0 = SPI1 SR about 1 s after the byte, C1 = CR1, C2 = CR2.
+//!   path="spll", "ssel", "sen", "sosc", "sckper" - R4, R5, R6, R7, R8: SPI1 sending continuously (TSIZE = 0, CSTART, TXDR fed
+//!                 whenever TXP = 1) for about 3 s (12 SysTick wraps of 2^24 core cycles at 64 MHz), then the loss (PLL1ON
+//!                 cleared; SPI123SEL = 001; SPI1EN cleared; HSEON cleared; CKPERSEL = 01), then fed for about 2 s more.
+//!                 C0 = bytes sent before the loss, C1 = bytes accepted after it (the FIFO's 16 at most if SCK stopped),
+//!                 C2 = SR after, C3 = RCC_CR before the loss, C4 = RCC_CR after, C5 = RCC_D1CCIPR after. Then the marker,
+//!                 and SPI1 is fed for ever, so that a clock the loss did not stop shows on the scope.
 //!   path="p5"  - P5: no supply write before its own. C0 = PWR_CR3 before any write; PWR_CR3 = 0x03, C1 = PWR_CR3,
 //!                C2 = PWR_CSR1; PWR_CR3 = 0x02, C3 = PWR_CR3, C4 = PWR_CSR1; C5 = RCC_RSR at boot (then cleared, as p2r).
 //! Registers: RM0433 Rev 9 (RCC §8.7: CR p383-386, CFGR p391, PLLCKSELR p398-399, PLL1DIVR p403-404, RSR p450-451; SPI §50.11;
@@ -122,6 +134,75 @@ unsafe fn spi1_modeled() {
     w(SPI1, 1 << 12);
     w(SPI1 + 0x0C, (1 << 22) | (1 << 26));
     w(SPI1, r(SPI1) | 1);
+}
+
+#[cfg(any(path = "sscar", path = "sstuck", path = "g1", path = "spll", path = "ssel", path = "sen", path = "sosc", path = "sckper"))]
+mod scope {
+    use super::*;
+    pub const SR: usize = SPI1 + 0x14;
+    pub const TXDR8: *mut u8 = (SPI1 + 0x20) as *mut u8;
+    pub const D1CCIPR: usize = RCC + 0x04C;
+    pub const D2CCIP1R: usize = RCC + 0x050;
+    const SYST_CSR: usize = 0xE000_E010;
+
+    /// PLL1 as firmware/rcc.rs pll1_on: DIVN1 = 399, DIVP1 /2, DIVQ1 /4 (pll1_q_ck 200 MHz from HSI / 32), PLL1ON, PLL1RDY.
+    pub unsafe fn pll1_on() {
+        w(RCC + 0x030, (1 << 24) | (3 << 16) | (1 << 9) | 399);
+        w(RCC_CR, r(RCC_CR) | (1 << 24));
+        wait(10, RCC_CR, 1 << 25, 1 << 25, 10_000_000);
+    }
+    pub unsafe fn spi123sel(v: u32) {
+        w(D2CCIP1R, (r(D2CCIP1R) & !(7 << 12)) | (v << 12));
+    }
+    pub unsafe fn ckpersel(v: u32) {
+        w(D1CCIPR, (r(D1CCIPR) & !(3 << 28)) | (v << 28));
+    }
+    pub unsafe fn spi1en() {
+        w(RCC_APB2ENR, r(RCC_APB2ENR) | (1 << 12));
+        let _ = r(RCC_APB2ENR); // p372 b)
+    }
+    /// The SPI guard's modeled start with SCK at kernel/256: CR1 = SSI, CFG1 = MBR 111 (reset otherwise), CR2.TSIZE = tsize,
+    /// CFG2 = MASTER|SSM, SPE; one byte in TXDR, CSTART.
+    pub unsafe fn spi1_go(tsize: u32) {
+        w(SPI1, 1 << 12);
+        w(SPI1 + 0x08, (7 << 28) | 0x0007_0007);
+        w(SPI1 + 0x04, tsize);
+        w(SPI1 + 0x0C, (1 << 22) | (1 << 26));
+        w(SPI1, r(SPI1) | 1);
+        core::ptr::write_volatile(TXDR8, 0x55);
+        w(SPI1, r(SPI1) | (1 << 9));
+    }
+    /// Runs SysTick on the core clock, wrapping every 2^24 cycles.
+    pub unsafe fn systick() {
+        w(SYST_CSR + 4, 0x00FF_FFFF);
+        w(SYST_CSR + 8, 0);
+        w(SYST_CSR, 0b101);
+    }
+    /// Feeds TXDR whenever TXP = 1 until `wraps` SysTick wraps have passed (for ever if 0); the bytes written.
+    pub unsafe fn feed(wraps: u32) -> u32 {
+        let (mut n, mut k) = (0u32, 0u32);
+        loop {
+            if r(SYST_CSR) & (1 << 16) != 0 {
+                k += 1;
+                if wraps != 0 && k >= wraps {
+                    return n;
+                }
+            }
+            if r(SR) & 2 != 0 {
+                core::ptr::write_volatile(TXDR8, 0x55);
+                n = n.wrapping_add(1);
+            }
+        }
+    }
+    /// About `wraps` SysTick wraps of nothing.
+    pub unsafe fn idle(wraps: u32) {
+        let mut k = 0;
+        while k < wraps {
+            if r(SYST_CSR) & (1 << 16) != 0 {
+                k += 1;
+            }
+        }
+    }
 }
 
 /// VTOR to the bench's table, every exception to `bench_fault`.
@@ -243,6 +324,8 @@ unsafe extern "C" fn fault_frame(frame: *mut u32) {
 pub unsafe extern "C" fn reset() -> ! {
     #[cfg(any(path = "b2", path = "b4"))]
     pins_spi1(); // as spi1.rs: SPI1's pins first (firmware/pins.rs)
+    #[cfg(any(path = "sscar", path = "sstuck", path = "spll", path = "ssel", path = "sen", path = "sosc", path = "sckper"))]
+    pins_spi1();
     #[cfg(not(any(path = "p2a", path = "p2r", path = "p5")))]
     supply_vos1(); // as every planted firmware but pwr.rs (firmware/supply.rs)
     #[cfg(path = "b2")]
@@ -399,6 +482,63 @@ pub unsafe extern "C" fn reset() -> ! {
         cap(1, r(ADC1 + CR));
         cap(3, r(RCC_CR));
         cap(2, r(ADC1 + DR));
+    }
+    #[cfg(any(path = "sscar", path = "sstuck", path = "g1", path = "spll", path = "ssel", path = "sen", path = "sosc", path = "sckper"))]
+    {
+        use scope::*;
+        systick();
+        #[cfg(path = "sstuck")]
+        spi123sel(0b100);
+        #[cfg(path = "g1")]
+        {
+            route(PA, &[]); // GPIOAEN, read back
+            let a = 0x5802_0000;
+            w(a + 0x20, (r(a + 0x20) & !(0xF << 20)) | (6 << 20)); // AFRL: PA5 AFSEL = 6
+            w(a, (r(a) & !(3 << 10)) | (2 << 10)); // MODER5 = 10
+        }
+        #[cfg(any(path = "g1", path = "spll", path = "ssel", path = "sen", path = "sosc", path = "sckper"))]
+        pll1_on();
+        #[cfg(path = "sosc")]
+        {
+            w(RCC_CR, r(RCC_CR) | (1 << 18)); // HSEBYP: the ST-LINK's 8 MHz MCO (UM2407 Rev 6 §7.5.1 p26)
+            w(RCC_CR, r(RCC_CR) | (1 << 16)); // HSEON
+            wait(11, RCC_CR, 1 << 17, 1 << 17, 10_000_000);
+            ckpersel(0b10); // per_ck = hse_ck
+        }
+        #[cfg(any(path = "sosc", path = "sckper"))]
+        spi123sel(0b100); // per_ck
+        spi1en();
+        #[cfg(any(path = "sscar", path = "sstuck", path = "g1"))]
+        {
+            spi1_go(1);
+            idle(4);
+            cap(0, r(SR));
+            cap(1, r(SPI1));
+            cap(2, r(SPI1 + 0x04));
+        }
+        #[cfg(any(path = "spll", path = "ssel", path = "sen", path = "sosc", path = "sckper"))]
+        {
+            spi1_go(0);
+            cap(0, feed(12));
+            cap(3, r(RCC_CR));
+            #[cfg(path = "spll")]
+            w(RCC_CR, r(RCC_CR) & !(1 << 24)); // PLL1ON = 0
+            #[cfg(path = "ssel")]
+            spi123sel(0b001); // pll2_p_ck, PLL2 off
+            #[cfg(path = "sen")]
+            w(RCC_APB2ENR, r(RCC_APB2ENR) & !(1 << 12)); // SPI1EN = 0
+            #[cfg(path = "sosc")]
+            w(RCC_CR, r(RCC_CR) & !(1 << 16)); // HSEON = 0
+            #[cfg(path = "sckper")]
+            ckpersel(0b01); // csi_ker_ck, CSI off
+            cap(1, feed(8));
+            cap(2, r(SR));
+            cap(4, r(RCC_CR));
+            cap(5, r(D1CCIPR));
+            w(STAGE, 0);
+            w(MARK, DONE);
+            feed(0);
+        }
     }
     #[cfg(path = "p2a")]
     {

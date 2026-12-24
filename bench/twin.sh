@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # bench/twin.sh [ID...] — in the pinned tools image only (bench/selftest.sh starts it; /repo the source, read-only, /out the
 # output). Builds every ELF bench/rows.tsv names (bench/elf.sh), the release (scripts/build-release), then boots each step of
-# each group 1 row with a twin (column 13 not "-") on the guarded board with every guard recorded (RUL-19): the ELF loaded as
+# each row with a twin (column 13 not "-") on the guarded board with every guard recorded (RUL-19): the ELF loaded as
 # the tests load firmware, virtual time run, then the step's reads by the monitor. Per step, /out/twin/<id>-<step>/:
 # run-log.txt (the records while the firmware ran), read-log.txt (those of the monitor's reads), renode.out (the console).
 # Then /out/twin.tsv: id, step, elf, the would-refuse rules while the firmware ran (comma-separated, "-" for none), the guards'
@@ -17,7 +17,7 @@ sed -e 's#^using "\./#using "/repo/model/#' -e 's/^    mode: "enforcing"$/    mo
 grep -q 'mode: "enforcing"' /out/platform.repl && { echo "twin: a guard left enforcing" >&2; exit 5; }
 
 : >/out/twin.tsv
-awk -F'\t' '!/^#/ && NF > 1 && $3 == 1 && $13 != "-" { print $1 "\t" $2 "\t" $4 "\t" $9 }' "$rows" | while IFS=$'\t' read -r id step elf reads; do
+awk -F'\t' '!/^#/ && NF > 1 && $13 != "-" { print $1 "\t" $2 "\t" $4 "\t" $9 }' "$rows" | while IFS=$'\t' read -r id step elf reads; do
   if [ $# -gt 0 ] && ! printf '%s\n' "$@" | grep -qx "$id"; then continue; fi
   d=/out/twin/$id-$step
   mkdir -p "$d"
