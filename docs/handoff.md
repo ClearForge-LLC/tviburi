@@ -13,20 +13,20 @@ Written 2026-12-20 by the outgoing architect (Claude), for whoever drives this r
 **`TVI-WO-1309`, a guarded pass that means what it says** (the 2026-11-30 audit, ruled by Scotty that day). It paused on 2026-12-07, when the one builder moved to Aethelgard.
 - **Merged:** S1–S5 (S4a #91, S4b #92, S5 #93); S6a (#95), the ledger's moving rows narrowed and a release read-set check; #96, the memory budget's boots with background GC off; and S6b with S8 as one stage (#100, `137bea4`, 2026-12-21), the architect's rulings on its findings quoted in the FEEDBACK.
 - **Still to do:**
-  - S7, the bench rows' result format and a release check that refuses a `predicted-fault` rule with no row. It is builder work: rows may ship `unrun`, and the release does not wait on the owner's bench (ruled 2026-12-02T11:57Z, Q5);
-  - then release v0.3.0.
+  - release v0.3.0 (S7 merged as #104, `ddeaad6`, 2026-12-24).
 
   The plan is in `spike/1309/RESULTS.md`, and the notes' items are in roadmap row `TVI-WO-1309` and `TVI-WO-1309.FEEDBACK.md`.
 - **Rulings 1309 relies on** (its staging, Q1–Q6 and every later one) are quoted in its FEEDBACK, under `## Rulings quoted (2026-12-20)` (#98).
 
 ## What is next
 
-1. **Finish `1309`.** S6b and S8 merged (#100). S7 is next, builder work, ordered 2026-12-24 (the owner's go). Then v0.3.0, by `RUL-09` (f). The bench rows themselves are the owner's, whenever he runs them; the release does not wait.
+1. **Finish `1309`.** S6b and S8 merged (#100); S7 merged (#104). Then v0.3.0, by `RUL-09` (f). The bench rows themselves are the owner's, whenever he runs them; the release does not wait.
 2. **The DShot work order** (named, not written): "after `1300d`", which is now done (roadmap Phase 2).
 3. **The first CI and release work order after `1309`,** reserved for audit findings F15, F16, F18 and F24–F26 (`docs/reviews/2026-11-30-fable-audit.response.md`). Also F27, the timer period convention, coordinated with Aethelgard.
 4. **The spread judge's sensitivity to one outlier boot** (`1309` FEEDBACK, for the backlog; queued after `1309` on 2026-12-03), and **the out-of-process memory sampler**, first among the measurement items (1309-F22, ruled 2026-12-21). Not written.
 5. **The clock-off access, ruled once for every guard** (1309-F14, with F15's blocked oscillator clear): its own work order after v0.3.0; `RUL-18`'s amendment is written when it is ordered.
-6. **A static mutant-anchor check** (1309-F21): the tooling item of the next work order, cheapest for its value.
+6. **The budget judge on `max(peak, VmHWM)`** (2026-12-24): on #104's first CI run every boot's VmHWM sat within 4.7 MiB on both sides while the sampled peak read up to 31 MiB under it, so the spread check refused the sampler, not the memory. The first item of the next Tviburi work order; a draft is on the builder's local branch `wo/tvi-budget-vmhwm`.
+7. **Backlog from S7** (FEEDBACK, "The architect's rulings on S7's findings"): a bench row per branch where one rule has several (F26); the seven `Row` copies merged into one (F27, a reduction).
 
 ## What is open, and whose
 

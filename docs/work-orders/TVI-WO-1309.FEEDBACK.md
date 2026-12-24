@@ -1270,6 +1270,18 @@ These continue the numbering after 1309-F22. Each gives the finding · where · 
   - No shard case runs `consumer-verify.sh`. Only the enforcing job and the release job do.
   - **Aethelgard has the same exact-match literal** on its `main` (`5ffbdc67`): `container/check-tviburi.sh` L57 and `crates/aethelgard-twin/src/tviburi.rs` L131 (and the test at L249). It reads no bench key. So the Aethelgard PR that pins v0.3.0 must also change those literals to 3, or its binding check refuses the release.
 
+### The architect's rulings on S7's findings (2026-12-24, the review of #104)
+
+Quoted from the merge body of #104 (`ddeaad6`), so they are in the repository (`docs/process.md` §7).
+
+- **1309-F24:** ratified 09:53Z. A `refutes` result stops a release.
+- **1309-F25: ratified.** An undeclared `predicted-fault` is recorded `unmodeled` at run time. It is the run-time half of the release check, it fails safe (a kind can only be demoted, never promoted), and its condition says why.
+- **1309-F26: accepted as a limit.** The check works by rule, not by branch, so TVI-DMA-EN's FCR and CR branches stand on D2's PAR row. A bench row per branch goes to the backlog, for when the bench runs.
+- **1309-F27: accepted.** F20's premise was wrong: the `Row` copies are not forced. The labels say so. Merging them is a reduction for its own work order (backlog).
+- **1309-F30:** the roadmap's stale bench wording is fixed with this quote.
+- **1309-F33: accepted, and it is Aethelgard's.** The ledger is now schema 3, and Aethelgard's binding check matches `"schema":2` exactly (`container/check-tviburi.sh`, `crates/aethelgard-twin/src/tviburi.rs`). Aethelgard's v0.3.0 pin PR must change that literal. It is recorded in Aethelgard's roadmap.
+- **CI's budget on #104** refused once on spread, on main's boots, and passed on its one re-run (+0.5 MiB). In the first run, every boot's VmHWM sat within 4.7 MiB on both sides, while the sampled peak read up to 31 MiB under it. The judge was refusing the sampler. Judging on `max(peak, VmHWM)` is the next work order's first item.
+
 ### For the v0.3.0 notes (consumer-visible)
 
 - **The ledger is schema 3.** A bench row's `result` ("not run") is replaced by five keys: `board`, `date`, `firmware_sha256`, `read_back` and `verdict` (`unrun`, or `confirms` once run). A reader of schema 2's `result` must change, and so must a check of the first line's exact text: Aethelgard's two (1309-F33).
