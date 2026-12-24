@@ -73,7 +73,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             : base(machine, numberOfInputRequestChannels, numberOfOutputRequestChannels, numberOfRequestGeneratorChannels)
         {
             this.machine = machine;
-            records = new Records(machine, this, nameof(GuardedSTM32H7_DMAMUX), mode);
+            records = new Records(machine, this, nameof(GuardedSTM32H7_DMAMUX), mode, PredictedFaults);
             // TVI-WO-1300d F11 (ruled Q5): what this guard's rules found around it at the machine's first start, on its end record.
             records.Live = () => new[] { "rcc=" + (Rcc() != null ? "guard" : "none"),
                 "dma1=" + DmaItem("sysbus.dma1"), "dma2=" + DmaItem("sysbus.dma2") };
@@ -484,6 +484,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             }
         }
 
+        // Every rule this guard refuses as predicted-fault, by name (TVI-WO-1309 S7; Records' predictedFaults says what reads it).
+        private static readonly string[] PredictedFaults = { };   // none: TVI-DMAMUX-PAIR and its other rules are unmodeled
         private const string Unmodeled = "unmodeled";
         private const int Channels = 16;
         private const int Generators = 8;

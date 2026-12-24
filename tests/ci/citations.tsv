@@ -139,3 +139,5 @@ spike/1309/prelude.py	roadmap.md
 # The handover sweep (2026-12-20): ROOT_DOCS names the entry point and its second pointer, and the route's tests name them as test paths and fixture text; none reads them. Checked by hand 2026-12-20.
 tools/tviburi-route/src/main.rs	AGENTS.md
 tools/tviburi-route/src/main.rs	GEMINI.md
+spike/1309/PREDICTIONS-S7.md	FEEDBACK.md
+spike/1309/PREDICTIONS-S7.md	TVI-WO-1309.FEEDBACK.md

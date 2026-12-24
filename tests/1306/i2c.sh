@@ -303,7 +303,7 @@ EOF
   ledger)
     mkdir -p "$work/ledger"
     rc=0; container -v "$src:/repo:ro,Z" -v "$work/ledger:/out:Z" "$IMAGE" sh -c '/repo/scripts/build-release /repo /out/release >/dev/null' </dev/null >"$work/ledger.stdout" 2>&1 || rc=$?
-    check "ledger: the release carries the I2C guard's field rows over its 11 registers (TIMINGR's PRESC, SCLH, SCLL, DNF, ANFOFF, PE, START modeled; SCLDEL and SDADEL stock-wrong, TVI-WO-1309 S8 F12.3; NACKF, NACKCF, NACKIE and STOP modeled by the guard, NACKF's STOPF time named inferred (TVI-WO-1306a); ICR's reserved bits 1, 2 and 6 acknowledged); the manifest restates i2c1-i2c3 and not i2c4; the stock type's guarded row lists the three, the unguarded row i2c4" \
+    check "ledger: the release carries the I2C guard's field rows, bench rows I1 and I2 (I2 the (rule, bit) kernel emits, TVI-WO-1309 S7), over its 11 registers (TIMINGR's PRESC, SCLH, SCLL, DNF, ANFOFF, PE, START modeled; SCLDEL and SDADEL stock-wrong, TVI-WO-1309 S8 F12.3; NACKF, NACKCF, NACKIE and STOP modeled by the guard, NACKF's STOPF time named inferred (TVI-WO-1306a); ICR's reserved bits 1, 2 and 6 acknowledged); the manifest restates i2c1-i2c3 and not i2c4; the stock type's guarded row lists the three, the unguarded row i2c4" \
       "[ \$rc = 0 ] && python3 -I -c '
 import json, sys
 rows = [json.loads(l) for l in open(sys.argv[1]).read().splitlines()[1:]]
@@ -322,6 +322,8 @@ ok = ok and len(mg) == 1 and mg[0].get(\"guarded_by\") == g and mg[0][\"instance
 ok = ok and len(mu) == 1 and \"guarded_by\" not in mu[0] and mu[0][\"instances\"] == [\"i2c4\"]
 r = sorted(l.split()[2] for l in open(sys.argv[2]) if l.startswith(\"restate I2C.STM32F7_I2C \"))
 ok = ok and r == [\"i2c1\", \"i2c2\", \"i2c3\"]
+b = sorted((x[\"field\"], x[\"rule\"], x[\"bit\"]) for x in rows if x.get(\"peripheral\") == g and x[\"row\"] == \"bench\")
+ok = ok and [x[:2] for x in b] == [(\"I1\", \"TVI-I2C-RESET\"), (\"I2\", \"TVI-I2C-KERNEL\")] and b[1][2] == \"RCC_D2CCIP2R.I2C123SEL = 01\"
 sys.exit(0 if ok else 1)
 ' '$work/ledger/release/LEDGER.jsonl' '$work/ledger/release/MANIFEST' '$src/model/GuardedSTM32F7_I2C.cs'" ;;
   regen)

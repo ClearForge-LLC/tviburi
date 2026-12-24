@@ -177,13 +177,13 @@ sys.exit(0 if [r[\"rule\"] for r in recs] == [\"TVI-SPI-ORDER\"] else 1)
   rmvf)
     # TVI-WO-1309 S6b (ruled 2026-12-20T18:46Z item 2): RSR read while software left RMVF at 1 refuses TVI-RCC-RMVF, unmodeled (the
     # stock model reads it 0, silicon 1, p451). Recorded, so each refusal is recorded and the run goes on. Controls: RMVF written 0
-    # again, then read; a byte read of bits 7:0 and a byte write to them (RMVF kept); a read after a machine reset. Refused: the
-    # alias read, and a half-word of 31:16.
+    # again, then read; a byte read of bits 7:0 and a byte write to them (RMVF kept). Refused: the alias read, a half-word of
+    # 31:16, and a read after a machine reset (a system reset keeps RMVF: Table 65 p450, power-on reset only; TVI-WO-1309 S7, 1309-F18).
     PLATFORM=/repo/tests/1300/recorded.repl run_case rmvf - 'sysbus WriteDoubleWord 0x580244D0 0x00010000' 'sysbus WriteDoubleWord 0x580244D0 0x0' 'sysbus ReadDoubleWord 0x580244D0' \
       'sysbus WriteDoubleWord 0x580244D0 0x00010000' 'sysbus ReadByte 0x580244D0' 'sysbus ReadDoubleWord 0x58024530' \
       'sysbus WriteByte 0x580244D0 0x00' 'sysbus ReadWord 0x580244D2' 'machine Reset' 'sysbus ReadDoubleWord 0x580244D0'
-    check "rmvf: recorded, RSR read with RMVF left at 1 records TVI-RCC-RMVF at the alias read and at the half-word read of bits 31:16, and at nothing else (RMVF cleared by software; a byte read of bits 7:0; a byte write that keeps RMVF; a read after a machine reset)" \
-      "[ \$rc = 1 ] && acks rmvf 'would == [\"TVI-RCC-RMVF\", \"TVI-RCC-RMVF\"]'" ;;
+    check "rmvf: recorded, RSR read with RMVF left at 1 records TVI-RCC-RMVF at the alias read, at the half-word read of bits 31:16 and at a read after a machine reset (a system reset, 1309-F18), and at nothing else (RMVF cleared by software; a byte read of bits 7:0; a byte write that keeps RMVF)" \
+      "[ \$rc = 1 ] && acks rmvf 'would == [\"TVI-RCC-RMVF\", \"TVI-RCC-RMVF\", \"TVI-RCC-RMVF\"]'" ;;
   ackgate)
     # TVI-WO-1309 S5: a write a rule refused records no acknowledged field, in recorded mode too, where it goes on to the stock
     # model: in each of the seven guards with stock-wrong or acknowledged rows, one would-refused write that also sets such a field.
@@ -375,7 +375,7 @@ sys.exit(0 if [r[\"rule\"] for r in recs] == [$want] and all(r[\"access\"][\"val
   ledger)
     mkdir -p "$work/ledger"
     rc=0; container -v "$src:/repo:ro,Z" -v "$work/ledger:/out:Z" "$IMAGE" sh -c '/repo/scripts/build-release /repo /out/release >/dev/null' </dev/null >"$work/ledger.stdout" 2>&1 || rc=$?
-    check "ledger: the release carries the RCC guard's 677 field rows; each acknowledged row cites TVI-WO-1300.rm0433.md §8 or TVI-WO-1206.rm0433.md §3, never 0100b's; the RCC bench rows R1-R12 are in it, with the (rule, bit) the cases emit (RUL-18), R11 the VCOL acknowledgement's (TVI-WO-1300c Q1)" \
+    check "ledger: the release carries the RCC guard's 677 field rows; each acknowledged row cites TVI-WO-1300.rm0433.md §8 or TVI-WO-1206.rm0433.md §3, never 0100b's; the RCC bench rows R1-R14 are in it, with the (rule, bit) the cases emit (RUL-18; R13, R14 pllsrcon and divmon, TVI-WO-1309 S7), R11 the VCOL acknowledgement's (TVI-WO-1300c Q1)" \
       "[ \$rc = 0 ] && python3 -I -c '
 import json, sys
 rows = [json.loads(l) for l in open(sys.argv[1]).read().splitlines()[1:]]
@@ -387,8 +387,8 @@ pairs = sorted((r[\"rule\"], r[\"bit\"]) for r in rcc if r[\"row\"] == \"bench\"
 want = sorted([(\"TVI-RCC-KERNEL\", \"RCC_D2CCIP1R.SPI123SEL = 000\"), (\"TVI-RCC-KERNEL\", \"RCC_D2CCIP1R.SPI123SEL = 100\"), (\"TVI-RCC-PLL\", \"DIVP1EN/DIVQ1EN/DIVR1EN\"),
   (\"TVI-RCC-CLOCK\", \"RCC_CR.PLL1ON (bit 24) = 0\"), (\"TVI-RCC-CLOCK\", \"RCC_D2CCIP1R.SPI123SEL (14:12) = 001\"), (\"TVI-RCC-CLOCK\", \"RCC_APB2ENR.SPI1EN (bit 12) = 0\"),
   (\"TVI-RCC-CLOCK\", \"RCC_CR.HSEON (bit 16) = 0\"), (\"TVI-RCC-CLOCK\", \"RCC_D1CCIPR.CKPERSEL (29:28) = 01\"), (\"TVI-RCC-PLL\", \"DIVN1/DIVP1/DIVQ1/DIVR1\"),
-  (\"TVI-RCC-PLL-REF\", \"PLL1ON (bit 24) = 1\"), (\"KernelHz (VCOL above 2 MHz, acknowledged by name)\", \"RCC_PLLCFGR.PLL2VCOSEL (bit 5) = 1\"), (\"TVI-RCC-VOS\", \"APB1 (rcc_pclk1) above VOS3\")])
-sys.exit(0 if len(f) == 677 and a and all(r[\"reason\"].startswith((\"TVI-WO-1300.rm0433.md §8 A\", \"TVI-WO-1206.rm0433.md §3 A\")) for r in a) and b == sorted(\"R%d\" % i for i in range(1, 13)) and pairs == want else 1)
+  (\"TVI-RCC-PLL-REF\", \"PLL1ON (bit 24) = 1\"), (\"KernelHz (VCOL above 2 MHz, acknowledged by name)\", \"RCC_PLLCFGR.PLL2VCOSEL (bit 5) = 1\"), (\"TVI-RCC-VOS\", \"APB1 (rcc_pclk1) above VOS3\"), (\"TVI-RCC-PLL\", \"PLLSRC\"), (\"TVI-RCC-PLL\", \"DIVM2\")])
+sys.exit(0 if len(f) == 677 and a and all(r[\"reason\"].startswith((\"TVI-WO-1300.rm0433.md §8 A\", \"TVI-WO-1206.rm0433.md §3 A\")) for r in a) and b == sorted(\"R%d\" % i for i in range(1, 15)) and pairs == want else 1)
 ' '$work/ledger/release/LEDGER.jsonl'" ;;
   alias17c)
     run_case alias17c - 'echo "R-17C"' 'sysbus ReadDoubleWord 0x5802457C'

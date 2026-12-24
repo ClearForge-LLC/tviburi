@@ -94,7 +94,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                     inverted.Add(l[0] * 16 + af);
                 }
             }
-            records = new Records(machine, this, nameof(GuardedSTM32_GPIOPort), mode, new[]
+            records = new Records(machine, this, nameof(GuardedSTM32_GPIOPort), mode, PredictedFaults, new[]
             {
                 new KeyValuePair<string, string>("external", external ?? "none"),
                 new KeyValuePair<string, string>("package", package ?? "none"),
@@ -956,6 +956,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private const ulong PortsBase = 0x58020000;
         private const string Unmodeled = "unmodeled";
         private const string PredictedFault = "predicted-fault";
+        // Every rule this guard refuses as predicted-fault, by name (TVI-WO-1309 S7; Records' predictedFaults says what reads it).
+        private static readonly string[] PredictedFaults = { "TVI-GPIO-AF", "TVI-GPIO-PACKAGE" };
 
         private readonly IMachine machine;
         private readonly Records records;
@@ -982,6 +984,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         // ---- the allow-list (RUL-17): every bit of every GPIO register, keyed by RM0433 Rev 9's names (RUL-16) ------
         // From the field table TVI-WO-1301.rm0433.md §2 and its classifications A1-A10 (§6.3), ruled 2026-11-23T17:52Z.
         // A register whose every value the model implements is one row; PUPDR, with a reserved value, is one row a field.
+        // TVI-WO-1309 S7 (1309-F20, ruled 2026-12-21: labelled): this Row, its path (TVI-WO-1309 S6b) and its projection to AckRow
+        // are the same in seven guards (the GPIO port's has no path), each kept in its own file as its work order wrote it. Not forced:
+        // the release joins model/ into one Tviburi.cs and reads each file's R(...) rows as text, so one Row beside AckRow in
+        // Refusal.cs would compile; merging them is a reduction for its own work order.
         private sealed class Row
         {
             public Row(string register, long offset, string section, string name, int msb, int lsb, uint[] allowed,

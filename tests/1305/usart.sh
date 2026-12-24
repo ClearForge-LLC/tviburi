@@ -286,7 +286,7 @@ EOF" ;;
   ledger)
     mkdir -p "$work/ledger"
     rc=0; container -v "$src:/repo:ro,Z" -v "$work/ledger:/out:Z" "$IMAGE" sh -c '/repo/scripts/build-release /repo /out/release >/dev/null' </dev/null >"$work/ledger.stdout" 2>&1 || rc=$?
-    check "ledger: the release carries the USART guard's 138 field rows over its 12 registers (FIFOEN, M0, RXINV acknowledged as stock-wrong; IDLEIE, DMAR modeled; BRR's re-init pattern and TVI-USART-BRR named, FIFOEN's TVI-USART-OVERRUN), bench rows U1 and U2; the manifest restates the eight ports and not lpuart1; the stock type's model row is split (schema 2, ruled 19:57Z): the guarded row lists the eight under the guard, the unguarded row lpuart1 with no guard" \
+    check "ledger: the release carries the USART guard's 138 field rows over its 12 registers (FIFOEN, M0, RXINV acknowledged as stock-wrong; IDLEIE, DMAR modeled; BRR's re-init pattern and TVI-USART-BRR named, FIFOEN's TVI-USART-OVERRUN), bench rows U1, U2 and U3 (TVI-WO-1309 S7); the manifest restates the eight ports and not lpuart1; the stock type's model row is split (schema 2, ruled 19:57Z; 3 since TVI-WO-1309 S7, the bench result): the guarded row lists the eight under the guard, the unguarded row lpuart1 with no guard" \
       "[ \$rc = 0 ] && python3 -I -c '
 import json, sys
 rows = [json.loads(l) for l in open(sys.argv[1]).read().splitlines()[1:]]
@@ -299,13 +299,13 @@ ok = ok and by[(\"USART_CR1\", \"IDLEIE\")][\"state\"] == \"guard\" and by[(\"US
 ok = ok and \"TVI-USART-BRR\" in by[(\"USART_BRR\", \"BRR\")][\"behaves_as\"] and \"TVI-USART-OVERRUN\" in by[(\"USART_CR1\", \"FIFOEN\")][\"behaves_as\"]
 ok = ok and \"usart_init on an enabled port\" in by[(\"USART_BRR\", \"BRR\")][\"behaves_as\"] and by[(\"USART_CR1\", \"M1\")][\"allowed\"] == [0]
 bench = sorted((r[\"field\"], r[\"rule\"]) for r in rows if r.get(\"peripheral\") == g and r[\"row\"] == \"bench\")
-ok = ok and bench == [(\"U1\", \"TVI-USART-UE\"), (\"U2\", \"TVI-USART-BRR\")]
+ok = ok and bench == [(\"U1\", \"TVI-USART-UE\"), (\"U2\", \"TVI-USART-BRR\"), (\"U3\", \"TVI-USART-KERNEL\")]
 m = [r for r in rows if r[\"row\"] == \"model\" and r[\"peripheral\"] == \"UART.STM32F7_USART\"]
 eight = [\"uart4\", \"uart5\", \"uart7\", \"uart8\", \"usart1\", \"usart2\", \"usart3\", \"usart6\"]
 mg = [x for x in m if x[\"field\"] == \"guarded\"]; mu = [x for x in m if x[\"field\"] == \"unguarded\"]
 ok = ok and len(m) == 2 and len(mg) == 1 and mg[0].get(\"guarded_by\") == g and mg[0][\"instances\"] == eight
 ok = ok and len(mu) == 1 and \"guarded_by\" not in mu[0] and mu[0][\"instances\"] == [\"lpuart1\"]
-ok = ok and json.loads(open(sys.argv[1]).readline())[\"schema\"] == 2
+ok = ok and json.loads(open(sys.argv[1]).readline())[\"schema\"] == 3
 r = sorted(l.split()[2] for l in open(sys.argv[2]) if l.startswith(\"restate UART.STM32F7_USART \"))
 ok = ok and r == eight
 sys.exit(0 if ok else 1)
@@ -319,16 +319,18 @@ sys.exit(0 if ok else 1)
   frame)
     # TVI-WO-1309 S6b (ruled 2026-12-20T18:46Z item 2): the wrong paths of CR2.STOP, CR1.PS and CR1.RXFNEIE refuse, unmodeled. usart1
     # recorded, BRR 0xC8. A byte sent with one stop bit and no parity passes; with STOP = 10 refuses TVI-USART-STOP; with PCE = 1 a byte
-    # sent and a byte read each refuse TVI-USART-PARITY; in FIFO mode with RXFNEIE = 1 the 17th unread byte passes and the 18th
+    # sent and a byte read each refuse TVI-USART-PARITY, and with M = 01 too, its condition naming the ninth bit (TVI-WO-1309 S7,
+    # 1309-F17, Table 408 p2042); in FIFO mode with RXFNEIE = 1 the 17th unread byte passes and the 18th
     # refuses TVI-USART-RXFNE (p2086); FIFO mode with RXFNEIE = 0 leaves the overrun to FIFOEN's row (no record).
     u() { printf 'sysbus WriteDoubleWord 0x%08X %s' $((0x40011000 + $1)) "$2"; }
     ch() { for i in $(seq "$1"); do echo 'sysbus.usart1 WriteChar 0x41'; done; }
     mapfile -t fr < <(u 0xC 0xC8; echo; u 0 0xD; echo; u 0x28 0x41; echo; u 0 0x0; echo; u 4 0x2000; echo; u 0 0xD; echo; u 0x28 0x41; echo
       u 0 0x0; echo; u 4 0x0; echo; u 0 0x40D; echo; u 0x28 0x41; echo; echo 'sysbus.usart1 WriteChar 0x41'; echo 'sysbus ReadDoubleWord 0x40011024'
+      u 0 0x0; echo; u 0 0x140D; echo; u 0x28 0x41; echo
       u 0 0x0; echo; u 0 0x2000000D; echo; ch 18; u 0 0x0; echo; u 0 0x2000002D; echo; ch 17; echo 'sysbus.usart1 WriteChar 0x42')
     PLATFORM_SED='/^tviburiUsart1:$/{n;s/enforcing/recorded/}' run_case frame - 'cpu IsHalted true' "${clkp[@]}" "${fr[@]}"
-    check "frame: usart1 recorded: a byte sent with STOP = 10 records TVI-USART-STOP; with PCE = 1 a byte sent and a byte read each TVI-USART-PARITY; in FIFO mode with RXFNEIE = 1 the 18th unread byte TVI-USART-RXFNE; all unmodeled, in that order, and nothing else (one stop bit, no parity; 17 unread; RXFNEIE = 0)" \
-      "[ \$rc = 1 ] && logged frame '[(r[\"rule\"], r[\"kind\"], r[\"access\"][\"offset\"]) for r in recs if r[\"tviburi\"] == \"would-refuse\"] == [(\"TVI-USART-STOP\", \"unmodeled\", \"0x28\"), (\"TVI-USART-PARITY\", \"unmodeled\", \"0x28\"), (\"TVI-USART-PARITY\", \"unmodeled\", \"0x24\"), (\"TVI-USART-RXFNE\", \"unmodeled\", \"0x24\")]'" ;;
+    check "frame: usart1 recorded: a byte sent with STOP = 10 records TVI-USART-STOP; with PCE = 1 a byte sent and a byte read each TVI-USART-PARITY, and a byte sent with M = 01, its condition naming the ninth bit (1309-F17); in FIFO mode with RXFNEIE = 1 the 18th unread byte TVI-USART-RXFNE; all unmodeled, in that order, and nothing else (one stop bit, no parity; 17 unread; RXFNEIE = 0)" \
+      "[ \$rc = 1 ] && logged frame '[(r[\"rule\"], r[\"kind\"], r[\"access\"][\"offset\"], \"(M = 01)\" in r[\"condition\"]) for r in recs if r[\"tviburi\"] == \"would-refuse\"] == [(\"TVI-USART-STOP\", \"unmodeled\", \"0x28\", False), (\"TVI-USART-PARITY\", \"unmodeled\", \"0x28\", False), (\"TVI-USART-PARITY\", \"unmodeled\", \"0x24\", False), (\"TVI-USART-PARITY\", \"unmodeled\", \"0x28\", True), (\"TVI-USART-RXFNE\", \"unmodeled\", \"0x24\", False)]'" ;;
   recorded)
     PLATFORM_SED='/^tviburiUsart1:$/{n;s/enforcing/recorded/}' run_case recorded - "${clkp[@]}" 'sysbus WriteDoubleWord 0x40011000 0x2000000D' \
       'sysbus WriteDoubleWord 0x40011000 0x3000000D' 'echo "R-CR1"' 'sysbus ReadDoubleWord 0x40011000'

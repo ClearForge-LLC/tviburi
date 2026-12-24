@@ -69,7 +69,7 @@ N18-cfg1WhileEnabled	model/GuardedSTM32H7_SPI.cs	if((cr1 & Cr1Spe) != 0 && value
 N19-cfg1Kind	model/GuardedSTM32H7_SPI.cs	protectedChange ? PredictedFault : Unmodeled, "SPI_CFG1"	Unmodeled, "SPI_CFG1"	conditions
 N20-dataWidth	model/GuardedSTM32H7_SPI.cs	if(width != frame)	if(false)	conditions
 N21-ssoePasses	model/GuardedSTM32H7_SPI.cs	                return null;\n            }\n            if((cfg2 & Cfg2Ssiop) != 0)	                return new Branch(Unmodeled, "SSOE", "x", "x");\n            }\n            if((cfg2 & Cfg2Ssiop) != 0)	ardupilot
-N22-recordKind	model/Refusal.cs	                + ",\\"kind\\":" + Json(kind)\n	(empty)	conditions
+N22-recordKind	model/Refusal.cs	                + ",\\"kind\\":" + Json(undeclared ? "unmodeled" : kind)\n	(empty)	conditions
 R12-witnessMode	tools/tviburi-check/src/main.rs	} else if !matches!(record.get("mode"), Some(Value::Str(m)) if m == "enforcing") {	} else if false {	unit
 R13-unnamedSource	tools/tviburi-check/src/main.rs	if message.starts_with('{') && message.contains("\\"tviburi\\"") {	if false {	unit
 R14-refusalKind	tools/tviburi-check/src/main.rs	if !matches!(record.get("kind"), Some(Value::Str(k)) if k == "predicted-fault" || k == "unmodeled") {	if false {	unit
@@ -776,14 +776,13 @@ S6b-13-timArpe	model/GuardedSTM32_Timer.cs	else if((cr1 & ArpeBit) != 0 && base.
 S6b-14-timArpeClear	model/GuardedSTM32_Timer.cs	|| (b == Cr1Offset && (word & ArpeBit) == 0)))	))	timer-paths
 S6b-15-timUifUrs	model/GuardedSTM32_Timer.cs	uifMissed |= (cr1 & UrsBit) == 0 && (dier & UifBit) == 0;	uifMissed |= (dier & UifBit) == 0;	timer-paths
 S6b-16-timUifClear	model/GuardedSTM32_Timer.cs	uifMissed &= (word & UifBit) != 0;	(empty)	timer-paths
-S6b-17-timPscLoad	model/GuardedSTM32_Timer.cs	pscActive = base.ReadDoubleWord(PscOffset);	(empty)	timer-paths
+S6b-17-timPscLoad	model/GuardedSTM32_Timer.cs	                pscActive = base.ReadDoubleWord(PscOffset);\n	(empty)	timer-paths
 S6b-18-rccRmvf	model/GuardedSTM32H7_RCC.cs	if(b != RsrOffset || !rmvfHeld || RmvfBit < lo || RmvfBit >= lo + width)	if(true)	rcc-rmvf
 S6b-19-rccRmvfCover	model/GuardedSTM32H7_RCC.cs	if(b != RsrOffset || !rmvfHeld || RmvfBit < lo || RmvfBit >= lo + width)	if(b != RsrOffset || !rmvfHeld)	rcc-rmvf
 S6b-20-rccRmvfTrack	model/GuardedSTM32H7_RCC.cs	if(Base(offset & ~3L) == RsrOffset && RmvfBit >= lo && RmvfBit < lo + width)	if(Base(offset & ~3L) == RsrOffset)	rcc-rmvf
 S6b-21-timResetUif	model/GuardedSTM32_Timer.cs	            uifMissed = false;\n	(empty)	timer-paths
 S6b-22-timResetCc	model/GuardedSTM32_Timer.cs	            ccMissed = 0;\n	(empty)	timer-paths
 S6b-23-timResetPsc	model/GuardedSTM32_Timer.cs	            pscActive = 0;\n	(empty)	timer-paths
-S6b-24-rccResetRmvf	model/GuardedSTM32H7_RCC.cs	            rmvfHeld = false;\n	(empty)	rcc-rmvf
 S6b-25-spiEotcCstart	model/GuardedSTM32H7_SPI.cs	if(offset != IfcrOffset || (value & IfcrEotc) == 0 || (base.ReadDoubleWord(Cr1Offset) & Cr1Cstart) == 0)	if(offset != IfcrOffset || (value & IfcrEotc) == 0)	conditions
 S6b-26-spiEotcArm	model/GuardedSTM32H7_SPI.cs	eotcRewound |= tsize != 0 && base.ReadDoubleWord(SrOffset) >> 16 != tsize;	eotcRewound |= false;	conditions
 S6b-27-spiEotcSent	model/GuardedSTM32H7_SPI.cs	eotcRewound |= tsize != 0 && base.ReadDoubleWord(SrOffset) >> 16 != tsize;	eotcRewound |= tsize != 0;	conditions
@@ -819,3 +818,23 @@ S6b-56-spiEotcTwice	model/GuardedSTM32H7_SPI.cs	eotcRewound |= tsize != 0	eotcRe
 S6b-57-timSrHalfRead	model/GuardedSTM32_Timer.cs	else if(offset == SrOffset && RefusedFlags	else if(b == SrOffset && RefusedFlags	timer-paths
 S6b-58-timSrHalfWrite	model/GuardedSTM32_Timer.cs	if(offset == SrOffset)   // a write at 0x12	if(b == SrOffset)   // a write at 0x12	timer-paths
 S6b-59-vosCfgTrial	model/GuardedSTM32H7_RCC.cs	                cfgUnknown = CfgUnknownAfter(b, value);\n	(empty)	pwr-pllrge
+S7-01-staleSkip	tests/mutants.sh	    if n != 1:\n        print(f[0],	    if False:\n        print(f[0],	mutstale
+S7-02-undeclaredKind	model/Refusal.cs	var undeclared = kind == "predicted-fault" && Array.IndexOf(predictedFaults, rule) < 0;	var undeclared = false;	adv-bench
+S7-03-benchNoRow	tools/tviburi-release/src/main.rs	    if !unbenched.is_empty() {	    if false {	adv-bench
+S7-05-unrunDashes	tools/tviburi-release/src/main.rs	"unrun" => [board, date, sha, read_back] == ["-"; 4],	"unrun" => true,	adv-bench
+S7-06-confirmsChecked	tools/tviburi-release/src/main.rs	"confirms" => board != "-" &&	"confirms" => true || board != "-" &&	adv-bench
+S7-07-refutesStops	tools/tviburi-release/src/main.rs	"refutes" => return Err	"refutez" => return Err	adv-bench
+S7-08-confirmsBuilds	tools/tviburi-release/src/main.rs	"confirms" => board != "-" &&	"confirms" => false && board != "-" &&	adv-bench
+S7-09-timTable	model/GuardedSTM32_Timer.cs	PredictedFaults = { "TVI-TIM-LOCK" };	PredictedFaults = { };	timer-lock2
+S7-10-rmvfReset	model/GuardedSTM32H7_RCC.cs	            divrUnkept = new bool[4];	            rmvfHeld = false;\n            divrUnkept = new bool[4];	rcc-rmvf
+S7-11-parityNine	model/GuardedSTM32F7_USART.cs	var nine = (cr1 & M0Bit) != 0;	var nine = false;	usart-frame
+S7-12-pscOverflow	model/GuardedSTM32_Timer.cs	LimitReached += () => { if((base.ReadDoubleWord(Cr1Offset) & UdisBit) == 0) { pscActive = base.ReadDoubleWord(PscOffset); } };	(empty)	timer-pscovf
+S7-13-pscOverflowUdis	model/GuardedSTM32_Timer.cs	LimitReached += () => { if((base.ReadDoubleWord(Cr1Offset) & UdisBit) == 0)	LimitReached += () => { if((base.ReadDoubleWord(Cr1Offset) & UdisBit) != 0)	timer-pscovf
+S7-14-mutantWriteOrder	tests/mutants.sh	s = open(p).read()   # read before the write opens it: open(p, \"w\") empties the file\nopen(p, \"w\").write(s.replace(o, n))	open(p, \"w\").write(open(p).read().replace(o, n))	mutstale
+S7-15-staleUnreadable	tests/mutants.sh	    except (OSError, UnicodeError, IndexError) as e:	    except ZeroDivisionError as e:	mutstale
+S7-16-benchDate	tools/tviburi-release/src/main.rs	&& read_back != "-" && run(date) &&	&& read_back != "-" && true &&	adv-bench
+S7-17-benchBoard	tools/tviburi-release/src/main.rs	"confirms" => board != "-" && read_back	"confirms" => true && read_back	adv-bench
+S7-18-benchReadBack	tools/tviburi-release/src/main.rs	&& read_back != "-" && run(date)	&& run(date)	adv-bench
+S7-19-tableDeclared	tools/tviburi-release/src/main.rs	    let [at] = at.as_slice() else { return Err(	    let [at] = at.as_slice() else { return Ok(Vec::new()); return Err(	adv-bench
+S7-20-tableQuoted	tools/tviburi-release/src/main.rs	let rule = x.strip_prefix('"').and_then(|r| r.strip_suffix('"'))	let rule = Some(x.trim_matches('"'))	adv-bench
+S7-21-pscOverflowUdisLeg	model/GuardedSTM32_Timer.cs	LimitReached += () => { if((base.ReadDoubleWord(Cr1Offset) & UdisBit) == 0)	LimitReached += () => { if(true)	timer-pscovf

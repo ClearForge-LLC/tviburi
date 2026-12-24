@@ -64,7 +64,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 base.Connections[i].Connect(new Tap(this, i), 0);
             }
             connections = Enumerable.Range(0, Channels).ToDictionary(i => i, i => (IGPIO)outs[i]);
-            records = new Records(machine, this, nameof(GuardedSTM32_Timer), mode);
+            records = new Records(machine, this, nameof(GuardedSTM32_Timer), mode, PredictedFaults);
+            // TVI-WO-1309 S7 (1309-F16): an overflow's update event loads PSC into the active prescaler too (p1609), as a UG does
+            // (Track), unless UDIS = 1 (p1589), so a PSC loaded by an overflow is not judged again.
+            LimitReached += () => { if((base.ReadDoubleWord(Cr1Offset) & UdisBit) == 0) { pscActive = base.ReadDoubleWord(PscOffset); } };
             // TVI-WO-1309 S5: the registers holding a stock-wrong or acknowledged row, each with its value at reset: the twin's read
             // (Served: the guard's copy, else the stock model), or 0 for EGR, which is write-only.
             foreach(var g in Fields.Where(f => Records.AckClass(f.Class) != null).GroupBy(f => f.Offset))
@@ -623,9 +626,15 @@ namespace Antmicro.Renode.Peripherals.Tviburi
 
         private const string Unmodeled = "unmodeled";
         private const string PredictedFault = "predicted-fault";
+        // Every rule this guard refuses as predicted-fault, by name (TVI-WO-1309 S7; Records' predictedFaults says what reads it).
+        private static readonly string[] PredictedFaults = { "TVI-TIM-LOCK" };
 
         // ---- the allow-list (RUL-16, RUL-17): one row per field, every bit 31:0 of every register ---------------
 
+        // TVI-WO-1309 S7 (1309-F20, ruled 2026-12-21: labelled): this Row, its path (TVI-WO-1309 S6b) and its projection to AckRow
+        // are the same in seven guards (the GPIO port's has no path), each kept in its own file as its work order wrote it. Not forced:
+        // the release joins model/ into one Tviburi.cs and reads each file's R(...) rows as text, so one Row beside AckRow in
+        // Refusal.cs would compile; merging them is a reduction for its own work order.
         private sealed class Row
         {
             public Row(string register, long offset, string section, string name, int msb, int lsb, uint[] allowed,

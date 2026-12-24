@@ -75,7 +75,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         // `mode` comes from the platform description (RUL-19): "enforcing" or "recorded".
         public GuardedSTM32H7_SPI(IMachine machine, string mode = Records.Enforcing) : base(machine)
         {
-            records = new Records(machine, this, nameof(GuardedSTM32H7_SPI), mode);
+            records = new Records(machine, this, nameof(GuardedSTM32H7_SPI), mode, PredictedFaults);
             // TVI-WO-1300d F11 (ruled Q5): what this guard's rules found around it at the machine's first start, on its end record.
             records.Live = () => new[] { "rcc=" + (host.TryGetLocalName(this, out var n) && Records.Named<GuardedSTM32H7_RCC>(host, RccName)?.Holds(n, this) == true ? "held" : "none") };
             // TVI-WO-1309 S5: the registers holding a stock-wrong or acknowledged row, each with its value at reset (Records.Acknowledges).
@@ -740,6 +740,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         // One row of the allow-list: an RM0433 field, the values the model implements (null: any value),
         // its class (guard, inherited and unaudited, acknowledged by name, tag, reserved), and what the
         // model behaves as. Rows are the measured table of TVI-WO-0100b.rm0433.md §2 as ruled (§4).
+        // TVI-WO-1309 S7 (1309-F20, ruled 2026-12-21: labelled): this Row, its path (TVI-WO-1309 S6b) and its projection to AckRow
+        // are the same in seven guards (the GPIO port's has no path), each kept in its own file as its work order wrote it. Not forced:
+        // the release joins model/ into one Tviburi.cs and reads each file's R(...) rows as text, so one Row beside AckRow in
+        // Refusal.cs would compile; merging them is a reduction for its own work order.
         private sealed class Row
         {
             public Row(string register, long offset, string section, string name, int msb, int lsb, uint[] allowed,
@@ -916,6 +920,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private const string Modf = "TVI-SPI-MODF";
         private const string Field = "TVI-SPI-FIELD";
         private const string PredictedFault = "predicted-fault";
+        // Every rule this guard refuses as predicted-fault, by name (TVI-WO-1309 S7; Records' predictedFaults says what reads it).
+        private static readonly string[] PredictedFaults = { "TVI-SPI-MODF", "TVI-SPI-IOLOCK", "TVI-SPI-CFG2-SPE", "TVI-SPI-CFG1-SPE", "TVI-SPI-ENABLE", "TVI-SPI-KERNEL" };
         private const string Unmodeled = "unmodeled";
         private const long Cr1Offset = 0x00;
         private const long Cr2Offset = 0x04;
