@@ -482,8 +482,8 @@ sys.exit(0 if len(f) == 677 and a and all(r[\"reason\"].startswith((\"TVI-WO-130
   pll1src)
     run_case pll1src - 'sysbus WriteDoubleWord 0x58024400 0x00010001' 'sysbus WriteDoubleWord 0x58024410 0x2' 'sysbus WriteDoubleWord 0x58024400 0x01010001' \
       'sysbus WriteDoubleWord 0x58024400 0x01010000'
-    check "pll1src (TVI-WO-1300a (5)): HSION cleared while HSI feeds PLL1 (on, not the system clock): RM0433 contradicts itself (p384-386 against p340-342), so TVI-RCC-PLL-REF, unmodeled, as 1300 ruled; bench row R10 asks the Nucleo" \
-      "[ \$rc = 3 ] && records pll1src 'len(recs) == 1 and recs[0][\"rule\"] == \"TVI-RCC-PLL-REF\" and recs[0][\"kind\"] == \"unmodeled\" and recs[0][\"bit\"] == \"PLL1ON (bit 24) = 1\"'" ;;
+    check "pll1src (TVI-WO-1300a (5)): HSION cleared while HSI feeds PLL1 (on, not the system clock): RM0433 contradicts itself (p384-386 against p340-342), so unmodeled, by name: TVI-RCC-OSC, naming the clash (TVI-WO-1311, ruled 2026-12-24T15:37Z; was TVI-RCC-PLL-REF on PLL1ON, as 1300 ruled); bench rows R10 and R16 ask the Nucleo" \
+      "[ \$rc = 3 ] && records pll1src 'len(recs) == 1 and recs[0][\"rule\"] == \"TVI-RCC-OSC\" and recs[0][\"kind\"] == \"unmodeled\" and recs[0][\"bit\"] == \"HSION (bit 0) = 0\" and \"contradicts itself\" in recs[0][\"condition\"]'" ;;
   spi1off)
     run_case spi1off - 'sysbus WriteDoubleWord 0x580244F0 0x00001000' 'sysbus WriteDoubleWord 0x580244F0 0x0' 'sysbus WriteDoubleWord 0x4001300C 0x04400000'
     check "spi1off: SPI1EN set, then cleared (SPI1 stopped), then a CFG2 write: SPI1 stays unlocked on the bus, so its guard refuses, TVI-SPI-ENABLE, predicted-fault" \
