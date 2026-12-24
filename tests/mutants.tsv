@@ -839,5 +839,7 @@ S7-19-tableDeclared	tools/tviburi-release/src/main.rs	    let [at] = at.as_slice
 S7-20-tableQuoted	tools/tviburi-release/src/main.rs	let rule = x.strip_prefix('"').and_then(|r| r.strip_suffix('"'))	let rule = Some(x.trim_matches('"'))	adv-bench
 S7-21-pscOverflowUdisLeg	model/GuardedSTM32_Timer.cs	LimitReached += () => { if((base.ReadDoubleWord(Cr1Offset) & UdisBit) == 0)	LimitReached += () => { if(true)	timer-pscovf
 T10-01-peakOnly	tools/tviburi-budget/src/main.rs	self.peak_kib.max(self.vmhwm_kib)	self.peak_kib	unit
-T10-02-noVmhwmUnnamed	tools/tviburi-budget/src/main.rs	.filter(|b| b.vmhwm_kib.unwrap_or(0) == 0)	.filter(|_| false)	unit
 T10-03-smallerNotLarger	tools/tviburi-budget/src/main.rs	self.peak_kib.max(self.vmhwm_kib)	self.peak_kib.min(self.vmhwm_kib)	unit
+T10-02-noVmhwmUnnamed	tools/tviburi-budget/src/main.rs	.filter(|b| b.vmhwm_kib.unwrap_or(0) == 0 && b.faults().is_empty())	.filter(|_| false)	unit
+T10-04-vmhwmAlone	tools/tviburi-budget/src/main.rs	self.peak_kib.max(self.vmhwm_kib)	self.vmhwm_kib.filter(|&h| h > 0).or(self.peak_kib)	unit
+T10-05-noVmhwmAnyBoot	tools/tviburi-budget/src/main.rs	 && b.faults().is_empty()).map(	).map(	unit

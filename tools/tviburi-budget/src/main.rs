@@ -11,10 +11,10 @@
 //!                  (TVI-WO-1300d F14: with Renode's stdin on a held pipe the boot's spread fell from 81 to 7 MiB)
 //! The number judged for each boot (TVI-WO-1310, reversing the 2026-12-07T02:41Z ruling that VmHWM is a column, not
 //! judged): the larger of `peak_kib`, the sampled peak (the matched processes' VmRSS summed, every 0.1 s), and
-//! `vmhwm_kib`, the kernel's high-water mark of the largest one. On a 4-core CI runner the sampler missed the high-water
+//! `vmhwm_kib`, the largest VmHWM (one process's own kernel high-water mark) the sampler read. On a 4-core CI runner the sampler missed the high-water
 //! by up to 31 MiB, and `spread` refused that miss, not memory (#104, CI job 159421010373; spike/1310). The larger, not
-//! VmHWM alone: with one process (every boot measured) VmHWM bounds every sample; with more, the sum may exceed it.
-//! A boot with no VmHWM is judged at its sampled peak, and the report names it (`NOTE no-vmhwm`).
+//! VmHWM alone: with one process (each of spike/1310's 220 boots) VmHWM bounds every sample; with more, the sum may exceed it.
+//! A counted boot with no VmHWM is judged at its sampled peak, and the report names it (`NOTE no-vmhwm`).
 //! A boot counts only if a peak was sampled, Renode reached the boot's end exactly once, at least one witness
 //! reports the release of the boot's own side and none another, and, on the branch, no GPIO would-refuse.
 //! Exit 0: PASS. Exit 1: refused. Exit 2: the table cannot be read, which fails the step too.
@@ -181,7 +181,7 @@ fn judge(boots: &[Boot]) -> Verdict {
             refusals.push(("budget", format!("the branch's median is {d} KiB over main's, more than {BUDGET_KIB} KiB (32 MiB)")));
         }
     }
-    let no_vmhwm = boots.iter().filter(|b| b.vmhwm_kib.unwrap_or(0) == 0).map(|b| format!("{} boot {}", b.side.name(), b.run)).collect();
+    let no_vmhwm = boots.iter().filter(|b| b.vmhwm_kib.unwrap_or(0) == 0 && b.faults().is_empty()).map(|b| format!("{} boot {}", b.side.name(), b.run)).collect();
     Verdict { refusals, medians, no_vmhwm }
 }
 
@@ -415,7 +415,23 @@ mod tests {
             assert_eq!(v.no_vmhwm, ["branch boot 1", "branch boot 2", "branch boot 3", "branch boot 4", "branch boot 5"]);
             assert_eq!(report(&v)[0], "NOTE no-vmhwm: branch boot 1 has no VmHWM, judged at its sampled peak");
         }
+        let mut b = both(1_000_000, 1_000_000);
+        b[0].vmhwm_kib = None;   // main boot 1, counted: named
+        b[1].vmhwm_kib = None;   // main boot 2, not counted: not judged, so not named
+        b[1].boot_end = 0;
+        assert_eq!(judge(&b).no_vmhwm, ["main boot 1"]);
         assert!(judge(&both(1_000_000, 1_000_000)).no_vmhwm.is_empty());
+    }
+    #[test]
+    fn a_sampled_sum_over_vmhwm_is_judged_at_the_sum() {
+        // With more than one process the summed sample may exceed the largest single VmHWM: the larger is judged, never
+        // VmHWM alone.
+        let mut b = both(1_000_000, 1_000_000);
+        for x in b.iter_mut().filter(|x| x.side == Side::Branch) {
+            x.peak_kib = Some(1_032_769);
+            x.vmhwm_kib = Some(900_000);
+        }
+        assert_eq!(names(&b), ["budget"]);
     }
     #[test]
     fn a_spread_that_vmhwm_confirms_is_still_refused() {

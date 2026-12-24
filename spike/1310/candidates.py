@@ -7,7 +7,7 @@
   (b) vmhwm alone;
   (c) the sampled peak, with `spread` refused only when VmHWM spreads too.
 It is a model of tools/tviburi-budget's rules (failed-boot, too-few-boots, spread, ceiling, budget; the constants copied), and
-the spike checks its `now` and (a) against the Rust judge's own output on the same tables (run.sh)."""
+the spike checks its `now` against main's Rust judge, and its (a) against this branch's, on the same tables (judge.sh)."""
 import csv
 import sys
 

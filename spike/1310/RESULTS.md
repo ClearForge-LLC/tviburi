@@ -14,6 +14,7 @@ Measured 2026-12-24 from 12:58Z, on `main` `feab70a`.
 - `candidates.py` models the judge's rules for main's judge (`now`) and for candidates (a), (b) and (c).
 - `judge.sh` builds main's own judge (`feab70a`) in the pinned image and runs it on every table. **Its verdicts and medians equal the model's `now` on all 22 tables.**
 - On the CI tables, its medians also equal the medians each job's own log printed. So the rebuilt tables are faithful, and the model is the judge's rules.
+- (a) is checked against the Rust judge separately: this branch's judge, run on the same tables, gives the model's (a) verdicts and medians on all 22 (`rejudge.txt`).
 
 ## The table
 
@@ -69,6 +70,6 @@ Measured 2026-12-24 from 12:58Z, on `main` `feab70a`.
 - **The bands are on CI too, and they refuse `budget`, not only `spread`.**
   - Job 159299291520 ran on `e759580`, a docs-only push, so both sides had the same release.
   - Its boots fall in two bands, about 718 MB and 767 MB: the 48 MB RssAnon step of 12-07, in VmHWM, so real RSS.
-  - Main drew 3 low and 2 high, the branch 2 low and 3 high. The medians came out 46.9 MiB apart, and `budget` refused a change that costs nothing.
+  - Main drew 3 low and 2 high, the branch 2 low and 3 high. The medians came out 46.9 MiB apart (46.8 MiB judged by VmHWM), and `budget` refused a change that costs nothing.
   - No candidate cures this, since the bands are in VmHWM. It is outside this work order's fence (the budget, the boot count and the GC pin are not to change). It is for the architect, beside 1309-F22.
 - **P4's premise was wrong.** I took the 9V45 for new on #104; it has served this job since 2026-12-20.
