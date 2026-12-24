@@ -158,8 +158,9 @@ forged_in() { grep -q 'usart3: .*{"tviburi":"witness"' "$work/$1/renode-log.txt"
 t_unit() {
   pod unit "$src" -- sh -c 'export PATH=/opt/cargo/bin:$PATH RUSTUP_HOME=/opt/rustup CARGO_HOME=/out/cargo-home;
     cargo test --offline --locked --manifest-path /repo/tools/tviburi-check/Cargo.toml --target-dir /out/target &&
-    cargo test --offline --locked --manifest-path /repo/tools/tviburi-release/Cargo.toml --target-dir /out/target'
-  check "reference check and release program: unit tests pass" '[ $rc -eq 0 ]'
+    cargo test --offline --locked --manifest-path /repo/tools/tviburi-release/Cargo.toml --target-dir /out/target &&
+    cargo test --offline --locked --manifest-path /repo/tools/tviburi-budget/Cargo.toml --target-dir /out/target'
+  check "reference check, release program and budget judge: unit tests pass" '[ $rc -eq 0 ]'
 }
 
 t_afcheck() { # TVI-WO-1301 (1): its unit tests (each a planted change it must catch), then the committed data

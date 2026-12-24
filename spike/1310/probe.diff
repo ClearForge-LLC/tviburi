@@ -1,0 +1,11 @@
+--- a/replay-1301.sh
++++ probe/tree/tests/1301/replay-1301.sh
+@@ -167,7 +167,7 @@
+   [ -z "${ACCEPT_PLANT:-}" ] || args[$((i + 1))]=${args[$((i + 1))]/'sysbus LoadELF'/"$ACCEPT_PLANT; sysbus LoadELF"}
+   # TVI-WO-1309 (ruled 2026-12-07T01:07Z): after the boot, before its `quit`, the GC mode Renode runs and whether DOTNET_gcConcurrent
+   # reached it, from inside Renode, so ci-memory.sh shows its boots pinned and ci-enforcing.sh shows its own unpinned.
+-  args[$((i + 1))]="${args[$((i + 1))]%quit}python \"from System import GC, Environment; print('TVIBURI-GC concurrent=' + str(GC.GetConfigurationVariables()['ConcurrentGC']) + ' DOTNET_gcConcurrent=' + (Environment.GetEnvironmentVariable('DOTNET_gcConcurrent') or 'unset'))\"; quit"
++  args[$((i + 1))]="${args[$((i + 1))]%quit}python \"from System import GC, Environment; print('TVIBURI-GC concurrent=' + str(GC.GetConfigurationVariables()['ConcurrentGC']) + ' DOTNET_gcConcurrent=' + (Environment.GetEnvironmentVariable('DOTNET_gcConcurrent') or 'unset'))\"; python \"from System import GC; i = GC.GetGCMemoryInfo(); print('TVIBURI-GCSTAT gc0=' + str(GC.CollectionCount(0)) + ' gc1=' + str(GC.CollectionCount(1)) + ' gc2=' + str(GC.CollectionCount(2)) + ' committed=' + str(i.TotalCommittedBytes) + ' heap=' + str(i.HeapSizeBytes) + ' frag=' + str(i.FragmentedBytes) + ' total=' + str(GC.GetTotalMemory(False)) + ' pause_ms=' + str(GC.GetTotalPauseDuration().TotalMilliseconds))\"; quit"
+ done
+ printf '%s\n' "${args[@]}" > /out/$n-$mode.argv.txt
+ cp "$plat" /out/$n-$mode.platform-booted.repl

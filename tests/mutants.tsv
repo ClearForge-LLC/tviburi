@@ -852,3 +852,10 @@ RS03-routeSelfDrop	.github/workflows/ci.yml	sed -i -E '/^(class|budget)=/d'	sed 
 RS04-routeSelfFirst	.github/workflows/ci.yml	tests/ci/route.sh $ALL | tee "$RUNNER_TEMP/route.txt"	tests/ci/route.sh $ALL | tee "$RUNNER_TEMP/route.txt"; self=$(git diff --name-only HEAD^1 HEAD | grep -E '^(tools/tviburi-route/|tests/ci/|\\.github/)' | head -n 1 || true)	routeself	routeself:moved
 RS05-routeSelfClosed	.github/workflows/ci.yml	HEAD^1 HEAD) || { echo "route: cannot read	HEAD^1 HEAD) || true || { echo "route: cannot read	routeself	routeself:shallow
 RS06-routeSelfQuote	.github/workflows/ci.yml	git -c core.quotePath=false diff	git diff	routeself	routeself:quoted
+T10-01-peakOnly	tools/tviburi-budget/src/main.rs	self.peak_kib.max(self.vmhwm_kib)	self.peak_kib	unit	unit
+T10-03-smallerNotLarger	tools/tviburi-budget/src/main.rs	self.peak_kib.max(self.vmhwm_kib)	self.peak_kib.min(self.vmhwm_kib)	unit	unit
+T10-02-noVmhwmUnnamed	tools/tviburi-budget/src/main.rs	.filter(|b| b.vmhwm_kib.unwrap_or(0) == 0 && b.faults().is_empty())	.filter(|_| false)	unit	unit
+T10-04-vmhwmAlone	tools/tviburi-budget/src/main.rs	self.peak_kib.max(self.vmhwm_kib)	self.vmhwm_kib.filter(|&h| h > 0).or(self.peak_kib)	unit	unit
+T10-05-noVmhwmAnyBoot	tools/tviburi-budget/src/main.rs	 && b.faults().is_empty()).map(	).map(	unit	unit
+T10-06-medianOfAll	tools/tviburi-budget/src/main.rs	med[k] = median(floor.iter().map(|c| c.1).collect());	med[k] = median(counted.iter().map(|c| c.1).collect());	unit	unit
+T10-07-noMajority	tools/tviburi-budget/src/main.rs	if 2 * floor.len() <= counted.len() && !counted.is_empty()	if floor.is_empty() && !counted.is_empty()	unit	unit

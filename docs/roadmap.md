@@ -352,6 +352,7 @@ Not planned until Phase 4 has run once. *(Amended 2026-11-23: was "until Phase 2
 | 2026-12-24 | Phase 2 | `TVI-WO-1309` S7 merged (#104, `ddeaad6`): each guard's `PredictedFaults` table, the bench result format, 46 rows `unrun`, and F16, F17, F18, F20, F21. The architect's rulings on F24–F33 are quoted in the FEEDBACK. Next: v0.3.0 | the merge |
 | 2026-12-24 | Phase 2 | **v0.3.0 published** (tag on `ddeaad6`, release run 51586461138; `tviburi-release.tar` `672842c2…4c1d`). `TVI-WO-1309` is complete. `TVI-WO-1310` written and ordered: the budget judged on the kernel's high-water mark | the architect |
 | 2026-12-24 | Phase 2 | `TVI-WO-1311` (clock-off access, `RUL-18` amended by Scotty) and `TVI-WO-1312` (CI and release integrity: the audit's F15, F16, F24, F25, F26, with F18 measured) written and ordered, beside `1310` | Scotty, 2026-12-24 |
+| 2026-12-24 | Phase 2, Phase 4 | `TVI-WO-1313` written and ordered: the Nucleo bench kit (`bench/`: ELFs built in the pinned image, `rows.tsv`, one `run.sh` per row printing `bench-checks.tsv`'s result line, a self-test against the twin), Group 1's 20 register rows first, for Scotty's first bench session | Scotty, 2026-12-24 |
 
 ## Provenance
 
