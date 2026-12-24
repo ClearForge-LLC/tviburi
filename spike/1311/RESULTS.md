@@ -110,3 +110,11 @@ On `d19f824` with the probes: `ENFORCING PASS`, `enforcing-exit=0`, and the plan
   No access met the bus lock.
 - **`Records.Writable`** is 0 for every read-only register (DMA LISR/HISR, USART ISR/RDR, I2C PECR/RXDR, SPI SR/RXDR/TXCRC/RXCRC, ADC DR/JDR1-4/CSR/CDR/CDR2, DMAMUX CSR/RGSR). So a write there is dropped, and never reaches a stock read that pops.
 - **The cases** (`tests/1311/enable.sh`, nine) all pass on 2bbf9c1. The mutants (`mutate.sh`, rows from `mutants-1311.py`) are counted in FEEDBACK.
+- **After the 15:37Z rulings:**
+  - TVI-RCC-OSC, the JDR fix and the reduction; their cases (`oscsys`, `oscpll`, `oscgap`, `oscfree`, `adcjdr`) pass, as do the first nine. All 14 pass again on 4edf083.
+- **CI's enforcing boots on 0ffdfeb** (`boots.sh plain`, `boots.ehPv1b`, 16:39:58-16:42:55Z, load 6.94 → 24.14, 43 GiB available):
+  - `ENFORCING PASS`, exit 0; hsi, hse and the plant are as before.
+  - The only locked accesses are still the hse boot's 9 to `bdma`.
+- **The cases §5 found failing,** rewritten (FEEDBACK F10), on the stage-1 tree (`fix2`, `fix3`, `fix4`; 16:2x-16:38Z):
+  - the 15, the 7 ledger cases, `adv-bench`, `adv-release` and `conditions` all pass.
+  - `dma.sh` whole (57 cases, with the USARTs clocked): all pass but `ledger` and `clock`, both since rewritten and passing.
