@@ -131,10 +131,10 @@ grep -q 'POWER CYCLE' "$work/P2.out" && grep -q 'Press RESET' "$work/P2.out" && 
 grep -qE $'^P2\t[^\t]+\t[^\t]+\t[0-9a-f]{64}\t[^\t]*\\(firmware bench-p2r.elf sha256 [0-9a-f]{64}\\)' "$work/P2.out" \
   && ok "P2: one sha256 in its firmware column (as tools/tviburi-release reads it), its second ELF's in the read-back" || fail "P2: its firmware column or read-back"
 
-cp "$kit/elf/spi1-modf.elf" "$work/modf.elf"; printf 'x' >>"$kit/elf/spi1-modf.elf"
+cp "$kit/elf/bench-b1.elf" "$work/b1.elf"; printf 'x' >>"$kit/elf/bench-b1.elf"
 (cd "$kit" && ./run.sh B1 </dev/null) >"$work/tamper.out" 2>&1 && fail "a changed ELF ran" || true
-grep -q 'REFUSED: spi1-modf.elf sha256' "$work/tamper.out" && grep -qE $'^B1\t.*\tunclear$' "$work/tamper.out" && ok "a changed ELF is refused (unclear), never flashed" || fail "a changed ELF was not refused"
-cp "$work/modf.elf" "$kit/elf/spi1-modf.elf"
+grep -q 'REFUSED: bench-b1.elf sha256' "$work/tamper.out" && grep -qE $'^B1\t.*\tunclear$' "$work/tamper.out" && ok "a changed ELF is refused (unclear), never flashed" || fail "a changed ELF was not refused"
+cp "$work/b1.elf" "$kit/elf/bench-b1.elf"
 (cd "$kit" && ./run.sh P5 </dev/null) >"$work/eof.out" 2>&1 || true
 grep -q 'no answer to the power-cycle question' "$work/eof.out" && grep -qE $'^P5\t.*\tunclear$' "$work/eof.out" && ok "no answer (end of input) is unclear, never a guess" || fail "end of input not read as unclear"
 
