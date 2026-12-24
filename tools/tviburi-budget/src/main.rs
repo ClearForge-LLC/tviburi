@@ -6,15 +6,20 @@
 //!   too-few-boots  fewer than 5 boots on a side, or no boot that counts
 //!   ceiling        a branch boot over 1,572,864 KiB, the consumer's ceiling (Aethelgard `RUL-13` as amended
 //!                  2026-11-23)
-//!   budget         the branch's floor median more than 32 MiB over main's (Scotty, 2026-11-23 evening)
-//!   spread         a side whose floor band is not a majority of its counted boots, so a 32 MiB step cannot be told from
-//!                  noise (TVI-WO-1300d F14: with Renode's stdin on a held pipe the boot's spread fell from 81 to 7 MiB)
-//! A side's floor band (TVI-WO-1310, ruled 2026-12-24T17:21Z): its counted boots within the budget of its lowest. Each side is
-//! judged by its floor band's median, and a boot above the band is named (`NOTE above-floor`), never dropped unnoticed. The
-//! judged number sits on levels about 48 MiB apart (an RssAnon step under background GC off: 7 of 70 boots on the EPYC 9V45,
-//! 49 of 70 on Furnace; spike/1310/STEP.md), and one high boot of five refused `spread` that the floor's median resolves
-//! (#109, CI job 159542779679). Its known limit: a main that draws only high boots against a real +33 MiB branch passes under
-//! every rule, this one included; the step (48 MiB) is larger than the budget (32 MiB).
+//!   budget         the branch's window median more than 32 MiB over main's (Scotty, 2026-11-23 evening); claimed only
+//!                  when no side refuses `spread`, which leaves the medians advisory (TVI-WO-1310b, ruled 2026-12-24T19:19Z)
+//!   spread         a side whose window is not a strict majority of its counted boots, so a 32 MiB step cannot be told
+//!                  from noise (TVI-WO-1300d F14: with Renode's stdin on a held pipe the boot's spread fell from 81 to 7 MiB)
+//! A side's window (TVI-WO-1310b, ruled 2026-12-24T19:19Z): the 32 MiB (the budget) that holds the most of its counted boots,
+//! ties to the lower. Each side is judged by its window's median, and a boot outside it is named (`NOTE outside-window`),
+//! never dropped unnoticed. The judged number sits on levels about 48 MiB apart (an RssAnon step under background GC off:
+//! 7 of 70 boots on the EPYC 9V45, 49 of 70 on Furnace; spike/1310/STEP.md, the common level glibc's malloc arenas), and
+//! one high boot of five refused `spread` that the window's median resolves (#109, CI job 159542779679). The window replaces
+//! 1310's floor band (its side's lowest boot plus 32 MiB), which let one low boot become a side's whole median (CI jobs
+//! 159627704233 and 159652231833). Its known limit: a main that draws only high boots against a real +33 MiB branch passes
+//! under every rule, this one included; the step (48 MiB) is larger than the budget (32 MiB). The window's own: when the
+//! two sides' majorities sit on different levels of the step, it claims a false `budget` where the floor refused `spread`
+//! (CI job 159299291520, +48,696 KiB with no change).
 //! The number judged for each boot (TVI-WO-1310, reversing the 2026-12-07T02:41Z ruling that VmHWM is a column, not
 //! judged): the larger of `peak_kib`, the sampled peak (the matched processes' VmRSS summed, every 0.1 s), and
 //! `vmhwm_kib`, the largest VmHWM (one process's own kernel high-water mark) the sampler read. On a 4-core CI runner the sampler missed the high-water
@@ -130,7 +135,7 @@ fn parse(text: &str) -> Result<Vec<Boot>, String> {
     Ok(boots)
 }
 
-/// The median of a side's floor band; for an even count, the mean of the middle two, rounded down.
+/// The median of a side's window; for an even count, the mean of the middle two, rounded down.
 fn median(mut v: Vec<u64>) -> Option<u64> {
     v.sort_unstable();
     let n = v.len();
@@ -147,8 +152,8 @@ struct Verdict {
     medians: Option<(u64, u64)>,
     /// The boots judged at their sampled peak, having no VmHWM.
     no_vmhwm: Vec<String>,
-    /// The counted boots above their side's floor band.
-    above: Vec<String>,
+    /// The counted boots outside their side's window.
+    outside: Vec<String>,
 }
 
 fn judge(boots: &[Boot]) -> Verdict {
@@ -159,20 +164,27 @@ fn judge(boots: &[Boot]) -> Verdict {
             refusals.push(("failed-boot", format!("{} boot {} does not count ({})", b.side.name(), b.run, f.join("; "))));
         }
     }
-    let (mut med, mut above) = ([None, None], Vec::new());
+    let (mut med, mut outside) = ([None, None], Vec::new());
     for (k, side) in [Side::Main, Side::Branch].into_iter().enumerate() {
         let n = boots.iter().filter(|b| b.side == side).count();
         if n < MIN_BOOTS {
             refusals.push(("too-few-boots", format!("{} has {n} boots, at least {MIN_BOOTS} are needed", side.name())));
         }
         let counted: Vec<(u32, u64)> = boots.iter().filter(|b| b.side == side && b.faults().is_empty()).filter_map(|b| Some((b.run, b.peak()?))).collect();
-        let (lo, hi) = (counted.iter().map(|c| c.1).min().unwrap_or(0), counted.iter().map(|c| c.1).max().unwrap_or(0));
-        let (floor, over): (Vec<&(u32, u64)>, Vec<_>) = counted.iter().partition(|c| (c.1 - lo) as i64 <= BUDGET_KIB);
-        if 2 * floor.len() <= counted.len() && !counted.is_empty() {
-            refusals.push(("spread", format!("{}'s floor band ({lo}-{} KiB) holds {} of its {} counted peaks, not a majority; they span {lo}-{hi} KiB", side.name(), lo + BUDGET_KIB as u64, floor.len(), counted.len())));
+        let mut starts: Vec<u64> = counted.iter().map(|c| c.1).collect();
+        starts.sort_unstable();
+        let (min, max) = (starts.first().copied().unwrap_or(0), starts.last().copied().unwrap_or(0));
+        // The window starts at a counted boot (any fullest window slides up to its lowest boot); ascending, a tie keeps the lower.
+        let inside = |lo: u64, p: u64| p >= lo && p - lo <= BUDGET_KIB as u64;
+        let size = |lo: u64| counted.iter().filter(|c| inside(lo, c.1)).count();
+        let lo = starts.iter().fold((0, min), |best, &s| if size(s) > best.0 { (size(s), s) } else { best }).1;
+        let (window, out): (Vec<&(u32, u64)>, Vec<_>) = counted.iter().partition(|c| inside(lo, c.1));
+        let hi = lo + BUDGET_KIB as u64;
+        if 2 * window.len() <= counted.len() && !counted.is_empty() {
+            refusals.push(("spread", format!("{}'s fullest 32 MiB window ({lo}-{hi} KiB) holds {} of its {} counted peaks, not a strict majority; they span {min}-{max} KiB", side.name(), window.len(), counted.len())));
         }
-        above.extend(over.iter().map(|c| format!("{} boot {} at {} KiB, {} KiB over its side's floor of {lo} KiB, left out of its median", side.name(), c.0, c.1, c.1 - lo)));
-        med[k] = median(floor.iter().map(|c| c.1).collect());
+        outside.extend(out.iter().map(|c| format!("{} boot {} at {} KiB, outside its side's window ({lo}-{hi} KiB), left out of its median", side.name(), c.0, c.1)));
+        med[k] = median(window.iter().map(|c| c.1).collect());
         if med[k].is_none() {
             refusals.push(("too-few-boots", format!("no boot on {} counts, so it has no median", side.name())));
         }
@@ -183,27 +195,28 @@ fn judge(boots: &[Boot]) -> Verdict {
         }
     }
     let medians = med[0].zip(med[1]);
-    if let Some((m, b)) = medians {
+    if let Some((m, b)) = medians.filter(|_| !refusals.iter().any(|r| r.0 == "spread")) {
         let d = b as i64 - m as i64;
         if d > BUDGET_KIB {
             refusals.push(("budget", format!("the branch's median is {d} KiB over main's, more than {BUDGET_KIB} KiB (32 MiB)")));
         }
     }
     let no_vmhwm = boots.iter().filter(|b| b.vmhwm_kib.unwrap_or(0) == 0 && b.faults().is_empty()).map(|b| format!("{} boot {}", b.side.name(), b.run)).collect();
-    Verdict { refusals, medians, no_vmhwm, above }
+    Verdict { refusals, medians, no_vmhwm, outside }
 }
 
 fn report(v: &Verdict) -> Vec<String> {
     let mut out: Vec<String> = v.no_vmhwm.iter().map(|b| format!("NOTE no-vmhwm: {b} has no VmHWM, judged at its sampled peak")).collect();
-    out.extend(v.above.iter().map(|b| format!("NOTE above-floor: {b}")));
+    out.extend(v.outside.iter().map(|b| format!("NOTE outside-window: {b}")));
     out.extend(v.refusals.iter().map(|(name, line)| format!("REFUSE {name}: {line}")));
     if let Some((m, b)) = v.medians {
         let d = b as i64 - m as i64;
-        out.push(format!("MEDIANS main {m} KiB, branch {b} KiB, difference {d} KiB ({:+.1} MiB)", d as f64 / 1024.0));
+        let advisory = if v.refusals.iter().any(|r| r.0 == "spread") { " (advisory: `spread` refused, so no budget is claimed)" } else { "" };
+        out.push(format!("MEDIANS main {m} KiB, branch {b} KiB, difference {d} KiB ({:+.1} MiB){advisory}", d as f64 / 1024.0));
     }
     if v.refusals.is_empty() {
         out.push(format!(
-            "PASS: every boot counts, every branch boot at or under {CEILING_KIB} KiB, the floor median within 32 MiB of main's"
+            "PASS: every boot counts, every branch boot at or under {CEILING_KIB} KiB, the window median within 32 MiB of main's"
         ));
     }
     out
@@ -257,17 +270,24 @@ mod tests {
         [rows(Side::Main, main, 5, 1), rows(Side::Branch, branch, 5, 1)].concat()
     }
 
-    // TVI-WO-1300d F14, as TVI-WO-1310 rules it (17:21Z): a side whose floor band is not a majority refuses; one that is, not.
+    // TVI-WO-1300d F14, as TVI-WO-1310b rules it (19:19Z): a side whose fullest window holds no strict majority refuses;
+    // one whose window does, not. (Re-planted from 1310's 3 high of 5, which is now a majority window.)
+    const STEP: u64 = 32 * 1024 + 1;   // just outside a window
     #[test]
     fn a_spread_wider_than_the_budget_refuses() {
-        let mut b = both(588_000, 590_000);
-        for x in &mut b[..3] {
-            x.peak_kib = Some(588_000 + 32 * 1024 + 1);   // 3 of main's 5 over its floor: 2 of 5 in the band
+        let l = 588_000;
+        let mut b = both(l, 590_000);
+        for (x, up) in b[..5].iter_mut().zip([0, 0, 1, 1, 2]) {
+            x.peak_kib = Some(l + up * STEP);   // three levels: the fullest window holds 2 of 5
         }
         assert_eq!(names(&b), ["spread"]);
-        b[2].peak_kib = Some(588_000 + 32 * 1024);   // in the band, which now holds 3 of 5
+        b[4].peak_kib = Some(l + STEP + 32 * 1024);   // the top boot joins the middle window, which now holds 3 of 5
         assert!(names(&b).is_empty());
-        b.push(Boot { peak_kib: Some(588_000 + 32 * 1024 + 1), ..boot(Side::Main, 6, 0) });   // 3 of 6: half is not a majority
+        let mut b = both(l, 590_000);
+        for x in &mut b[..3] {
+            x.peak_kib = Some(l + STEP);
+        }
+        b.push(boot(Side::Main, 6, l));   // 3 of 6 in each of two windows: half is not a majority
         assert_eq!(names(&b), ["spread"]);
     }
 
@@ -451,34 +471,81 @@ mod tests {
     #[test]
     fn a_spread_that_vmhwm_confirms_is_still_refused() {
         let mut b = both(1_000_000, 1_000_000);
-        for x in &mut b[..3] {
-            x.vmhwm_kib = Some(1_000_000 + 32 * 1024 + 1);   // samples stay at 1,000,000: the sampler missed a real high
+        for (x, up) in b[2..5].iter_mut().zip([1, 1, 2]) {
+            x.vmhwm_kib = Some(1_000_000 + up * STEP);   // samples stay at 1,000,000: the sampler missed real highs, on three levels
         }
         assert_eq!(names(&b), ["spread"]);
     }
 
-    // The floor band (TVI-WO-1310, ruled 2026-12-24T17:21Z; spike/1310/STEP.md).
+    // The window (TVI-WO-1310b, ruled 2026-12-24T19:19Z; spike/1310/STEP.md, rules.py).
     #[test]
-    fn one_high_boot_of_five_is_judged_by_its_floor_and_named() {
+    fn one_high_boot_of_five_is_judged_by_its_window_and_named() {
         // CI job 159542779679 (#109, an EPYC 9V45): main boot 5 and branch boot 5 one 48 MiB step up; it refused `spread`.
         let m = [(719_256, 719_256), (723_552, 723_552), (718_748, 718_748), (718_940, 718_940), (765_884, 765_884)];
         let b = [(692_248, 718_324), (719_836, 719_836), (719_260, 719_260), (721_960, 721_960), (764_808, 766_264)];
         let v = judge(&pairs(&m, &b));
         assert!(v.refusals.is_empty());
         assert_eq!(v.medians, Some(((718_940 + 719_256) / 2, (719_260 + 719_836) / 2)));
-        assert_eq!(v.above, ["main boot 5 at 765884 KiB, 47136 KiB over its side's floor of 718748 KiB, left out of its median",
-                             "branch boot 5 at 766264 KiB, 47940 KiB over its side's floor of 718324 KiB, left out of its median"]);
-        assert_eq!(report(&v)[0], format!("NOTE above-floor: {}", v.above[0]));
+        assert_eq!(v.outside, ["main boot 5 at 765884 KiB, outside its side's window (718748-751516 KiB), left out of its median",
+                               "branch boot 5 at 766264 KiB, outside its side's window (718324-751092 KiB), left out of its median"]);
+        assert_eq!(report(&v)[0], format!("NOTE outside-window: {}", v.outside[0]));
     }
     #[test]
-    fn a_split_the_floor_cannot_resolve_is_refused_by_name() {
-        // CI job 159299291520 (1310-F3): main 3 low and 2 high, the branch 2 low and 3 high; the medians differed by +46.8 MiB.
+    fn one_low_boot_of_five_is_not_a_sides_median() {
+        // The floor band's defect (19:19Z): CI job 159627704233 (tvi1311's plant, an EPYC 9V74), the branch one boot at
+        // 839 MiB and four at 955; the floor read the plant at +95,700 KiB.
+        let m = [(743_636, 743_716), (743_716, 743_716), (744_348, 744_396), (734_396, 734_396), (739_732, 739_732)];
+        let b = [(955_048, 955_048), (957_276, 957_276), (956_664, 956_664), (839_408, 839_416), (954_328, 954_328)];
+        let v = judge(&pairs(&m, &b));
+        assert_eq!(names(&pairs(&m, &b)), ["budget"]);
+        assert_eq!(v.medians, Some((743_716, (955_048 + 956_664) / 2)));   // +212,140 KiB: over budget-tests' 131,072
+        assert_eq!(v.outside, ["branch boot 4 at 839416 KiB, outside its side's window (954328-987096 KiB), left out of its median"]);
+        // CI job 159652231833 (tvi1312's #112 plant, a Xeon 6975P-C), main one boot at 799 MiB and four at about 865.
+        let m = [(799_452, 799_452), (862_044, 862_044), (861_944, 861_944), (866_968, 866_968), (862_292, 864_748)];
+        let b = [(926_076, 926_076), (920_092, 920_092), (923_440, 923_440), (921_700, 921_700), (922_608, 922_608)];
+        assert_eq!(names(&pairs(&m, &b)), ["budget"]);
+        assert_eq!(judge(&pairs(&m, &b)).medians, Some(((862_044 + 864_748) / 2, 922_608)));   // +59,212 KiB: under 131,072
+    }
+    #[test]
+    fn a_split_two_levels_is_judged_by_each_sides_majority() {
+        // CI job 159299291520 (1310-F3): main 3 low and 2 high, the branch 2 low and 3 high. Each side has a majority
+        // window, so the step between them is claimed as `budget` (the floor band refused it as `spread`).
         let m = [(718_292, 718_292), (703_396, 718_904), (694_196, 718_388), (765_724, 770_304), (766_192, 766_672)];
         let b = [(767_512, 767_512), (719_384, 719_384), (766_876, 766_876), (766_288, 767_084), (719_244, 719_244)];
         let boots = pairs(&m, &b);
-        assert_eq!(names(&boots), ["spread"]);
-        assert_eq!(judge(&boots).refusals[0].1,
-                   "branch's floor band (719244-752012 KiB) holds 2 of its 5 counted peaks, not a majority; they span 719244-767512 KiB");
+        assert_eq!(names(&boots), ["budget"]);
+        assert_eq!(judge(&boots).medians, Some((718_388, 767_084)));
+    }
+    #[test]
+    fn three_low_and_two_high_is_judged_by_the_low_three() {
+        let (l, h) = (718_000, 718_000 + 48 * 1024);
+        let side = |s| [rows(s, l, 3, 1), rows(s, h, 2, 4)].concat();
+        let v = judge(&[side(Side::Main), side(Side::Branch)].concat());
+        assert!(v.refusals.is_empty());
+        assert_eq!(v.medians, Some((l, l)));
+        assert_eq!(v.outside.len(), 4);
+    }
+    #[test]
+    fn ties_go_to_the_lower_window() {
+        // Three windows each hold 3 of 5 (0-32, 10-42, 20-52 MiB); the lower's median is 10 MiB up, the highest's 40.
+        let mut b = rows(Side::Main, 1_000_000, 5, 1);
+        b.extend([0, 10, 20, 40, 50].iter().zip(1..).map(|(&mib, r)| boot(Side::Branch, r, 1_000_000 + mib * 1024)));
+        assert!(names(&b).is_empty());
+        assert_eq!(judge(&b).medians, Some((1_000_000, 1_000_000 + 10 * 1024)));
+    }
+    #[test]
+    fn the_even_count_tie_refuses_spread_and_claims_no_budget() {
+        // 3 of 6 in each of two windows: `spread`, the lower window's boots judged, the upper's named; the branch's +100 MiB
+        // is not claimed as `budget` while `spread` refuses, and the medians are printed as advisory.
+        let (l, h) = (718_000, 718_000 + 48 * 1024);
+        let mut b = [rows(Side::Main, l, 3, 1), rows(Side::Main, h, 3, 4), rows(Side::Branch, l + 100 * 1024, 5, 1)].concat();
+        b.swap(0, 5);   // the order of the rows does not choose the window
+        let v = judge(&b);
+        assert_eq!(names(&b), ["spread"]);
+        assert_eq!(v.refusals[0].1, format!("main's fullest 32 MiB window ({l}-{} KiB) holds 3 of its 6 counted peaks, not a strict majority; they span {l}-{h} KiB", l + 32 * 1024));
+        assert_eq!(v.medians, Some((l, l + 100 * 1024)));
+        assert_eq!(v.outside.iter().map(|o| &o[..11]).collect::<Vec<_>>(), ["main boot 6", "main boot 4", "main boot 5"]);
+        assert_eq!(report(&v).last().unwrap(), "MEDIANS main 718000 KiB, branch 820400 KiB, difference 102400 KiB (+100.0 MiB) (advisory: `spread` refused, so no budget is claimed)");
     }
     #[test]
     fn a_step_every_branch_boot_takes_is_refused_by_budget() {
