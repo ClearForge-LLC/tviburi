@@ -1,11 +1,11 @@
 # TVI-WO-1311 stage (1): predictions
 
-The TVI-WO-1311 builder (`tvi1311`), 2026-12-24, on `main` `1f6dfd4`. Committed before any measurement (`docs/process.md` §3).
+The TVI-WO-1311 builder (`tvi1311`), 2026-12-24, on `main` `1f6dfd4`. Committed before any measurement (the process document, §3).
 
 **What I read before writing these:**
 - the guards' headers and their RCC lookups (`model/*.cs`), the RCC guard's `Clocked` table, `SyncEnables`, `UnlockGuarded`, `Holds` and `TryGetEnable`;
 - the restatements' `RegistrationPeripheralAlias` lines;
-- `TVI-WO-1300a.measure.md` M1 (the bus lock: a dropped access logs `Tried to read/write a locked peripheral` at Warning under `sysbus`);
+- TVI-WO-1300a's measurement, M1 (the bus lock: a dropped access logs `Tried to read/write a locked peripheral` at Warning under `sysbus`);
 - Renode's `SystemBusGenerated.cs` in `~/.cache/aet-4202/renode-src/inf` (not pinned to the build by hash);
 - RM0433 Rev 9 (sha256 `672a9433…`): p373, p384-386, the `*ENR` pages, and the HSI prose (§8.5.2).
 
