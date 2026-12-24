@@ -749,12 +749,12 @@ t_splitline() { # TVI-WO-1309 S6b+S8 (ruled 2026-12-07T00:06Z): Renode logs from
 
 t_mutstale() { # TVI-WO-1309 S7 (1309-F21, ruled 2026-12-21): a mutant row whose old text is not in its file exactly once fails as
   # that row (STALE), before any run, and the run goes on with the next row; it never aborts. On the host: the planted live
-  # row's only test is splitline, which reads nothing the row changes, so it runs and stays alive.
+  # row's only test is splitline, which reads the file the row changes (its plant) but not the words it changes, so it runs and
+  # stays alive; a mutant applied as anything but that one edit (the file emptied, say) fails splitline and reads as killed.
   local t=$work/mutstale.tree rc=0
   mkdir "$t"
   tar -C "$src" --exclude=.git -cf - . | tar -C "$t" -xf -
-  echo one >"$t/mutstale.txt"
-  printf 'stale-row\tmutstale.txt\tthree\tfour\tsplitline\nlive-row\tmutstale.txt\tone\ttwo\tsplitline\n' >"$t/tests/mutants.tsv"
+  printf 'stale-row\ttests/1309/split-line.out\tthree\tfour\tsplitline\nlive-row\ttests/1309/split-line.out\tQ adc12: running\tQ adc12: stopped\tsplitline\n' >"$t/tests/mutants.tsv"
   env -u TVIBURI_MUTANTS TVIBURI_SCRATCH="$work" "$src/tests/mutants.sh" "$t" >"$work/mutstale.out" 2>&1 || rc=$?
   check "mutstale: a stale row is reported as that row (STALE, its count in the file) and not run; the next row still runs; exit 1" \
     "[ $rc = 1 ] && grep -nE '^(STALE|ALIVE|killed)' '$work/mutstale.out' | cut -d' ' -f1-3 | tr '\n' ' ' | grep -qx '1:STALE  stale-row 2:ALIVE  live-row '"

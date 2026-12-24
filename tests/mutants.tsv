@@ -832,3 +832,4 @@ S7-10-rmvfReset	model/GuardedSTM32H7_RCC.cs	            divrUnkept = new bool[4]
 S7-11-parityNine	model/GuardedSTM32F7_USART.cs	var nine = (cr1 & M0Bit) != 0;	var nine = false;	usart-frame
 S7-12-pscOverflow	model/GuardedSTM32_Timer.cs	LimitReached += () => { if((base.ReadDoubleWord(Cr1Offset) & UdisBit) == 0) { pscActive = base.ReadDoubleWord(PscOffset); } };	(empty)	timer-pscovf
 S7-13-pscOverflowUdis	model/GuardedSTM32_Timer.cs	LimitReached += () => { if((base.ReadDoubleWord(Cr1Offset) & UdisBit) == 0)	LimitReached += () => { if((base.ReadDoubleWord(Cr1Offset) & UdisBit) != 0)	timer-pscovf
+S7-14-mutantWriteOrder	tests/mutants.sh	s = open(p).read()   # read before the write opens it: open(p, \"w\") empties the file\nopen(p, \"w\").write(s.replace(o, n))	open(p, \"w\").write(open(p).read().replace(o, n))	mutstale

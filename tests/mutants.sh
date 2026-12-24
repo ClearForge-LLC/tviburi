@@ -57,7 +57,8 @@ while IFS=$'\t' read -r id file old new tests; do
 import sys
 unescape = lambda t: "" if t == "(empty)" else t.encode().decode("unicode_escape")
 p, o, n = sys.argv[1], unescape(sys.argv[2]), unescape(sys.argv[3])
-open(p, "w").write(open(p).read().replace(o, n))' "$tree/$file" "$old" "$new"
+s = open(p).read()   # read before the write opens it: open(p, "w") empties the file
+open(p, "w").write(s.replace(o, n))' "$tree/$file" "$old" "$new"
   rc=0
   TVIBURI_TESTS="$tests" TVIBURI_SCRATCH="$work" "$here/tests/spike.sh" "$tree" >"$work/$id.log" 2>&1 || rc=$?
   if [ $rc -eq 1 ] && grep -q '^FAIL ' "$work/$id.log"; then
