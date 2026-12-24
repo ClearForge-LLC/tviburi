@@ -167,7 +167,7 @@ fn judge(boots: &[Boot]) -> Verdict {
         }
         let counted: Vec<(u32, u64)> = boots.iter().filter(|b| b.side == side && b.faults().is_empty()).filter_map(|b| Some((b.run, b.peak()?))).collect();
         let (lo, hi) = (counted.iter().map(|c| c.1).min().unwrap_or(0), counted.iter().map(|c| c.1).max().unwrap_or(0));
-        let (floor, over): (Vec<_>, Vec<_>) = counted.iter().partition(|c| (c.1 - lo) as i64 <= BUDGET_KIB);
+        let (floor, over): (Vec<&(u32, u64)>, Vec<_>) = counted.iter().partition(|c| (c.1 - lo) as i64 <= BUDGET_KIB);
         if 2 * floor.len() <= counted.len() && !counted.is_empty() {
             refusals.push(("spread", format!("{}'s floor band ({lo}-{} KiB) holds {} of its {} counted peaks, not a majority; they span {lo}-{hi} KiB", side.name(), lo + BUDGET_KIB as u64, floor.len(), counted.len())));
         }
