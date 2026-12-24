@@ -267,6 +267,8 @@ mod tests {
         assert_eq!(names(&b), ["spread"]);
         b[2].peak_kib = Some(588_000 + 32 * 1024);   // in the band, which now holds 3 of 5
         assert!(names(&b).is_empty());
+        b.push(Boot { peak_kib: Some(588_000 + 32 * 1024 + 1), ..boot(Side::Main, 6, 0) });   // 3 of 6: half is not a majority
+        assert_eq!(names(&b), ["spread"]);
     }
 
     // The four the ruling names.
