@@ -189,11 +189,11 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
   softreset) check "softreset: PE cleared with a received byte unread passes; ISR then reads 0x1 (RXNE reset, TXE set, no TC: p1959, p2011; the stock model alone keeps RXNE, measure.md I4) and CR2 keeps 0x204EC (configuration, p1959)" \
     "passes softreset && [ \"\$(readout softreset READ)\" = 0x00000001 ] && [ \"\$(readout softreset READ2)\" = 0x000204EC ]" ;;
   clock)
-    # TVI-WO-1311 (RUL-18, amended 2026-12-24): no bus lock; with I2C1EN = 0 the guard drops the read and a write of the value CR1 holds (it changes
-    # nothing, ruled 2026-12-24T14:48Z (a)), with no record (p373; ruled Q7).
+    # TVI-WO-1311 (RUL-18, amended 2026-12-24): no bus lock; with I2C1EN = 0 the guard drops a write of the value CR1 holds (it changes
+    # nothing, ruled 2026-12-24T14:48Z (a)) with no record, and the read serves 0 with one acknowledged record (stage 2) (p373; ruled Q7).
     run_case clock - 'sysbus ReadDoubleWord 0x40005400' 'sysbus WriteDoubleWord 0x40005400 0x0' "$clk" 'echo "R-CR1"' 'sysbus ReadDoubleWord 0x40005400'
-    check "clock: CR1 read and written 0 with I2C1EN = 0 (ArduPilot's pre-enable pair) are dropped by the guard with no record (p373; ruled Q7; TVI-WO-1311: i2c1 is not locked), and the run passes" \
-      "passed clock && ! grep -q 'locked peripheral: machine-0.i2c1' '$work/clock/renode.out' && [ \"\$(readout clock CR1)\" = 0x00000000 ]" ;;
+    check "clock: CR1 read and written 0 with I2C1EN = 0 (ArduPilot's pre-enable pair): the write is dropped with no record, the read serves 0 with one acknowledged record, I2C_CR1 (read, bus clock off) (p373; ruled Q7; TVI-WO-1311: i2c1 is not locked), and the run passes" \
+      "passed clock && ! grep -q 'locked peripheral: machine-0.i2c1' '$work/clock/renode.out' && [ \"\$(readout clock CR1)\" = 0x00000000 ] && [ \"\$(grep '^ACKNOWLEDGED ' '$work/clock.stdout' | grep -c '\"field\":\"I2C_CR1 (read, bus clock off)\"')\" = 1 ]" ;;
   registrations)
     run_case registrations - "$clk" 'sysbus LogPeripheralAccess sysbus.i2c1 true' 'sysbus WriteDoubleWord 0x40005410 0x10C7123C' 'sysbus ReadDoubleWord 0x40005400' 'peripherals'
     check "registrations: peripherals lists i2c1-i2c3 as the guard, the BME280 under i2c1, and i2c4 as stock; the access log names the registers as the stock model's (Timing, Control1; measure.md §2.4)" \
