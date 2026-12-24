@@ -1,0 +1,135 @@
+#!/usr/bin/env bash
+# bench/selftest.sh [SRC] — the bench kit's self-test on Furnace and in CI (TVI-WO-1313 (4)): no silicon, every script path and
+# every address exercised. One container in the pinned tools image (bench/twin.sh) builds every ELF bench/rows.tsv names and
+# boots each group 1 step on the guarded twin with every guard recorded. Then, on the host:
+#   (1) each ELF's sha256 is the one rows.tsv carries (the kit's ELFs are reproducible from this tree);
+#   (2) each step's twin run: every guard witnessed, the monitor's reads all made, the done-marker written, and the first
+#       would-refuse the row's rule as model/bench-checks.tsv names it (rows.tsv's twin column: "refuses"), or none ("passes");
+#       a row whose twin column names another rule, or ",unfinished", is printed as a FLAG, never passed silently;
+#   (3) bench/run.sh itself, through a probe-rs stand-in that serves the twin's read-back by address (its output in probe-rs
+#       0.32's hex-table form): every group 1 row unattended with --allow-erase, then P2 and P5 with their power-cycle and
+#       RESET questions answered, then an ELF whose sha256 differs (refused), then a question left unanswered (unclear).
+# The twin's read-back is recorded, not judged: in recorded mode a would-refuse write passes on, so the twin may well read as
+# a refute. SRC defaults to a `git archive HEAD` export. TVIBURI_CI=1: plain `podman run`, for a disposable CI runner only.
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")/.." && pwd)
+IMAGE=$(sed -n 's/^IMAGE=//p' "$here/tests/spike.sh")
+scratch=${TVIBURI_SCRATCH:-/scratch/forge/tviburi-bench}
+mkdir -p "$scratch"
+work=$(mktemp -d "$scratch/selftest.XXXXXX")
+if [ $# -ge 1 ]; then src=$(cd "$1" && pwd); else src=$work/src; mkdir "$src"; git -C "$here" archive HEAD | tar -x -C "$src"; fi
+if [ "${TVIBURI_CI:-}" = 1 ]; then
+  container() { podman run --rm --network none "$@"; }
+else
+  [ -x "$HOME/bin/capped-run" ] || { echo "selftest: no ~/bin/capped-run; TVIBURI_CI=1 is for CI runners only" >&2; exit 2; }
+  container() { nice -n 10 "$HOME/bin/capped-run" --mem 8G -- --rm --network none "$@"; }
+fi
+fails=0
+ok() { echo "ok   $*"; }
+fail() { echo "FAIL $*"; fails=$((fails + 1)); }
+
+mkdir -p "$work/out"
+echo "selftest: the twin, in $IMAGE (loadavg $(cut -d' ' -f1-3 /proc/loadavg))"
+container -v "$src:/repo:ro,Z" -v "$work/out:/out:Z" "$IMAGE" bash /repo/bench/twin.sh </dev/null >"$work/twin.log" 2>&1 \
+  || { cat "$work/twin.log"; fail "bench/twin.sh exited non-zero"; exit 1; }
+grep '^twin: ' "$work/twin.log" || true
+rows=$src/bench/rows.tsv
+nguards=$("$src/scripts/guards" | wc -w)
+
+# (1) the ELFs' sha256
+while IFS=$'\t' read -r id step group elf sha _; do
+  case $id in \#*|'') continue ;; esac
+  got=$(awk -v e="$elf" '$2 == e { print $1 }' "$work/out/elf/SHA256SUMS")
+  [ "$got" = "$sha" ] && ok "$id step $step: $elf sha256 as rows.tsv" || fail "$id step $step: $elf built to sha256 '$got', rows.tsv carries $sha"
+done <"$rows"
+
+# (2) the twin's runs
+while IFS=$'\t' read -r id step group elf sha before settle clear reads req conf ref twin _; do
+  case $id in \#*|'') continue ;; esac
+  [ "$group" = 1 ] && [ "$twin" != - ] || continue
+  line=$(awk -F'\t' -v i="$id" -v s="$step" '$1 == i && $2 == s' "$work/out/twin.tsv")
+  [ -n "$line" ] || { fail "$id step $step: no twin run"; continue; }
+  IFS=$'\t' read -r _ _ _ got wit vals <<<"$line"
+  rule=$(awk -F'\t' -v i="$id" '!/^#/ && $2 == i { print $3 }' "$src/model/bench-checks.tsv")
+  want=${twin%%,*}; unfinished=0; [ "${twin#*,}" = unfinished ] && unfinished=1
+  case $want in refuses) exp=$rule ;; refuses:*) exp=${want#refuses:} ;; passes) exp=- ;; *) fail "$id: rows.tsv twin '$twin'"; continue ;; esac
+  [ "$wit" = "$nguards" ] || fail "$id step $step: $wit guard witnesses, not $nguards"
+  case ",$vals," in *=none,*|*,END=missing,*) fail "$id step $step: a monitor read missing: $vals" ;; esac
+  if [ $unfinished = 0 ]; then
+    case ",$vals," in *,MARK=0xAF7E0002,*) ;; *) fail "$id step $step: the twin's run never wrote the done-marker: $vals" ;; esac
+  fi
+  first=${got%%,*}
+  if [ "$first" = "$exp" ]; then
+    ok "$id step $step: the twin's first would-refuse is ${exp/#-/none (passes)}${got#"$first"}; read-back $vals"
+  else
+    fail "$id step $step: the twin's would-refuses are '$got', the first wanted '$exp'"
+  fi
+  [ "$want" = refuses ] || [ "$want" = passes ] || echo "FLAG $id: the twin refuses $exp, not the row's $rule (rows.tsv twin column)"
+  [ $unfinished = 0 ] || echo "FLAG $id: the twin's run does not reach the done-marker (rows.tsv twin column)"
+done <"$rows"
+
+# (3) bench/run.sh through a probe-rs stand-in serving the twin's read-back. Values by the ELF last downloaded and the address.
+kit=$work/kit
+mkdir -p "$kit/elf" "$kit/bin"
+cp "$src/bench/run.sh" "$src/bench/rows.tsv" "$kit/"
+cp "$work/out/elf/"*.elf "$kit/elf/"
+awk -F'\t' 'NR == FNR { if (!/^#/ && NF > 1) for (k = split($9, r, ","); k > 0; k--) { split(r[k], nv, "="); addr[$4 " " nv[1]] = nv[2] }; next }
+  { for (k = split($6, r, ","); k > 0; k--) { split(r[k], nv, "="); if ((n = $3 " " nv[1]) in addr) print $3, tolower(addr[n]), nv[2] } }' \
+  "$rows" "$work/out/twin.tsv" | sort -u >"$kit/values.txt"
+cat >"$kit/bin/probe-rs" <<'EOF'
+#!/usr/bin/env bash
+# The self-test's probe-rs: logs each call; `download` remembers the ELF; `read b32 A 1` answers from the twin's read-back.
+k=$(cd "$(dirname "$0")/.." && pwd)
+echo "$*" >>"$k/calls.log"
+case $1 in
+  --version) echo "probe-rs 0.32.0 (selftest stand-in)" ;;
+  download) for a in "$@"; do case $a in *.elf) [ -f "$a" ] || exit 1; basename "$a" >"$k/last-elf" ;; esac; done ;;
+  write|reset) ;;
+  read)
+    a=$(printf '%s' "$3" | tr 'A-F' 'a-f')
+    [ "$a" = 0x5c001000 ] && { echo "5c001000: 20036450"; exit 0; }
+    v=$(awk -v e="$(cat "$k/last-elf" 2>/dev/null)" -v a="$a" '$1 == e && $2 == a { print $3 }' "$k/values.txt")
+    [ -n "$v" ] || exit 1
+    v=$(printf '%s' "${v#0x}" | tr 'A-F' 'a-f')
+    printf '%s: %s\n' "${a#0x}" "$v"
+    ;;
+  *) exit 1 ;;
+esac
+EOF
+chmod +x "$kit/bin/probe-rs"
+export PATH="$kit/bin:$PATH" BENCH_RESULTS=$kit
+nrows=$(awk -F'\t' '!/^#/ && NF > 1 && $3 == 1 { print $1 }' "$rows" | sort -u | wc -l)
+
+rc=0; (cd "$kit" && ./run.sh --group 1 --unattended --allow-erase </dev/null) >"$work/group1.out" 2>&1 || rc=$?
+cat "$work/group1.out"
+res=$(ls "$kit"/results-*.tsv 2>/dev/null | head -n 1)
+[ -n "$res" ] && ok "run.sh wrote $(basename "$res")" || fail "run.sh wrote no results file"
+lines=$(grep -cE $'^[A-Z][0-9]+\tNUCLEO-H753ZI, DBGMCU_IDC 0x20036450, probe-rs 0.32.0 \\(selftest stand-in\\)\t[0-9]{4}-[0-9]{2}-[0-9]{2}\t[0-9a-f]{64}\t[^\t]+\t(confirms|refutes|unclear)$' "$res" || true)
+[ "$lines" = $((nrows - 2)) ] && ok "unattended group 1: $lines result lines, each in bench-checks.tsv's result format" \
+  || fail "unattended group 1: $lines well-formed result lines, want $((nrows - 2)) (every group 1 row but P2 and P5)"
+grep -q 'skipped:.*P2(needs a hand.*P5(needs a hand' "$work/group1.out" && ok "unattended: P2 and P5 skipped and listed" || fail "unattended: P2 and P5 not listed as skipped"
+[ $rc != 0 ] && ok "unattended: exit $rc, for a row that did not confirm on the twin's read-back" || fail "unattended: exit 0, with rows that do not confirm on the twin"
+grep -q 'never reached its end\|requirement not met' "$work/group1.out" && ok "unattended: D2's unfinished twin run read as unclear (requirement not met)" || fail "unattended: D2's missing marker not reported"
+seq=$(grep -E '^(download|write|reset)' "$kit/calls.log" | head -n 3 | cut -d' ' -f1 | paste -sd' ' -)
+[ "$seq" = "download write reset" ] && ok "flash order: download, write (the marker zeroed), reset" || fail "flash order: '$seq'"
+grep -q '^write b32 0x20000400 0 ' "$kit/calls.log" && ok "D1's DTCM word zeroed before its run" || fail "D1's 0x20000400 not zeroed"
+grep -q '^download --verify .*bench-f2.elf' "$kit/calls.log" && ok "--allow-erase: F2 ran" || fail "--allow-erase: F2 did not run"
+
+for id in P2 P5; do
+  rc=0; (cd "$kit" && printf '\n\n\n\n' | ./run.sh "$id") >"$work/$id.out" 2>&1 || rc=$?
+  cat "$work/$id.out"
+  grep -qE "^$id"$'\t'".*"$'\t'"(confirms|refutes|unclear)$" "$work/$id.out" && ok "$id attended: one result line, its questions answered" || fail "$id attended: no result line"
+done
+grep -q 'POWER CYCLE' "$work/P2.out" && grep -q 'Press RESET' "$work/P2.out" && ok "P2: the power-cycle and RESET questions asked" || fail "P2: a question missing"
+grep -qE $'^P2\t[^\t]+\t[^\t]+\t[0-9a-f]{64}\\+[0-9a-f]{64}\t' "$work/P2.out" && ok "P2: both ELFs' sha256 in its line" || fail "P2: its line does not carry both sha256"
+
+cp "$kit/elf/spi1-modf.elf" "$work/modf.elf"; printf 'x' >>"$kit/elf/spi1-modf.elf"
+(cd "$kit" && ./run.sh B1 </dev/null) >"$work/tamper.out" 2>&1 && fail "a changed ELF ran" || true
+grep -q 'REFUSED: spi1-modf.elf sha256' "$work/tamper.out" && grep -qE $'^B1\t.*\tunclear$' "$work/tamper.out" && ok "a changed ELF is refused (unclear), never flashed" || fail "a changed ELF was not refused"
+cp "$work/modf.elf" "$kit/elf/spi1-modf.elf"
+(cd "$kit" && ./run.sh P5 </dev/null) >"$work/eof.out" 2>&1 || true
+grep -q 'no answer to the power-cycle question' "$work/eof.out" && grep -qE $'^P5\t.*\tunclear$' "$work/eof.out" && ok "no answer (end of input) is unclear, never a guess" || fail "end of input not read as unclear"
+
+echo "selftest: $fails failure(s); work in $work"
+[ $fails = 0 ]
