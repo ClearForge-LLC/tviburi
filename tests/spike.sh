@@ -17,6 +17,7 @@ set -euo pipefail
 IMAGE=ghcr.io/clearforge-llc/aethelgard-tools@sha256:5072d92ffbb36a08554d6ea6cd97f66f71cfe1bd262f2dabd5ccb91d8994ea38
 ACCEPTANCE="unit modf modeled ardupilot generated field stable cfg2first iolock rmw forge stock-forge stock-modf modf-page removed-console crash-console crash-runner nomark conditions fields load crash identity verify reproducible manifest lognames guards teardown witnessed recorded allowlist held splitline mutstale"
 ADVERSARIAL="adv-removed adv-extra-arg adv-bad-variant adv-hook adv-loglevel adv-spray adv-noend adv-version adv-recorded adv-noname adv-release adv-cache adv-bench"
+ACCEPTANCE="$ACCEPTANCE imagepin"   # TVI-WO-1312 F26: the one image pin, held to Aethelgard's
 # TVI-WO-1300: the RCC guard's cases live in tests/1300/rcc.sh; each is a test here, rcc-<case>, run as part of the
 # acceptance group, so CI and tests/mutants.sh reach them.
 RCC_CASES=$(sed -n 's/^CASES="\(.*\)"$/\1/p' "$(dirname "$0")/1300/rcc.sh")
@@ -158,6 +159,28 @@ t_unit() {
     cargo test --offline --locked --manifest-path /repo/tools/tviburi-release/Cargo.toml --target-dir /out/target &&
     cargo test --offline --locked --manifest-path /repo/tools/tviburi-budget/Cargo.toml --target-dir /out/target'
   check "reference check, release program and budget judge: unit tests pass" '[ $rc -eq 0 ]'
+}
+
+t_imagepin() { # TVI-WO-1312 F26: tests/ci/image-pin.sh holds this tree's one pin to a copy of Aethelgard's, and anything
+  # but one pin on each side is no comparison (exit 2). .github/workflows/image-pin.yml runs it on the live file.
+  local d=$work/imagepin img same drift tag empty missing two
+  mkdir -p "$d/two/tests"
+  img=$(sed -n 's/^IMAGE=//p' "$src/tests/spike.sh")
+  printf '%s\n' "$img" >"$d/same"
+  printf '%s%s\n' "${img%?}" "$([ "${img: -1}" = 0 ] && echo 1 || echo 0)" >"$d/drift"
+  printf '%s\n' "${img%@*}:latest" >"$d/tag"
+  : >"$d/empty"
+  printf 'IMAGE=%s\nIMAGE=%s\n' "$img" "$img" >"$d/two/tests/spike.sh"
+  imagepin_run() { local o r=0; o=$(sh "$src/tests/ci/image-pin.sh" "$@" 2>&1) || r=$?; printf '%s %s' "$r" "$o"; }
+  same=$(imagepin_run "$d/same"); drift=$(imagepin_run "$d/drift"); tag=$(imagepin_run "$d/tag")
+  empty=$(imagepin_run "$d/empty"); missing=$(imagepin_run "$d/none"); two=$(imagepin_run "$d/same" "$d/two")
+  check "pin-same: the tree's own pin, one line as Aethelgard's file holds it, passes" '[ "${same%% *}" = 0 ]'
+  check "pin-drift: one digest digit changed is IMAGE DRIFT (exit 1), naming both pins" \
+    '[ "${drift%% *}" = 1 ] && grep -qF "Tviburi pins $img; Aethelgard main pins $(cat "$d/drift")" <<<"$drift"'
+  check "pin-tag: a tag in place of a digest is no comparison (exit 2)" '[ "${tag%% *}" = 2 ]'
+  check "pin-empty: an empty fetch is no comparison (exit 2)" '[ "${empty%% *}" = 2 ]'
+  check "pin-missing: no fetched file is no comparison (exit 2)" '[ "${missing%% *}" = 2 ]'
+  check "pin-two: a tree that pins twice is no comparison (exit 2)" '[ "${two%% *}" = 2 ]'
 }
 
 t_afcheck() { # TVI-WO-1301 (1): its unit tests (each a planted change it must catch), then the committed data
