@@ -858,3 +858,13 @@ T10-04-vmhwmAlone	tools/tviburi-budget/src/main.rs	self.peak_kib.max(self.vmhwm_
 T10-05-noVmhwmAnyBoot	tools/tviburi-budget/src/main.rs	 && b.faults().is_empty()).map(	).map(	unit	unit
 T10-06-medianOfAll	tools/tviburi-budget/src/main.rs	med[k] = median(floor.iter().map(|c| c.1).collect());	med[k] = median(counted.iter().map(|c| c.1).collect());	unit	unit
 T10-07-noMajority	tools/tviburi-budget/src/main.rs	if 2 * floor.len() <= counted.len() && !counted.is_empty()	if floor.is_empty() && !counted.is_empty()	unit	unit
+# TVI-WO-1312 Stage 2 (ruled 2026-12-24T14:48Z Q5 (i)): one mutant per guard the one verifier and tviburi-check add.
+VF01-extraFile	tools/tviburi-release/src/main.rs	if extra.is_empty() {	if true {	verify	verify
+VF02-noTarball	tools/tviburi-release/src/main.rs	Err(e) => say(false, format!("{TARBALL}: {e}: a release directory holds its tarball")),	Err(_) => {}	verify	verify
+VF03-rootHash	tools/tviburi-release/src/main.rs	Ok(b) if sha256::hex(&b) == *h => say(true	Ok(b) if !b.is_empty() || sha256::hex(&b) == *h => say(true	verify	verify
+VF04-rootNamed	tools/tviburi-release/src/main.rs	if !pinned.iter().any(|(p, _)| p == asm) {	if false {	verify	verify
+CK01-endVersion	tools/tviburi-check/src/main.rs	problems.push(fail(&format!("end model_version is not the expected {expected_version}")));	();	unit	unit
+CK02-endGuard	tools/tviburi-check/src/main.rs	if ch.witness && !matches!(record.get("guard"), Some(Value::Str(g)) if Some(g) == ch.guard.as_ref()) {	if false {	unit	unit
+CK03-expectGuard	tools/tviburi-check/src/main.rs	if ch.witness && ch.guard.as_deref() != g.strip_prefix("guard=") {	if false {	unit	unit
+CK04-guardOnly	tools/tviburi-check/src/main.rs	if ch.end && !items.is_empty() {	if ch.end {	unit	unit
+VF05-regularFiles	tools/tviburi-release/src/main.rs	if !odd.is_empty() {	if false {	verify	verify

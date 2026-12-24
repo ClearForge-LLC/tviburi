@@ -24,6 +24,8 @@
 //! peripheral's end record must carry in its `live` field (what its guard's rules found when the machine first started, e.g.
 //! `pwr=guard`, `rcc=held`, `package=LQFP144`): a missing or different item fails the run, by name, so a run under fewer
 //! guards than the consumer expects cannot pass as the full set. A line for a peripheral not named is a usage failure.
+//! An item `guard=<Class>` (TVI-WO-1312 F25) is held to the witness's `guard` instead: the guard class the peripheral loaded.
+//! The end record must carry the expected model_version, and the witness's guard (TVI-WO-1312 F25).
 //!   tviburi-check [--expect FILE] <expected-model-version> <log-file> <peripheral>...
 //! An `acknowledged` record (TVI-WO-1309 S5; F5-F7, ruled 2026-12-02T11:57Z Q3) is non-failing: a write that passed a `stock-wrong`
 //! or acknowledged row of a guard's allow-list, once per (peripheral, field). It is accepted, in the peripheral's sequence, with
@@ -63,6 +65,7 @@ struct Channel {
     witness: bool,
     end: bool,
     live: Option<String>,
+    guard: Option<String>,
 }
 
 const LEVELS: [&str; 5] = ["NOISY", "DEBUG", "INFO", "WARNING", "ERROR"];
@@ -175,9 +178,19 @@ pub fn check_expecting(log: &str, expected_version: &str, peripherals: &[String]
                     problems.push(fail("witness is not in enforcing mode (recorded, or no mode): never a pass"));
                 }
                 ch.witness = true;
+                ch.guard = match record.get("guard") {
+                    Some(Value::Str(g)) => Some(g.clone()),
+                    _ => None,
+                };
             }
             "refusal" => {}
             "end" => {
+                if !matches!(record.get("model_version"), Some(Value::Str(v)) if v == expected_version) {
+                    problems.push(fail(&format!("end model_version is not the expected {expected_version}")));
+                }
+                if ch.witness && !matches!(record.get("guard"), Some(Value::Str(g)) if Some(g) == ch.guard.as_ref()) {
+                    problems.push(fail("end guard is not the witness's"));
+                }
                 ch.end = true;
                 ch.live = match record.get("live") {
                     Some(Value::Str(l)) => Some(l.clone()),
@@ -201,8 +214,15 @@ pub fn check_expecting(log: &str, expected_version: &str, peripherals: &[String]
     }
     for (name, items) in expect {
         let Some(ch) = channels.get(name.as_str()) else { continue };
+        let (guards, items): (Vec<&String>, Vec<&String>) = items.iter().partition(|i| i.starts_with("guard="));
+        for g in guards {
+            if ch.witness && ch.guard.as_deref() != g.strip_prefix("guard=") {
+                problems.push(format!("{name}: expected {g}, but its witness's guard is {}", ch.guard.as_deref().unwrap_or("none")));
+            }
+        }
         let Some(live) = ch.live.as_deref() else {
-            if ch.end {
+            if ch.end && !items.is_empty() {
+                let items: Vec<&str> = items.iter().map(|i| i.as_str()).collect();
                 problems.push(format!("{name}: the end record carries no live items, and {} are expected", items.join(" ")));
             }
             continue;
@@ -346,6 +366,27 @@ mod tests {
         assert!(r.problems.iter().any(|p| p.contains("expected live item pwr=guard")), "{:?}", r.problems);
         assert_eq!(expecting(&(witness(0) + &end(1)), &["rcc=held"]).verdict, Verdict::Fail, "no live field under --expect");
         assert_eq!(run(&(witness(0) + &end_live(1, "pwr=none"))), Verdict::Pass, "without --expect the field is read as before");
+    }
+
+    #[test]
+    fn f25_the_end_record_carries_the_expected_version_and_the_witness_guard() {
+        assert_eq!(run(&(witness(0) + &end(1))), Verdict::Pass);
+        let other = "sha256:0000000000000000000000000000000000000000000000000000000000000000";
+        let r = check(&(witness(0) + &rec("INFO", "spi1", &format!(r#"{{"tviburi":"end","seq":1,"guard":"G","model_version":"{other}"}}"#))), V, &["spi1".to_string()]);
+        assert_eq!(r.verdict, Verdict::Fail);
+        assert!(r.problems.iter().any(|p| p.contains("end model_version is not the expected")), "{:?}", r.problems);
+        let r = check(&(witness(0) + &rec("INFO", "spi1", &format!(r#"{{"tviburi":"end","seq":1,"guard":"H","model_version":"{V}"}}"#))), V, &["spi1".to_string()]);
+        assert_eq!(r.verdict, Verdict::Fail);
+        assert!(r.problems.iter().any(|p| p.contains("end guard is not the witness's")), "{:?}", r.problems);
+    }
+
+    #[test]
+    fn f25_an_expected_guard_class_is_held_to_the_witness() {
+        assert_eq!(expecting(&(witness(0) + &end(1)), &["guard=G"]).verdict, Verdict::Pass, "a guard item alone needs no live field");
+        assert_eq!(expecting(&(witness(0) + &end_live(1, "rcc=held")), &["guard=G", "rcc=held"]).verdict, Verdict::Pass);
+        let r = expecting(&(witness(0) + &end_live(1, "rcc=held")), &["guard=GuardedSTM32_GPIOPort", "rcc=held"]);
+        assert_eq!(r.verdict, Verdict::Fail);
+        assert!(r.problems.iter().any(|p| p.contains("expected guard=GuardedSTM32_GPIOPort, but its witness's guard is G")), "{:?}", r.problems);
     }
 
     #[test]

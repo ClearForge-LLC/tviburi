@@ -5,7 +5,8 @@
 # (tests/1301/fixtures/aet-14357f4a-sentinel-03, ELF fc09d3d6…), each ELF built from its fixture's hwdef in Aethelgard's pinned
 # ArduPilot image and held to its hash. This replaces the budget job's GPIO-only would-refuse grep as the claim behind "ArduPilot
 # boots guarded with no record".
-# From the tarball alone: spike/2100/consumer-verify.sh binds it to HASH and the image's Renode first; the overlay and the ten
+# From the tarball alone: `ci/release.sh consumer` (tviburi-release verify, the one verifier; TVI-WO-1312 F25) binds it to HASH
+# and to the image's Renode assemblies and stock files first; the overlay and the ten
 # restatements the boot loads are the tarball's members, never this checkout's model/. The harness is this checkout's
 # tests/1301/replay-1301.sh, ACCEPT_MODE=enforcing.
 # Its self-test (a planted refusal in three guards, not GPIO alone): the HSI boot again with three monitor writes each
@@ -33,7 +34,7 @@ fails=0
 check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails + 1)); fi; }
 
 # The release, from the tarball alone: bound to HASH and to the image's Renode, then laid out as the replay reads a tree.
-container -v "$tar:/rel.tar:ro" -v "$here/spike/2100:/s:ro" "$IMAGE" sh /s/consumer-verify.sh /rel.tar "$hash" /opt/renode >"$work/verify.txt" 2>&1 \
+"$here/ci/release.sh" consumer "$tar" "$hash" image >"$work/verify.txt" 2>&1 \
   || { cat "$work/verify.txt"; echo "FAIL the tarball does not bind to $hash"; exit 1; }
 tail -n 1 "$work/verify.txt"
 mkdir -p "$work/tree/model" "$work/release"
@@ -72,6 +73,14 @@ boot() { # boot NAME FIXTURE BOARD ELF_SHA [env...]: build the ELF, replay the c
   else
     cp "$o/live.txt" "$o/expect.txt"
   fi
+  # TVI-WO-1312 F25: each instance is also held to its guard class, the MANIFEST's `class` line for its stock type
+  # (`guard=<Class>`, the witness's `guard`), so a run whose peripheral loaded another guard fails by name.
+  echo "$inst" >"$o/inst.txt"
+  awk -v inst="$inst" 'BEGIN {n = split(inst, a, " "); for (k = 1; k <= n; k++) want[a[k]] = 1}
+    NR == FNR {if ($1 == "class") {c = $3; sub(/^Tviburi\./, "", c); g[$2] = c}; next}
+    ($1 == "restate" || $1 == "retype") && ($3 in want) {print $3, "guard=" g[$2]}' "$work/release/MANIFEST" "$work/release/MANIFEST" >"$o/guards.txt"
+  awk 'NR == FNR {gd[$1] = $2; next} {print ($1 in gd ? $0 " " gd[$1] : $0); seen[$1] = 1}
+    END {for (i in gd) if (!(i in seen)) print i, gd[i]}' "$o/guards.txt" "$o/expect.txt" >"$o/expect.g" && mv "$o/expect.g" "$o/expect.txt"
   container -v "$work/tree:/repo:ro" -v "$o:/out" "$IMAGE" sh -c 'export PATH=/opt/cargo/bin:$PATH RUSTUP_HOME=/opt/rustup CARGO_HOME=/out/cargo-home
     cargo build --quiet --offline --locked --manifest-path /repo/tools/tviburi-check/Cargo.toml --target-dir /out/target &&
     /out/target/debug/tviburi-check --expect /out/expect.txt "$1" /out/2-accept.console.txt $2' _ "$hash" "$inst" >"$o/check.txt" 2>&1 || true
@@ -89,6 +98,16 @@ hsi=(-e ACCEPT_EXTERNAL="PB6:up PB7:up")
 hse=(-e ACCEPT_ADC_LEVELS="adcM1S2:10:1.40" -e ACCEPT_RETYPE=drop)
 ack=hsi boot hsi aet-1c32c8ea-ardupilot sentinel-02 a799dfb6633537e74a8c3b7d8b6a464f185c255e377a612b7f9fcf8378dab1ef "${hsi[@]}"
 check "hsi: Sentinel-02's HSI ELF, from the tarball, every guard enforcing, passes tviburi-check --expect" "grep -qx 'CHECK PASS' '$work/hsi/check.txt'"
+# TVI-WO-1312 F25: the guard classes the expect file names, each from the MANIFEST; then the same run judged against one wrong
+# class (rcc's, as GPIO's) fails, naming it. No boot: tviburi-check again on the HSI console.
+sed 's/^rcc \(.*\)guard=GuardedSTM32H7_RCC/rcc \1guard=GuardedSTM32_GPIOPort/' "$work/hsi/expect.txt" >"$work/hsi/expect-wrong.txt"
+container -v "$work/hsi:/out" "$IMAGE" sh -c '/out/target/debug/tviburi-check --expect /out/expect-wrong.txt "$1" /out/2-accept.console.txt $2' \
+  _ "$hash" "$(cat "$work/hsi/inst.txt")" >"$work/hsi/check-wrong.txt" 2>&1 || true
+check "guards: every instance the hsi boot restated is held to its guard class, rcc's GuardedSTM32H7_RCC, gpioPortA's GuardedSTM32_GPIOPort" \
+  "[ \$(grep -c ' guard=Guarded' '$work/hsi/expect.txt') -eq \$(wc -w <'$work/hsi/inst.txt') ] && grep -q '^rcc .*guard=GuardedSTM32H7_RCC\$' '$work/hsi/expect.txt' \
+   && grep -q '^gpioPortA .*guard=GuardedSTM32_GPIOPort\$' '$work/hsi/expect.txt'"
+check "wrong-guard: the HSI run judged against rcc as GuardedSTM32_GPIOPort FAILS, naming it" \
+  "grep -qx 'CHECK FAIL' '$work/hsi/check-wrong.txt' && grep -q 'rcc: expected guard=GuardedSTM32_GPIOPort, but its witness.s guard is GuardedSTM32H7_RCC' '$work/hsi/check-wrong.txt'"
 ack=hse boot hse aet-14357f4a-sentinel-03 sentinel-03 fc09d3d61187f830ebe546b6de221d5a073a7336109780c4d36c6696af8c8699 "${hse[@]}"
 check "hse: Sentinel-03's HSE ELF (MCO1 = hse_ck, USART6), from the tarball, every guard enforcing, passes tviburi-check --expect" "grep -qx 'CHECK PASS' '$work/hse/check.txt'"
 for b in hsi hse; do

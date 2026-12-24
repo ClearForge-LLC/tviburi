@@ -19,7 +19,7 @@ grep -qx 'compiler-cache-enabled = False' "$tool/renode.config" || { echo "consu
 mv "$tool/platform-booted.repl" "$tool/platform-booted.captured.repl"
 cp "$plat" "$tool/platform-booted.repl"
 cp "$rel/Tviburi.cs" "$tool/Tviburi.cs"
-# A copy check only (not the binding check, which is consumer-verify.sh on the tarball, cross-checked by the
+# A copy check only (not the binding check, which is `ci/release.sh consumer` on the tarball, cross-checked by the
 # witnesses' model_version).
 [ "$(sha256sum <"$tool/Tviburi.cs")" = "$(sha256sum <"$rel/Tviburi.cs")" ] || { echo "consumer-boot: overlay copy" >&2; exit 2; }
 if [ -n "$inj" ]; then

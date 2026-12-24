@@ -12,10 +12,12 @@
 //!         LEDGER.jsonl               the gap ledger, whose first line names the release hash;
 //!         tviburi-release.tar        those four files, with fixed order and metadata.
 //!       Prints `release sha256:<hex>` and `ledger sha256:<hex>`. Two builds of one tree are byte-identical.
-//!   tviburi-release verify <dir> <pinned release hash>
+//!   tviburi-release verify <dir> <pinned release hash> [<Renode root>]
 //!       The consumer's binding check (RUL-10 (f)) as bytes, with no C# parsing: MANIFEST is the pinned hash; each
 //!       listed file matches; Tviburi.cs is exactly the listed body followed by the template filled with the pinned
-//!       hash; LEDGER.jsonl reads strictly for that hash; the tarball, if present, holds exactly those files.
+//!       hash; LEDGER.jsonl reads strictly for that hash; the tarball holds exactly those files, and the directory holds
+//!       the tarball and its members and nothing else (TVI-WO-1312 F25). With a Renode root, Renode.dll, Infrastructure.dll
+//!       and each `stock` file under it have the MANIFEST's sha256s. The one verifier: the consumer's check is this command.
 //!       Exit 0 on VERIFY PASS, 1 on VERIFY FAIL, 2 on a usage error.
 //!   tviburi-release cases <LEDGER.jsonl> <guard type> <base address> <region size> [<enable address> <enable value>]
 //!       A Renode monitor script with one write per case, generated from the ledger's field rows of one guard
@@ -897,7 +899,9 @@ fn build(repo: &Path, renode: &Path, out: &Path) -> Result<(String, String), Str
 }
 
 /// The consumer's check, line by line: (ok, line) pairs.
-fn verify(dir: &Path, pin: &str) -> Vec<(bool, String)> {
+/// TVI-WO-1312 F25 (ruled 2026-12-24T14:48Z Q5 (i)), the one verifier: DIR holds the tarball and its members and nothing else, each
+/// member the MANIFEST's, and with a Renode root, the assemblies and stock files the MANIFEST's `build` and `stock` lines name.
+fn verify(dir: &Path, pin: &str, renode: Option<&Path>) -> Vec<(bool, String)> {
     let mut out = Vec::new();
     let mut say = |ok: bool, line: String| out.push((ok, line));
     let read = |name: &str| fs::read(dir.join(name));
@@ -915,10 +919,13 @@ fn verify(dir: &Path, pin: &str) -> Vec<(bool, String)> {
         say(false, format!("{MANIFEST} is not UTF-8"));
         return out;
     };
-    let (mut template, mut body, mut rows, mut listed) = (None, None, None, Vec::new());
+    let (mut template, mut body, mut rows, mut listed, mut pinned) = (None, None, None, Vec::new(), Vec::new());
     for line in manifest.lines() {
         let f: Vec<&str> = line.split(' ').collect();
         match f.as_slice() {
+            ["build", "renode", _, h] => pinned.push(("Renode.dll".to_string(), h.to_string())),
+            ["build", "infrastructure", _, h] => pinned.push(("Infrastructure.dll".to_string(), h.to_string())),
+            ["stock", h, path] => pinned.push((path.to_string(), h.to_string())),
             ["file", h, name] => match { listed.push(name.to_string()); read(name) } {
                 Ok(b) if sha256::hex(&b) == *h => {
                     say(true, format!("{name} matches the manifest"));
@@ -957,16 +964,51 @@ fn verify(dir: &Path, pin: &str) -> Vec<(bool, String)> {
         },
         _ => say(false, format!("{LEDGER}: missing or not UTF-8")),
     }
-    if let Ok(tarball) = read(TARBALL) {
-        // MANIFEST, Tviburi.cs, the template, LEDGER.jsonl, then every other `file` line's member, in the manifest's order (build's).
-        let members: Vec<String> = [MANIFEST, OVERLAY, TEMPLATE, LEDGER].iter().map(|n| n.to_string())
-            .chain(listed.iter().filter(|n| *n != TEMPLATE).cloned()).collect();
-        let bytes: Vec<Vec<u8>> = members.iter().map(|n| read(n).unwrap_or_default()).collect();
-        let files: Vec<(&str, &[u8])> = members.iter().zip(&bytes).map(|(n, b)| (n.as_str(), b.as_slice())).collect();
-        if tar::archive(&files) == tarball {
-            say(true, format!("{TARBALL} holds exactly these files"));
-        } else {
-            say(false, format!("{TARBALL} does not hold exactly these files"));
+    // MANIFEST, Tviburi.cs, the template, LEDGER.jsonl, then every other `file` line's member, in the manifest's order (build's).
+    let members: Vec<String> = [MANIFEST, OVERLAY, TEMPLATE, LEDGER].iter().map(|n| n.to_string())
+        .chain(listed.iter().filter(|n| *n != TEMPLATE).cloned()).collect();
+    match read(TARBALL) {
+        Ok(tarball) => {
+            let bytes: Vec<Vec<u8>> = members.iter().map(|n| read(n).unwrap_or_default()).collect();
+            let files: Vec<(&str, &[u8])> = members.iter().zip(&bytes).map(|(n, b)| (n.as_str(), b.as_slice())).collect();
+            if tar::archive(&files) == tarball {
+                say(true, format!("{TARBALL} holds exactly these files"));
+            } else {
+                say(false, format!("{TARBALL} does not hold exactly these files"));
+            }
+        }
+        Err(e) => say(false, format!("{TARBALL}: {e}: a release directory holds its tarball")),
+    }
+    match fs::read_dir(dir).and_then(|d| d.map(|e| e.map(|e| e.file_name().to_string_lossy().into_owned())).collect::<Result<Vec<_>, _>>()) {
+        Ok(names) => {
+            let mut extra: Vec<String> = names.iter().filter(|n| *n != TARBALL && !members.contains(n)).cloned().collect();
+            extra.sort();
+            if extra.is_empty() {
+                say(true, format!("the directory holds {TARBALL} and its members, nothing else"));
+            } else {
+                say(false, format!("the directory holds what the release does not: {}", extra.join(" ")));
+            }
+            // A member read through a symlink, or a directory, is not the release's bytes on disk (Stage 2 adversarial pass).
+            let mut odd: Vec<&String> = names.iter().filter(|n| !fs::symlink_metadata(dir.join(n)).is_ok_and(|m| m.is_file())).collect();
+            odd.sort();
+            if !odd.is_empty() {
+                say(false, format!("not regular files: {}", odd.iter().map(|n| n.as_str()).collect::<Vec<_>>().join(" ")));
+            }
+        }
+        Err(e) => say(false, format!("{}: {e}", dir.display())),
+    }
+    if let Some(root) = renode {
+        for (path, h) in &pinned {
+            match fs::read(root.join(path)) {
+                Ok(b) if sha256::hex(&b) == *h => say(true, format!("{path} under the Renode root is the MANIFEST's")),
+                Ok(b) => say(false, format!("{path} under the Renode root is sha256 {}, not the MANIFEST's {h}", sha256::hex(&b))),
+                Err(e) => say(false, format!("{path} under the Renode root: {e}")),
+            }
+        }
+        for asm in ["Renode.dll", "Infrastructure.dll"] {
+            if !pinned.iter().any(|(p, _)| p == asm) {
+                say(false, format!("the {MANIFEST} names no sha256 for {asm}, so the Renode root cannot be checked"));
+            }
         }
     }
     out
@@ -1056,7 +1098,7 @@ fn hex_pin(a: &str) -> Option<String> {
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let usage = || {
-        eprintln!("usage: tviburi-release build <repo> <renode-root> <out-dir> | verify <dir> <sha256:hex> | cases <ledger> <guard> <base> <size> [<enable-address> <enable-value>]");
+        eprintln!("usage: tviburi-release build <repo> <renode-root> <out-dir> | verify <dir> <sha256:hex> [<renode-root>] | cases <ledger> <guard> <base> <size> [<enable-address> <enable-value>]");
         ExitCode::from(2)
     };
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
@@ -1070,9 +1112,9 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
-        ["verify", dir, pin] => {
+        ["verify", dir, pin, root @ ..] if root.len() <= 1 => {
             let Some(pin) = hex_pin(pin) else { return usage() };
-            let lines = verify(Path::new(dir), &pin);
+            let lines = verify(Path::new(dir), &pin, root.first().map(Path::new));
             for (ok, line) in &lines {
                 println!("{} {line}", if *ok { "ok  " } else { "FAIL" });
             }

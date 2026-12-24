@@ -571,15 +571,31 @@ t_verify() {
     cp -r /out/release /out/F; rm /out/F/tviburi-release.tar; sed -i "s/\"state\":\"inherited-unaudited\"/\"state\":\"guard\"/" /out/F/LEDGER.jsonl
     $r verify /out/F $a >/out/F.txt; echo F=$?
     cp -r /out/release /out/G; sed -i "0,/tviburiGpioA/s//tviburiGpioa/" /out/G/stm32h7-gpio-restate.repl; $r verify /out/G $a >/out/G.txt; echo G=$?
+    cp -r /out/release /out/H; echo x >/out/H/Evil.cs; $r verify /out/H $a >/out/H.txt; echo H=$?
+    $r verify /out/A $a /opt/renode >/out/I.txt; echo I=$?
+    mkdir -p /out/J/platforms/cpus; echo a >/out/J/Renode.dll; echo b >/out/J/Infrastructure.dll; echo c >/out/J/platforms/cpus/stm32h7.repl
+    $r verify /out/A $a /out/J >/out/J.txt; echo J=$?
+    cp -r /out/release /out/L; mv /out/L/Tviburi.cs /out/L.cs; ln -s /out/L.cs /out/L/Tviburi.cs; $r verify /out/L $a >/out/L.txt; echo L=$?
+    cp -r /out/release /out/K; sed -i "/^build renode /d" /out/K/MANIFEST; $r verify /out/K sha256:$(sha256sum </out/K/MANIFEST | cut -c1-64) /opt/renode >/out/K.txt; echo K=$?
     grep -c "sha256:$hb\";" /out/C/Tviburi.cs /out/E/Tviburi.cs; grep -c "records runtimE" /out/B/Tviburi.cs'
-  check "verify passes A and fails B (an edited model byte), C (a swapped constant), E (a stale manifest, either pin), D (no overlay), F (a ledger row edited, no tarball), G (a shipped restatement's byte edited, TVI-WO-1300d Q4)" \
+  check "verify passes A and fails B (an edited model byte), C (a swapped constant), E (a stale manifest, either pin), D (no overlay), F (a ledger row edited, no tarball), G (a shipped restatement's byte edited, TVI-WO-1300d Q4), F and H (no tarball; an extra Evil.cs: TVI-WO-1312 F25); with a Renode root, the image's passes (I) and a fake one fails (J), each assembly and stock file by name, and so does a MANIFEST naming no Renode.dll (K); L, Tviburi.cs a symlink to its own right bytes, fails" \
     "grep -qx A=0 '$work/verify.stdout' && grep -qx B=1 '$work/verify.stdout' && grep -qx C=1 '$work/verify.stdout' \
      && grep -qx E=1 '$work/verify.stdout' && grep -qx E2=1 '$work/verify.stdout' && grep -qx D=1 '$work/verify.stdout' \
      && grep -qx '/out/C/Tviburi.cs:1' '$work/verify.stdout' && grep -qx '/out/E/Tviburi.cs:0' '$work/verify.stdout' && grep -qx 1 '$work/verify.stdout' \
      && grep -q 'FAIL Tviburi.cs is not' '$work/verify/B.txt' && grep -q 'FAIL Tviburi.cs is not' '$work/verify/C.txt' \
      && grep -q 'FAIL MANIFEST sha256' '$work/verify/E.txt' && grep -q 'FAIL Tviburi.cs is not' '$work/verify/E2.txt' && grep -q 'FAIL Tviburi.cs' '$work/verify/D.txt' \
      && grep -qx F=1 '$work/verify.stdout' && grep -q \"FAIL LEDGER.jsonl's rows are not the manifest's\" '$work/verify/F.txt' \
-     && grep -qx G=1 '$work/verify.stdout' && grep -qx 'FAIL stm32h7-gpio-restate.repl does not match the manifest' '$work/verify/G.txt'"
+     && grep -qx G=1 '$work/verify.stdout' && grep -qx 'FAIL stm32h7-gpio-restate.repl does not match the manifest' '$work/verify/G.txt' \
+     && grep -q 'FAIL tviburi-release.tar: .*a release directory holds its tarball' '$work/verify/F.txt' \
+     && grep -qx H=1 '$work/verify.stdout' && grep -qx 'FAIL the directory holds what the release does not: Evil.cs' '$work/verify/H.txt' \
+     && grep -qx I=0 '$work/verify.stdout' && grep -qx \"ok   Renode.dll under the Renode root is the MANIFEST's\" '$work/verify/I.txt' \
+     && grep -qx \"ok   platforms/cpus/stm32h743.repl under the Renode root is the MANIFEST's\" '$work/verify/I.txt' \
+     && grep -qx J=1 '$work/verify.stdout' && grep -q '^FAIL Renode.dll under the Renode root is sha256' '$work/verify/J.txt' \
+     && grep -q '^FAIL Infrastructure.dll under the Renode root is sha256' '$work/verify/J.txt' \
+     && grep -q '^FAIL platforms/cpus/stm32h7.repl under the Renode root is sha256' '$work/verify/J.txt' \
+     && grep -q '^FAIL platforms/cpus/stm32h753.repl under the Renode root: ' '$work/verify/J.txt' \
+     && grep -qx K=1 '$work/verify.stdout' && grep -qx 'FAIL the MANIFEST names no sha256 for Renode.dll, so the Renode root cannot be checked' '$work/verify/K.txt' \
+     && grep -qx L=1 '$work/verify.stdout' && grep -qx 'FAIL not regular files: Tviburi.cs' '$work/verify/L.txt' && grep -qx 'ok   Tviburi.cs is the manifest.s body, then TviburiRelease.cs.template filled with the pinned hash' '$work/verify/L.txt'"
 }
 
 t_manifest() { # TVI-WO-1203 (1): the MANIFEST restates or retypes onto a guard only an instance a committed replay runs under it
