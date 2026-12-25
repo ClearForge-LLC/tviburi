@@ -15,7 +15,7 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
 IMAGE=$(sed -n 's/^IMAGE=//p' "$here/tests/spike.sh")
-CASES="gpio tim dma dmamux usart i2c i2cclear adc spi oscsys oscpll oscgap oscfree adcjdr"
+CASES="gpio tim dma dmamux usart i2c i2cclear adc spi oscsys oscpll oscgap oscfree adcjdr reads"
 scratch=${TVIBURI_SCRATCH:-$HOME/.cache/tviburi}
 mkdir -p "$scratch"
 work=$(mktemp -d "$scratch/enable.XXXXXX")
@@ -54,6 +54,7 @@ run_case() { # run_case <name> <monitor lines...>
   echo "--- $name: exit $rc"; grep -E '^(CHECK|PROBLEM)' "$work/$name.stdout" || true
 }
 
+zeros() { local n=$1 x v; shift; for x; do v=$(readout "$n" "$x"); [ -n "$v" ] && [ $((v)) = 0 ] || return 1; done; }   # zeros <name> <label>...: each read 0
 readout() { "$src/scripts/monitor-output" "$work/$1/renode.out" | grep -A1 -x "R-$2" | tail -n1; }
 unlocked() { ! grep -q 'locked peripheral' "$work/$1/renode-log.txt"; }
 refuses() { # refuses <name> <peripheral> <enable bit> <rule:register:value>...: the run refused, with exactly these records in order;
@@ -76,6 +77,19 @@ import json, sys
 recs = [json.loads(l[8:]) for l in open(sys.argv[1]) if l.startswith("REFUSAL ")]
 sys.exit(0 if len(recs) == 1 and recs[0]["kind"] == sys.argv[2] and sys.argv[3] in recs[0]["citation"] else 1)
 ' "$work/$1.stdout" "$2" "$3"
+}
+reads() { # reads <name> <peripheral:register:CLASS>...: the run passed, with exactly these acknowledged records, in order, each a clock-off
+  # read (TVI-WO-1311 stage 2): class acknowledged, served 0, its TVI-*-ENABLE rule and enable bit, citing p373
+  [ "$rc" = 0 ] && grep -qx 'CHECK PASS' "$work/$1.stdout" && python3 -I -c '
+import json, sys
+recs = [json.loads(l[13:]) for l in open(sys.argv[1]) if l.startswith("ACKNOWLEDGED ")]
+want = [a.split(":") for a in sys.argv[2:]]
+ok = len(recs) == len(want)
+for r, (p, reg, rule) in zip(recs, want):
+    ok = ok and r["peripheral"] == "sysbus." + p and r["register"] == reg and r["field"] == reg + " (read, bus clock off)" and r["class"] == "acknowledged"
+    ok = ok and r["value"] == "0x0" and r["rule"] == "TVI-" + rule + "-ENABLE" and r["bit"].endswith(" = 0, read") and "RM0433 Rev 9 \u00a78.5.10 p373" in r["citation"]
+sys.exit(0 if ok else 1)
+' "$work/$1.stdout" "${@:2}"
 }
 w() { echo "sysbus WriteDoubleWord $1 $2"; }
 r() { echo "echo \"R-$1\""; echo "sysbus ReadDoubleWord $2"; }
@@ -160,6 +174,16 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
     run_case adcjdr "$(w 0x580244D8 0x20)" "$(w 0x40022080 0x1234)" "$(r JDR1 0x40022080)"
     check "adcjdr: ADC1's JDR1 written 0x1234 passes and reads 0: read-only, never stored" \
       "[ \$rc = 0 ] && grep -qx 'CHECK PASS' '$work/adcjdr.stdout' && [ \"\$(readout adcjdr JDR1)\" = 0x00000000 ]" ;;
+  reads)  # TVI-WO-1311 stage 2 (RUL-18's read clause, amended 2026-12-24): from reset, every bus clock off, one read per class of a
+          # register whose stock value is not 0 where one is (GPIOA_MODER 0xABFFFFFF p541, TIM1_ARR 0xFFFF p1609, DMA1_S0FCR 0x21 p667,
+          # USART2_ISR, I2C1_ISR TXE p2011, ADC1_CR DEEPPWD p1011, SPI1_CFG1 0x00070007 p2218), USART2_ISR twice, and DMA1 offset 0xD0
+          # (no register); SPI1_CFG2 by a 16-bit and SPI1_CR2 by an 8-bit read (SPI records a narrow clock-off read before its width
+          # rule): each serves 0 and records once per register, acknowledged, not refused
+    run_case reads "$(r MODER 0x58020000)" "$(r ARR 0x4001002C)" "$(r FCR 0x40020024)" "$(r HOLE 0x400200D0)" "$(r C0CR 0x40020800)" \
+      "$(r ISR 0x4000441C)" "$(r ISR2 0x4000441C)" "$(r I2CISR 0x40005418)" "$(r CR 0x40022008)" "$(r CFG1 0x40013008)" \
+      'echo "R-CFG2"' 'sysbus ReadWord 0x4001300C' 'echo "R-CR2"' 'sysbus ReadByte 0x40013004'
+    check "reads: with every bus clock off, a read of each class serves 0 and passes, recorded once per register as acknowledged (p373), a hole by its offset" \
+      "reads reads gpioPortA:GPIOA_MODER:GPIO timer1:TIMx_ARR:TIM dma1:DMA_SxFCR:DMA 'dma1:offset 0xD0:DMA' dmamux1:DMAMUX1_C0CR:DMAMUX usart2:USART_ISR:USART i2c1:I2C_ISR:I2C adcM1S2:ADC_CR:ADC spi1:SPI_CFG1:SPI spi1:SPI_CFG2:SPI spi1:SPI_CR2:SPI && zeros reads MODER ARR FCR HOLE C0CR ISR ISR2 I2CISR CR CFG1 CFG2 CR2" ;;
   *) echo "unknown case: $t" >&2; exit 2 ;;
   esac
 done

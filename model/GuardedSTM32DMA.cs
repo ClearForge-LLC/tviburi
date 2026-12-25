@@ -13,8 +13,9 @@
 // p696), never from a name.
 //
 // The clock (TVI-WO-1311, RUL-18 amended 2026-12-24; in place of WO (2) Q7's bus lock): with DMA1EN/DMA2EN = 0 a write that
-// changes a register refuses TVI-DMA-ENABLE, predicted-fault (p373); one that changes nothing by effect, and a read, are dropped
-// (a read returns 0) with no record. The RCC guard keeps this controller unlocked on the bus (Records.BusClock).
+// changes a register refuses TVI-DMA-ENABLE, predicted-fault (p373); one that changes nothing by effect is dropped with no record;
+// a read returns 0 and is recorded once per register, acknowledged, not refused (TVI-WO-1311 stage 2, Records.ClockOffRead). The
+// RCC guard keeps this controller unlocked on the bus (Records.BusClock).
 //
 // A stream's state, for the rules on writes while it is enabled (ruled Q2, Q3 (c)):
 //   off        EN = 0 (as the stock model holds it: as software wrote it, or cleared by the guard at the end of a
@@ -897,8 +898,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         }
 
         // TVI-DMA-ENABLE (TVI-WO-1311; RUL-18, amended 2026-12-24): an access with DMA1EN/DMA2EN = 0 (Records.BusClock). A write that
-        // changes nothing by effect (ruled 2026-12-24T14:48Z (a)) and every read are dropped, as silicon ignores them (p373). A write
-        // to an offset with no register is TVI-DMA-FIELD's, unmodeled whether clocked or not.
+        // changes nothing by effect (ruled 2026-12-24T14:48Z (a)) is dropped, as silicon ignores it (p373); a read serves 0 and is
+        // recorded (Records.ClockOffRead). A write to an offset with no register is TVI-DMA-FIELD's, unmodeled whether clocked or not.
         private Records.Clock BusClock(bool write, long offset, uint word, int width)
         {
             if(records.BusClockOn(out var known, out var enableName, out var page))

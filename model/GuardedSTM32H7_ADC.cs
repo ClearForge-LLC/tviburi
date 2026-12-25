@@ -360,7 +360,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
 
         // TVI-ADC-ENABLE (TVI-WO-1311; RUL-18, amended 2026-12-24): an access with ADC12EN or ADC3EN = 0 (Records.BusClock), after the
         // ADC's own holding check (Unloaded) and the width rule. A write that changes nothing by effect (ruled 2026-12-24T14:48Z (a))
-        // and every read are dropped, as silicon ignores them (p373).
+        // is dropped, as silicon ignores it (p373); a read serves 0 and is recorded (Records.ClockOffRead).
         private Records.Clock BusClock(bool write, long b, uint word, long offset, uint value, int width)
         {
             if(records.BusClockOn(out var known, out var name, out var page))

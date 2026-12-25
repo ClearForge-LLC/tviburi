@@ -1,6 +1,7 @@
 # TVI-WO-1309 S5 (ruled 2026-12-06T04:17Z item 4): the acknowledged fields each instance records in CI's enforcing boots
 # (tests/1301/ci-enforcing.sh), from its end record's `acknowledged=<n>`. Columns, tab-separated: boot, instance, count.
-# Measured twice per boot, identical: re-measure when a guard's rows or a write path change.
+# Measured twice per boot, identical: re-measure when a guard's rows or a write path change. TVI-WO-1311 stage 2: a clock-off read
+# records once per (instance, register): hsi i2c1 +1 (I2C_CR1); hse i2c1, i2c2 +1 (I2C_CR1), usart2, usart3, usart6 +3 (CR1-CR3).
 hsi	adc3	0
 hsi	adcM1S2	0
 hsi	dma1	49
@@ -18,7 +19,7 @@ hsi	gpioPortH	1
 hsi	gpioPortI	1
 hsi	gpioPortJ	1
 hsi	gpioPortK	1
-hsi	i2c1	10
+hsi	i2c1	11
 hsi	i2c2	0
 hsi	i2c3	0
 hsi	pwr	0
@@ -52,8 +53,8 @@ hse	gpioPortH	1
 hse	gpioPortI	1
 hse	gpioPortJ	1
 hse	gpioPortK	1
-hse	i2c1	10
-hse	i2c2	6
+hse	i2c1	11
+hse	i2c2	7
 hse	i2c3	0
 hse	pwr	0
 hse	rcc	182
@@ -66,6 +67,6 @@ hse	uart5	0
 hse	uart7	0
 hse	uart8	0
 hse	usart1	25
-hse	usart2	27
-hse	usart3	25
-hse	usart6	25
+hse	usart2	30
+hse	usart3	28
+hse	usart6	28
