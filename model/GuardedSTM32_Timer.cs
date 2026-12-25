@@ -35,10 +35,11 @@
 //                    more than one registration, or an initialLimit other than 0xFFFF (16 bits). unmodeled.
 //   TVI-TIM-WIDTH    a byte access, or a misaligned half-word (p1588: half-words or words). unmodeled.
 //   TVI-TIM-READ     a read of an offset with no register (0x50; past 0x68), or of DMAR. unmodeled.
-//   TVI-TIM-DMAR     a write to DMAR (0x4C) other than the DMA's own access while the update DMA request is held (a CPU
-//                    write, or none held), a DMA access that is not 32 bits or reaches no register, and, with a burst in
-//                    flight, UDE cleared or DCR changed; and DBL changed while a paced stream runs with items left that are
-//                    not a whole number of the new bursts (TVI-WO-1318) (p1585-1586, p1615-1616). unmodeled.
+//   TVI-TIM-DMAR     a write to DMAR (0x4C) other than a paced stream's own access while the update DMA request is held
+//                    (the CPU's, or a stream no timer paces), or with none held; a DMA access that is not 32 bits or
+//                    reaches no register; with a burst in flight, UDE cleared or DCR changed; and DBL changed while a paced
+//                    stream runs with items left that are not a whole number of the new bursts (TVI-WO-1318)
+//                    (p1585-1586, p1615-1616). unmodeled.
 //   TVI-TIM-LOCK     a write that would change a bit its LOCK level protects (p1615, the fields' own pages):
 //                    silicon keeps the old value. predicted-fault. The same value passes (RUL-18, amended).
 //   TVI-TIM-FIELD    the allow-list (`Fields`): a field given a value the model does not implement, or a write to an
@@ -131,7 +132,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         public int BurstTransfers => (int)(dcr >> 8 & 0x1F) + 1;
 
         // TVI-WO-1315: the burst's next transfer, for the DMA guard's check at EN; and set by the DMA guard around its own
-        // access to this timer, so that only a DMA access is served as a burst transfer (a CPU one refuses TVI-TIM-DMAR).
+        // access to this timer, so that only a DMA access is served as a burst transfer (any other refuses TVI-TIM-DMAR).
         public int BurstIndex => burstIndex;
         public bool DmaAccess { get; set; }
 
