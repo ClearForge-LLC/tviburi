@@ -435,7 +435,7 @@ An independent reviewer read `a25eac1` and found no defect in the build. The cor
 **Proved on Furnace with real boots** (f459c17 copies, one container at a time under the suite lock, 04:22-04:28Z, load 6.07-7.32, MemAvailable 45 GiB). Main is e110180, and each copy lists Furnace's model with its unit test made to follow:
 - **Spike A:** the step printed `NOT JUDGED: runner class Intel(R) Core(TM) Ultra 7 265K, …`. `budget-tests` printed its own NOT JUDGED line and exited 3, with no `ALL PASS`.
 - **Spike A with T10-33 applied:** the same output, but exit 0, green. That is the hole the correction closes. `budgetlisted` kills that mutant.
-- **The real tree** (Furnace is not listed; `test-budget.sh origin/main` at a25eac1, before these commits): ALL PASS, with the plant refused by `budget` at +212.5 MiB.
+- **The real tree** (Furnace is not listed; `test-budget.sh origin/main`): ALL PASS, the plant refused by `budget`, at a25eac1 by +212.5 MiB and at the pushed head's tree (2fb4539, 04:29-04:32Z, load 6.19) by +213.4 MiB (218546 KiB). Route on it: exit 0, 0 inventory failures.
 - The wiring that `budgetlisted` can't reach (the class read, the `if`, the final call in test-budget.sh) is held by these two runs and, in CI, by a listed draw.
 
 **Adversarial pass** (a fresh read-only reviewer, on 91223ff): no serious defect. It traced each mutant to its intended assertion and found none equivalent or vacuous.
