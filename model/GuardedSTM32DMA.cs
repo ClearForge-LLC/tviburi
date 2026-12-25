@@ -71,8 +71,8 @@
 //                     predicted-fault; on one whose stream the twin has completed with EN still set: unmodeled.
 //   TVI-DMA-REQUEST   a request outside RaisedToMemory / RaisedFromMemory / PacedFromMemory (below: those a model raises, and
 //                     those acknowledged by name for ArduPilot's recorded boot, ruled Q5 (c)); a paced request (TVI-WO-1315)
-//                     whose PAR is at no guarded timer, whose timer's request is not wired to DMAMUX1, or whose NDT is not a
-//                     whole number of the timer's bursts. unmodeled.
+//                     whose PAR is at no guarded timer, whose timer's request is not wired to DMAMUX1, whose timer's burst is
+//                     part-served at EN, or whose NDT is not a whole number of the timer's bursts. unmodeled.
 //   Circular mode (TVI-WO-1303a, ruled 2026-11-25T18:49Z Q1-Q5; TVI-WO-1303a.measure.md §5), judged at the same EN write,
 //   after TVI-DMA-SIZE:
 //   TVI-DMA-CIRC      CIRC = 1 on a memory-to-peripheral stream (the twin moves it at the EN write, unpaced by any request,
@@ -558,12 +558,20 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                     var from = inner.ReadDoubleWord(b + M0arOffset) + ((cr[s] & MincBit) != 0 ? k * size : 0);
                     var to = inner.ReadDoubleWord(b + ParOffset) + ((cr[s] & PincBit) != 0 ? k * size : 0);
                     inner.WriteDoubleWord(b + NdtrOffset, Items(s) - 1);
-                    Move(from, to, size);
+                    source[s].DmaAccess = true;   // the timer serves only the DMA's own access as a burst transfer
+                    try
+                    {
+                        Move(from, to, size);
+                    }
+                    finally
+                    {
+                        source[s].DmaAccess = false;
+                    }
                 }
                 if(pacedStart[s] != 0 && Items(s) == 0)
                 {
                     pacedStart[s] = 0;
-                    ((IFlagRegisterField[])IrqStatusField.GetValue(inner))[s].Value = true;
+                    ((IFlagRegisterField[])IrqStatusField.GetValue(inner))[s].Value = true;   // TCIF (p659)
                     inner.WriteDoubleWord(b + CrOffset, inner.ReadDoubleWord(b + CrOffset) & ~EnBit);
                     UpdateInterruptsMethod.Invoke(inner, null);
                 }
@@ -588,7 +596,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
 
         // At EN (unmodeled): a paced request whose PAR is not a guarded timer, which nothing here paces; an NDT that is not a
         // whole number of the timer's bursts (DBL + 1), which leaves a burst part-served at the transfer's end (RM0433 gives no
-        // answer); and FIFO mode (DMDIS = 1) where the twin's transfer would differ from silicon's. FIFO mode is allowed on a
+        // answer), or one enabled with the timer's burst part-served (BurstIndex not 0), which would end mid-burst however NDT
+        // divides; and FIFO mode (DMDIS = 1) where the twin's transfer would differ from silicon's. FIFO mode is allowed on a
         // memory-to-memory stream, where silicon sets DMDIS itself (p667), and on a paced stream with single bursts and PSIZE =
         // MSIZE (the burst rows allow single only; TVI-DMA-SIZE makes the sizes equal), where each request moves one PSIZE item to
         // the peripheral (§15.3.13 p649-650) and FTH governs only memory bursts (Table 114 p652). The FIFO's reads from memory ahead of the requests are not modeled: the twin reads each item at its
@@ -608,6 +617,17 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                     "stream " + s + " enabled on request " + id + " (" + RequestName(id) + ") with PAR at " + (timer == null ? "no guarded timer" : "a timer guard whose UpdateDmaRequest is not wired to DMAMUX1 input " + id)
                         + ": the request is paced only by a Tviburi timer guard's update DMA request on that input, so the twin cannot say when it arrives",
                     "RM0433 Rev 9 §17.3.2 Table 124 p697; §38.4.22 p1616 (TIMx_DMAR); TVI-WO-1315");
+                if(!records.Recorded)
+                {
+                    return true;
+                }
+            }
+            if(paced && timer != null && timer.BurstIndex != 0)
+            {
+                refused = Refuse(offset, s, word, "TVI-DMA-REQUEST", Unmodeled, "DMA_S" + s + "CR.EN = 1 on request " + id + " (" + RequestName(id) + ") with transfer " + timer.BurstIndex + " of " + burst + " next",
+                    "stream " + s + " enabled on request " + id + " (" + RequestName(id) + ") with the timer's burst part-served (transfer " + timer.BurstIndex + " of DBL + 1 = " + burst
+                        + " next): the transfer would end with a burst part-served, and RM0433 does not say what the timer's request does then",
+                    "RM0433 Rev 9 §38.3.28 p1585-1586; §38.4.22 p1616 (the DMA index)");
                 if(!records.Recorded)
                 {
                     return true;
@@ -1506,7 +1526,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             R("DMA_SxFCR", 0x24, "§15.5.10", "FEIE", 7, 7, Zero, "tag", "0 only: a stock tag; FIFO errors are not modeled", 667),
             R("DMA_SxFCR", 0x24, "§15.5.10", "Res6", 6, 6, Zero, "reserved", "reserved: must be kept at reset value", 667),
             R("DMA_SxFCR", 0x24, "§15.5.10", "FS[2:0]", 5, 3, Any, "read-only", "read-only: served by the guard as 100 (FIFO empty, the reset value; not relevant in direct mode); the stock model reads 000", 667),
-            R("DMA_SxFCR", 0x24, "§15.5.10", "DMDIS", 2, 2, Any, "acknowledged by name", "0, direct mode, or 1, FIFO mode, judged at EN (TVI-WO-1315): FIFO mode passes on a memory-to-memory stream, where silicon sets DMDIS itself (p667), and on a stream a timer's update request paces, with single bursts (MBURST, PBURST: 00 only) and PSIZE = MSIZE (TVI-DMA-SIZE), where each request moves one PSIZE item to the peripheral (§15.3.13 p649-650) and FTH governs only memory bursts (Table 114 p652); the FIFO's reads from memory ahead of the requests are not modeled, so the two differ only if memory under the transfer changes while it runs; on any other stream 1 refuses at EN (TVI-DMA-FIELD, unmodeled); protected under EN; read for 0x0,0x1 (0x1: TVI-WO-1315, those streams only): for the values written each request moves one item of PSIZE from an address stepped as written (PINC 0; MSIZE equal to PSIZE on every enabled stream; direct mode with DMDIS 0), as silicon's peripheral-to-memory transfers do (TVI-WO-1206 A18; p648, p653, p667; STM32DMA.cs L230; STM32DMA.cs L354)", 667),
+            R("DMA_SxFCR", 0x24, "§15.5.10", "DMDIS", 2, 2, Any, "stock, wrong (in FIFO mode on a memory-to-peripheral stream silicon fills the FIFO from memory at EN and refills it at the threshold, ahead of the requests (§15.3.8 p644), where the twin reads each item at its request; and at EN on a memory-to-memory stream silicon sets DMDIS (p667), where the twin reads back the value written; unaffected: FIFO mode passes only there and on a stream a timer's update request paces, with single bursts (MBURST, PBURST: 00 only) and PSIZE = MSIZE (TVI-DMA-SIZE), where each request moves one PSIZE item to the peripheral (§15.3.13 p649-650) and FTH governs only memory bursts (Table 114 p652), so the two differ only if memory under the transfer changes while it runs (TVI-WO-1315, the #124 review))", "0, direct mode, or 1, FIFO mode, judged at EN (TVI-WO-1315): FIFO mode passes on a memory-to-memory stream and on a paced timer stream (the class says where the twin differs); on any other stream 1 refuses at EN (TVI-DMA-FIELD, unmodeled); protected under EN; read for 0x0,0x1 (0x1: TVI-WO-1315, those streams only): for the values written each request moves one item of PSIZE from an address stepped as written (PINC 0; MSIZE equal to PSIZE on every enabled stream; direct mode with DMDIS 0), as silicon's peripheral-to-memory transfers do (TVI-WO-1206 A18; p648, p653, p667; STM32DMA.cs L230; STM32DMA.cs L354)", 667),
             R("DMA_SxFCR", 0x24, "§15.5.10", "FTH[1:0]", 1, 0, Any, "stock, wrong (the stock model resets FCR to 0x00 where silicon resets it to 0x21 (p667); the guard serves FCR from its copy, reset 0x21)", "kept by the guard and served on read; not used in direct mode (p667); in FIFO mode, allowed only where DMDIS's row says (TVI-WO-1315), it governs memory bursts only, which are single there (Table 114 p652); protected under EN", 667),
         };
     }

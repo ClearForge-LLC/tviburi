@@ -146,7 +146,7 @@ def cls(reg, f, msb, lsb, reset):
         if re.fullmatch(r'CC[1-4]P', base):
             return ('Any', G, 'kept by the guard and applied once to the driven level, OCx = OCxREF xor CCxP (Table 337 p1608); the stock model never applies it to an output; locked at LOCK level 2 (p1607)')
         if re.fullmatch(r'CC[1-3]NE|CC[1-4]NP', base):
-            return ('Zero', sw('a CHxN pin in AF mode shows NOT CHx through the GPIO port\'s invertedAFPins, whatever CCxNE says, where silicon leaves it Hi-Z with CCxNE = 0 (Table 337 p1608): a GPIO-guard row, ' + RULED + ' Q5 (a)'), '0 only: the guard has no complementary output to gate')
+            return ('Zero', sw('the stock GPIO port shows NOT CHx on a CHxN pin in AF mode through its invertedAFPins, whatever CCxNE says, where silicon leaves it Hi-Z with CCxNE = 0 outside the channel\'s off state (Table 337 p1608); the GPIO guard keeps such a pin not driven, and refuses the off state, CCxE = 1 with MOE = 1 and OSSR = 1 or MOE = 0 and OSSI = 1, where silicon drives it (TVI-GPIO-CHXN, TVI-TIM-CHXN; TVI-WO-1315), ' + RULED + ' Q5 (a)'), '0 only: the guard has no complementary output to gate')
         return ('Zero', U, '0 only: channels 5 and 6 are not modeled (the stock model reserves bits 16-31)')
     if reg == 'TIMx_CNT':
         if base == 'UIFCPY':
@@ -164,9 +164,9 @@ def cls(reg, f, msb, lsb, reset):
         if base == 'MOE':
             return ('Any', G, 'kept by the guard: with MOE = 0 the outputs are disabled (OSSI = 0, Hi-Z, driven low) or at their idle level OISx (OSSI = 1) (Table 337 p1608, p1614); set only by software, since AOE and the break inputs are refused')
         if base == 'OSSI':
-            return ('Any', G, 'kept by the guard: with MOE = 0, an enabled output goes to its idle level OISx (1) or is released (0, Hi-Z, driven low) (p1615, Table 337 p1608); locked at LOCK level 2')
+            return ('Any', G, 'kept by the guard: with MOE = 0, an enabled output goes to its idle level OISx (1) or is released (0, Hi-Z, driven low) (p1615, Table 337 p1608); with OSSI = 1 and CCxE = 1 silicon also drives OCxN, which refuses where a pin selects it (TVI-TIM-CHXN, TVI-GPIO-CHXN); locked at LOCK level 2')
         if base == 'OSSR':
-            return ('Any', G, 'kept by the guard: it acts only with CCxNE = 1 (Table 337 p1608), which is refused, so it changes no output; locked at LOCK level 2 (p1614)')
+            return ('Any', G, 'kept by the guard: with MOE = 1 it changes no OCx output the guard drives (CCxNE = 1 is refused), but with CCxE = 1 silicon drives OCxN at its inactive level (Table 337 p1608, p1614), which refuses where a pin selects it (TVI-TIM-CHXN, TVI-GPIO-CHXN); locked at LOCK level 2 (p1614)')
         if base == 'LOCK':
             return ('Any', G, 'kept by the guard: frozen by the first BDTR write after reset (p1615); level 1 locks DTG, BKE, BKP, AOE and OISx/OISxN, level 2 also CCxP, CCxNP, OSSR and OSSI, level 3 also OCxM and OCxPE (p1615); a write that would change a locked bit is a predicted-fault (silicon keeps the old value)')
         return ('Zero', T if base in ('DTG', 'BKE', 'BKP', 'AOE') else U, '0 only: ' + {'DTG': 'no dead time is modeled', 'AOE': 'MOE is never set by the update event', 'BKE': 'no break input is modeled', 'BKP': 'no break input is modeled'}.get(base, 'the break inputs and their filters are not modeled (the stock model reserves bits 16-31)'))

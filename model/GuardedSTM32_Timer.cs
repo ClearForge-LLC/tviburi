@@ -24,8 +24,9 @@
 //   A Renode connection has two levels, so "not driven" is driven LOW: a stated assumption, which is silicon's level
 //   on every committed motor pin, each with a fitted 442 kOhm pull-down (Aethelgard 65c74788, 4300j; ruling Q4). A
 //   pin whose board leaves it floating, or pulls it up, is not modeled (the twin cannot see fitment).
-// The complementary outputs (CHxN) are not this guard's: the stock platform drives a CHxN pin through the GPIO port's
-// invertedAFPins, as NOT CHx. CCxNE = 1 and CCxNP = 1 refuse (ruling Q5 (a)).
+// The complementary outputs (CHxN): CCxNE = 1 and CCxNP = 1 refuse (ruling Q5 (a)). With CCxNE = 0 silicon does not drive
+// OCxN (Table 337 p1608) except in its off state, CCxE = 1 with MOE = 1 and OSSR = 1, or MOE = 0 and OSSI = 1 (p1614-1615;
+// TVI-TIM-CHXN). The GPIO guard keeps a pin selecting a CHxN not driven (TVI-WO-1315), where the stock port writes NOT CHx.
 // The gate is not a refusal: an output silicon holds disabled stays low, and the consumer's observers see that level.
 //
 // Rules, in the order they are evaluated. A refused access is not passed to the stock model.
@@ -34,11 +35,17 @@
 //                    more than one registration, or an initialLimit other than 0xFFFF (16 bits). unmodeled.
 //   TVI-TIM-WIDTH    a byte access, or a misaligned half-word (p1588: half-words or words). unmodeled.
 //   TVI-TIM-READ     a read of an offset with no register (0x50; past 0x68), or of DMAR. unmodeled.
-//   TVI-TIM-DMAR     any write to DMAR (0x4C): a DMA burst access to the register DCR.DBA names (p1616), not modeled.
+//   TVI-TIM-DMAR     a write to DMAR (0x4C) other than the DMA's own access while the update DMA request is held (a CPU
+//                    write, or none held), a DMA access that is not 32 bits or reaches no register, and, with a burst in
+//                    flight, UDE cleared or DCR changed (p1585-1586, p1616). unmodeled.
 //   TVI-TIM-LOCK     a write that would change a bit its LOCK level protects (p1615, the fields' own pages):
 //                    silicon keeps the old value. predicted-fault. The same value passes (RUL-18, amended).
 //   TVI-TIM-FIELD    the allow-list (`Fields`): a field given a value the model does not implement, or a write to an
 //                    offset with no register. unmodeled.
+//   TVI-TIM-CHXN     (TVI-WO-1315) a CCER or BDTR write that puts a channel in its off state (OffStateDriven) while a
+//                    GPIO pin selects its CHxN: silicon drives OCxN at its inactive level, then OISxN with MOE = 0
+//                    (Table 337 p1608; OSSR p1614, OSSI p1615); the twin keeps the pin not driven. unmodeled. The GPIO
+//                    guard's TVI-GPIO-CHXN refuses the other order, the AF selected with the channel in that state.
 // Enforcing and recorded mode (RUL-19) are model/Refusal.cs's contract.
 
 using System;
@@ -68,7 +75,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             // TVI-WO-1309 S7 (1309-F16): an overflow's update event loads PSC into the active prescaler too (p1609), as a UG does
             // (Track), unless UDIS = 1 (p1589), so a PSC loaded by an overflow is not judged again.
             LimitReached += () => { if((base.ReadDoubleWord(Cr1Offset) & UdisBit) == 0) { pscActive = base.ReadDoubleWord(PscOffset); } };
-            LimitReached += () => { if((base.ReadDoubleWord(Cr1Offset) & UdisBit) == 0) { RaiseUpdateDma(); } };   // TVI-WO-1315: an overflow's update event
+            LimitReached += () => { if((UdisBit & base.ReadDoubleWord(Cr1Offset)) == 0) { RaiseUpdateDma(); } };   // TVI-WO-1315: an overflow's update event
             // TVI-WO-1309 S5: the registers holding a stock-wrong or acknowledged row, each with its value at reset: the twin's read
             // (Served: the guard's copy, else the stock model), or 0 for EGR, which is write-only.
             foreach(var g in Fields.Where(f => Records.AckClass(f.Class) != null).GroupBy(f => f.Offset))
@@ -121,6 +128,23 @@ namespace Antmicro.Renode.Peripherals.Tviburi
 
         // TVI-WO-1315: the transfers in one burst, DBL + 1 (p1615), for the DMA guard's check of a paced stream at EN.
         public int BurstTransfers => (int)(dcr >> 8 & 0x1F) + 1;
+
+        // TVI-WO-1315: the burst's next transfer, for the DMA guard's check at EN; and set by the DMA guard around its own
+        // access to this timer, so that only a DMA access is served as a burst transfer (a CPU one refuses TVI-TIM-DMAR).
+        public int BurstIndex => burstIndex;
+        public bool DmaAccess { get; set; }
+
+        // TVI-WO-1315: whether channel ch's OCxN is driven with CCxNE = 0, its off state: CCxE = 1 with MOE = 1 and OSSR = 1, or
+        // MOE = 0 and OSSI = 1 (Table 337 p1608; OSSR p1614, OSSI p1615), from the CCER and BDTR words given.
+        public static bool OffStateDriven(uint ccer, uint bdtr, int ch)
+        {
+            return (ccer >> (4 * ch) & 1) == 1 && (bdtr & ((bdtr & MoeBit) != 0 ? OssrBit : OssiBit)) != 0;
+        }
+
+        public bool OffStateDriven(int ch)
+        {
+            return OffStateDriven(ccer, bdtr, ch);
+        }
 
         // The platform's routes bind here (measured: the probe of TVI-WO-1302.measure.md §2.3), not to the stock lines.
         public new IReadOnlyDictionary<int, IGPIO> Connections => connections;
@@ -261,7 +285,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 return;
             }
-            else if(b == DmarOffset && UpdateDmaRequest.IsSet)
+            else if(b == DmarOffset && UpdateDmaRequest.IsSet && DmaAccess)
             {
                 Burst(offset, word, width);   // TVI-WO-1315: the burst's access, judged as the register it reaches
                 return;
@@ -275,9 +299,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 fired |= RefusedField(offset, b, word, width);
                 fired |= RefusedLoad(offset, b, word, width);
                 fired |= RefusedBurst(offset, b, word, width);
+                fired |= RefusedChxn(offset, b, word, width);
             }
             else if(RefusedDmar(offset, b, word, width) || RefusedLock(offset, b, word, width) || RefusedField(offset, b, word, width)
-                || RefusedLoad(offset, b, word, width) || RefusedBurst(offset, b, word, width))
+                || RefusedLoad(offset, b, word, width) || RefusedBurst(offset, b, word, width) || RefusedChxn(offset, b, word, width))
             {
                 return;
             }
@@ -529,8 +554,9 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 return false;
             }
-            records.Refuse("TVI-TIM-DMAR", Unmodeled, "TIMx_DMAR", "DMAB[31:0] = 0x" + word.ToString("X") + " with no update DMA request held",
-                "write to DMAR with no burst in flight (UDE = 0, or no update event since the last burst ended): which register it reaches, and whether it moves the DMA index, RM0433 does not say",
+            records.Refuse("TVI-TIM-DMAR", Unmodeled, "TIMx_DMAR", "DMAB[31:0] = 0x" + word.ToString("X") + (ude ? " by the CPU with UDE = 1" : " with no update DMA request held"),
+                ude ? "a CPU write to DMAR with UDE = 1 (transfer " + burstIndex + " of " + BurstTransfers + " next): whether a non-burst access moves the DMA index, RM0433 does not say"
+                    : "write to DMAR with no burst in flight (UDE = 0, or no update event since the last burst ended): which register it reaches, and whether it moves the DMA index, RM0433 does not say",
                 "RM0433 Rev 9 §38.3.28 p1585-1586; §38.4.22 p1616", State(), offset, word, width);
             return true;
         }
@@ -618,6 +644,29 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 return lockLevel >= 3 ? 0x01017878u : 0;
             }
             return 0;
+        }
+
+        // TVI-TIM-CHXN (TVI-WO-1315, the #124 review): a CCER or BDTR write that puts a channel in its off state while a GPIO
+        // port's pin selects the channel's CHxN, which the GPIO guard keeps not driven. Recorded at the write that makes it so.
+        private bool RefusedChxn(long offset, long b, uint word, int width)
+        {
+            if(b != CcerOffset && b != BdtrOffset)
+            {
+                return false;
+            }
+            var newCcer = b == CcerOffset ? word : ccer;
+            var newBdtr = b == BdtrOffset ? word : bdtr;
+            var pins = Enumerable.Range(0, Channels).Where(ch => !OffStateDriven(ch) && OffStateDriven(newCcer, newBdtr, ch))
+                .SelectMany(ch => machine.GetPeripheralsOfType<GuardedSTM32_GPIOPort>().SelectMany(p => p.Complements(this, ch)).Select(pin => pin + " (CH" + (ch + 1) + "N)"))
+                .ToArray();
+            if(pins.Length == 0)
+            {
+                return false;
+            }
+            records.Refuse("TVI-TIM-CHXN", Unmodeled, Register(b), Register(b) + " = 0x" + word.ToString("X") + ": " + string.Join(", ", pins) + " in its off state",
+                "OCxN driven at its inactive level with CCxNE = 0 (CCxE = 1; MOE = 1 and OSSR = 1, or MOE = 0 and OSSI = 1, then OISxN after the dead time) on a pin selecting it, which the twin keeps not driven",
+                "RM0433 Rev 9 §38.4.11 Table 337 p1608; §38.4.20 p1614 (OSSR), p1615 (OSSI); TVI-WO-1315", State(), offset, word, width);
+            return true;
         }
 
         private bool RefusedLock(long offset, long b, uint word, int width)
@@ -734,6 +783,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private const uint PwmMode1 = 6;
         private const uint MoeBit = 1u << 15;
         private const uint OssiBit = 1u << 10;
+        private const uint OssrBit = 1u << 11;
         private const uint LockBits = 3u << 8;
         private const uint AllOutputs = 0x1111;
         private const ulong Tim1Base = 0x40010000;
@@ -963,20 +1013,20 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             R("TIMx_CCER", 0x20, "§38.4.11", "Res19_18", 19, 18, Zero, "reserved", "reserved: dropped, reads 0", 1605),
             R("TIMx_CCER", 0x20, "§38.4.11", "CC5P", 17, 17, Zero, "undefined in the stock model", "0 only: channels 5 and 6 are not modeled (the stock model reserves bits 16-31)", 1605),
             R("TIMx_CCER", 0x20, "§38.4.11", "CC5E", 16, 16, Zero, "undefined in the stock model", "0 only: channels 5 and 6 are not modeled (the stock model reserves bits 16-31)", 1605),
-            R("TIMx_CCER", 0x20, "§38.4.11", "CC4NP", 15, 15, Zero, "stock, wrong (a CHxN pin in AF mode shows NOT CHx through the GPIO port's invertedAFPins, whatever CCxNE says, where silicon leaves it Hi-Z with CCxNE = 0 (Table 337 p1608): a GPIO-guard row, ruled 2026-11-24T06:10Z Q5 (a))", "0 only: the guard has no complementary output to gate", 1605),
+            R("TIMx_CCER", 0x20, "§38.4.11", "CC4NP", 15, 15, Zero, "stock, wrong (the stock GPIO port shows NOT CHx on a CHxN pin in AF mode through its invertedAFPins, whatever CCxNE says, where silicon leaves it Hi-Z with CCxNE = 0 outside the channel's off state (Table 337 p1608); the GPIO guard keeps such a pin not driven, and refuses the off state, CCxE = 1 with MOE = 1 and OSSR = 1 or MOE = 0 and OSSI = 1, where silicon drives it (TVI-GPIO-CHXN, TVI-TIM-CHXN; TVI-WO-1315), ruled 2026-11-24T06:10Z Q5 (a))", "0 only: the guard has no complementary output to gate", 1605),
             R("TIMx_CCER", 0x20, "§38.4.11", "Res14_14", 14, 14, Zero, "reserved", "reserved: dropped, reads 0", 1605),
             R("TIMx_CCER", 0x20, "§38.4.11", "CC4P", 13, 13, Any, "modeled by the guard", "kept by the guard and applied once to the driven level, OCx = OCxREF xor CCxP (Table 337 p1608); the stock model never applies it to an output; locked at LOCK level 2 (p1607)", 1605),
             R("TIMx_CCER", 0x20, "§38.4.11", "CC4E", 12, 12, Any, "modeled by the guard", "gates the channel output with MOE (Table 337 p1608), in the guard alone (the stock model sees every CCxE set, so its line stays OCxREF): disabled, the pin is not driven by the timer (Hi-Z) and the guard drives it low. a channel output silicon does not drive (Hi-Z, Table 337 p1608) is driven low: every committed motor pin has a fitted 442 kOhm pull-down (Aethelgard 65c74788, 4300j), so low is silicon's level there; an open link would float, which the twin cannot see (ruled 2026-11-24T06:10Z Q4)", 1605),
-            R("TIMx_CCER", 0x20, "§38.4.11", "CC3NP", 11, 11, Zero, "stock, wrong (a CHxN pin in AF mode shows NOT CHx through the GPIO port's invertedAFPins, whatever CCxNE says, where silicon leaves it Hi-Z with CCxNE = 0 (Table 337 p1608): a GPIO-guard row, ruled 2026-11-24T06:10Z Q5 (a))", "0 only: the guard has no complementary output to gate", 1605),
-            R("TIMx_CCER", 0x20, "§38.4.11", "CC3NE", 10, 10, Zero, "stock, wrong (a CHxN pin in AF mode shows NOT CHx through the GPIO port's invertedAFPins, whatever CCxNE says, where silicon leaves it Hi-Z with CCxNE = 0 (Table 337 p1608): a GPIO-guard row, ruled 2026-11-24T06:10Z Q5 (a))", "0 only: the guard has no complementary output to gate", 1605),
+            R("TIMx_CCER", 0x20, "§38.4.11", "CC3NP", 11, 11, Zero, "stock, wrong (the stock GPIO port shows NOT CHx on a CHxN pin in AF mode through its invertedAFPins, whatever CCxNE says, where silicon leaves it Hi-Z with CCxNE = 0 outside the channel's off state (Table 337 p1608); the GPIO guard keeps such a pin not driven, and refuses the off state, CCxE = 1 with MOE = 1 and OSSR = 1 or MOE = 0 and OSSI = 1, where silicon drives it (TVI-GPIO-CHXN, TVI-TIM-CHXN; TVI-WO-1315), ruled 2026-11-24T06:10Z Q5 (a))", "0 only: the guard has no complementary output to gate", 1605),
+            R("TIMx_CCER", 0x20, "§38.4.11", "CC3NE", 10, 10, Zero, "stock, wrong (the stock GPIO port shows NOT CHx on a CHxN pin in AF mode through its invertedAFPins, whatever CCxNE says, where silicon leaves it Hi-Z with CCxNE = 0 outside the channel's off state (Table 337 p1608); the GPIO guard keeps such a pin not driven, and refuses the off state, CCxE = 1 with MOE = 1 and OSSR = 1 or MOE = 0 and OSSI = 1, where silicon drives it (TVI-GPIO-CHXN, TVI-TIM-CHXN; TVI-WO-1315), ruled 2026-11-24T06:10Z Q5 (a))", "0 only: the guard has no complementary output to gate", 1605),
             R("TIMx_CCER", 0x20, "§38.4.11", "CC3P", 9, 9, Any, "modeled by the guard", "kept by the guard and applied once to the driven level, OCx = OCxREF xor CCxP (Table 337 p1608); the stock model never applies it to an output; locked at LOCK level 2 (p1607)", 1605),
             R("TIMx_CCER", 0x20, "§38.4.11", "CC3E", 8, 8, Any, "modeled by the guard", "gates the channel output with MOE (Table 337 p1608), in the guard alone (the stock model sees every CCxE set, so its line stays OCxREF): disabled, the pin is not driven by the timer (Hi-Z) and the guard drives it low. a channel output silicon does not drive (Hi-Z, Table 337 p1608) is driven low: every committed motor pin has a fitted 442 kOhm pull-down (Aethelgard 65c74788, 4300j), so low is silicon's level there; an open link would float, which the twin cannot see (ruled 2026-11-24T06:10Z Q4)", 1605),
-            R("TIMx_CCER", 0x20, "§38.4.11", "CC2NP", 7, 7, Zero, "stock, wrong (a CHxN pin in AF mode shows NOT CHx through the GPIO port's invertedAFPins, whatever CCxNE says, where silicon leaves it Hi-Z with CCxNE = 0 (Table 337 p1608): a GPIO-guard row, ruled 2026-11-24T06:10Z Q5 (a))", "0 only: the guard has no complementary output to gate", 1605),
-            R("TIMx_CCER", 0x20, "§38.4.11", "CC2NE", 6, 6, Zero, "stock, wrong (a CHxN pin in AF mode shows NOT CHx through the GPIO port's invertedAFPins, whatever CCxNE says, where silicon leaves it Hi-Z with CCxNE = 0 (Table 337 p1608): a GPIO-guard row, ruled 2026-11-24T06:10Z Q5 (a))", "0 only: the guard has no complementary output to gate", 1605),
+            R("TIMx_CCER", 0x20, "§38.4.11", "CC2NP", 7, 7, Zero, "stock, wrong (the stock GPIO port shows NOT CHx on a CHxN pin in AF mode through its invertedAFPins, whatever CCxNE says, where silicon leaves it Hi-Z with CCxNE = 0 outside the channel's off state (Table 337 p1608); the GPIO guard keeps such a pin not driven, and refuses the off state, CCxE = 1 with MOE = 1 and OSSR = 1 or MOE = 0 and OSSI = 1, where silicon drives it (TVI-GPIO-CHXN, TVI-TIM-CHXN; TVI-WO-1315), ruled 2026-11-24T06:10Z Q5 (a))", "0 only: the guard has no complementary output to gate", 1605),
+            R("TIMx_CCER", 0x20, "§38.4.11", "CC2NE", 6, 6, Zero, "stock, wrong (the stock GPIO port shows NOT CHx on a CHxN pin in AF mode through its invertedAFPins, whatever CCxNE says, where silicon leaves it Hi-Z with CCxNE = 0 outside the channel's off state (Table 337 p1608); the GPIO guard keeps such a pin not driven, and refuses the off state, CCxE = 1 with MOE = 1 and OSSR = 1 or MOE = 0 and OSSI = 1, where silicon drives it (TVI-GPIO-CHXN, TVI-TIM-CHXN; TVI-WO-1315), ruled 2026-11-24T06:10Z Q5 (a))", "0 only: the guard has no complementary output to gate", 1605),
             R("TIMx_CCER", 0x20, "§38.4.11", "CC2P", 5, 5, Any, "modeled by the guard", "kept by the guard and applied once to the driven level, OCx = OCxREF xor CCxP (Table 337 p1608); the stock model never applies it to an output; locked at LOCK level 2 (p1607)", 1605),
             R("TIMx_CCER", 0x20, "§38.4.11", "CC2E", 4, 4, Any, "modeled by the guard", "gates the channel output with MOE (Table 337 p1608), in the guard alone (the stock model sees every CCxE set, so its line stays OCxREF): disabled, the pin is not driven by the timer (Hi-Z) and the guard drives it low. a channel output silicon does not drive (Hi-Z, Table 337 p1608) is driven low: every committed motor pin has a fitted 442 kOhm pull-down (Aethelgard 65c74788, 4300j), so low is silicon's level there; an open link would float, which the twin cannot see (ruled 2026-11-24T06:10Z Q4)", 1605),
-            R("TIMx_CCER", 0x20, "§38.4.11", "CC1NP", 3, 3, Zero, "stock, wrong (a CHxN pin in AF mode shows NOT CHx through the GPIO port's invertedAFPins, whatever CCxNE says, where silicon leaves it Hi-Z with CCxNE = 0 (Table 337 p1608): a GPIO-guard row, ruled 2026-11-24T06:10Z Q5 (a))", "0 only: the guard has no complementary output to gate", 1605),
-            R("TIMx_CCER", 0x20, "§38.4.11", "CC1NE", 2, 2, Zero, "stock, wrong (a CHxN pin in AF mode shows NOT CHx through the GPIO port's invertedAFPins, whatever CCxNE says, where silicon leaves it Hi-Z with CCxNE = 0 (Table 337 p1608): a GPIO-guard row, ruled 2026-11-24T06:10Z Q5 (a))", "0 only: the guard has no complementary output to gate", 1605),
+            R("TIMx_CCER", 0x20, "§38.4.11", "CC1NP", 3, 3, Zero, "stock, wrong (the stock GPIO port shows NOT CHx on a CHxN pin in AF mode through its invertedAFPins, whatever CCxNE says, where silicon leaves it Hi-Z with CCxNE = 0 outside the channel's off state (Table 337 p1608); the GPIO guard keeps such a pin not driven, and refuses the off state, CCxE = 1 with MOE = 1 and OSSR = 1 or MOE = 0 and OSSI = 1, where silicon drives it (TVI-GPIO-CHXN, TVI-TIM-CHXN; TVI-WO-1315), ruled 2026-11-24T06:10Z Q5 (a))", "0 only: the guard has no complementary output to gate", 1605),
+            R("TIMx_CCER", 0x20, "§38.4.11", "CC1NE", 2, 2, Zero, "stock, wrong (the stock GPIO port shows NOT CHx on a CHxN pin in AF mode through its invertedAFPins, whatever CCxNE says, where silicon leaves it Hi-Z with CCxNE = 0 outside the channel's off state (Table 337 p1608); the GPIO guard keeps such a pin not driven, and refuses the off state, CCxE = 1 with MOE = 1 and OSSR = 1 or MOE = 0 and OSSI = 1, where silicon drives it (TVI-GPIO-CHXN, TVI-TIM-CHXN; TVI-WO-1315), ruled 2026-11-24T06:10Z Q5 (a))", "0 only: the guard has no complementary output to gate", 1605),
             R("TIMx_CCER", 0x20, "§38.4.11", "CC1P", 1, 1, Any, "modeled by the guard", "kept by the guard and applied once to the driven level, OCx = OCxREF xor CCxP (Table 337 p1608); the stock model never applies it to an output; locked at LOCK level 2 (p1607)", 1605),
             R("TIMx_CCER", 0x20, "§38.4.11", "CC1E", 0, 0, Any, "modeled by the guard", "gates the channel output with MOE (Table 337 p1608), in the guard alone (the stock model sees every CCxE set, so its line stays OCxREF): disabled, the pin is not driven by the timer (Hi-Z) and the guard drives it low. a channel output silicon does not drive (Hi-Z, Table 337 p1608) is driven low: every committed motor pin has a fitted 442 kOhm pull-down (Aethelgard 65c74788, 4300j), so low is silicon's level there; an open link would float, which the twin cannot see (ruled 2026-11-24T06:10Z Q4)", 1605),
             R("TIMx_CNT", 0x24, "§38.4.12", "UIFCPY", 31, 31, Zero, "read-only", "ignored (read-only); reads 0 (UIFREMAP = 0)", 1609),
@@ -1005,8 +1055,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             R("TIMx_BDTR", 0x44, "§38.4.20", "AOE", 14, 14, Zero, "tag", "0 only: MOE is never set by the update event", 1612),
             R("TIMx_BDTR", 0x44, "§38.4.20", "BKP", 13, 13, Zero, "tag", "0 only: no break input is modeled", 1612),
             R("TIMx_BDTR", 0x44, "§38.4.20", "BKE", 12, 12, Zero, "tag", "0 only: no break input is modeled", 1612),
-            R("TIMx_BDTR", 0x44, "§38.4.20", "OSSR", 11, 11, Any, "modeled by the guard", "kept by the guard: it acts only with CCxNE = 1 (Table 337 p1608), which is refused, so it changes no output; locked at LOCK level 2 (p1614)", 1612),
-            R("TIMx_BDTR", 0x44, "§38.4.20", "OSSI", 10, 10, Any, "modeled by the guard", "kept by the guard: with MOE = 0, an enabled output goes to its idle level OISx (1) or is released (0, Hi-Z, driven low) (p1615, Table 337 p1608); locked at LOCK level 2", 1612),
+            R("TIMx_BDTR", 0x44, "§38.4.20", "OSSR", 11, 11, Any, "modeled by the guard", "kept by the guard: with MOE = 1 it changes no OCx output the guard drives (CCxNE = 1 is refused), but with CCxE = 1 silicon drives OCxN at its inactive level (Table 337 p1608, p1614), which refuses where a pin selects it (TVI-TIM-CHXN, TVI-GPIO-CHXN); locked at LOCK level 2 (p1614)", 1612),
+            R("TIMx_BDTR", 0x44, "§38.4.20", "OSSI", 10, 10, Any, "modeled by the guard", "kept by the guard: with MOE = 0, an enabled output goes to its idle level OISx (1) or is released (0, Hi-Z, driven low) (p1615, Table 337 p1608); with OSSI = 1 and CCxE = 1 silicon also drives OCxN, which refuses where a pin selects it (TVI-TIM-CHXN, TVI-GPIO-CHXN); locked at LOCK level 2", 1612),
             R("TIMx_BDTR", 0x44, "§38.4.20", "LOCK[1:0]", 9, 8, Any, "modeled by the guard", "kept by the guard: frozen by the first BDTR write after reset (p1615); level 1 locks DTG, BKE, BKP, AOE and OISx/OISxN, level 2 also CCxP, CCxNP, OSSR and OSSI, level 3 also OCxM and OCxPE (p1615); a write that would change a locked bit is a predicted-fault (silicon keeps the old value)", 1612),
             R("TIMx_BDTR", 0x44, "§38.4.20", "DTG[7:0]", 7, 0, Zero, "tag", "0 only: no dead time is modeled", 1612),
             R("TIMx_DCR", 0x48, "§38.4.21", "Res31_16", 31, 16, Zero, "reserved", "reserved: dropped, reads 0", 1615),
