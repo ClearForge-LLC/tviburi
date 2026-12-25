@@ -178,6 +178,15 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         public void OnGPIO(int number, bool value)
         {
             var before = number >= 0 && number < Streams ? Items(number) : 0;
+            if(number >= 0 && number < Streams)
+            {
+                request[number] = value;   // TVI-WO-1315: the request's level, held until served (p641)
+                if(PacedRoute(number))
+                {
+                    Serve(number);
+                    return;
+                }
+            }
             inner.OnGPIO(number, value);
             if(before != 0)
             {
@@ -299,7 +308,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 return;
             }
             // MINC's path is judged before the stream runs: the stock model moves a memory-to-peripheral transfer at this write.
-            var minc = s >= 0 && r == CrOffset && (word & EnBit) != 0 && !Enabled(s) && MincPath(s, word);
+            var minc = s >= 0 && r == CrOffset && (word & EnBit) != 0 && !Enabled(s) && MincPath(s, word) && !PacedId(s);
             Pass(offset, s, r, word);
             records.Acknowledge(refused, offset, word, offset, value, width);
             if(minc)
@@ -318,6 +327,15 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         // direct mode, where PSIZE = MSIZE (TVI-DMA-SIZE refuses otherwise).
         private bool MincPath(int s, uint word)
         {
+            // TVI-WO-1315 (1309-F10): memory-to-memory reads its source at PAR, stepped by PINC (STM32DMA.cs L307-316). With
+            // PINC = 0 the engine reads that one item into a buffer otherwise 0; MINC = 1 then writes it to every unit (L124-140),
+            // as silicon does, and MINC = 0 leaves the fixed destination holding the buffer's last unit, 0, where silicon writes the
+            // item NDT times (probe.sh m2mone: 0 for 0x11111111; §15.5.5 p663, PINC and MINC).
+            if(((word >> 6) & 3) == MemoryToMemory)
+            {
+                var n = Items(s) == 0 && programmed[s] != 0 ? programmed[s] : Items(s);
+                return (word & (PincBit | MincBit)) == 0 && n > 1 && Memory(inner.ReadDoubleWord(StreamBase(s) + ParOffset));
+            }
             if(((word >> 6) & 3) != MemoryToPeripheral || (word & MincBit) != 0)
             {
                 return false;
@@ -395,6 +413,13 @@ namespace Antmicro.Renode.Peripherals.Tviburi
 
         private void Pass(long offset, int s, long r, uint word)
         {
+            // TVI-WO-1315: a stream paced by a timer's update request (PacedFromMemory) is enabled with the stock stream's EN set
+            // by reflection, so the stock model never moves it whole; the guard moves it at each request (Serve).
+            var paced = s >= 0 && r == CrOffset && (word & EnBit) != 0 && !Enabled(s) && ((word >> 6) & 3) == MemoryToPeripheral && PacedId(s);
+            if(s >= 0 && r == CrOffset && (word & EnBit) == 0)
+            {
+                pacedStart[s] = 0;
+            }
             // Software clears EN while the stream runs: silicon's suspension (p654), after the stock model takes the write.
             var suspend = r == CrOffset && (word & EnBit) == 0 && Enabled(s) && Items(s) != 0;
             if(r == CrOffset)
@@ -418,7 +443,17 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                     htif[b + i] &= (word >> (FlagShift[i] + HtifBit) & 1) == 0;   // CHTIFx (p660-661)
                 }
             }
-            inner.WriteDoubleWord(offset, word);
+            inner.WriteDoubleWord(offset, paced ? word & ~EnBit : word);
+            if(paced)
+            {
+                IsEnabled(s).Value = true;
+                pacedStart[s] = Items(s);
+                Serve(s);   // a request already held is served at EN (p641)
+            }
+            else if(s >= 0 && r == CrOffset && (word & EnBit) != 0 && ((word >> 6) & 3) == MemoryToMemory && Enabled(s) && Items(s) == 0)
+            {
+                inner.WriteDoubleWord(offset, word & ~EnBit);   // TVI-WO-1315 (D2): the copy is done, and silicon clears EN (p654, p665)
+            }
             if(suspend)
             {
                 Suspend(s);
@@ -474,6 +509,114 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         // Software cleared EN while stream s ran (NDT > 0): silicon sets TCIF "to indicate the end of transfer due to the
         // stream interruption", and the next transfer starts at the addresses software programs (§15.3.16 p654; p666). The
         // stock model's own flag and offset, by reflection (checked at load, Check()).
+        // ---- pacing (TVI-WO-1315) ---------------------------------------------------------------------------------
+
+        // Stream s runs memory-to-peripheral (its CR copy) on a paced request.
+        private bool PacedRoute(int s)
+        {
+            return ((cr[s] >> 6) & 3) == MemoryToPeripheral && PacedId(s);
+        }
+
+        // Stream s's DMAMUX1 channel routes a paced request (the stock read: no record).
+        private bool PacedId(int s)
+        {
+            return dmamux != null && PacedFromMemory.Contains(dmamux.ReadDoubleWord(4 * (ChannelBase + s)) & 0x7F);
+        }
+
+        private IFlagRegisterField IsEnabled(int s)
+        {
+            return (IFlagRegisterField)IsEnabledField.GetValue(((Array)StreamsField.GetValue(inner)).GetValue(s));
+        }
+
+        // While the request is held and items are left, move one: the item at M0AR (+ k x size with MINC) to PAR (+ k x size
+        // with PINC), one access per request served (§15.3.8 p644, §15.3.13 p649). The timer guard drops the request after its
+        // burst's last access, which ends the loop. At NDT = 0, TCIF and the EN clear as the stock model and this guard make them
+        // for a peripheral-to-memory stream (p654, p665).
+        private void Serve(int s)
+        {
+            if(serving[s] || pacedStart[s] == 0 || !Enabled(s))
+            {
+                return;
+            }
+            serving[s] = true;
+            try
+            {
+                var b = StreamBase(s);
+                var size = 1u << (int)((cr[s] >> 11) & 3);
+                while(request[s] && pacedStart[s] != 0 && Items(s) != 0)
+                {
+                    var k = pacedStart[s] - Items(s);
+                    var from = inner.ReadDoubleWord(b + M0arOffset) + ((cr[s] & MincBit) != 0 ? k * size : 0);
+                    var to = inner.ReadDoubleWord(b + ParOffset) + ((cr[s] & PincBit) != 0 ? k * size : 0);
+                    inner.WriteDoubleWord(b + NdtrOffset, Items(s) - 1);
+                    Move(from, to, size);
+                }
+                if(pacedStart[s] != 0 && Items(s) == 0)
+                {
+                    pacedStart[s] = 0;
+                    ((IFlagRegisterField[])IrqStatusField.GetValue(inner))[s].Value = true;
+                    inner.WriteDoubleWord(b + CrOffset, inner.ReadDoubleWord(b + CrOffset) & ~EnBit);
+                    UpdateInterruptsMethod.Invoke(inner, null);
+                }
+            }
+            finally
+            {
+                serving[s] = false;
+            }
+            UpdateLine(s);
+        }
+
+        private void Move(ulong from, ulong to, uint size)
+        {
+            var bus = machine.SystemBus;
+            switch(size)
+            {
+            case 1: bus.WriteByte(to, bus.ReadByte(from)); break;
+            case 2: bus.WriteWord(to, bus.ReadWord(from)); break;
+            default: bus.WriteDoubleWord(to, bus.ReadDoubleWord(from)); break;
+            }
+        }
+
+        // At EN, what RM0433 gives no answer for on a paced stream, and FIFO mode where it would move other than direct mode
+        // does (unmodeled): an NDT that is not a whole number of the timer's bursts (DBL + 1), which leaves a burst part-served
+        // at the transfer's end; and DMDIS = 1 except on a paced stream with single bursts, PSIZE = MSIZE = word and FTH =
+        // DBL + 1 words (§15.3.8 p644; §15.3.13-14 p649-650; FCR p667).
+        private bool RefusedPaced(long offset, int s, uint word, uint dir, ulong items)
+        {
+            var b = StreamBase(s);
+            var id = dmamux == null ? 0 : dmamux.ReadDoubleWord(4 * (ChannelBase + s)) & 0x7F;
+            var paced = dir == MemoryToPeripheral && PacedFromMemory.Contains(id);
+            var timer = paced ? machine.SystemBus.WhatIsAt(inner.ReadDoubleWord(b + ParOffset))?.Peripheral as GuardedSTM32_Timer : null;
+            var burst = timer?.BurstTransfers ?? 0;
+            var refused = false;
+            if(paced && burst != 0 && items % (ulong)burst != 0)
+            {
+                refused = Refuse(offset, s, word, "TVI-DMA-REQUEST", Unmodeled, "DMA_S" + s + "NDTR.NDT = " + items + " on request " + id + " (" + RequestName(id) + "), bursts of " + burst,
+                    "stream " + s + " enabled on request " + id + " (" + RequestName(id) + ") with NDT " + items + ", not a whole number of the timer's bursts (DBL + 1 = " + burst
+                        + "): the transfer would end with a burst part-served, and RM0433 does not say what the timer's request does then",
+                    "RM0433 Rev 9 §38.3.28 p1585-1586; §38.4.21 p1615 (DBL); §15.5.6 p665 (NDT)");
+                if(!records.Recorded)
+                {
+                    return true;
+                }
+            }
+            var f = fcr[s];
+            if((f & DmdisBit) != 0)
+            {
+                var fth = (f & 3) + 1;   // words: 1/4, 1/2, 3/4, full of 4 (p667)
+                var single = ((word >> 21) & 3) == 0 && ((word >> 23) & 3) == 0;
+                var words = ((word >> 11) & 3) == 2 && ((word >> 13) & 3) == 2;
+                if(!(paced && burst != 0 && single && words && fth == burst))
+                {
+                    refused |= Refuse(offset, s, word, "TVI-DMA-FIELD", Unmodeled, "DMA_SxFCR.DMDIS (bit 2) = 1 at EN (FTH " + (f & 3) + ", PBURST " + ((word >> 21) & 3) + ", MBURST " + ((word >> 23) & 3) + ")",
+                        "stream " + s + " enabled in FIFO mode (DMDIS = 1) " + (paced ? "with bursts, sizes or a threshold" : "on a stream not paced by a timer's update request")
+                            + " where the FIFO would move otherwise than direct mode does: FIFO mode is modeled only on a paced timer stream with single bursts, PSIZE = MSIZE = word and FTH = DBL + 1 words",
+                        "RM0433 Rev 9 §15.3.8 p644; §15.3.13 p649; §15.3.14 p650; §15.5.10 p667 (FCR); TVI-WO-1315");
+                }
+            }
+            return refused;
+        }
+
         private void Suspend(int s)
         {
             ((IFlagRegisterField[])IrqStatusField.GetValue(inner))[s].Value = true;
@@ -491,6 +634,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 fcr[i] = FcrReset;
                 programmed[i] = 0;
                 suspended[i] = false;
+                pacedStart[i] = 0;
             }
         }
 
@@ -693,6 +837,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 refused |= RefusedRoute(offset, s, word, dir);
             }
+            if(!refused || records.Recorded)
+            {
+                refused |= RefusedPaced(offset, s, word, dir, items);
+            }
             return refused;
         }
 
@@ -806,7 +954,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                     return true;
                 }
             }
-            var raised = p2m ? RaisedToMemory : RaisedFromMemory;
+            var raised = p2m ? RaisedToMemory : RaisedFromMemory.Concat(PacedFromMemory).ToArray();
             if(!raised.Contains(id))
             {
                 refused |= Refuse(offset, s, word, "TVI-DMA-REQUEST", Unmodeled, where + " (" + RequestName(id) + ")",
@@ -861,6 +1009,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 return "this Renode build's STM32DMA lacks the private members a suspension is modeled through (streams, "
                     + "transferCompleteIrqStatus, UpdateInterrupts, Stream.dataOffset), so a software disable cannot be modeled";
+            }
+            if(IsEnabledField == null)
+            {
+                return "this Renode build's STM32DMA lacks Stream.isEnabled, which a paced stream's enable is modeled through (TVI-WO-1315)";
             }
             ulong start;
             try
@@ -964,6 +1116,9 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private readonly uint[] programmed = new uint[Streams];
         // Suspended by software (Suspend) with no NDTR write since: TVI-DMA-OFFSET at the next enable.
         private readonly bool[] suspended = new bool[Streams];
+        private readonly bool[] request = new bool[Streams];     // TVI-WO-1315: each stream's request line, as DMAMUX1 drives it
+        private readonly uint[] pacedStart = new uint[Streams];  // a paced stream's NDT at EN (0: not running paced)
+        private readonly bool[] serving = new bool[Streams];
         private string config;
 
         private const int Streams = 8;
@@ -1035,6 +1190,9 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         // (p605), Sentinel-03's WIFI MAVLink port.
         private static readonly uint[] RaisedToMemory = { 9, 37, 39, 41, 43, 45, 71, 77, 83, 115 };
         private static readonly uint[] RaisedFromMemory = { 38, 40, 42, 46, 72 };
+        // TVI-WO-1315: TIM1_UP and TIM8_UP, memory-to-peripheral, paced: the guard moves one item per access while the
+        // timer guard holds its update DMA request (GuardedSTM32_Timer.UpdateDmaRequest), as silicon serves a request (§15.3.8 p644).
+        private static readonly uint[] PacedFromMemory = { 15, 51 };
 
         // The stock STM32DMA's private members a suspension is modeled through (STM32DMA.cs L118-136, L160, L256, L262).
         private const BindingFlags Private = BindingFlags.NonPublic | BindingFlags.Instance;
@@ -1042,6 +1200,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private static readonly FieldInfo IrqStatusField = typeof(STM32DMA).GetField("transferCompleteIrqStatus", Private);
         private static readonly MethodInfo UpdateInterruptsMethod = typeof(STM32DMA).GetMethod("UpdateInterrupts", Private);
         private static readonly FieldInfo OffsetField = StreamsField?.FieldType.GetElementType()?.GetField("dataOffset", Private);
+        private static readonly FieldInfo IsEnabledField = StreamsField?.FieldType.GetElementType()?.GetField("isEnabled", Private);   // TVI-WO-1315 (STM32DMA.cs L194)
 
         // RM0433 Rev 9 Table 124 (p697-698), by DMAREQ_ID.
         private static readonly string[] RequestNames =
@@ -1326,8 +1485,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             R("DMA_SxFCR", 0x24, "§15.5.10", "FEIE", 7, 7, Zero, "tag", "0 only: a stock tag; FIFO errors are not modeled", 667),
             R("DMA_SxFCR", 0x24, "§15.5.10", "Res6", 6, 6, Zero, "reserved", "reserved: must be kept at reset value", 667),
             R("DMA_SxFCR", 0x24, "§15.5.10", "FS[2:0]", 5, 3, Any, "read-only", "read-only: served by the guard as 100 (FIFO empty, the reset value; not relevant in direct mode); the stock model reads 000", 667),
-            R("DMA_SxFCR", 0x24, "§15.5.10", "DMDIS", 2, 2, Zero, "acknowledged by name", "0 only: direct mode; FIFO mode is not audited; protected under EN; read for 0x0: for the values written each request moves one item of PSIZE from an address stepped as written (PINC 0; MSIZE equal to PSIZE on every enabled stream; direct mode with DMDIS 0), as silicon's peripheral-to-memory transfers do (TVI-WO-1206 A18; p648, p653, p667; STM32DMA.cs L230; STM32DMA.cs L354)", 667),
-            R("DMA_SxFCR", 0x24, "§15.5.10", "FTH[1:0]", 1, 0, Any, "stock, wrong (the stock model resets FCR to 0x00 where silicon resets it to 0x21 (p667); the guard serves FCR from its copy, reset 0x21)", "kept by the guard and served on read; not used in direct mode (p667), the only mode allowed (DMDIS = 0); protected under EN", 667),
+            R("DMA_SxFCR", 0x24, "§15.5.10", "DMDIS", 2, 2, new uint[] { 0, 1 }, "acknowledged by name", "0, direct mode, or 1, FIFO mode, on a memory-to-peripheral stream paced by a timer's update request (TVI-WO-1315) with PBURST = MBURST = single, PSIZE = MSIZE = word and FTH = DBL + 1 words, where the FIFO, filled at EN and drained by one beat per request, moves what direct mode moves (§15.3.8 p644; §15.3.13-14 p649-650); 1 on any other stream refuses at EN (TVI-DMA-FIELD, unmodeled); protected under EN; read for 0x0,0x1 (0x1: TVI-WO-1315, that stream only): for the values written each request moves one item of PSIZE from an address stepped as written (PINC 0; MSIZE equal to PSIZE on every enabled stream; direct mode with DMDIS 0), as silicon's peripheral-to-memory transfers do (TVI-WO-1206 A18; p648, p653, p667; STM32DMA.cs L230; STM32DMA.cs L354)", 667),
+            R("DMA_SxFCR", 0x24, "§15.5.10", "FTH[1:0]", 1, 0, Any, "stock, wrong (the stock model resets FCR to 0x00 where silicon resets it to 0x21 (p667); the guard serves FCR from its copy, reset 0x21)", "kept by the guard and served on read; not used in direct mode (p667); in FIFO mode, allowed only on a paced timer stream (TVI-WO-1315, DMDIS), it must equal DBL + 1 words; protected under EN", 667),
         };
     }
 }

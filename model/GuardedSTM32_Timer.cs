@@ -119,6 +119,9 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         // the request drops after the last (§38.3.28 p1585-1586; DCR p1615; DMAR p1616).
         public GPIO UpdateDmaRequest { get; } = new GPIO();
 
+        // TVI-WO-1315: the transfers in one burst, DBL + 1 (p1615), for the DMA guard's check of a paced stream at EN.
+        public int BurstTransfers => (int)(dcr >> 8 & 0x1F) + 1;
+
         // The platform's routes bind here (measured: the probe of TVI-WO-1302.measure.md §2.3), not to the stock lines.
         public new IReadOnlyDictionary<int, IGPIO> Connections => connections;
         IReadOnlyDictionary<int, IGPIO> INumberedGPIOOutput.Connections => connections;
