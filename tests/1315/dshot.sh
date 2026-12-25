@@ -187,18 +187,18 @@ $wires" run_case partialrec - "${p[@]}" "$(w $((TIM1 + 0x48)) 0x20D)" "$(w $S3ND
       # FIFO mode (DMDIS = 1) passes on a memory-to-memory stream (silicon sets DMDIS there itself, p667), which moves its 4 words,
       # and refuses TVI-DMA-FIELD, unmodeled, at EN on a peripheral-to-memory stream on 41, which no timer paces (p650-653), and on a
       # memory-to-peripheral stream on 42 (usart1_tx_dma, unpaced), which in direct mode first (DMDIS = 0, FCR = 0x21) passes and
-      # moves its 4 words to its fixed PAR, which reads the last, 0x14. (On
+      # moves its 4 words to its fixed PAR, which reads 0 before EN and the last word, 0x14, after. (On
       # the paced stream it passes: burst, FCR = 0x7.)
       run_case fifo - "${clocks[@]}" "${buffer[@]}" "$(w 0x40020024 0x7)" "$(w 0x40020018 0x24000000)" "$(w 0x4002001C 0x24001000)" "$(w 0x40020014 4)" \
         "$(w 0x40020010 0x5681)" "$(r D3 0x2400100C)" "$(w 0x40020804 41)" "$(w 0x40020030 0x40011024)" "$(w 0x40020034 0x38001900)" "$(w 0x4002002C 4)" \
         "$(w 0x4002003C 0x7)" "$(w 0x40020028 0x401)" "$(w 0x40020808 42)" "$(w 0x40020048 0x38001000)" "$(w 0x4002004C 0x24000000)" \
-        "$(w 0x40020044 4)" "$(w 0x40020054 0x21)" "$(w 0x40020040 0x5441)" "$(r M2P 0x38001000)" "$(w 0x40020040 0x5440)" "$(w 0x40020044 4)" \
+        "$(w 0x40020044 4)" "$(w 0x40020054 0x21)" "$(r M2P0 0x38001000)" "$(w 0x40020040 0x5441)" "$(r M2P 0x38001000)" "$(w 0x40020040 0x5440)" "$(w 0x40020044 4)" \
         "$(w 0x40020054 0x25)" "$(w 0x40020040 0x5441)"
       check "fifo-m2m: DMDIS = 1 on a memory-to-memory stream passes and moves its 4 words (p667)" 'is fifo D3 0x14'
       check "fifo-refuse: DMDIS = 1 on a peripheral-to-memory stream on 41 refuses TVI-DMA-FIELD, unmodeled, at EN, and nothing else (p650-653)" \
         '[ $rc = 3 ] && records fifo "len(bad) == 2 and bad[0][\"rule\"] == \"TVI-DMA-FIELD\" and bad[0][\"kind\"] == \"unmodeled\" and bad[0][\"bit\"].startswith(\"DMA_SxFCR.DMDIS\")"'
-      check "fifo-m2p: on 42, memory to peripheral, DMDIS = 0 passes and moves its words (PAR reads the last, 0x14), and DMDIS = 1 refuses TVI-DMA-FIELD, unmodeled, at EN, the run's only other record (p650-653)" \
-        '[ $rc = 3 ] && is fifo M2P 0x14 && records fifo "len(bad) == 2 and bad[1][\"rule\"] == \"TVI-DMA-FIELD\" and bad[1][\"kind\"] == \"unmodeled\" and bad[1][\"bit\"].startswith(\"DMA_SxFCR.DMDIS\") and \"request 42\" in bad[1][\"bit\"]"' ;;
+      check "fifo-m2p: on 42, memory to peripheral, DMDIS = 0 passes and moves its words (PAR reads 0 before EN, the last word 0x14 after), and DMDIS = 1 refuses TVI-DMA-FIELD, unmodeled, at EN, the run's only other record (p650-653)" \
+        '[ $rc = 3 ] && is fifo M2P0 0 && is fifo M2P 0x14 && records fifo "len(bad) == 2 and bad[1][\"rule\"] == \"TVI-DMA-FIELD\" and bad[1][\"kind\"] == \"unmodeled\" and bad[1][\"bit\"].startswith(\"DMA_SxFCR.DMDIS\") and \"request 42\" in bad[1][\"bit\"]"' ;;
     notimer)
       # Request 15 with PAR = TIM8_DMAR refuses TVI-DMAMUX-PAIR (15 is TIM1_UP, whose register is TIM1_DMAR); request 51 with PAR in
       # memory passes the pair check but no guarded timer paces it: TVI-DMA-REQUEST, unmodeled, at EN.
