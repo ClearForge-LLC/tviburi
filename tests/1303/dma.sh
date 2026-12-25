@@ -403,7 +403,7 @@ sys.exit(0 if len(a) == 1 and "dma1" in a[0][0].lower() and a[0][1:] == ("DMA_S0
     check "reflect: with a stock STM32DMA member the suspension needs missing (planted), every DMA access refuses TVI-DMA-CONFIG, unmodeled, naming the members: Renode drift is a refusal, never a silent pass" \
       "[ \$rc = 3 ] && first reflect 'r[\"rule\"] == \"TVI-DMA-CONFIG\" and r[\"kind\"] == \"unmodeled\" and \"transferCompleteIrqStatus\" in r[\"condition\"]'" ;;
   regen)
-    rc=0; python3 -I "$src/tests/1303/fields.py" > "$work/fields.cs" || rc=$?
+    rc=0; container -v "$src:/repo:ro,Z" "$IMAGE" python3 -I /repo/tests/1303/fields.py > "$work/fields.cs" || rc=$?   # in the pinned image (TVI-WO-1316, RUL-14 as amended (a))
     check "regen: the guard's Fields table regenerates from tests/1303/fields.py, byte for byte (RUL-16)" \
       "[ \$rc = 0 ] && sed -n '/^        private static readonly Row\[\] Fields =$/,/^        };$/p' '$src/model/GuardedSTM32DMA.cs' | sed '1,2d;\$d' | cmp -s - '$work/fields.cs'" ;;
   *) echo "unknown case: $t" >&2; exit 2 ;;

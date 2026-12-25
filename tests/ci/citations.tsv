@@ -141,6 +141,8 @@ tools/tviburi-route/src/main.rs	AGENTS.md
 tools/tviburi-route/src/main.rs	GEMINI.md
 spike/1309/PREDICTIONS-S7.md	FEEDBACK.md
 spike/1309/PREDICTIONS-S7.md	TVI-WO-1309.FEEDBACK.md
-# TVI-WO-1312 F15: routeself names a documentation path as the file a planted commit changes, in a scratch repository: it reads no document.
-tests/spike.sh	docs/
-tests/spike.sh	roadmap.md
+# TVI-WO-1316 step 0, read in each file 2026-12-25: the predictions cite the FEEDBACK files and docs/; prose-hash.sh names docs/ for its path to TVI-WO-1206.rm0433.md, a READ_DOCS file, which it edits in a copy of the tree.
+spike/1316/PREDICTIONS.md	FEEDBACK.md
+spike/1316/PREDICTIONS.md	TVI-WO-1312.FEEDBACK.md
+spike/1316/PREDICTIONS.md	docs/
+spike/1316/measure/prose-hash.sh	docs/
