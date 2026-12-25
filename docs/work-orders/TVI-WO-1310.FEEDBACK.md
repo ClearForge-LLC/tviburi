@@ -399,7 +399,7 @@ There is no per-runner bound on the plant. A loosened bound would turn the test 
   - The judge's `trim`/`is_empty` guard has none either.
 
 **Reduction pass (diff):** nothing to remove; 2 kept and stated.
-- The model read (`sed` on /proc/cpuinfo) appears in ci-memory.sh and test-budget.sh. test-budget reads the host itself, so its check doesn't rest on the step's own report.
+- The model read (`sed` on /proc/cpuinfo) appeared in ci-memory.sh and test-budget.sh. test-budget reads the host itself, so its check doesn't rest on the step's own report. (Since #116's review both read it through tests/1201/runner-class.sh's `runner_cpu`, below.)
 - The NOT JUDGED text is in the judge, its unit test and test-budget's `want`. The two tests pin what the gate prints.
 - The probe (the sampler and the fixture's address, GC and GCINFO lines) stays until 1310d. The 6975P-C's GCINFO is still unmeasured, and the boots run on a listed runner, so the next draw there records it.
 

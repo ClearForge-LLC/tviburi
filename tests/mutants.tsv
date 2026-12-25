@@ -1047,3 +1047,13 @@ OM11-prBase	.github/workflows/release.yml	COMMIT=$(git merge-base HEAD refs/remo
 1315-41-dmaAccess	model/GuardedSTM32_Timer.cs	UpdateDmaRequest.IsSet && DmaAccess)	UpdateDmaRequest.IsSet)	dshot-inflight	dshot-inflight:inflight-ccr1
 1315-42-enPartial	model/GuardedSTM32DMA.cs	if(paced && timer != null && timer.BurstIndex != 0)	if(false)	dshot-partial	dshot-partial:partial-en
 1315-43-fifoDir	model/GuardedSTM32DMA.cs	if(dir != MemoryToMemory && !paced)	if(dir == PeripheralToMemory && !paced)	dshot-fifo	dshot-fifo:fifo-m2p
+T10-39-noConsoleRow	tests/1301/ci-memory.sh	marks=$({ [ ! -s "$con" ] || tr -d '\\r' <"$con"; } | awk	marks=$(tr -d '\\r' <"$con" 2>/dev/null | awk	budgetrow	budgetrow:budgetrow-whole
+T10-40-loadGuard	tests/1201/test-budget.sh	. "$here/tests/1201/runner-class.sh" || { echo "FAIL runner-class.sh did not load"; exit 1; }	. "$here/tests/1201/runner-class.sh"	budgetlisted	budgetlisted:budgetlisted-load-missing
+T10-41-wholeNotLate	tools/tviburi-budget/src/main.rs	.filter_map(|b| Some((b.run, b.late()?))).collect();	.filter_map(|b| Some((b.run, b.peak()?))).collect();	unit	unit
+T10-42-lateRunForOnly	tools/tviburi-budget/src/main.rs	Some(w(self.hwm_re)?.max(w(self.hwm_ez)?))	Some(w(self.hwm_re)?)	unit	unit
+T10-43-lateEndOnly	tools/tviburi-budget/src/main.rs	Some(w(self.hwm_re)?.max(w(self.hwm_ez)?))	Some(w(self.hwm_ez)?)	unit	unit
+T10-44-noLateCounts	tools/tviburi-budget/src/main.rs	if self.late().is_none() {	if false {	unit	unit
+T10-45-ceilingOnLate	tools/tviburi-budget/src/main.rs	if let Some(p) = b.peak().filter(|&p| p > CEILING_KIB) {	if let Some(p) = b.late().filter(|&p| p > CEILING_KIB) {	unit	unit
+T10-46-listRefilled	tools/tviburi-budget/not-judged.txt	So no class is listed now.	So no class is listed now.\nIntel(R) Xeon(R) 6975P-C	unit	unit
+T10-47-zeroWindowCounts	tools/tviburi-budget/src/main.rs	let w = |h: Option<u64>| h.filter(|&h| h > 0);	let w = |h: Option<u64>| h;	unit	unit
+T10-48-marksShifted	tests/1301/ci-memory.sh	for (j = 1; j <= 4; j++) printf "%s\\t", v[m[j], "hwm"]	for (j = 1; j <= 4; j++) printf "%s\\t", v[m[j % 4 + 1], "hwm"]	budgetrow	budgetrow:budgetrow-marks
