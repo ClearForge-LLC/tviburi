@@ -12,7 +12,7 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
 IMAGE=$(sed -n 's/^IMAGE=//p' "$here/tests/spike.sh")
-CASES="burst elf ug hole inflight ndt fifo m2m"
+CASES="burst elf ug hole inflight ndt fifo notimer m2m"
 scratch=${TVIBURI_SCRATCH:-$HOME/.cache/tviburi}
 mkdir -p "$scratch"
 work=$(mktemp -d "$scratch/dshot.XXXXXX")
@@ -45,7 +45,7 @@ tviburiTimer8:\
 run_case() { # run_case <name> <firmware or -> <monitor lines...>: with firmware, firmware/<firmware>.rs is built and planted
   local name=$1 fw=$2; shift 2
   mkdir -p "$work/$name"
-  sed -e 's#^using "\./#using "/repo/model/#' -e "$wires" "$src/model/tviburi-nucleo-h753zi.repl" > "$work/$name/platform.repl"
+  sed -e 's#^using "\./#using "/repo/model/#' -e "${WIRES-$wires}" "$src/model/tviburi-nucleo-h753zi.repl" > "$work/$name/platform.repl"
   { sed "s#^machine LoadPlatformDescription .*#machine LoadPlatformDescription @/out/platform.repl#" "$src/scripts/prelude.resc"
     if [ "$fw" = - ]; then echo "include @/repo/tests/1309/supply.resc"; else echo "sysbus LoadELF @/out/fw.elf"; echo "cpu VectorTableOffset 0x08000000"; fi
     printf '%s\n' "$@"; echo 'echo "TVIBURI-END"'; echo "quit"; } > "$work/$name/run.resc"
@@ -98,9 +98,10 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
   case $t in
     burst)
       # The request is held from the timer's first update event (p641), so the stream's EN serves one burst at once; the next update
-      # event serves the second, which takes NDT to 0: TCIF3 (LISR bit 27, p659) and EN cleared (p654).
+      # event serves the second, which takes NDT to 0: TCIF3 (LISR bit 27, p659) and EN cleared (p654). Between them CR is written
+      # again unchanged, EN = 1, as ChibiOS's read-modify-writes do: it moves nothing (the stock model would move the rest at once).
       run_case burst - "${clocks[@]}" "${buffer[@]}" "${timer[@]}" 'emulation RunFor "0.00001"' "${stream[@]}" "$(w $S3CR 0x5441)" \
-        "$(ccrs EN)" 'emulation RunFor "0.00001"' "$(ccrs NEXT)" "$(r CR $S3CR)" "$(r LISR $DMA2LISR)" "$(r DIER $((TIM1 + 0x0C)))"
+        "$(ccrs EN)" "$(w $S3CR 0x5441)" 'emulation RunFor "0.00001"' "$(ccrs NEXT)" "$(r CR $S3CR)" "$(r LISR $DMA2LISR)" "$(r DIER $((TIM1 + 0x0C)))"
       check "burst-en: a held TIM1_UP is served at EN, one DBL + 1 burst into CCR1-CCR4 from DBA (p641, p1585-1586, p1616)" \
         'passed burst && is burst EN-CCR1 0x11 && is burst EN-CCR2 0x12 && is burst EN-CCR3 0x13 && is burst EN-CCR4 0x14 && is burst EN-NDTR 4'
       check "burst-next: the next update event serves the next burst, NDT reaches 0, TCIF3 is set and EN cleared (p654, p659)" \
@@ -118,16 +119,19 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
     ug)
       # UG is an update event (p1599): with URS = 0 it raises TIM1's request with the counter stopped, and EN serves one burst;
       # TIM8 with URS = 1 raises none (only an overflow does, p1599), so its stream on request 51 (TIM8_UP) moves nothing; nor
-      # does a UG with URS = 0 and UDE = 0 (p1594).
+      # does a UG with URS = 0 and UDE = 0 (p1594); with UDE = 1 one burst moves.
       t8=("$(w $((TIM8 + 0x48)) 0x30D)" "$(w $((TIM8 + 0x0C)) 0x100)" "$(w $TIM8 0x4)" "$(w $((TIM8 + 0x14)) 0x1)")
       s4=("$(w $C12CR 51)" "$(w $S4PAR 0x4001044C)" "$(w $S4M0AR 0x24000000)" "$(w $S4NDTR 8)" "$(w $S4FCR 0x7)" "$(w $S4CR 0x5041)")
       run_case ug - "${clocks[@]}" "${buffer[@]}" "$(w $((TIM1 + 0x48)) 0x30D)" "$(w $((TIM1 + 0x0C)) 0x100)" "$(w $((TIM1 + 0x14)) 0x1)" \
         "${stream[@]}" "$(w $S3CR 0x5441)" "$(ccrs UG)" "${t8[@]}" "${s4[@]}" "$(r T8 $S4NDTR)" \
-        "$(w $TIM8 0)" "$(w $((TIM8 + 0x0C)) 0)" "$(w $((TIM8 + 0x14)) 0x1)" "$(r T8U $S4NDTR)"
+        "$(w $TIM8 0)" "$(w $((TIM8 + 0x0C)) 0)" "$(w $((TIM8 + 0x14)) 0x1)" "$(r T8U $S4NDTR)" \
+        "$(w $((TIM8 + 0x0C)) 0x100)" "$(w $((TIM8 + 0x14)) 0x1)" "$(r T8M $S4NDTR)" "$(r T8C1 $((TIM8 + 0x34)))" "$(r T8C4 $((TIM8 + 0x40)))"
       check "ug-tim1: UG with URS = 0 raises TIM1_UP with the counter stopped, and EN serves one burst (p1599, p641)" \
         'passed ug && is ug UG-CCR1 0x11 && is ug UG-CCR4 0x14 && is ug UG-NDTR 4'
       check "ug-tim8: on TIM8 with URS = 1, UG raises no request, so the stream on request 51 (TIM8_UP) moves nothing (p1599)" 'passed ug && is ug T8 8'
       check "ug-ude: then with URS = 0 but UDE = 0, UG raises no request either, and the stream still holds NDT 8 (p1594)" 'passed ug && is ug T8U 8'
+      check "ug-tim8m: then with UDE = 1, UG raises TIM8_UP and one burst of the fixed source's item (MINC = 0) reaches TIM8's CCR1-CCR4 (p1594, p1616)" \
+        'passed ug && is ug T8M 4 && is ug T8C1 0x11 && is ug T8C4 0x11'
       check "ug-minc: the paced stream with MINC = 0 records no MINC path: the guard moves it item by item, as silicon does (§15.3.8 p644)" \
         'passed ug && records ug "not [r for r in recs if r[\"tviburi\"] == \"acknowledged\" and r[\"field\"].endswith(\".MINC\")]"' ;;
     hole)
@@ -137,25 +141,41 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
       check "hole: a burst transfer reaching DCR (DBA = 18) refuses TVI-TIM-DMAR, unmodeled, and DCR keeps 0x12 (p1615, p1628)" \
         '[ $rc = 3 ] && records hole "len(bad) == 1 and bad[0][\"rule\"] == \"TVI-TIM-DMAR\" and bad[0][\"kind\"] == \"unmodeled\" and \", to offset 0x48\" in bad[0][\"bit\"]" && is hole DCR 0x12' ;;
     inflight)
-      # With TIM1's request held (UG), one DMAR access moves transfer 0 to CCR1; then DCR changed mid-burst, an 8-bit DMAR access and
+      # With TIM1's request held (UG), one DMAR access moves transfer 0 to CCR1; then DCR changed mid-burst, a 16-bit DMAR access (an
+      # 8-bit one meets TVI-TIM-WIDTH first) and
       # UDE cleared with the request held each refuse TVI-TIM-DMAR, unmodeled, in that order.
       run_case inflight - "${clocks[@]}" "$(w $((TIM1 + 0x48)) 0x30D)" "$(w $((TIM1 + 0x0C)) 0x100)" "$(w $((TIM1 + 0x14)) 0x1)" \
-        "$(w $((TIM1 + 0x4C)) 0x55)" "$(r C1 $((TIM1 + 0x34)))" "$(w $((TIM1 + 0x48)) 0x30E)" "sysbus WriteByte $((TIM1 + 0x4C)) 0x66" "$(w $((TIM1 + 0x0C)) 0)"
+        "$(w $((TIM1 + 0x4C)) 0x55)" "$(r C1 $((TIM1 + 0x34)))" "$(w $((TIM1 + 0x48)) 0x30E)" "sysbus WriteWord $((TIM1 + 0x4C)) 0x66" "$(w $((TIM1 + 0x0C)) 0)"
       check "inflight-ccr1: a DMAR access with the request held reaches DBA, CCR1 = 0x55 (p1616)" 'is inflight C1 0x55'
-      check "inflight-refusals: DCR changed mid-burst, an 8-bit DMAR access and UDE cleared with the request held refuse TVI-TIM-DMAR, unmodeled, in order" \
-        '[ $rc = 3 ] && records inflight "[(r[\"rule\"], r[\"kind\"], r[\"register\"]) for r in bad] == [(\"TVI-TIM-DMAR\", \"unmodeled\", x) for x in (\"TIMx_DCR\", \"TIMx_DMAR\", \"TIMx_DIER\")] and \"8-bit\" in bad[1][\"bit\"]"' ;;
+      check "inflight-refusals: DCR changed mid-burst, a 16-bit DMAR access and UDE cleared with the request held refuse TVI-TIM-DMAR, unmodeled, in order" \
+        '[ $rc = 3 ] && records inflight "[(r[\"rule\"], r[\"kind\"], r[\"register\"]) for r in bad] == [(\"TVI-TIM-DMAR\", \"unmodeled\", x) for x in (\"TIMx_DCR\", \"TIMx_DMAR\", \"TIMx_DIER\")] and \"16-bit\" in bad[1][\"bit\"]"' ;;
     ndt)
       # NDT = 6 on bursts of 4: the transfer would end mid-burst; TVI-DMA-REQUEST, unmodeled, at EN.
       run_case ndt - "${clocks[@]}" "${timer[@]}" "$(w $C11CR 15)" "$(w $S3PAR 0x4001004C)" "$(w $S3M0AR 0x24000000)" "$(w $S3NDTR 6)" "$(w $S3FCR 0x7)" "$(w $S3CR 0x5441)"
       check "ndt: NDT = 6 on a paced stream with bursts of 4 refuses TVI-DMA-REQUEST, unmodeled, at EN (p1585-1586)" \
         '[ $rc = 3 ] && records ndt "len(bad) == 1 and bad[0][\"rule\"] == \"TVI-DMA-REQUEST\" and bad[0][\"kind\"] == \"unmodeled\" and bad[0][\"bit\"].endswith(\"bursts of 4\")"' ;;
     fifo)
-      # DMDIS = 1 on a memory-to-memory stream, then on the paced stream with FTH = half (two words, not DBL + 1 = 4): each refuses
-      # TVI-DMA-FIELD, unmodeled, at EN (p667, p649-650).
-      run_case fifo - "${clocks[@]}" "${timer[@]}" "$(w 0x40020024 0x7)" "$(w 0x40020018 0x24000000)" "$(w 0x4002001C 0x24001000)" "$(w 0x40020014 4)" "$(w 0x40020010 0x5681)" \
-        "$(w $C11CR 15)" "$(w $S3PAR 0x4001004C)" "$(w $S3M0AR 0x24000000)" "$(w $S3NDTR 8)" "$(w $S3FCR 0x5)" "$(w $S3CR 0x5441)"
-      check "fifo: DMDIS = 1 refuses TVI-DMA-FIELD, unmodeled, at EN, on a memory-to-memory stream and on a paced one with FTH not DBL + 1 (p649-650, p667)" \
-        '[ $rc = 3 ] && records fifo "[(r[\"rule\"], r[\"kind\"]) for r in bad] == [(\"TVI-DMA-FIELD\", \"unmodeled\")] * 2 and all(r[\"bit\"].startswith(\"DMA_SxFCR.DMDIS\") for r in bad) and \"FTH 1\" in bad[1][\"bit\"]"' ;;
+      # FIFO mode (DMDIS = 1) passes on a memory-to-memory stream (silicon sets DMDIS there itself, p667), which moves its 4 words,
+      # and refuses TVI-DMA-FIELD, unmodeled, at EN on a peripheral-to-memory stream on 41, which no timer paces (p650-653). (On the
+      # paced stream it passes: burst, FCR = 0x7.)
+      run_case fifo - "${clocks[@]}" "${buffer[@]}" "$(w 0x40020024 0x7)" "$(w 0x40020018 0x24000000)" "$(w 0x4002001C 0x24001000)" "$(w 0x40020014 4)" \
+        "$(w 0x40020010 0x5681)" "$(r D3 0x2400100C)" "$(w 0x40020804 41)" "$(w 0x40020030 0x40011024)" "$(w 0x40020034 0x38001900)" "$(w 0x4002002C 4)" \
+        "$(w 0x4002003C 0x7)" "$(w 0x40020028 0x401)"
+      check "fifo-m2m: DMDIS = 1 on a memory-to-memory stream passes and moves its 4 words (p667)" 'is fifo D3 0x14'
+      check "fifo-refuse: DMDIS = 1 on a peripheral-to-memory stream on 41 refuses TVI-DMA-FIELD, unmodeled, at EN, and nothing else (p650-653)" \
+        '[ $rc = 3 ] && records fifo "len(bad) == 1 and bad[0][\"rule\"] == \"TVI-DMA-FIELD\" and bad[0][\"kind\"] == \"unmodeled\" and bad[0][\"bit\"].startswith(\"DMA_SxFCR.DMDIS\")"' ;;
+    notimer)
+      # Request 15 with PAR = TIM8_DMAR refuses TVI-DMAMUX-PAIR (15 is TIM1_UP, whose register is TIM1_DMAR); request 51 with PAR in
+      # memory passes the pair check but no guarded timer paces it: TVI-DMA-REQUEST, unmodeled, at EN.
+      run_case notimer - "${clocks[@]}" "$(w $C11CR 15)" "$(w $S3PAR 0x4001044C)" "$(w $S3M0AR 0x24000000)" "$(w $S3NDTR 8)" "$(w $S3CR 0x5441)" \
+        "$(w $C12CR 51)" "$(w $S4PAR 0x24003000)" "$(w $S4M0AR 0x24000000)" "$(w $S4NDTR 8)" "$(w $S4CR 0x5441)"
+      check "notimer: request 15 at TIM8_DMAR refuses TVI-DMAMUX-PAIR; request 51 with PAR in memory refuses TVI-DMA-REQUEST, unmodeled, naming no guarded timer" \
+        '[ $rc = 3 ] && records notimer "[r[\"rule\"] for r in bad] == [\"TVI-DMAMUX-PAIR\", \"TVI-DMA-REQUEST\"] and \"no guarded timer\" in bad[1][\"condition\"]"'
+      # And with the request lines unwired (the board as it is), the paced stream on 15 refuses the same at EN: the timer guard's
+      # UpdateDmaRequest reaches no DMAMUX1 input, so after the first burst no request would arrive.
+      WIRES='s/^$//' run_case unwired - "${clocks[@]}" "${timer[@]}" "${stream[@]}" "$(w $S3CR 0x5441)"
+      check "notimer-unwired: unwired, the paced stream on 15 refuses TVI-DMA-REQUEST, unmodeled, at EN, naming DMAMUX1 input 15" \
+        'records unwired "[r[\"rule\"] for r in bad] == [\"TVI-DMA-REQUEST\"] and \"not wired to DMAMUX1 input 15\" in bad[0][\"condition\"]"' ;;
     m2m)
       # D2: memory-to-memory clears EN at its end (p654, p665). F10: from a fixed source to a fixed destination (PINC = MINC = 0,
       # NDT = 4) the stock engine takes its wrong path, recorded as acknowledged DMA_SxCR.MINC naming TVI-DMA-MINC, non-failing.

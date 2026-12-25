@@ -151,14 +151,16 @@ S6B_PATH = {
 }
 
 
-# TVI-WO-1315: FIFO mode on a memory-to-peripheral stream paced by a timer's update request (DShot's DMAR burst), where it moves
-# the items direct mode does; judged at EN (TVI-DMA-FIELD, unmodeled, on any other stream). Each entry: allowed, then the
-# behaves text replaced.
-PACED_1315 = {
-    ('DMA_SxFCR', 'DMDIS'): ("Any", "0 only: direct mode; FIFO mode is not audited; protected under EN; read for 0x0:",
-        "0, direct mode, or 1, FIFO mode, on a memory-to-peripheral stream paced by a timer's update request (TVI-WO-1315) with PBURST = MBURST = single, PSIZE = MSIZE = word and FTH = DBL + 1 words, where the FIFO, filled at EN and drained by one beat per request, moves what direct mode moves (§15.3.8 p644; §15.3.13-14 p649-650); 1 on any other stream refuses at EN (TVI-DMA-FIELD, unmodeled); protected under EN; read for 0x0,0x1 (0x1: TVI-WO-1315, that stream only):"),
-    ('DMA_SxFCR', 'FTH[1:0]'): (None, "not used in direct mode (p667), the only mode allowed (DMDIS = 0)",
-        "not used in direct mode (p667); in FIFO mode, allowed only on a paced timer stream (TVI-WO-1315, DMDIS), it must equal DBL + 1 words"),
+# TVI-WO-1315: what pacing (15, 51), D2's EN clear, F10's path and FIFO mode on the paced stream change in rows written before
+# them: (was, now) in cls or behaves; and DMDIS's one-bit row, which now allows both values (so Any: no value is disallowed).
+ALLOW_1315 = {('DMA_SxFCR', 'DMDIS'): A}
+TEXT_1315 = {
+    ('DMA_SxFCR', 'DMDIS'): [("0 only: direct mode; FIFO mode is not audited; protected under EN; read for 0x0:", "0, direct mode, or 1, FIFO mode, judged at EN (TVI-WO-1315): FIFO mode passes on a memory-to-memory stream, where silicon sets DMDIS itself (p667), and on a stream a timer's update request paces, with single bursts (MBURST, PBURST: 00 only) and PSIZE = MSIZE (TVI-DMA-SIZE), where each request moves one PSIZE item to the peripheral (§15.3.13 p649-650) and FTH governs only memory bursts (Table 114 p652); the FIFO's reads from memory ahead of the requests are not modeled, so the two differ only if memory under the transfer changes while it runs; on any other stream 1 refuses at EN (TVI-DMA-FIELD, unmodeled); protected under EN; read for 0x0,0x1 (0x1: TVI-WO-1315, those streams only):")],
+    ('DMA_SxFCR', 'FTH[1:0]'): [("not used in direct mode (p667), the only mode allowed (DMDIS = 0)", "not used in direct mode (p667); in FIFO mode, allowed only where DMDIS's row says (TVI-WO-1315), it governs memory bursts only, which are single there (Table 114 p652)")],
+    ('DMA_SxCR', 'MINC'): [("or to memory at a fixed address; the stock engine", "or to memory at a fixed address, or memory to memory with PINC = MINC = 0 (1309-F10), never on a stream a timer's update request paces, which the guard moves item by item (TVI-WO-1315); the stock engine")],
+    ('DMA_SxCR', 'DIR[1:0]'): [("(72: Sentinel-03's WIFI MAVLink port);", "(72: Sentinel-03's WIFI MAVLink port); on 15 TIM1_UP and 51 TIM8_UP the guard moves one item per access while the timer guard holds its update DMA request, as silicon does, the request's level read at the timer at PAR (TVI-WO-1315);")],
+    ('DMA_SxCR', 'EN'): [("completes a memory-to-peripheral or memory-to-memory transfer inside the EN write and never clears EN", "completes a memory-to-peripheral transfer inside the EN write and never clears EN (TVI-WO-1315: the guard clears EN at a memory-to-memory transfer's end, D2, and paces requests 15 and 51)"),
+                         ("the stock model never clears it at the end of a memory-to-peripheral or memory-to-memory transfer, which it completes at the EN write (stock-wrong, p665)", "the stock model never clears it at the end of a memory-to-peripheral transfer, which it completes at the EN write (stock-wrong, p665); the guard clears it at the end of a memory-to-memory transfer (TVI-WO-1315, D2) and of a transfer request 15 or 51 paces (p654)")],
 }
 
 
@@ -166,14 +168,15 @@ def main():
     for r in rows():
         reg, off, sec, name, msb, lsb, allowed, cls, behaves, page = r
         cls, behaves = READ_1206.get((reg, name), (cls, behaves))  # TVI-WO-1206
-        if (reg, name) in PACED_1315:  # TVI-WO-1315
-            a, was, now = PACED_1315[(reg, name)]
-            assert behaves.count(was) == 1, (reg, name)
-            allowed, behaves = a or allowed, behaves.replace(was, now)
+        allowed = ALLOW_1315.get((reg, name), allowed)  # TVI-WO-1315
         path = S6B_PATH.get((reg, name))
         if path:
             assert cls.count("; unaffected:") == 1, (reg, name)
             cls = cls.replace("; unaffected:", "; " + path[1] + "unaffected:")
+        for was, now in TEXT_1315.get((reg, name), []):  # TVI-WO-1315
+            assert (cls + behaves).count(was) == 1, (reg, name, was)
+            cls, behaves = cls.replace(was, now), behaves.replace(was, now)
+        if path:
             print("            R(%s, %s, %s, %s, %d, %d, %s, %s, %s, %d, null, %s)," % (q(reg), lit(off), q(sec), q(name), msb, lsb, allowed, q(cls), q(behaves), page, q(path[0])))
             continue
         print("            R(%s, %s, %s, %s, %d, %d, %s, %s, %s, %d)," % (q(reg), lit(off), q(sec), q(name), msb, lsb, allowed, q(cls), q(behaves), page))
