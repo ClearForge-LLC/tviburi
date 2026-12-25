@@ -155,7 +155,7 @@ S6B_PATH = {
 # the items direct mode does; judged at EN (TVI-DMA-FIELD, unmodeled, on any other stream). Each entry: allowed, then the
 # behaves text replaced.
 PACED_1315 = {
-    ('DMA_SxFCR', 'DMDIS'): ("new uint[] { 0, 1 }", "0 only: direct mode; FIFO mode is not audited; protected under EN; read for 0x0:",
+    ('DMA_SxFCR', 'DMDIS'): ("Any", "0 only: direct mode; FIFO mode is not audited; protected under EN; read for 0x0:",
         "0, direct mode, or 1, FIFO mode, on a memory-to-peripheral stream paced by a timer's update request (TVI-WO-1315) with PBURST = MBURST = single, PSIZE = MSIZE = word and FTH = DBL + 1 words, where the FIFO, filled at EN and drained by one beat per request, moves what direct mode moves (§15.3.8 p644; §15.3.13-14 p649-650); 1 on any other stream refuses at EN (TVI-DMA-FIELD, unmodeled); protected under EN; read for 0x0,0x1 (0x1: TVI-WO-1315, that stream only):"),
     ('DMA_SxFCR', 'FTH[1:0]'): (None, "not used in direct mode (p667), the only mode allowed (DMDIS = 0)",
         "not used in direct mode (p667); in FIFO mode, allowed only on a paced timer stream (TVI-WO-1315, DMDIS), it must equal DBL + 1 words"),
