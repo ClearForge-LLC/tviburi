@@ -25,6 +25,11 @@ The predictions are `spike/1316/PREDICTIONS.md` (`55211bf`). The measurements ar
 - **F7 · `mutverdict` and its rows weigh more than `times.tsv` says** · `tests/ci/times.tsv` · limit · Its three new plants (two parse shapes and a real OOM) take it from 26 s to 67–81 s on Furnace. `times.tsv` is append-only, so the old weights stand, and the shards' balance moves until it is re-weighed from CI's own times. The new rows' weights are measured. · No decision.
 - **F8 · F9's `needlabel` waits for its labels** · `tests/mutants.sh` · process · Refusing a row with no label on any case that makes several checks, as F9 recommends, turns the eight F9 rows WRONG until their cases are labelled. So it lands in the same stage as the `rcc.sh` and `gpio.sh` labels, after TVI-WO-1314's `rcc.sh` commit reaches main. · No decision.
 
+### S1's evidence (Furnace, under the suite lock)
+
+- CI shard 7 of 11 on `8bafe18`, from a shared clone (10:22:11Z–10:43:41Z, load 16–22): 53 cases pass, and 90 of 90 mutants are killed by their expected checks, so neither new sign misfired. Its record is 143 of 143 planned. The OOM count moved 17 to 19 over the shard, and nothing read BROKEN.
+- On `e07585d`, 10:43:41Z–10:45:13Z: `tests/ci/route.sh` passes, inventory 0 failures. `allowlist`, the six `regen` cases (now in the image) and `mutverdict` pass, and TM31, DM33, US29 and AD44 are killed by their `regen` cases.
+
 ## For the next release's notes
 
 - `tests/mutants.sh`'s stale scan and apply are `tools/tviburi-route`'s: no Python decides a mutant's kill.
