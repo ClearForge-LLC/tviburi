@@ -202,7 +202,7 @@ The ruling: "**Build (a):** the judge on a-R, the kernel's VmHWM after R. The ce
 | # | prediction | measured | score |
 |---|---|---|---|
 | P1 | The marks print in every boot, and `clear_refs` works in CI | All four marks and their VmHWMs in all 80 boots of the eight draws (six classes and Furnace). In every boot the E-Z window's VmHWM reads under R-E's, which an unreset high-water mark cannot do, so the resets took. | ✔ |
-| P2 | The marks cost under 1% of wall; old-judge numbers stay within main's spread of an uninstrumented Furnace control | No uninstrumented control was run | not scored (a miss of the method) |
+| P2 | The marks cost under 1% of wall; old-judge numbers stay within main's spread of an uninstrumented Furnace control | Back to back on Furnace (20:07-20:13Z, load 10.9-12.0), main's five boots: instrumented wall median 14.18 s (12.92-17.88), uninstrumented control 14.34 s (13.73-16.57). The old number's median is 796,440 KiB instrumented, inside the control's 793,148-796,568 | ✔ numbers / wall unresolved: the boots' own wall spread (about 4 s) is far wider than 1% |
 | P3 | P and R within 1 s; a-P and a-R within 2 MiB | R comes 1.01 to 1.79 s after P (the 7763 1.79, Furnace 1.62, the 8370C 1.42). a-P equals a-R within 0.5 MiB on every CI class, and within 2.5 MiB on Furnace | ✘ time / ✔ CI, ✘ Furnace (2.5) |
 | P4 | On the 6975P-C the spike falls before P; a-P reads the plant at +230 MiB or more | Main's spike (768-781 MiB) tops out at 3-4 s and falls by 5 s, and P is at 5.9-6.0 s. a-P reads +257.1 | ✔ |
 | P5 | On Furnace and EPYC, P lands before the fall, and a-P keeps the masking (about 62 MiB on the 9V45) | P lands after the fall: the 9V45 spike is at 4 s with P at 5.6-5.8 s, the 7763's is at 6-7 s with P at 10.5-10.6 s, and Furnace's at 4 s with P at 6.0 s (one boot at 9.3 s, mid-plateau). a-P reads +256.4 (9V45) and +255.2 (7763) against the old judge's +217.1 and +222.1: no masking | ✘ |
@@ -249,4 +249,10 @@ The ruling: "**Build (a):** the judge on a-R, the kernel's VmHWM after R. The ce
   - Kept as limits: F14. Reported: F15.
 - **Reduction pass (diff):** −5 net in code and tests together with the review fixes (+24 −29) · 4 duplicates removed · 0 dead paths removed · 3 protected kept · 1 finding (F16).
   - The cuts: `the_shipped_list_is_empty` (`main_judges_every_class_on_the_shipped_list` holds it), the draws test's derived asserts (its pinned medians hold them), not-judged.txt's repeated figures, one duplicated figure, `budgetrow`'s comment, ci-memory.sh's restated constants, and a no-op struct update.
+- **The gate** (bf3c126, under the suite lock, 20:03-20:16Z, load 9.6-12.5, 39-43G free):
+  - route: 0 failures;
+  - `unit budgetrow budgetlisted mutstale mutverdict`: ALL PASS;
+  - every T10 mutant killed by its named check: 47 of 47;
+  - Furnace null, main against this head: PASS at -3.6 MiB (752,980 against 749,296 KiB);
+  - test-budget.sh's plant: refused `budget`, the medians 262,004 KiB apart (+255.9 MiB).
 - **Mutants:** T10-38 retired (F13). T10-41 to T10-48 added: T10-41 to T10-47 on the judge, killed by `unit`, and T10-48 on ci-memory.sh's marks, killed by `budgetrow:budgetrow-marks`.
