@@ -1007,7 +1007,7 @@ BS17-rulingForRow	tools/tviburi-release/src/main.rs	if !bench.iter().any(|f| f[1
 BS18-oneRuling	tools/tviburi-release/src/main.rs	"refuted, ruled" if n != 1 =>	"refuted, ruled" if n == 0 =>	sitting-ruled-twice	sitting-ruled-twice
 BS19-shownLocked	model/GuardedSTM32H7_PWR.cs	if((word & Cr3Writable) != (cr3 & Cr3Writable) && !Shown(word, Cr3Writable))	if((word & Cr3Writable) != (cr3 & Cr3Writable))	pwr-rmwlocked	pwr-rmwlocked
 BS20-shownOnce	model/GuardedSTM32H7_PWR.cs	                if(!Shown(word, 0xFF))	                if(true)	pwr-rmw	pwr-rmw
-BS21-perHsi	model/GuardedSTM32H7_RCC.cs	                && PerMux.Sources[muxes[0].Current] == "hsi_ker_ck" && Pwr()?.Revision == "V";	                && Pwr()?.Revision == "V";	rcc-percsi	rcc-percsi
+BS21-perHsi	model/GuardedSTM32H7_RCC.cs	"per_ck"\n                && PerMux.Sources[muxes[0].Current] == "hsi_ker_ck"\n	"per_ck"\n	rcc-percsi	rcc-percsi
 BS22-bandEpoch	model/GuardedSTM32H7_PWR.cs	if(e == bandEpoch) bandFrom = null;	if(true) bandFrom = null;	pwr-bandreach	pwr-bandreach
 BS23-bandFrom3	model/GuardedSTM32H7_PWR.cs	ScaleOf(before) != 3 || ScaleOf(vos) != 1 ||	ScaleOf(vos) != 1 ||	pwr-bandreach	pwr-bandreach
 BS24-bandTo1	model/GuardedSTM32H7_PWR.cs	if(ScaleOf(before) != 3 || ScaleOf(vos) != 1 || !LdoOn	if(ScaleOf(before) != 3 || !LdoOn	pwr-bandreach	pwr-bandreach

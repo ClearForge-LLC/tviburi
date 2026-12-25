@@ -1290,7 +1290,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private bool NeverRanSwitch(MuxState m)
         {
             return m.Def == SpiMux && m.Def.Sources[m.Current] == "pll1_q_ck" && !pll1qRan && m.Def.Sources[m.Selector] == "per_ck"
-                && PerMux.Sources[muxes[0].Current] == "hsi_ker_ck" && Pwr()?.Revision == "V";   // muxes[0]: PerMux, settled first
+                && PerMux.Sources[muxes[0].Current] == "hsi_ker_ck"
+                && Pwr()?.Revision == "V";
         }
 
         private bool Running(string source)
