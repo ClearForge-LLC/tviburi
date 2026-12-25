@@ -117,14 +117,17 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
         'passed elf && is elf LAST-CCR1 0x31 && is elf LAST-CCR2 0x32 && is elf LAST-CCR3 0x33 && is elf LAST-CCR4 0x34' ;;
     ug)
       # UG is an update event (p1599): with URS = 0 it raises TIM1's request with the counter stopped, and EN serves one burst;
-      # TIM8 with URS = 1 raises none (only an overflow does, p1599), so its stream on request 51 (TIM8_UP) moves nothing.
+      # TIM8 with URS = 1 raises none (only an overflow does, p1599), so its stream on request 51 (TIM8_UP) moves nothing; nor
+      # does a UG with URS = 0 and UDE = 0 (p1594).
       t8=("$(w $((TIM8 + 0x48)) 0x30D)" "$(w $((TIM8 + 0x0C)) 0x100)" "$(w $TIM8 0x4)" "$(w $((TIM8 + 0x14)) 0x1)")
       s4=("$(w $C12CR 51)" "$(w $S4PAR 0x4001044C)" "$(w $S4M0AR 0x24000000)" "$(w $S4NDTR 8)" "$(w $S4FCR 0x7)" "$(w $S4CR 0x5041)")
       run_case ug - "${clocks[@]}" "${buffer[@]}" "$(w $((TIM1 + 0x48)) 0x30D)" "$(w $((TIM1 + 0x0C)) 0x100)" "$(w $((TIM1 + 0x14)) 0x1)" \
-        "${stream[@]}" "$(w $S3CR 0x5441)" "$(ccrs UG)" "${t8[@]}" "${s4[@]}" "$(r T8 $S4NDTR)"
+        "${stream[@]}" "$(w $S3CR 0x5441)" "$(ccrs UG)" "${t8[@]}" "${s4[@]}" "$(r T8 $S4NDTR)" \
+        "$(w $TIM8 0)" "$(w $((TIM8 + 0x0C)) 0)" "$(w $((TIM8 + 0x14)) 0x1)" "$(r T8U $S4NDTR)"
       check "ug-tim1: UG with URS = 0 raises TIM1_UP with the counter stopped, and EN serves one burst (p1599, p641)" \
         'passed ug && is ug UG-CCR1 0x11 && is ug UG-CCR4 0x14 && is ug UG-NDTR 4'
       check "ug-tim8: on TIM8 with URS = 1, UG raises no request, so the stream on request 51 (TIM8_UP) moves nothing (p1599)" 'passed ug && is ug T8 8'
+      check "ug-ude: then with URS = 0 but UDE = 0, UG raises no request either, and the stream still holds NDT 8 (p1594)" 'passed ug && is ug T8U 8'
       check "ug-minc: the paced stream with MINC = 0 records no MINC path: the guard moves it item by item, as silicon does (§15.3.8 p644)" \
         'passed ug && records ug "not [r for r in recs if r[\"tviburi\"] == \"acknowledged\" and r[\"field\"].endswith(\".MINC\")]"' ;;
     hole)
