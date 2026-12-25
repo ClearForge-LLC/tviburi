@@ -27,7 +27,7 @@
 > **What this is.**
 > - **(1) Measure first,** with predictions committed before any measurement. Candidates for the number judged per boot:
 >   - **(a) A high-water mark reset at a defined point:** write `5` to `/proc/<pid>/clear_refs` at a marker the boot emits after start-up, then judge the high-water mark reached after it.
->     - **Its semantics:** it resets VmHWM to the *current* RSS, for that PID only. So read and keep the whole-boot VmHWM **before** the reset, because the ceiling needs it.
+>     - **Its semantics:** it resets VmHWM to the *current* RSS, for that PID only. So read and keep the VmHWM from **before** the reset. Because growth after the reset can exceed it, the ceiling judges the **larger** of the pre-reset and post-reset VmHWM.
 >     - Reset the Renode process itself, synchronously at the marker. For example, a monitor `python` line writing `/proc/self/clear_refs`, so the reset point is the boot's own, not a sampler's poll.
 >     - Confirm it works in the runner's container: permissions, and the kernel version CI uses.
 >     - **The marker's position against the fall,** per runner class: a reset during the high phase keeps the high reading. #116's FEEDBACK puts the fall at 5–6 s on the 6975P-C and at 8–16 s, after the plant, on the others. Measure where the marker lands on each class. A marker that lands before the fall on any class doesn't remove the masking there.
@@ -37,7 +37,7 @@
 >   For each candidate, on Furnace and on CI draws covering **at least** the 6975P-C and two EPYC classes:
 >   - main's spread;
 >   - the plant's reading against its 128 MiB bound;
->   - 1310b's null tables.
+>   - the new null draws (below), with the old judge run on the same rows.
 >   - **The whole-boot VmHWM is still judged against the ceiling** (1,572,864 KiB). Only the budget's difference moves to the late number.
 >   - **That changes what the budget means, and the WO says so plainly:** growth that only happens during start-up, before the marker, then faces only the ceiling, not the 32 MiB budget. The FEEDBACK measures how much start-up growth that lets through, on main's history, and the stop puts it to the architect.
 >   - **Null tables:** 1310b's committed tables have no late-phase values, so new null draws are required, at least one per runner class measured.
@@ -52,7 +52,7 @@
 ## Acceptance
 
 - On every runner class measured, the 6975P-C included, the plant is caught at its 128 MiB bound under the ruled number.
-- 1310b's null tables give no false `budget` that the old judge didn't, or each one is named and ruled.
+- The new null draws, with the old judge run on the same rows, give no false `budget` that the old judge didn't, or each one is named and ruled.
 - The judge's unit tests, each with a mutant, cover:
   - a boot whose growth is after the marker (caught);
   - a boot with no marker (refused by name, never judged on a guess);
