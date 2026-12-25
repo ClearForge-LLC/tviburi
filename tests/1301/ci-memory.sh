@@ -172,6 +172,8 @@ for r in $(seq 1 "$runs"); do
   done
 done
 
+# The table itself, each row prefixed RUNS, so any draw can be judged again offline under each candidate (TVI-WO-1310d (1)).
+sed 's/^/RUNS\t/' "$work/runs.tsv"
 verdict=0
 echo "MEASURED main ${label[main]}; branch ${label[branch]}" >"$work/verdict.txt"
 container -v "$work:/w:ro" "$IMAGE" /w/judge/debug/tviburi-budget /w/runs.tsv "$cpu" >>"$work/verdict.txt" 2>&1 || verdict=$?
