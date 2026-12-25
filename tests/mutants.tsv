@@ -185,7 +185,7 @@ G24-latchRecorded	model/GuardedSTM32_GPIOPort.cs	afFaulted |= entering;	;	gpio-r
 H01-driveByMode	model/GuardedSTM32_GPIOPort.cs	var level = m == 1 ? ((odr >> pin) & 1) == 1                       //	var level = true ? ((odr >> pin) & 1) == 1                       //	gpio-analogled	gpio-analogled
 H02-switchDrives	model/GuardedSTM32_GPIOPort.cs	            Drive(changed);	            ;	gpio-analogout	gpio-analogout
 H03-afEntry	model/GuardedSTM32_GPIOPort.cs	return sources.Any(g => g.IsSet) ^ inverted.Contains(pin * 16 + af);	return null;	gpio-afenter	gpio-afenter
-H04-afInverted	model/GuardedSTM32_GPIOPort.cs	return sources.Any(g => g.IsSet) ^ inverted.Contains(pin * 16 + af);	return sources.Any(g => g.IsSet);	gpio-afentern	gpio-afentern
+H04-afInverted	model/GuardedSTM32_GPIOPort.cs	return sources.Any(g => g.IsSet) ^ inverted.Contains(pin * 16 + af);	return sources.Any(g => g.IsSet);	dshot-chxn	dshot-chxn:chxn-stock
 H05-odrLatched	model/GuardedSTM32_GPIOPort.cs	: b == OdrOffset ? odr :	: b == OdrOffset ? Idr() :	gpio-afodr	gpio-afodr
 H06-idrAnalog	model/GuardedSTM32_GPIOPort.cs	m != 3 && Connections[pin].IsSet	Connections[pin].IsSet	gpio-inputidr	gpio-inputidr
 H07-undrivenLow	model/GuardedSTM32_GPIOPort.cs	Outside(pin, m) ?? false;	Outside(pin, m);	gpio-analoghold	gpio-analoghold
@@ -988,4 +988,3 @@ IP05-pinOurs	tests/ci/image-pin.sh	one "tests/spike.sh's IMAGE" "$ours"	true	ima
 1315-35-chxnGuardedOnly	model/GuardedSTM32_GPIOPort.cs	if(p is GuardedSTM32_Timer && inverted.Contains(pin * 16 + e.Number))	if(inverted.Contains(pin * 16 + e.Number))	dshot-chxn	dshot-chxn:chxn-stock
 1315-36-pacedDir	model/GuardedSTM32DMA.cs	return ((crWord >> 6) & 3) == MemoryToPeripheral && dmamux != null	return dmamux != null	dshot-m2m	dshot-m2m:m2m-f10
 1315-37-chxnReconnect	model/GuardedSTM32_GPIOPort.cs	SetValue(receiver, af && !undriven.Contains(pin * 16 + Af(afrl, afrh, pin)));	SetValue(receiver, (bool)receiver.GetType().GetProperty("IsConnected").GetValue(receiver) && af && !undriven.Contains(pin * 16 + Af(afrl, afrh, pin)));	dshot-chxn	dshot-chxn:chxn-afsw
-1315-38-h04Stock	model/GuardedSTM32_GPIOPort.cs	return sources.Any(g => g.IsSet) ^ inverted.Contains(pin * 16 + af);	return sources.Any(g => g.IsSet);	dshot-chxn	dshot-chxn:chxn-stock

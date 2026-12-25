@@ -1,0 +1,105 @@
+# TVI-WO-1315 FEEDBACK
+
+Builder: `tvi1311`, 2026-12-25.
+- **Step 0:** predictions committed first (`spike/1315/PREDICTIONS.md`, 7ef70b4), then measured (`spike/1315/RESULTS.md`). The table and the staging went on the bus. There was no stop.
+- **Rulings:**
+  - **Step 0:** R2 (F27 measured only), R3 (2,500 lines), R4 (armed wall time, a rise over 25% is a stop), R5 (a bench row per new predicted-fault rule), P1 (a) (the fence widens to the GPIO `invertedAFPins` path).
+  - **13:55Z:** the refusing-run wall time is its own finding; PSC 0x29 allowed as the RM formula, not probed, with bench row 1315-1; the GPIO work after the witness check; prune each stage's probe trees.
+  - **14:30Z:** Q1-Q3 (quoted under F7, F12 and F13), the witness check (F14), and the wall-time bisect (F1).
+  - **15:05Z:** Q4 (a), H04 (quoted under F13); the three build notes go to FEEDBACK as written (F3, F5, F6): "The FTH change narrows nothing silicon allows, and Table 114 p652 is the right page."
+- **One PR:** the timer, DMA, DMAMUX and GPIO guards, `firmware/dshot.rs`, and `tests/1315/dshot.sh`.
+
+## The predictions, scored
+
+P1-P9 are scored in RESULTS.md; their scores are repeated here. P3's and P6's prices and P10 are scored against the build.
+
+| # | Predicted | Measured | Score |
+|---|---|---|---|
+| P1 | r5's four DShot refusals on main, first within 1 ms, counts ±10%, nothing new | The four, UDE at r5's exact time, counts within 0.1%; and PSC = 0x29 refuses once (1309 S6a narrowed PSC after r5) | ✔ four / ✘ "nothing new" |
+| P2 | The stock timer has no DMA request; the stock DMA moves memory-to-peripheral whole at EN; the consumer paces | All three (STM32_Timer.cs:224, :989-990; STM32DMA.cs:236-245) | ✔ |
+| P3 | Pacing through the stock wait-on-request path, 150-300 lines in the DMA and timer guards | No stock path waits for a memory-to-peripheral request (`OnGPIO` serves P2M only): the guard moves each item itself. Built: DMA guard +190/−10, timer guard +105/−8 | ✘ path / ✔ price (295 net, at its top) |
+| P4 | Memory-to-memory finishes at EN, EN stays 1; MINC = 0 gives each destination the same item | EN stays 1 (D2). With a fixed destination only one address is written, holding the last item; F10's wrong path is PINC = MINC = 0, NDT > 1 | ✔ EN / ✘ wording |
+| P5 | USART1 receive: the request is raised and moved; only the MANIFEST row and a firmware case are open | As predicted; the replay moves 8,320 bytes' reads by DMA, main and branch alike (F13) | ✔ |
+| P6 | CHxN drives NOT CHx whatever CCxNE; a fix needs the timer to publish CCxNE, 40-80 lines | The XOR is unconditional (✔). CCxNE = 1 refuses, so the fix is port-only: +33 lines | ✔ fault / ✘ shape and price |
+| P7 | The time base ignores TIMPRE and the APB prescaler | The stock RCC rewrites `Frequency` at every propagation; only the window before the first one is wrong (250 MHz against 64 MHz) | ✘ |
+| P8 | F27: ARR ticks against ARR + 1; the motor witness encodes the twin's convention | As predicted (F8) | ✔ |
+| P9 | Armed run on main 65-80 s, within 10% | 89.6 s and 92.3 s at load ~19, within 3% | ✘ range / ✔ spread |
+| P10 | 1,200-2,000 changed lines with USART receive in | TODO lines at the PR's head: the guards 337 net, `dshot.rs` 95, `dshot.sh` 211, the rest tests and rows. USART receive needed none | ✘ (under) |
+
+## Findings
+
+- **F1. The refusing run's wall time (ruled 13:55Z: its own finding; 14:30Z: bisect, don't fix).**
+  - On main be7fecf, Sentinel-03's HSE replay took 16,638 s at load 12.6-13.9, against r5's 416 s at load 2.7 (1300d) and 615 s on 44afe7d at load 26.9. Virtual 0-5.95 s took about 3 minutes; the 6.1 s of refusing DShot took the rest, about 0.9 s per refusal.
+  - On this branch the same replay takes 552 s at load 9.1-11.6, because the stretch no longer refuses (F2). The cause on main is not fixed here.
+  - **The bisect:** TODO.
+- **F2. Sentinel-03's DShot refusals are gone.** The replay on 3003b55 (1300d r5's command, the corrected kit):
+  - rc 0, `CHECK PASS`, 34 witnesses, 506 acknowledged records, 34 ends, no refusal and no would-refuse.
+  - The three new acknowledged records are DMA2 stream 3's, each once: `DMA_S3FCR.FTH[1:0]`, `DMA_S3FCR.DMDIS` and `DMA_S3CR.EN`. On main the stream refused at EN before they were reached.
+  - **The bursts moved:** TODO (the TIM1 access log).
+- **F3. The stock DMAMUX forwards edges only** (STM32_DMAMUX.cs L44-52). A request raised before its channel selects it never reaches the stream, where silicon's channel selects the line itself (§17.4.4 p703). The timer raises TIM1_UP at the first update event, before ArduPilot writes C11CR, so a paced stream would never see it. The DMA guard therefore reads the request's level at the timer guard its PAR names, held from EN (`source[]`).
+- **F4. The stock DMA's `HandleEnable` runs on every EN = 1 write** (STM32DMA.cs L194, L237-244), not only the rising one. A running paced stream's CR rewrite with EN still set would move it whole. The guard holds EN back from the stock model on a paced stream, at EN and while it runs, and sets the stream's private `isEnabled` itself (checked at load).
+- **F5. A paced stream with nothing to pace it refuses `TVI-DMA-REQUEST`, unmodeled, at EN:**
+  - PAR at no guarded timer;
+  - a timer whose `UpdateDmaRequest` is not wired to that DMAMUX1 input;
+  - NDT not a whole number of the timer's bursts (DBL + 1).
+  - Without the first two the stream would stall silently after one burst (found by the advisor pass); without the third the last burst is part-served.
+  - **The wiring is the consumer's:** Sentinel-03's platform wires `UpdateDmaRequest -> dmamux1@15` in its own timer block, and the kit carries that line onto the guard. A MANIFEST row for the connection is a follow-up for `tools/` (F13).
+- **F6. FIFO mode (DMDIS = 1)** passes on memory-to-memory streams (silicon sets it there itself, p667) and on paced streams; on any other it refuses `TVI-DMA-FIELD`, unmodeled. FIFO prefetch is not modeled: the twin moves each item at its request, so the two differ only if memory under the transfer changes while it runs. FTH is acknowledged by name; it governs memory bursts only (Table 114 p652), so the "FTH = DBL + 1" condition I first wrote has no page and was dropped.
+- **F7. F31 stays open (ruled 14:30Z Q1 (a)):** "REP stays 0-only. The request is raised at each update event (overflow, or UG with URS = 0, never with UDIS = 1). F31 stays open in FEEDBACK with its reason: no firmware writes REP ≠ 0, so the counting code can't be killed."
+- **F8. F27, measured only (R2; RESULTS P8):**
+  - The twin's period is ARR ticks (`Limit = autoReloadValue`, STM32_Timer.cs:62) and its first rise one period after CEN; silicon's is ARR + 1 (Figure 379 p1558). The guard keeps both `stock-wrong`.
+  - Aethelgard's motor witness encodes the twin's convention (aethelgard-twin/src/timer.rs:14-24 at a40b9041), anchored at the first rise (chaos/tests/motor.rs:77-87). Its DShot decode already uses ARR + 1 (twin/src/dshot.rs:10, :83; cli/src/renode/foreign.rs:649).
+  - The paired Aethelgard work order would change timer.rs and motor.rs together with the guard's two rows (under 20 lines here).
+- **F9. OCxPE becomes observable under DMAR bursts.** The OCxPE rows are `stock, wrong`, acknowledged by name (ruled 2026-11-24T06:10Z Q7), with "Aethelgard lists it unobservable". DShot writes CCR1-CCR4 by DMAR at each update with OC1PE-OC4PE = 1 (CCMR1/2 = 0x6868). Silicon loads them at the next update event (p1603); the twin applies them at once, one period early. Sentinel-03's decode tolerates it; a consumer that times each DShot bit would see the shift. Not built here.
+- **F10. `dma-recordedsame` moved from DMDIS to MSIZE = 11.** It needed a one-bit field whose disallowed value is a would-refuse; DMDIS's row is now `Any`. The case still writes 0x6000 twice, 0, 0x6000 and expects two would-refuses.
+- **F11. The stock timer still warns once at UDE** ("Unhandled write to offset 0xC ... (UDE)"), since UDE is a stock tag. The guard keeps the bit and serves it; the warning is the stock model's only.
+- **F12. `tests/1308/dmamux.sh` `pairs` (ruled 14:30Z Q2 (a)):** "The fence widens to `tests/1308/dmamux.sh`'s `pairs` check only: a separate `PacedFromMemory = { 15, 51 }`, with the check reading both lists and counting 17. DM25's anchor stays untouched."
+- **F13. CHxN (ruled 14:30Z Q3 (a)):** "The point of 1315 is the twin matching silicon, and Table 337 p1608 says OCxN isn't driven with CCxNE = 0. The fence widens to `tests/1301/gpio.sh:309-310` only: PA7 reads the not-driven level, citing the RM page. H04 gets a new 1315 row appended, and its old row stays. `firmware/gpio.rs:41-42`'s comment stays as it is (the firmware fence holds), and FEEDBACK names it stale with the line, for the firmware's next WO."
+  - **Stale, for the firmware's next WO:** `firmware/gpio.rs:41-42`, "the pin takes the level Renode's routing gives CH1N, CH1 inverted (stm32h7.repl invertedAFPins [7, 1, 3]; CCxNE is not gated there)". PA7 on AF1 now reads the not-driven level, low.
+  - **H04 (ruled 15:05Z Q4 (a)):** "Edit H04's `tests` and `expect` columns in place, to `dshot-chxn` and `dshot-chxn:chxn-stock`. The append-only rule exists so a mutant can't be quietly weakened. This edit points it at the check that can still kill it, because Q3's ruling moved the behaviour. Leaving it WRONG would just be a red CI." The anchor is unchanged byte for byte. The early return for a guarded timer's CHxN comes before H04's XOR, so `gpio-afentern` (PA7 on TIM1_CH1N) no longer reaches it; `chxn-stock` (PB6 on the stock TIM16_CH1N) does.
+  - **The new path's own row** is 1315-33 (expect `dshot-chxn:chxn-n`).
+  - The inverted entries of unguarded stock timers keep the platform's XOR (`chxn-stock`, PB6 on TIM16_CH1N).
+- **F14. The motor-witness check (14:30Z):** "The motor-witness check came back clear (PA8, PE11, PE13 and PE14 are all CHx)." aethelgard-twin/src/platform.rs:1139 at origin/main 6d32730b emits only `{timer}_CH{ch}`, so no CHxN pin feeds it.
+- **F15. USART1 receive over DMA needed no cut.** Built by 1311 (`usart-dmarx`); in the branch's replay DMA1 stream 0 reads USART1's RDR 8,320 times and the CPU never does, as on main.
+- **F16. Only TIM1, TIM8, TIM2 and TIM5 may be clocked** (the RCC guard's TIMxEN rows). A test that wants a stock timer's edge must use TIM2 or TIM5: `chxn-afsw` uses TIM2, after TIM3EN refused TVI-RCC-FIELD.
+
+## Adversarial pass
+
+A fresh subagent read the diff against RM0433 and the stock sources, read only. Six findings:
+1. **CONFIRMED, fixed:** the GPIO guard only ever disconnected the stock AF receiver. The stock port connects it only at a MODER change (L141-144, L164), so a pin moved by AFR alone from an undriven CHxN AF to a driven one stayed deaf to its source's edges. The guard now sets `IsConnected` = AF mode and not undriven, for each pin whose selection changed. Case `chxn-afsw` (PA5, AF3 TIM8_CH1N → AF1 TIM2_CH1); mutant 1315-37.
+2. **CONFIRMED, fixed:** F10's record was suppressed on any stream whose channel held 15 or 51, memory-to-memory included (which takes no request). The suppression is now the paced predicate, memory-to-peripheral only. `m2m-f10` now runs with request 15 left on its channel; mutant 1315-36.
+3. **Kept, as silicon:** in recorded mode a refused paced stream with no timer stays enabled with nothing to drive it. Silicon's stream also waits for requests that never come.
+4. **Kept, as silicon:** NDT's whole-bursts rule is judged at EN only. A DCR change between bursts, or EN with a burst part-served by the CPU, continues mid-burst in the twin as the timer's DMA index does on silicon (p1585-1586).
+5. **Test text:** `chxn-n`'s HIGH half cannot fail on the old XOR; its LOW half can. `chxn-afsw` now covers the receiver's edges.
+6. **Fixed:** the TVI-DMA-REQUEST header named only the two raised lists; it now names PacedFromMemory and the three paced causes. The NDTR and completed-state texts stay true for memory-to-peripheral streams, the only ones the twin still completes with EN set.
+
+## Reduction pass
+
+A fresh subagent ran the diff-sized pass. Taken:
+- The 1315 text and value patches in `tests/1302/fields.py` and `tests/1303/fields.py` (two dicts and two loops) folded into the rows they patched. Both generators' output is byte-identical (`timer-regen`, `dma-regen`).
+- `PacedRoute` and `PacedId` merged into one `Paced(s, crWord)`, used at the request edge, at EN and by MINC's path.
+- DBL + 1 computed once (`BurstTransfers`), in place of four copies.
+- `elf`'s hand-written marker read replaced by the suite's `r` helper.
+
+Kept: `source[]` (the timer at PAR, held from EN): in recorded mode a PAR write on a running stream passes, and the stream stays on the timer it was enabled on. Out of the fence, reported: the suites' shared helpers (`check`, `run_case`, `readout`, `records`) are copied in each tests/13NN suite, `dshot.sh` included; a shared library is a new mechanism.
+
+## Gates
+
+TODO.
+
+- **Reduction pass (diff):** −35 net · 3 duplicates removed · 0 dead paths removed · 1 kept (`source[]`) · 1 finding above.
+
+## For the next release's notes
+
+- **TIM1 and TIM8 raise their update DMA request** (TIM1_UP, TIM8_UP) with `TIMx_DIER.UDE` = 1, at each update event: an overflow with UDIS = 0, or UG with URS = 0. The request is held until served.
+  - `TIMx_DCR` and `TIMx_DMAR` are modeled. Each DMAR access while the request is held reaches the register at (DBA + index) × 4, and the request drops after DBL + 1 accesses (p1585-1586, p1615-1616).
+  - `TVI-TIM-DMAR`, unmodeled, refuses: a DMAR access that is not 32 bits; a burst reaching DCR, DMAR or an offset with no register; DCR changed mid-burst; UDE cleared with the request held.
+  - `TIMx_RCR.REP` stays 0 only (F31 open).
+  - `TIMx_PSC` allows 0x29 (the RM formula, not probed, p1609; bench row 1315-1).
+- **A DMA stream on request 15 or 51 (memory to peripheral) moves one item per DMAR access while its timer holds the request,** clears EN and sets TCIF at its end. It refuses `TVI-DMA-REQUEST`, unmodeled, at EN when PAR is at no guarded timer, when the timer's `UpdateDmaRequest` is not wired to that DMAMUX1 input, or when NDT is not a whole number of bursts.
+  - **Consumers must wire it:** `tviburiTimer1: UpdateDmaRequest -> tviburiDmamux1@15` (TIM8: `@51`).
+- **DMAMUX1 pairs 15 (TIM1_UP) and 51 (TIM8_UP)** with TIM1_DMAR and TIM8_DMAR.
+- **Memory-to-memory now clears EN at its end** (D2), and PINC = MINC = 0 with NDT > 1 records `acknowledged` DMA_SxCR.MINC naming TVI-DMA-MINC (1309-F10).
+- **`DMA_SxFCR.DMDIS` = 1** passes on memory-to-memory and paced streams, and refuses `TVI-DMA-FIELD`, unmodeled, on any other at EN.
+- **Behaviour change (GPIO):** an inverted AF entry a guarded timer drives (TIM1/TIM8 CHxN) reads the not-driven level (the outside level, else low), since CCxNE = 0 is the only value the timer guard allows (Table 337 p1608). An unguarded timer's CHxN keeps the platform's inversion.
+- **Sentinel-03's HSE ELF now runs its DShot with no refusal.**
