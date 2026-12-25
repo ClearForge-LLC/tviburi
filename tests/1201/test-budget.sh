@@ -42,7 +42,10 @@ scratch=${TVIBURI_SCRATCH:-$HOME/.cache/tviburi}
 mkdir -p "$scratch"
 work=$(mktemp -d "$scratch/budget-test.XXXXXX")
 fails=0
+# The runner class, read before any case (TVI-WO-1310c): on a listed one budget-tests ends NOT JUDGED, --no-boots too.
+cpu=$(runner_cpu)
 listed=
+if listed_class "$cpu" "$here/tools/tviburi-budget/not-judged.txt"; then listed=$cpu; fi
 args=("$@")
 
 # The branch must be this pull request's merge (ruled 2026-11-24T02:24Z): a BRANCH whose second parent is not the
@@ -130,11 +133,9 @@ if [ "${1:-}" = --no-boots ]; then shift; else
   boots=$(ls -d "$outs"/out-branch-* 2>/dev/null | wc -l)
   echo "     the plant ran in $ran of $boots branch boots"
   advisory=$(grep -c '^MEDIANS .* (advisory: `spread` refused, so no budget is claimed)$' <<<"$out")
-  cpu=$(runner_cpu)
-  if listed_class "$cpu" "$here/tools/tviburi-budget/not-judged.txt"; then
+  if [ -n "$listed" ]; then
     # A listed runner class (TVI-WO-1310c, ruled 2026-12-25T02:15Z): the step judges nothing, and must say so for this runner.
     # Then budget-tests is NOT JUDGED too, never green (corrected at #116's review, 04:20Z), unless something failed.
-    listed=$cpu
     if listed_planted "$cpu" "$rc" "$out" "$boots" "$ran"; then
       echo "     planted-256-MiB: the step said NOT JUDGED on $cpu, a listed runner class (exit 3), as it must; no plant judged"
     else fails=$((fails + 1)); fi

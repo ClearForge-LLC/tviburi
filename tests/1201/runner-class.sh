@@ -2,7 +2,9 @@
 # (tests/1301/ci-memory.sh) and by its own tests (tests/1201/test-budget.sh), and budget-tests' verdict on a class that
 # tools/tviburi-budget/not-judged.txt lists (TVI-WO-1310c, ruled 2026-12-25T02:15Z; corrected at #116's review, 04:20Z).
 # One trimming rule, the judge's (tools/tviburi-budget): the model and each line of the list are trimmed at both ends, and
-# only then is an empty line or a `#` comment not a model. tests/spike.sh `budgetlisted` plants each function's inputs.
+# only then is an empty line or a `#` comment not a model. Trimmed here is [[:space:]], ASCII; Rust's trim also strips Unicode
+# blanks such as U+00A0, which no /proc/cpuinfo holds. tests/spike.sh `budgetlisted` plants each function's inputs.
+# not-judged.txt unreadable reads as unlisted here, and fails the step: the judge takes the file in when it is built.
 
 # runner_cpu [CPUINFO]: the first `model name` of CPUINFO (default /proc/cpuinfo), trimmed at both ends.
 runner_cpu() { sed -n 's/^model name[[:space:]]*:[[:space:]]*//; T; s/[[:space:]]*$//; p; q' "${1:-/proc/cpuinfo}"; }

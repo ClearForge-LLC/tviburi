@@ -917,6 +917,9 @@ T10-31-stepBoots	tests/1201/runner-class.sh	[ "$4" -ge 5 ]	[ "$4" -ge 0 ]	budget
 T10-32-stepRan	tests/1201/runner-class.sh	[ "$5" = "$4" ]	true	budgetlisted
 T10-33-endListedGreen	tests/1201/runner-class.sh	return 3; fi	return 0; fi	budgetlisted
 T10-34-endFailFirst	tests/1201/runner-class.sh	FAILED"; return 1; fi	FAILED"; fi	budgetlisted
+T10-35-endListedGuard	tests/1201/runner-class.sh	if [ -n "${2:-}" ]; then	if [ -z "${2:-}" ]; then	budgetlisted
+T10-36-endFailed	tests/1201/runner-class.sh	if [ "$1" != 0 ]; then	if false; then	budgetlisted
+T10-37-stepVerdicts	tests/1201/runner-class.sh	NOT JUDGED\\|REFUSE\\|MEDIANS\\|PASS	NOT JUDGED\\|PASS	budgetlisted
 IP01-pinDrift	tests/ci/image-pin.sh	[ "$ours" = "$theirs" ] ||	true ||	imagepin
 IP02-pinOne	tests/ci/image-pin.sh	wc -l)" = 1 ]	wc -l)" != 0 ]	imagepin
 IP03-pinForm	tests/ci/image-pin.sh	pin='ghcr	pin='.*'; : 'ghcr	imagepin

@@ -195,7 +195,7 @@ t_budgetlisted() { # TVI-WO-1310c (the review of #116, 2026-12-25T04:20Z): tests
   # The runner class read from a planted cpuinfo, its lookup in a planted not-judged list (trimmed at both ends, then no empty
   # line or `#` comment is a model), and budget-tests' two verdicts on a listed class: the step's output it accepts, and its
   # own end, NOT JUDGED (exit 3) and never green, while a failure still fails (exit 1). test-budget.sh runs them for real.
-  local d=$work/budgetlisted m="Intel(R) Test CPU" nj two
+  local d=$work/budgetlisted m="Intel(R) Test CPU" nj two refuse medians
   mkdir -p "$d"
   . "$src/tests/1201/runner-class.sh"
   printf 'processor\t: 0\nmodel name\t:  \t%s \t\nflags\t\t: fpu\nmodel name\t: Other CPU\n' "$m" >"$d/cpuinfo"
@@ -205,6 +205,7 @@ t_budgetlisted() { # TVI-WO-1310c (the review of #116, 2026-12-25T04:20Z): tests
   be() { local o r=0; o=$(budget_tests_end "$@") || r=$?; printf '%s %s' "$r" "$o"; }
   nj="NOT JUDGED: runner class $m, where main's early spike masks about 200 MiB of later growth (1310c-F1)"
   two=$nj$'\n'"PASS: every boot counts"
+  refuse=$nj$'\n'"REFUSE budget: over" medians=$nj$'\n'"MEDIANS main 1 KiB"
   check "budgetlisted-cpu: the first model name, trimmed at both ends" '[ "$(runner_cpu "$d/cpuinfo")" = "$m" ]'
   check "budgetlisted-listed: a model the list holds, indented and with trailing blanks, is listed" '[ "$(is "$m")" = yes ]'
   check "budgetlisted-exact: part of a listed model is not listed" '[ "$(is "Test CPU")" = no ]'
@@ -216,6 +217,8 @@ t_budgetlisted() { # TVI-WO-1310c (the review of #116, 2026-12-25T04:20Z): tests
     '[ "$(lp 3 "${nj/Test CPU/Other CPU}" 5 5 | cut -c1-23)" = "1 FAIL planted-256-MiB:" ]'
   check "budgetlisted-step-two: a second verdict line beside it fails" \
     '[ "$(lp 3 "$two" 5 5 | cut -c1-23)" = "1 FAIL planted-256-MiB:" ]'
+  check "budgetlisted-step-verdicts: a REFUSE or a MEDIANS line beside it fails" \
+    '[ "$(lp 3 "$refuse" 5 5 | cut -c1-23)" = "1 FAIL planted-256-MiB:" ] && [ "$(lp 3 "$medians" 5 5 | cut -c1-23)" = "1 FAIL planted-256-MiB:" ]'
   check "budgetlisted-step-few: 4 boots fail" '[ "$(lp 3 "$nj" 4 4 | cut -c1-23)" = "1 FAIL planted-256-MiB:" ]'
   check "budgetlisted-step-unplanted: the plant in 4 of 5 boots fails" '[ "$(lp 3 "$nj" 5 4 | cut -c1-23)" = "1 FAIL planted-256-MiB:" ]'
   check "budgetlisted-end: no failure on a listed class is NOT JUDGED, exit 3, never green" \
