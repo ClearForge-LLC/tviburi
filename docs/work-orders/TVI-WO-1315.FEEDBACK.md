@@ -24,14 +24,27 @@ P1-P9 are scored in RESULTS.md; their scores are repeated here. P3's and P6's pr
 | P7 | The time base ignores TIMPRE and the APB prescaler | The stock RCC rewrites `Frequency` at every propagation; only the window before the first one is wrong (250 MHz against 64 MHz) | ✘ |
 | P8 | F27: ARR ticks against ARR + 1; the motor witness encodes the twin's convention | As predicted (F8) | ✔ |
 | P9 | Armed run on main 65-80 s, within 10% | 89.6 s and 92.3 s at load ~19, within 3% | ✘ range / ✔ spread |
-| P10 | 1,200-2,000 changed lines with USART receive in | TODO lines at the PR's head: the guards 337 net, `dshot.rs` 95, `dshot.sh` 211, the rest tests and rows. USART receive needed none | ✘ (under) |
+| P10 | 1,200-2,000 changed lines with USART receive in | 755 in code and tests against main b3b452e (+710 −45): the guards and firmware +428 −19 (`dshot.rs` 95), the tests +282 −26 (`dshot.sh` 211, 37 mutant rows). USART receive needed none. R3's ceiling is 2,500 | ✘ (under) |
 
 ## Findings
 
 - **F1. The refusing run's wall time (ruled 13:55Z: its own finding; 14:30Z: bisect, don't fix).**
   - On main be7fecf, Sentinel-03's HSE replay took 16,638 s at load 12.6-13.9, against r5's 416 s at load 2.7 (1300d) and 615 s on 44afe7d at load 26.9. Virtual 0-5.95 s took about 3 minutes; the 6.1 s of refusing DShot took the rest, about 0.9 s per refusal.
   - On this branch the same replay takes 552 s at load 9.1-11.6, because the stretch no longer refuses (F2). The cause on main is not fixed here.
-  - **The bisect:** TODO.
+  - **The bisect: first bad 570e848** (TVI-WO-1309 S6a, "the ledger's moving rows: A computed, B judged on change, C, D and E narrowed, a release read-set check", #95). The last good commit is 7c3399c. It was first-parent over the 41 commits 44afe7d..be7fecf, 15:20-15:46Z.
+    - **The method:** a minimal repro does not reproduce it. 200 monitor DMAR refusals, each followed by a 100 µs `RunFor` as the kit resumes, take 6 s of container wall on be7fecf. So each step ran the replay itself (`UDR=0`, the step-0 kit), with Renode stopped after 300 wall seconds, and was judged by the refusals reached: good above 2,000.
+
+| commit | refusals by 300 s | last refusal (virtual) | load (1 min) | verdict |
+|---|---|---|---|---|
+| be7fecf (main) | 299 | 5.999 s | 14.95 → 17.24 | bad |
+| 44afe7d (r5) | 50,052 (finished) | 11.999 s | 17.24 → 14.70 | good |
+| 6611420 | 332 | 6.010 s | 14.43 → 23.44 | bad |
+| 1758a25 | 10,681 | 9.505 s | 23.44 → 18.85 | good |
+| 036dd15 | 9,040 | 8.951 s | 18.85 → 29.17 | good |
+| 7c3399c | 9,505 | 9.108 s | 28.27 → 11.78 | good |
+| 570e848 | 317 | 6.005 s | 11.78 → 15.23 | bad |
+
+    - **The mechanism is open (not fixed here, as ruled).** S6a narrowed `TIMx_PSC` to the probed values, and on main the stretch's first refusal is PSC = 0x29 at 5.898 s. But the refused write leaves PSC at 0xC7, written just before (TIM1's log: PSC 0xC7, ARR 0x9C3, then PSC 0x29 refused, ARR 7), so TIM1 runs slower, not faster. A faster time base is therefore not the cause. On this branch PSC 0x29 passes and nothing refuses, so the stretch no longer runs.
 - **F2. Sentinel-03's DShot refusals are gone.** The replay on 88c45f8 (1300d r5's command, the corrected kit; the guards as at the PR's head but for the adversarial fixes, which touch no path this ELF takes):
   - rc 0, `CHECK PASS`, 34 witnesses, 506 acknowledged records, 34 ends, no refusal and no would-refuse.
   - The three new acknowledged records are DMA2 stream 3's, each once: `DMA_S3FCR.FTH[1:0]`, `DMA_S3FCR.DMDIS` and `DMA_S3CR.EN`. On main the stream refused at EN before they were reached.
@@ -62,6 +75,9 @@ P1-P9 are scored in RESULTS.md; their scores are repeated here. P3's and P6's pr
 - **F14. The motor-witness check (14:30Z):** "The motor-witness check came back clear (PA8, PE11, PE13 and PE14 are all CHx)." aethelgard-twin/src/platform.rs:1139 at origin/main 6d32730b emits only `{timer}_CH{ch}`, so no CHxN pin feeds it.
 - **F15. USART1 receive over DMA needed no cut.** Built by 1311 (`usart-dmarx`); in the branch's replay DMA1 stream 0 reads USART1's RDR 8,320 times and the CPU never does, as on main.
 - **F16. Only TIM1, TIM8, TIM2 and TIM5 may be clocked** (the RCC guard's TIMxEN rows). A test that wants a stock timer's edge must use TIM2 or TIM5: `chxn-afsw` uses TIM2, after TIM3EN refused TVI-RCC-FIELD.
+
+- **F17. Enforcing's plant used DMDIS = 1** (`tests/1301/ci-enforcing.sh:121`, FCR = 0x25, expecting TVI-DMA-FIELD). As F6 rules, DMDIS is judged at EN, so the plant's write no longer refuses. Outside the fence: Q5, TODO.
+- **F18. Bench row D2's twin column recorded the old defect** (`bench/rows.tsv`, `refuses:TVI-DMA-DONE,unfinished`). D2's ELF writes S0PAR "while EN reads 1" after a memory-to-memory copy. The twin now clears EN, as silicon did on D2's bench run. It reaches the marker with no would-refuse: CR 0x680, LISR 0x20, NDTR 0, C equal to A. Outside the fence: Q6, TODO.
 
 ## Adversarial pass
 
@@ -96,7 +112,15 @@ Kept: `source[]` (the timer at PAR, held from EN): in recorded mode a PAR write 
 
   - Means 77.72 s (main) and 78.40 s (branch): +0.9%, under R4's 25%. Step 0's baseline (89.6 s and 92.3 s on 9f18fee) was at load ~19.
 
-TODO.
+- **The gate on 7efcb5a** (main b3b452e merged in), on Furnace outside the lock, 15:46-16:07Z, load 12-22, 42 GiB available:
+  - route: 0 (inventory 709 files, 0 failures; class=code, budget=yes).
+  - **mutants:** the 37 1315 rows and H04, ALL MUTANTS KILLED, each by the check its row names (4.8 min).
+  - **enforcing:** hsi and hse CHECK PASS, nothing gained. `plant` FAIL: see F17 (Q5).
+  - **bench selftest:** every ELF's sha256 as rows.tsv; one failure, D2's twin column: see F18 (Q6).
+  - budget-tests: ALL PASS.
+  - budget: PASS (every boot counts; the window median within 32 MiB of main's).
+  - The shard sweep runs in CI only.
+- **`tests/ci/times.tsv`:** the eleven `dshot-*` cases and the 37 rows have no weight yet, so each weighs its kind's median (the file's own rule). On Furnace each `dshot` case takes 5-10 s, and the 38 rows took 4.8 min together.
 
 - **Reduction pass (diff):** −35 net · 3 duplicates removed · 0 dead paths removed · 1 kept (`source[]`) · 1 finding above.
 
