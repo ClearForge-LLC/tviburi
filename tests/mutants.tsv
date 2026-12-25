@@ -889,13 +889,14 @@ MV02-brokenBuild	tests/mutants.sh	if [ -n "$why" ]; then	if false; then	mutverdi
 MV03-needLabel	tests/mutants.sh	(!labelled && c > 1 && !plain) ? "needlabel" : 	(empty)	mutverdict	mutverdict:mutverdict
 MV04-noCheck	tests/spike.sh	{ [ "$rc" -ne 0 ] || [ "$n" -eq 0 ]; }	[ "$rc" -ne 0 ]	mutverdict	mutverdict:mutverdict
 MV05-labelled	tests/spike.sh	[ -z "$bad" ] || { echo "FAIL $1 labels: its	true || { echo "FAIL $1 labels: its	mutverdict	mutverdict:mutverdict-labels
-MV06-blockReset	tests/mutants.sh	n = 0; next }	next }	mutverdict	mutverdict:mutverdict
+MV06-blockReset	tests/mutants.sh	'"$count"' }\n              n = 0; next }	'"$count"' }\n              next }	mutverdict	mutverdict:mutverdict
 RS01-routeSelfPaths	.github/workflows/ci.yml	grep -E '^(tools/tviburi-route/|tests/ci/|\\.github/)'	grep -E '^(tests/ci/|\\.github/)'	routeself	routeself:router
 RS02-routeSelfForce	.github/workflows/ci.yml	if [ -n "$self" ]; then	if false; then	routeself	routeself:router
 RS03-routeSelfDrop	.github/workflows/ci.yml	sed -i -E '/^(class|budget)=/d'	sed -i -E '/^class=docs$/d'	routeself	routeself:silent
 RS04-routeSelfFirst	.github/workflows/ci.yml	tests/ci/route.sh $ALL | tee "$RUNNER_TEMP/route.txt"	tests/ci/route.sh $ALL | tee "$RUNNER_TEMP/route.txt"; self=$(git diff --name-only HEAD^1 HEAD | grep -E '^(tools/tviburi-route/|tests/ci/|\\.github/)' | head -n 1 || true)	routeself	routeself:moved
 RS05-routeSelfClosed	.github/workflows/ci.yml	HEAD^1 HEAD) || { echo "route: cannot read	HEAD^1 HEAD) || true || { echo "route: cannot read	routeself	routeself:shallow
 RS06-routeSelfQuote	.github/workflows/ci.yml	git -c core.quotePath=false diff	git diff	routeself	routeself:quoted
+RS07-routeSelfJobFiles	.github/workflows/ci.yml	env -u GITHUB_OUTPUT -u GITHUB_ENV -u GITHUB_PATH TVIBURI_SCRATCH	TVIBURI_SCRATCH	routeself	routeself:jobfiles
 T10-01-peakOnly	tools/tviburi-budget/src/main.rs	self.peak_kib.max(self.vmhwm_kib)	self.peak_kib	unit	unit
 T10-03-smallerNotLarger	tools/tviburi-budget/src/main.rs	self.peak_kib.max(self.vmhwm_kib)	self.peak_kib.min(self.vmhwm_kib)	unit	unit
 T10-02-noVmhwmUnnamed	tools/tviburi-budget/src/main.rs	.filter(|b| b.vmhwm_kib.unwrap_or(0) == 0 && b.faults().is_empty())	.filter(|_| false)	unit	unit
@@ -921,3 +922,14 @@ TC02-endGuard	tools/tviburi-check/src/main.rs	if ch.witness && !matches!(record.
 TC03-expectGuard	tools/tviburi-check/src/main.rs	if ch.witness && ch.guard.as_deref() != g.strip_prefix("guard=") {	if false {	unit	unit
 TC04-guardOnly	tools/tviburi-check/src/main.rs	if ch.end && !items.is_empty() {	if ch.end {	unit	unit
 VF05-regularFiles	tools/tviburi-release/src/main.rs	if !odd.is_empty() {	if false {	verify	verify
+MV07-timeout	tests/mutants.sh	'renode-exit=124')   # scripts	'renode-exit=999')   # scripts	mutverdict	mutverdict:mutverdict
+RH01-heldTimeout	scripts/renode-held	[ "$rc" != 124 ] || echo "renode-exit=124	true || echo "renode-exit=124	mutverdict	mutverdict:mutverdict
+MV08-container	tests/mutants.sh	'^Error: .*'	'^Error-none: .*'	mutverdict	mutverdict:mutverdict
+MV09-python	tests/mutants.sh	[ -z "$x" ] || { echo "a Python file does not parse: $x"; return; }	true || { echo "a Python file does not parse: $x"; return; }	mutverdict	mutverdict:mutverdict
+MV10-platform	tests/mutants.sh	case $file in *.repl|*.awk)	case $file in *.none)	mutverdict	mutverdict:mutverdict
+MV11-noCheck	tests/spike.sh	[ ${#labels[@]} -gt 0 ] || { echo "FAIL $1: no verdict (it made no check)"	true || { echo "FAIL $1: no verdict (it made no check)"	mutverdict	mutverdict:mutverdict-nocheck
+MV12-subLabels	tests/spike.sh	labels=("$2")	labels=()	mutverdict	mutverdict:mutverdict-nocheck
+MV13-subSaved	tests/spike.sh	printf '%s\\n' "$out" >"$work/$2.sub.txt"	true	mutverdict	mutverdict:mutverdict
+LR01-labelledCount	tests/mutants.sh	if (c > 1 && !plain) print "labelled "	if (c > 2 && !plain) print "labelled "	labelrecord	labelrecord:record
+LR02-unlabelledRow	tests/mutants.sh	$6 !~ /:/ && ($6 in s)	$6 !~ /:/ && ($6 in s) && 0	labelrecord	labelrecord:refuse
+LR03-noRecord	tests/mutants.sh	[ -n "$L" ] || { echo "no record names	true || { echo "no record names	labelrecord	labelrecord:unrecorded

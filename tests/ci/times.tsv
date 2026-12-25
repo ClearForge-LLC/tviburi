@@ -1169,3 +1169,32 @@ mutant	G25-fieldsSweep	10.2
 mutant	DM72-fieldsSweep	12.9
 mutant	I266-fieldsSweep	10.3
 mutant	AD49-fieldsSweep	10.3
+# TVI-WO-1312 (F32): mutverdict, routeself and their rows (labelrecord and LR01-03 estimated, host-only like routeself), from #112's CI run 51702056955 (each item's gap over its shard's speed,
+# 1202a's method); mutverdict and MV01-13 then scaled by 1.5, its time on Furnace with Stage 2's plants against before (27 s, 18 s).
+case	mutverdict	26.1
+case	routeself	0.2
+mutant	MV01-labelMatch	26.0
+mutant	MV02-brokenBuild	26.0
+mutant	MV03-needLabel	26.0
+mutant	MV04-noCheck	26.0
+mutant	MV05-labelled	26.0
+mutant	MV06-blockReset	26.0
+mutant	MV07-timeout	26.0
+mutant	MV08-container	26.0
+mutant	MV09-python	26.0
+mutant	MV10-platform	26.0
+mutant	MV11-noCheck	26.0
+mutant	MV12-subLabels	26.0
+mutant	MV13-subSaved	26.0
+mutant	RS01-routeSelfPaths	0.3
+mutant	RS02-routeSelfForce	0.3
+mutant	RS03-routeSelfDrop	0.3
+mutant	RS04-routeSelfFirst	0.3
+mutant	RS05-routeSelfClosed	0.3
+mutant	RS06-routeSelfQuote	0.3
+mutant	RS07-routeSelfJobFiles	0.3
+case	labelrecord	0.2
+mutant	LR01-labelledCount	0.3
+mutant	LR02-unlabelledRow	0.3
+mutant	LR03-noRecord	0.3
+mutant	RH01-heldTimeout	26.0

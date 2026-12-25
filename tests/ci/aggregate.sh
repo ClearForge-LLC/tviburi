@@ -8,5 +8,9 @@ set -euo pipefail
 cargo_route build
 cases_list
 args=() i=0
-for r in "$@"; do i=$((i + 1)); cp "$r" "$ci/ran-$i.txt"; args+=("/w/ran-$i.txt"); done
-route aggregate /w/cases.txt tests/mutants.tsv "${args[@]}"
+for r in "$@"; do i=$((i + 1)); grep -v '^labelled ' "$r" >"$ci/ran-$i.txt" || true; args+=("/w/ran-$i.txt"); done
+rc=0
+route aggregate /w/cases.txt tests/mutants.tsv "${args[@]}" || rc=$?
+# TVI-WO-1312 F29: a row that names, without a label, a test whose clean run (the shards' cases) makes several labelled checks.
+"$here/tests/mutants.sh" --unlabelled "$@" || rc=1
+exit $rc

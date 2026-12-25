@@ -196,3 +196,57 @@ Commits: F25 (the one verifier, and `tviburi-check`); F16 (a) `release.yml`; F16
   - `tests/ci/citations.tsv:145-146` exempts all of `tests/spike.sh` for `docs/` and `roadmap.md` (F12);
   - MV01–06, RS01–06, `mutverdict` and `routeself` have no `tests/ci/times.tsv` weight, so the planner uses its default;
   - the 46 CK expects were recorded only in `dafbccb`'s message, and are now in this section.
+
+## Stage 2 — F28 to F32, from the review of `dafbccb` (ruled 2026-12-25T03:05Z; Q-A (ii), Q-B (i) 03:35Z)
+
+**Measured first, against the harness before these changes:** a Renode hang (exit 124), a podman failure (an image that does
+not exist), a `fields.py` SyntaxError and a `.repl` that does not parse each read `killed` (plants PL1-PL4, 03:05:55Z, a
+scratch tree). The 20 real `.repl`, `.awk` and `fields.py` rows, their outputs kept, each die by their own check:
+no load error, timeout or container error (03:08-03:11Z; the two load errors first seen there were my keep script writing
+`(empty)` literally, and went with it).
+
+- **F28 · fixed** · `tests/mutants.sh` `invalid()`, `scripts/renode-held`, `t_sub` · A run is BROKEN, not killed, when:
+  - Renode reached its limit: `renode-exit=124`, which `scripts/renode-held` now prints on its own stderr, so every site that
+    starts Renode reports it (the adversarial pass found `tests/1204/teardown.sh`'s held loop, which kept its 124 only in
+    `teardown.tsv`; TD01's test). `scripts/` is outside the release hash.
+  - podman's `^Error: ` is in a case's `.stdout`;
+  - a Python file raises SyntaxError, IndentationError or TabError (`t_sub` now keeps each case's whole output in
+    `<test>.sub.txt`, where a sub-suite's stderr was lost);
+  - on a row that edits a `.repl` or `.awk` only, `LoadPlatformDescription` failed (`adv-removed` plants that on purpose, and
+    no row names it).
+  - Each sign is a line no clean run prints: none in the pre-1311 full run (222,567 files) nor in a clean run of the tests it
+    lacked (the 14 `enable` cases, `imagepin`, `verify`, `unit`; 6,008 files), read with GNU grep. No item in #112's CI
+    `dafbccb` took over 64 s.
+  - `mutverdict` plants `hang` (only `renode-held` saying so), `nocontainer`, `pysyntax` and `platform`: each BROKEN with its
+    reason. Mutants MV07 (the timeout sign), RH01 (`renode-held`'s line), MV08, MV09, MV10, MV13 (`.sub.txt`).
+- **F29 · fixed** · `tests/mutants.sh --labelled`/`--unlabelled`, `tests/ci/shard.sh`, `tests/ci/aggregate.sh` · Each shard
+  records `labelled <test>` from its clean cases, and the aggregate refuses a row whose expect names such a test without a
+  label, or records with no such line (a dropped recording). The rule has one home, an awk fragment the row verdict uses too.
+  On `dafbccb`'s shard logs: 29 labelled tests, none named unlabelled. Test `labelrecord` (host); mutants LR01-03. The
+  `shard.sh` and `aggregate.sh` lines run only in CI; LR03 is what catches the first one's loss.
+- **F30 · fixed** · `labelled()` · A test that makes no check fails as no verdict; `t_sub` counts its case's. All 580 clean
+  cases in #118's CI made one. `mutverdict-nocheck`; mutants MV11, MV12.
+- **F31 · fixed, as hygiene** · `.github/workflows/ci.yml` · `route.sh` runs under `env -u GITHUB_OUTPUT -u GITHUB_ENV -u
+  GITHUB_PATH`. It still has `$RUNNER_TEMP`, under which I believe the runner keeps those files (not verified), and the job's
+  rights: O1's ceiling stands. `routeself:jobfiles`; mutant RS07. GITHUB_STEP_SUMMARY and GITHUB_STATE still reach it
+  (adversarial pass): backlog under the scope test.
+- **F32 · fixed** · `routeself`'s `docs` check uses `notes/plan.txt`, so `tests/ci/citations.tsv` no longer exempts all of
+  `tests/spike.sh` for `docs/` and `roadmap.md`. `tests/ci/times.tsv` weighs mutverdict, routeself, labelrecord, MV01-13,
+  RS01-07, RH01, LR01-03: from #112's CI run 51702056955, mutverdict's then scaled by its Furnace time with the new plants
+  (27 s against 18 s); an estimate, whose worst case is a mispacked shard. The 46 CK expects are in the section above.
+- **F33 · No-verdict classes still read as kills** · limit, open · No current row is in one (checked for the five `.awk`
+  rows: each dies by a byte mismatch). An awk or bash syntax error in a mutated script; an OOM-killed container (clean runs
+  print `renode-exit=137` on purpose); a `capped-run` or `systemd-run` failure (Furnace only, not the gate); a `.repl` row
+  whose Renode output is not `renode.out`. The adversarial pass also notes each half of MV07's and MV10's guards is not
+  mutated alone. Backlog under the scope test. Decision: none.
+- **F34 · MV06 had to be re-anchored** · `tests/mutants.tsv` · `--labelled`'s awk repeated its old text, `n = 0; next }`, so
+  the row read STALE (mutant-and-ledger rule). It now anchors on the row verdict's own line, and is killed by
+  `mutverdict:mutverdict`.
+
+**Evidence (Furnace, from `git archive` snapshots, under my container lock; load 4-8):** `mutverdict`, `held`, `routeself`,
+`labelrecord` pass (03:38:34Z-03:39:05Z); MV01-13, RS01-07, RH01, LR01-03, VF01-05, TC01-04 and the 20 `.repl`, `.awk` and
+`fields.py` rows each killed by their expect (03:20:45Z-03:30:33Z, 03:39:05Z-03:41:48Z, MV06 after). 917 rows, 0 stale.
+**The whole table's effect is first measured by CI's shards;** a row that reads BROKEN there is root-caused and fixed, as F20.
+
+Reduction pass (diff): −3 lines (`citations.tsv`) · 2 duplicates removed (the label rule's second copy; the runner-only
+`renode exit 124` alternative) · 1 dead path removed (an untested `capped-run` branch) · 0 protected kept · findings F31, F33

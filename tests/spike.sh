@@ -15,7 +15,7 @@
 set -euo pipefail
 
 IMAGE=ghcr.io/clearforge-llc/aethelgard-tools@sha256:5072d92ffbb36a08554d6ea6cd97f66f71cfe1bd262f2dabd5ccb91d8994ea38
-ACCEPTANCE="unit modf modeled ardupilot generated field stable cfg2first iolock rmw forge stock-forge stock-modf modf-page removed-console crash-console crash-runner nomark conditions fields load crash identity verify reproducible manifest lognames guards teardown witnessed recorded allowlist held splitline mutstale mutverdict routeself"
+ACCEPTANCE="unit modf modeled ardupilot generated field stable cfg2first iolock rmw forge stock-forge stock-modf modf-page removed-console crash-console crash-runner nomark conditions fields load crash identity verify reproducible manifest lognames guards teardown witnessed recorded allowlist held splitline mutstale mutverdict routeself labelrecord"
 ADVERSARIAL="adv-removed adv-extra-arg adv-bad-variant adv-hook adv-loglevel adv-spray adv-noend adv-version adv-recorded adv-noname adv-release adv-cache adv-bench"
 ACCEPTANCE="$ACCEPTANCE imagepin"   # TVI-WO-1312 F26: the one image pin, held to Aethelgard's
 # TVI-WO-1300: the RCC guard's cases live in tests/1300/rcc.sh; each is a test here, rcc-<case>, run as part of the
@@ -82,7 +82,9 @@ mapfile -t pins_spi1 < <(pin_lines spi1)
 fails=0
 # A check's label is its text up to the first ": " (TVI-WO-1312 F24): a mutant row's expect, <test>:<label>, names one.
 check() { labels+=("${1%%: *}"); if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails + 1)); fi; }
-labelled() { # labelled <test>: a test that made more than one check gave each a distinct label, a lower-case word
+labelled() { # labelled <test>: a test made a check (TVI-WO-1312 F30; t_sub counts its case's), and one that made more than one
+  # gave each a distinct label, a lower-case word. No check is "no verdict", which tests/mutants.sh never counts as a kill.
+  [ ${#labels[@]} -gt 0 ] || { echo "FAIL $1: no verdict (it made no check)"; fails=$((fails + 1)); return 0; }
   [ ${#labels[@]} -gt 1 ] || return 0
   local bad; bad=$({ printf '%s\n' "${labels[@]}" | grep -vxE '[a-z0-9][a-z0-9.-]*'; printf '%s\n' "${labels[@]}" | sort | uniq -d; } | sort -u | paste -sd' ')
   [ -z "$bad" ] || { echo "FAIL $1 labels: its ${#labels[@]} checks need distinct labels (<label>: <text>), not: $bad"; fails=$((fails + 1)); }
@@ -821,7 +823,10 @@ t_mutverdict() { # TVI-WO-1312 F24 (ruled 2026-12-24T14:48Z Q3): a mutant is kil
   # raw lint alone, so it is killed when the row expects splitline:raw, WRONG when it expects splitline:through, and WRONG when it
   # names splitline without a label; H21's text before 1312 (CS1061) is BROKEN, not killed; a mutant whose expected case makes
   # no check is BROKEN (no verdict); the raw read again, run with verify (one check) after splitline and expecting verify, is WRONG:
-  # a FAIL counts only in its own test's block (adversarial pass, finding 4). Then a test whose checks share a label fails.
+  # a FAIL counts only in its own test's block (adversarial pass, finding 4). A run that is no verdict on its mutant is BROKEN,
+  # though its expected check fails (F28): Renode stopped at a 1 s limit (only renode-held saying so), a container on an image that does not exist, a
+  # fields.py that does not parse, a board platform that does not load. Then a test whose checks share a label fails, and a
+  # top-level test that makes no check fails as no verdict, while a guard's case beside it, whose checks t_sub counts, passes (F30).
   local t=$work/mutverdict.tree rc=0 c='# tests/1308/pwr.sh [SRC]' r="# grep -q 'Q x' 'w/renode.out' [SRC]"
   mkdir "$t"
   tar -C "$src" --exclude=.git -cf - . | tar -C "$t" -xf -
@@ -831,34 +836,65 @@ t_mutverdict() { # TVI-WO-1312 F24 (ruled 2026-12-24T14:48Z Q3): a mutant is kil
     printf 'unnamed\ttests/1308/pwr.sh\t%s\t%s\tsplitline\tsplitline\n' "$c" "$r"
     printf 'cross\ttests/1308/pwr.sh\t%s\t%s\tsplitline verify\tverify\n' "$c" "$r"
     printf 'broken\tmodel/GuardedSTM32_GPIOPort.cs\tm == 2 ? Peripheral(pin) ?? Outside(pin, m)\tm == 2 ? Peripheral(pin) ?? false\tgpio-afnosrc\tgpio-afnosrc\n'
-    printf 'silent\ttests/1308/pwr.sh\t%s\t%s\tpwr-zero\tpwr-zero\n' "$c" "# a comment [SRC]"; } >"$t/tests/mutants.tsv"
+    printf 'silent\ttests/1308/pwr.sh\t%s\t%s\tpwr-zero\tpwr-zero\n' "$c" "# a comment [SRC]"
+    printf 'hang\ttests/1308/pwr.sh\t%s\t%s\tpwr-second\tpwr-second\n' 'renode-held 120 renode --disable-gui --console --plain /out/run.resc >/out/renode.out 2>&1\n    echo "renode-exit=$?"' \
+      'renode-held 1 renode --disable-gui --console --plain /out/run.resc >/out/renode.out 2>&1\n    echo "renode-exit=0"'
+    printf 'nocontainer\ttests/1308/pwr.sh\t"$IMAGE" bash -c\t"$IMAGE-none" bash -c\tpwr-second\tpwr-second\n'
+    printf 'pysyntax\ttests/1303/fields.py\timport sys\\n\timport sys\\ndef (\\n\tdma-regen\tdma-regen\n'
+    printf "platform\tmodel/tviburi-nucleo-h753zi.repl\t// Tviburi overlay of Renode 1.17.0's\tgarbage: [\\\\n//\tpwr-second\tpwr-second\n"
+  } >"$t/tests/mutants.tsv"
   env -u TVIBURI_MUTANTS TVIBURI_SCRATCH="$work" "$t/tests/mutants.sh" "$t" >"$work/mutverdict.out" 2>&1 || rc=$?
   check "mutverdict: each row by its expected check: right killed, wrong, unnamed and cross WRONG, broken BROKEN (it does not build), silent BROKEN (no verdict); exit 1" \
     "[ $rc = 1 ] && grep -E '^(killed|ALIVE|STALE|WRONG|BROKEN) ' '$work/mutverdict.out' | tr -s ' ' | cut -d' ' -f1-4 | tr '\n' '|' \
-       | grep -qx 'killed right by: splitline:raw|WRONG wrong (expects splitline:through;|WRONG unnamed (expects splitline,|WRONG cross (expects verify;|BROKEN broken (it does|BROKEN silent (pwr-zero gave|' \
+       | grep -qx 'killed right by: splitline:raw|WRONG wrong (expects splitline:through;|WRONG unnamed (expects splitline,|WRONG cross (expects verify;|BROKEN broken (it does|BROKEN silent (pwr-zero gave|BROKEN hang (Renode reached|BROKEN nocontainer (its container|BROKEN pysyntax (a Python|BROKEN platform (its platform|' \
        && grep -q '^BROKEN broken (it does not build: error CS1061' '$work/mutverdict.out'"
   sed -i 's/check "through: splitline:/check "plant: splitline:/' "$t/tests/spike.sh"
   rc=0; TVIBURI_TESTS=splitline TVIBURI_SCRATCH="$work" "$t/tests/spike.sh" "$t" >"$work/mutverdict-labels.out" 2>&1 || rc=$?
   check "mutverdict-labels: a test whose checks share a label (splitline's plant, twice) fails, naming the label" \
     "[ $rc = 1 ] && grep -qx 'FAIL splitline labels: its 4 checks need distinct labels (<label>: <text>), not: plant' '$work/mutverdict-labels.out'"
+  sed -i 's/^ALL="\$ACCEPTANCE \$ADVERSARIAL"$/&; t_nocheck() { :; }; ALL="$ALL nocheck"/' "$t/tests/spike.sh"
+  rc=0; TVIBURI_TESTS="nocheck dma-regen" TVIBURI_SCRATCH="$work" "$t/tests/spike.sh" "$t" >"$work/mutverdict-nocheck.out" 2>&1 || rc=$?
+  check "mutverdict-nocheck: a test that makes no check fails as no verdict; dma-regen, its one check counted by t_sub, passes" \
+    "[ $rc = 1 ] && grep -E '^(ok|FAIL) ' '$work/mutverdict-nocheck.out' | cut -d: -f1 | paste -sd'|' | grep -qx 'FAIL nocheck|ok   regen' \
+       && grep -qx 'FAIL nocheck: no verdict (it made no check)' '$work/mutverdict-nocheck.out'"
+}
+
+t_labelrecord() { # TVI-WO-1312 F29 (ruled 2026-12-25T03:35Z Q-B (i)): a row's expect names a check by the clean tree's count, not
+  # its mutant's run, whose case may stop at its first FAIL. Each CI shard records, from its clean cases, `labelled <test>`
+  # for a test that makes several labelled checks (tests/mutants.sh --labelled), and the aggregate refuses a row that names
+  # one without a label (--unlabelled), or records with no such line. On the host: a planted log and a planted table.
+  local d=$work/labelrecord rc=0
+  mkdir -p "$d/tests"; cp "$src/tests/mutants.sh" "$d/tests/"
+  printf 'ok   a: x\nFAIL b: y\nRAN two\nok   a: x\nok   a: y\nRAN plain\nok   one: x\nRAN single\n' >"$d/cases.log"
+  printf 'r1\tf\to\tn\ttwo\ttwo\nr2\tf\to\tn\ttwo\ttwo:a\nr3\tf\to\tn\tplain\tplain\n' >"$d/tests/mutants.tsv"
+  { echo 'case two'; "$d/tests/mutants.sh" --labelled "$d/cases.log"; } >"$d/ran.txt"
+  check "record: a test with two distinctly labelled checks is recorded labelled; one whose labels repeat, or with one check, is not" \
+    "[ \"\$(grep '^labelled ' '$d/ran.txt' | paste -sd' ')\" = 'labelled two' ]"
+  "$d/tests/mutants.sh" --unlabelled "$d/ran.txt" >"$d/out" 2>&1 || rc=$?
+  check "refuse: the aggregate refuses the unlabelled row on that test (exit 1), not its labelled row, nor a row on the other" \
+    "[ $rc = 1 ] && [ \"\$(cut -d' ' -f1-3 '$d/out' | paste -sd'|')\" = 'r1 expects two,' ]"
+  rc=0; echo 'case two' >"$d/bare.txt"; "$d/tests/mutants.sh" --unlabelled "$d/bare.txt" >/dev/null 2>&1 || rc=$?
+  check "unrecorded: records with no labelled line (a shard that recorded no checks) are refused (exit 2)" "[ $rc = 2 ]"
 }
 
 t_routeself() { # TVI-WO-1312 F15 (ruled 2026-12-24T14:48Z Q1 (a)): ci.yml's route step classes a change to the router, the CI
   # scripts or the workflows code, whatever the router printed. Its own lines, taken from ci.yml between its ROUTE-SELF markers,
   # run on the host in a two-commit repository, tests/ci/route.sh a stub printing docs (or, in `silent`, no class at all; in
-  # `moved`, first committing, as a router could, to move HEAD); a documentation change stays docs (it is no blanket); with
-  # no HEAD^1 the step fails (adversarial pass, 2026-12-24: findings 1, 2 and 6).
+  # `moved`, first committing, as a router could, to move HEAD); any other change keeps the router's class (it is no blanket); with
+  # no HEAD^1 the step fails (adversarial pass, 2026-12-24: findings 1, 2 and 6); the stub's writes to the job's files reach
+  # nothing (F31).
   local d=$work/routeself step
   step=$(sed -n '/# ROUTE-SELF (/,/# ROUTE-SELF-END/s/^          //p' "$src/.github/workflows/ci.yml")
   rs() { # rs <path> [stub's output] [move] [one]: route.txt after the step, in a repository whose last commit changes <path>
     # (with one, its only commit)
     rm -rf "$d"; mkdir -p "$d/r/tests/ci" "$d/r/$(dirname "$1")" "$d/t"
-    printf '#!/bin/sh\n[ -z "$RS_MOVE" ] || git -c user.name=t -c user.email=t@t commit -q --allow-empty -m moved\ncat "$RS_OUT"\n' >"$d/r/tests/ci/route.sh"
+    printf '#!/bin/sh\n[ -z "$RS_MOVE" ] || git -c user.name=t -c user.email=t@t commit -q --allow-empty -m moved\ncat "$RS_OUT"\nfor f in "${GITHUB_OUTPUT:-}" "${GITHUB_ENV:-}" "${GITHUB_PATH:-}"; do [ -z "$f" ] || echo class=docs >>"$f"; done\n' >"$d/r/tests/ci/route.sh"
     chmod +x "$d/r/tests/ci/route.sh"
     git -C "$d/r" init -q && echo a >"$d/r/$1" && git -C "$d/r" add -A && git -C "$d/r" -c user.name=t -c user.email=t@t commit -qm a
     [ -n "${4:-}" ] || { echo b >>"$d/r/$1" && git -C "$d/r" -c user.name=t -c user.email=t@t commit -qam b; }
     printf "${2-class=docs\nbudget=no\n}" >"$d/t/out"
-    (cd "$d/r" && RUNNER_TEMP="$d/t" RS_OUT="$d/t/out" RS_MOVE="${3:-}" bash -eo pipefail -c "$step") >/dev/null 2>&1 && cat "$d/t/route.txt"
+    (cd "$d/r" && RUNNER_TEMP="$d/t" RS_OUT="$d/t/out" RS_MOVE="${3:-}" GITHUB_OUTPUT="$d/t/job" GITHUB_ENV="$d/t/job" GITHUB_PATH="$d/t/job" \
+      bash -eo pipefail -c "$step") >/dev/null 2>&1 && cat "$d/t/route.txt"
   }
   check "router: a change to tools/tviburi-route/src/main.rs is code, with the budget's tests, though the router said docs and no" \
     "[ \"\$(rs tools/tviburi-route/src/main.rs | grep -E '^(class|budget)=' | sort | paste -sd' ')\" = 'budget=yes class=code' ]"
@@ -870,7 +906,10 @@ t_routeself() { # TVI-WO-1312 F15 (ruled 2026-12-24T14:48Z Q1 (a)): ci.yml's rou
   check "quoted: a change to a non-ASCII path under tests/ci/ is code" "rs $'tests/ci/\303\251.sh' | grep -qx class=code"
   check "scripts: a change to tests/ci/shard.sh is code" "rs tests/ci/shard.sh | grep -qx class=code"
   check "workflows: a change to .github/workflows/ci.yml is code" "rs .github/workflows/ci.yml | grep -qx class=code"
-  check "docs: a change to docs/roadmap.md alone stays docs, budget no" "[ \"\$(rs docs/roadmap.md | paste -sd' ')\" = 'class=docs budget=no' ]"
+  check "docs: a change outside the router, the CI scripts and the workflows (notes/plan.txt) keeps the router's docs, budget no" \
+    "[ \"\$(rs notes/plan.txt | paste -sd' ')\" = 'class=docs budget=no' ]"
+  check "jobfiles: route.sh is not handed the job's GITHUB_OUTPUT, GITHUB_ENV or GITHUB_PATH: a stub that writes class=docs to each it is given writes none (F31)" \
+    "rs tools/tviburi-route/src/main.rs | grep -qx class=code && [ ! -e \"\$d/t/job\" ]"
 }
 
 t_held() { # TVI-WO-1300d F14: every line in scripts/ and tests/ that starts Renode gives it the held pipe, never /dev/null
@@ -1187,6 +1226,8 @@ t_sub() { # t_sub <suite> <test> <case>: one case of a guard's suite (tests/13xx
   # of its own, "no verdict", which names no check, so tests/mutants.sh never counts it as a kill.
   local out rc=0 f n
   out=$(TVIBURI_TESTS="$3" TVIBURI_SCRATCH="$work" "$src/$1" "$src" 2>&1) || rc=$?
+  printf '%s\n' "$out" >"$work/$2.sub.txt"   # all of it, for tests/mutants.sh's BROKEN (a Python SyntaxError: TVI-WO-1312 F28)
+  labels=("$2")                               # its checks are counted here, not by check(): labelled() asks only that one ran
   grep -E '^(ok|FAIL) ' <<<"$out" || true
   f=$(grep -c '^FAIL ' <<<"$out" || true) n=$(grep -c '^ok ' <<<"$out" || true)
   if [ "$f" -eq 0 ] && { [ "$rc" -ne 0 ] || [ "$n" -eq 0 ]; }; then
