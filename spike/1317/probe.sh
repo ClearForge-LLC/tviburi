@@ -18,7 +18,10 @@ edit() { # edit FILE OLD NEW: OLD must occur exactly once
 }
 case $diag in
   "") ;;
-  psc-any) edit $T '"PSC[15:0]", 15, 0, new uint[] { 0, 0x3f, 0xc7 }' '"PSC[15:0]", 15, 0, Any' ;;
+  # psc-29 (on 570e848): the PSC row lets 0x29 through, read for it as #124's row is; an Any row cannot build there (its
+  # release refuses an audited row wider than its read set, TVI-WO-1309 S6a).
+  psc-29) edit $T '"PSC[15:0]", 15, 0, new uint[] { 0, 0x3f, 0xc7 }' '"PSC[15:0]", 15, 0, new uint[] { 0, 0x29, 0x3f, 0xc7 }'
+    edit $T 'read for 0x0,0x3f,0xc7 (' 'read for 0x0,0x29,0x3f,0xc7 (' ;;
   psc-narrow) edit $T '"PSC[15:0]", 15, 0, Any' '"PSC[15:0]", 15, 0, new uint[] { 0, 0x3f, 0xc7 }' ;;
   ug-narrow) edit $T '"UG", 0, 0, Any' '"UG", 0, 0, new uint[] { 1 }' ;;
   *) echo "unknown DIAG $diag"; exit 2 ;;
