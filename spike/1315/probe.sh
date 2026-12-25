@@ -6,6 +6,8 @@
 #   m2m     P4: DMA1 stream 0 memory-to-memory, four words SRAM to SRAM (CR 0x5681: words, PINC, MINC, DIR = 10, EN); then CR,
 #           NDTR, LISR and the destination read back.
 #   m2mfix  P4 (F10): the same with MINC = 0 (CR 0x5281): which source word each destination word holds.
+#   m2mfill F10: PINC = 0, MINC = 1 (CR 0x5481): a fixed source into four destination words.
+#   m2mone  F10: PINC = 0, MINC = 0 (CR 0x5081): a fixed source into one destination word.
 # Exit 0 when every case ran (rc 0 or 3); the readings are printed, never judged.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/../.." && pwd)
@@ -50,6 +52,8 @@ for t in ${PROBES:-tfreq m2m m2mfix}; do
              "$(w 0x58024410 0x00008000)" "$(r CFGR 0x58024410)" "$(f F-timpre)" ;;
     m2m) m2m m2m 0x5681 ;;
     m2mfix) m2m m2mfix 0x5281 ;;
+    m2mfill) m2m m2mfill 0x5481 ;;
+    m2mone) m2m m2mone 0x5081 ;;
   esac
 done
 echo "outputs: $work"
