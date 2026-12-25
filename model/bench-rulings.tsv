@@ -1,0 +1,7 @@
+# Bench rulings (TVI-WO-1314 (R-e)): the architect's ruling on a row of model/bench-checks.tsv whose verdict is
+# "refuted, ruled". tools/tviburi-release reads this file with bench-checks.tsv; it is a release source. Tab-separated,
+# five columns, none empty: row (the bench row's id, matched as a whole field), date (YYYY-MM-DD, the ruling's), wo (the
+# work order that recorded it), ruling (the architect's words, quoted in that work order's FEEDBACK), disposition. The
+# dispositions are a closed set of one: kind-stays (the rule and its kind stand, and the result is recorded). A
+# "refuted, ruled" row needs exactly one row here; a row here for any other bench row stops the release. The builder adds
+# a row only for a ruling the architect gave on the bus.

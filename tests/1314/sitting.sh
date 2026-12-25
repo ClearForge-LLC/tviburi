@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# tests/1314/sitting.sh [SRC] — TVI-WO-1314's spike cases, run on the host as tests/1311/enable.sh is: each case one container in
+# the pinned tools image (tests/spike.sh's IMAGE), no network, the tree read-only. SRC defaults to a `git archive HEAD` export.
+# tests/spike.sh runs each case as sitting-<case> in its acceptance group.
+#   TVIBURI_TESTS="ruled-none ..."  run only these cases.
+#   TVIBURI_CI=1                    plain `podman run`, for a disposable CI runner only; elsewhere ~/bin/capped-run.
+# Exit 0 only if every selected case passed.
+# The ruled-* cases (item 4, (R-e)): the release builds a bench row whose verdict is `refuted, ruled` only with exactly one row
+# of model/bench-rulings.tsv whose id is the row's, as a whole field, and whose disposition is kind-stays; a ruling for a row that
+# is not `refuted, ruled` stops it. Each case is a copy of the tree with the bench row's five result columns filled and the
+# rulings appended, then scripts/build-release. A bare `refutes` stopping the release is tests/spike.sh's adv-bench.
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")/../.." && pwd)
+IMAGE=$(sed -n 's/^IMAGE=//p' "$here/tests/spike.sh")
+CASES="ruled-none ruled-r1r12 ruled-r12r1 ruled-disp ruled-twice ruled-other ruled-pair"
+scratch=${TVIBURI_SCRATCH:-$HOME/.cache/tviburi}
+mkdir -p "$scratch"
+work=$(mktemp -d "$scratch/sitting.XXXXXX")
+
+if [ "${TVIBURI_CI:-}" = 1 ]; then
+  container() { podman run --rm --network none "$@"; }
+else
+  [ -x "$HOME/bin/capped-run" ] || { echo "no ~/bin/capped-run; TVIBURI_CI=1 is for CI runners only" >&2; exit 2; }
+  container() { nice -n 10 "$HOME/bin/capped-run" --mem 8G -- --rm --network none "$@"; }
+fi
+
+if [ $# -ge 1 ]; then
+  src=$(cd "$1" && pwd)
+else
+  src=$work/src
+  mkdir "$src"
+  git -C "$here" archive HEAD | tar -x -C "$src"
+fi
+
+fails=0
+check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails + 1)); fi; }
+
+sha=$(printf 'a%.0s' $(seq 64))
+tree() { mkdir "$work/$1.tree"; tar -C "$src" --exclude=.git -cf - . | tar -C "$work/$1.tree" -xf -; }
+result() { # result <case> <id> <verdict>: the bench row's five result columns filled, as a run row's
+  python3 -I -c 'import sys
+p, i, v, sha = sys.argv[1:5]; L = open(p).read().split("\n"); n = 0
+for k, l in enumerate(L):
+    f = l.split("\t")
+    if len(f) == 13 and f[1] == i: f[8:13] = ["NUCLEO-H753ZI", "2026-12-25", sha, "a read-back", v]; L[k] = "\t".join(f); n += 1
+assert n == 1; open(p, "w").write("\n".join(L))' "$work/$1.tree/model/bench-checks.tsv" "$2" "$3" "$sha"
+}
+ruling() { printf '%s\t2026-12-25\tTVI-WO-1314\tthe case'"'"'s ruling\t%s\n' "$2" "${3:-kind-stays}" >>"$work/$1.tree/model/bench-rulings.tsv"; }
+build() { # build <case>: scripts/build-release on the case's tree; sets $rc
+  mkdir "$work/$1"
+  rc=0
+  container -v "$work/$1.tree:/repo:ro,Z" -v "$work/$1:/out:Z" "$IMAGE" /repo/scripts/build-release </dev/null >"$work/$1.stdout" 2>&1 || rc=$?
+  echo "--- $1: exit $rc"; grep -E '^REFUSED' "$work/$1.stdout" || true
+}
+refused() { [ "$rc" -ne 0 ] && grep -q "REFUSED: .*$2" "$work/$1.stdout" && [ ! -e "$work/$1/release/MANIFEST" ]; }
+
+for c in ${TVIBURI_TESTS:-$CASES}; do
+  tree "$c"
+  case $c in
+  ruled-none)
+    result $c R14 'refuted, ruled'; build $c
+    check "ruled-none: R14 refuted, ruled with no ruling: the release refuses, naming the count" \
+      "refused $c 'R14: refuted, ruled with 0 rulings in model/bench-rulings.tsv, not one'" ;;
+  ruled-r1r12)
+    result $c R12 'refuted, ruled'; ruling $c R1; build $c
+    check "ruled-r1r12: R12 refuted, ruled with a ruling for R1 only: R1's ruling names a row that is not refuted, ruled, and the release refuses" \
+      "refused $c 'R1: a ruling for a row that is not .refuted, ruled.'" ;;
+  ruled-r12r1)
+    result $c R1 'refuted, ruled'; ruling $c R12; build $c
+    check "ruled-r12r1: R1 refuted, ruled with a ruling for R12 only: R12's ruling names a row that is not refuted, ruled, and the release refuses" \
+      "refused $c 'R12: a ruling for a row that is not .refuted, ruled.'" ;;
+  ruled-disp)
+    result $c R14 'refuted, ruled'; ruling $c R14 relaxed; build $c
+    check "ruled-disp: R14's ruling with the disposition relaxed: the release refuses it by name" \
+      "refused $c 'R14: disposition relaxed is not one of kind-stays'" ;;
+  ruled-twice)
+    result $c R14 'refuted, ruled'; ruling $c R14; ruling $c R14; build $c
+    check "ruled-twice: R14 refuted, ruled with two rulings: the release refuses, naming the count" \
+      "refused $c 'R14: refuted, ruled with 2 rulings'" ;;
+  ruled-other)
+    result $c R14 confirms; ruling $c R14; build $c
+    check "ruled-other: a ruling for R14, which confirms: the release refuses" \
+      "refused $c 'R14: a ruling for a row that is not .refuted, ruled.'" ;;
+  ruled-pair)
+    result $c R1 'refuted, ruled'; result $c R12 'refuted, ruled'; ruling $c R1; ruling $c R12; build $c
+    check "ruled-pair: R1 and R12 refuted, ruled, each with its one ruling (R1's does not count for R12): the release builds, both ledger rows say refuted, ruled, and the MANIFEST names bench-rulings.tsv by its sha256" \
+      "[ \$rc = 0 ] && python3 -I -c 'import json, sys
+r = [json.loads(l) for l in open(sys.argv[1])][1:]
+b = sorted((x[\"field\"], x[\"verdict\"]) for x in r if x[\"row\"] == \"bench\" and x[\"field\"] in (\"R1\", \"R12\"))
+sys.exit(0 if b == [(\"R1\", \"refuted, ruled\"), (\"R12\", \"refuted, ruled\")] else 1)' '$work/$c/release/LEDGER.jsonl' \
+       && grep -qx \"source \$(sha256sum <'$work/$c.tree/model/bench-rulings.tsv' | cut -d' ' -f1) model/bench-rulings.tsv\" '$work/$c/release/MANIFEST'" ;;
+  *) echo "FAIL $c: no such case"; fails=$((fails + 1)) ;;
+  esac
+done
+
+echo "sitting: $fails failed"
+[ "$fails" = 0 ]

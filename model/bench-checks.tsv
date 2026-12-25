@@ -4,7 +4,8 @@
 # guard, id, rule, bit (as the refusal names it), procedure, confirms (the result that confirms the kind), refutes,
 # citation (RM0433 Rev 9), then the result (TVI-WO-1309 S7; Q5, ruled 2026-12-02T11:57Z): board, date (YYYY-MM-DD),
 # firmware sha256, read-back, verdict. A row not yet run on silicon is "-" four times and "unrun"; a run row's verdict is
-# "confirms" ("refutes" stops the release until its rule is ruled again). Every rule a guard declares in its
+# "confirms", or "refuted, ruled" (refuted on silicon, and ruled: the rule and its kind stand, the result recorded; it needs
+# its one row in model/bench-rulings.tsv, TVI-WO-1314). A bare "refutes" stops the release until its rule is ruled again. Every rule a guard declares in its
 # PredictedFaults table has a row here (the release refuses one with none); a row may also test an unmodeled or
 # acknowledged rule.
 Tviburi.GuardedSTM32H7_SPI	B1	TVI-SPI-MODF	CR1.SSI (bit 12) = 0	the modf firmware: CFG2 = MASTER|SSM, then CR1 = SPE; read SR, CFG2, CR1	SR.MODF = 1, CFG2.MASTER = 0, CR1.SPE = 0	MODF = 0 with SPE = 1	RM0433 Rev 9 §50.5.2 p2184	-	-	-	-	unrun

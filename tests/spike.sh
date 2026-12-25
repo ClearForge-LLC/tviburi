@@ -55,6 +55,8 @@ ACCEPTANCE="$ACCEPTANCE $(for c in $PWR_CASES; do printf 'pwr-%s ' "$c"; done)"
 # TVI-WO-1311: the clock-off rule's cases live in tests/1311/enable.sh; each is a test here, enable-<case>, in the acceptance group.
 ENABLE_CASES=$(sed -n 's/^CASES="\(.*\)"$/\1/p' "$(dirname "$0")/1311/enable.sh")
 ACCEPTANCE="$ACCEPTANCE $(for c in $ENABLE_CASES; do printf 'enable-%s ' "$c"; done)"
+SITTING_CASES=$(sed -n 's/^CASES="\(.*\)"$/\1/p' "$(dirname "$0")/1314/sitting.sh")
+ACCEPTANCE="$ACCEPTANCE $(for c in $SITTING_CASES; do printf 'sitting-%s ' "$c"; done)"
 ALL="$ACCEPTANCE $ADVERSARIAL"
 if [ "${TVIBURI_TESTS:-}" = list ]; then printf '%s\n' $ALL; exit 0; fi
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -1355,6 +1357,7 @@ for c in $ADC_CASES; do eval "t_adc-$c() { t_sub tests/1307/adc.sh adc-$c $c; }"
 for c in $DMAMUX_CASES; do eval "t_dmamux-$c() { t_sub tests/1308/dmamux.sh dmamux-$c $c; }"; done
 for c in $PWR_CASES; do eval "t_pwr-$c() { t_sub tests/1308/pwr.sh pwr-$c $c; }"; done
 for c in $ENABLE_CASES; do eval "t_enable-$c() { t_sub tests/1311/enable.sh enable-$c $c; }"; done
+for c in $SITTING_CASES; do eval "t_sitting-$c() { t_sub tests/1314/sitting.sh sitting-$c $c; }"; done
 
 for t in ${TVIBURI_TESTS:-acceptance}; do
   case "$t" in

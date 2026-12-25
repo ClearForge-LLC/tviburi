@@ -1000,3 +1000,8 @@ BS10-vosrdyServed	model/GuardedSTM32H7_PWR.cs	vos << 14 | (bandFrom == null ? Vo
 BS11-bandLdo	model/GuardedSTM32H7_PWR.cs	ScaleOf(vos) != 1 || !LdoOn || rcc?.SysOnHsi	ScaleOf(vos) != 1 || rcc?.SysOnHsi	pwr-bandbyp	pwr-bandbyp
 BS12-band64	model/GuardedSTM32H7_PWR.cs	 || rcc.BusHz("sys_ck", out _) != 64e6)	)	pwr-band	pwr-band
 BS13-bandHsi	model/GuardedSTM32H7_PWR.cs	rcc?.SysOnHsi != true || rcc.BusHz	rcc == null || rcc.BusHz	pwr-band	pwr-band
+BS14-ruledVerdict	tools/tviburi-release/src/main.rs	"refuted, ruled" => {	"refuted, ruled." => {	sitting-ruled-pair	sitting-ruled-pair
+BS15-wholeField	tools/tviburi-release/src/main.rs	let n = ruled.iter().filter(|r| r[0] == f[1]).count();	let n = ruled.iter().filter(|r| f[1].starts_with(r[0])).count();	sitting-ruled-pair	sitting-ruled-pair
+BS16-dispositionSet	tools/tviburi-release/src/main.rs	if !DISPOSITIONS.contains(&f[4]) {	if false {	sitting-ruled-disp	sitting-ruled-disp
+BS17-rulingForRow	tools/tviburi-release/src/main.rs	if !bench.iter().any(|f| f[1] == r[0] && f[12] == "refuted, ruled") {	if false {	sitting-ruled-other	sitting-ruled-other
+BS18-oneRuling	tools/tviburi-release/src/main.rs	if n != 1 {	if n == 0 {	sitting-ruled-twice	sitting-ruled-twice
