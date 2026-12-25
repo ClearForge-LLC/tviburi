@@ -328,3 +328,19 @@ What `91eaba2`'s CI run (51727460959) measured, and what it did not:
 
 Reduction pass (diff): −3 lines net (the helper: main.rs −1, its rows −2) · 1 duplicate removed (the regular-file check, written twice in `verify`, is one helper with one mutant) · 0 dead paths removed · 1 protected kept (`shard.sh`'s `|| crc=1`, labelled) · 1 finding below
 - **The finding:** the full-sha check is written twice, in the dispatch's ON-MAIN lines and in `ci/release.sh all`. Both copies are deliberate. The workflow's must run before any script of the checked-out tree, while `all` guards every other caller. Each has its own mutant (OM05, OM04). They are reported, not labelled, since the review specified both.
+
+### The push of `67c8d4d` (2026-12-25T07:49Z): the release job's first full run on a pull request
+
+- **F41 · `consumer-verify-test.sh` did not make its scratch folder · fixed** · `spike/2100/consumer-verify-test.sh`
+  - **Found** by release run 51750302766 on `67c8d4d`. F36 worked: the job built the merge base (`all`: VERIFY PASS), `dry` passed, and `planted.sh`'s P1–P5 each failed as planted. The consumer step then failed at its first line: `mktemp: failed to create directory via template '/home/runner/work/_temp/consumer/consumer-t…'`.
+  - **The cause:** the script ran `mktemp -d` in `$TVIBURI_SCRATCH`, and `release.yml` sets that to `$RUNNER_TEMP/consumer`, which nothing makes. `planted.sh` and `tests/1301/ci-enforcing.sh` each `mkdir -p` their folder first. I wrote this line in F25, and every local run of mine passed a folder that already existed.
+  - **Why CI had not seen it:** before F36, every pull request's release job stopped at the base check.
+  - **The fix:** the same `mkdir -p`.
+  - **The check:** `release.yml`'s pull-request steps, run on Furnace on the fix as the workflow writes them, in a fresh `RUNNER_TEMP` whose subfolders did not exist:
+    - `all` on the merge base, `dry`, and `planted.sh` P1–P5;
+    - the consumer test: 18 of 18;
+    - enforcing: ENFORCING PASS.
+  - **Proved as CI runs it** (the architect's 08:30Z ruling): each script run on `fc97a3e`'s dry tarball, with `TVIBURI_SCRATCH` set to `<a fresh mktemp -d>/consumer`, a path that did not exist:
+    - the fixed script: rc 0, all 18 plants hold;
+    - the old script (`67c8d4d`'s): rc 1, no plant run, and `mktemp: failed to create directory via template '…/consumer/consumer-test.XXXXXX': No such file or directory`, the failure in the CI log.
+  - **The lesson:** I had run each of the release job's steps by hand, never the job as CI runs it. A run of the job's steps as written, in a fresh runner folder, would have caught this before the push.
