@@ -1000,4 +1000,7 @@ OM11-prBase	.github/workflows/release.yml	COMMIT=$(git merge-base HEAD refs/remo
 1316-14-gawkSign	tests/mutants.sh	|^g?awk: .+:[0-9]+: +\\^ '	'	harness-parse	harness-parse:gawk
 1316-15-mawkSign	tests/mutants.sh	|^awk: ([^ ]+: )?line [0-9]+: |	|	harness-parse	harness-parse:mawk
 1316-16-dashSign	tests/mutants.sh	[Ss]yntax error|unexpected EOF	syntax error|unexpected EOF	harness-parse	harness-parse:dash
-1316-17-subTxt	tests/mutants.sh	--include='*.sub.txt' '^(Error: 	'^(Error: 	mutverdict	mutverdict:mutverdict
+1316-17-subTxt	tests/mutants.sh	--include='*.sub.txt' '^Error: .*'	'^Error: .*'	mutverdict	mutverdict:mutverdict
+1316-18-malformed	tools/tviburi-route/src/main.rs	if f.len() != 6 || f.iter().any(|x| x.is_empty()) {	if false {	mutstale	mutstale:scan
+1316-19-filterFirst	tests/mutants.sh	| { grep -v "${not:-^\\$}" || true; } | head -1 || true; }	| head -1 | { grep -v "${not:-^\\$}" || true; } || true; }	mutverdict	mutverdict:mutverdict
+1316-20-filterUsed	tests/mutants.sh	| { grep -v "${not:-^\\$}" || true; } | head -1 || true; }	| head -1 || true; }	mutverdict	mutverdict:mutverdict

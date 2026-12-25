@@ -49,8 +49,28 @@ Stage 2 (F9's labels and `needlabel`, F17, the citation index and its Furnace lo
 
 - CI shard 7 of 11 on `8bafe18`, from a shared clone (10:22:11Z–10:43:41Z, load 16–22): 53 cases pass, and 90 of 90 mutants are killed by their expected checks, so neither new sign misfired. Its record is 143 of 143 planned. The OOM count moved 17 to 19 over the shard, and nothing read BROKEN.
 - On `e07585d`, 10:43:41Z–10:45:13Z: `tests/ci/route.sh` passes, inventory 0 failures. `allowlist`, the six `regen` cases (now in the image) and `mutverdict` pass, and TM31, DM33, US29 and AD44 are killed by their `regen` cases.
-- On the stage's final tree (`daf7574`'s, since squashed, whose `tests/` and `tools/` are this PR's head's; 11:10:36Z–11:18:47Z, load 17–19): `route.sh` passes (17 router tests, inventory 0 failures). `mutstale`, `mutverdict` (parsecond, awkparse, regenbox and oom each BROKEN by its own sign) and `harness-parse` pass. 1316-01 to 1316-17 and MV01 are each killed by their own expected check. An earlier run on the same rows read 1316-07 STALE (the `apply` rewrite moved its anchor, re-anchored) and failed `mutverdict` on the plant order, so its `mutverdict` kills were vacuous. Both were fixed and the rows rerun. Every 1316 row's anchor is once in its file.
+- On the stage's final tree (`daf7574`'s, since squashed, whose `tests/` and `tools/` are this PR's head's; 11:10:36Z–11:18:47Z, load 17–19): `route.sh` passes (17 router tests, inventory 0 failures). `mutstale`, `mutverdict` (parsecond, awkparse, regenbox and oom each BROKEN by its own sign) and `harness-parse` pass. 1316-01 to 1316-17 and MV01 are each killed by their own expected check. An earlier run on the same rows read 1316-07 STALE (the `apply` rewrite moved its anchor, re-anchored) and failed `mutverdict` on the plant order, so its `mutverdict` kills were vacuous. Both were fixed and the rows rerun. Every 1316 row's anchor was once in its file. That check covered only the 1316 rows, and MV08 went STALE on CI (F11).
 - Not run here: `test-budget.sh`, which was red on this host for the 1310c-F1 reason (ruled 07:55Z: CI judges). CI's eleven shards are the full gate.
+
+### The review of #123 (architect, 2026-12-25T12:05Z), fixed in one push
+
+- **Confirmed by the review:**
+  - The port's equivalence over all 1003 rows (CRLF is better: CRs are kept).
+  - Table hygiene, and R1's list (586 to 588 names, the order kept but `afcheck`'s).
+  - The fence.
+  - `--memory 200m` works on CI: shard 8's `mutverdict` read `BROKEN oom`. So F4's counter-file fallback is not needed.
+- **F11 · `MV08-container` went STALE: CI's shard 6 was red, job 160067639507** · `tests/mutants.sh` (the container sign), `tests/mutants.tsv` (MV08) · defect, fixed · Folding `capped-run`'s refusal into the container sign's pattern removed MV08's anchor, `'^Error: .*'`. My "every anchor once" covered the 1316 rows alone.
+  - `'^Error: .*'` is its own `outs` call again, byte for byte as MV08 anchors it, and the refusal has a second call. MV08 is not edited.
+  - 1316-17 is re-anchored on the `Error:` call's `*.sub.txt` include, which `regenbox` plants. The review asked for the refusal's call. But no plant on CI can make a `capped-run` refusal, so a row there would survive.
+  - The stale scan over the whole table (`tviburi-route stale tests/mutants.tsv`, 987 rows, on this push's tree) prints nothing.
+- **F12 · A doubled tab shifted a row's fields** · `tests/mutants.sh:80` (`read`, tab IFS), `tools/tviburi-route` (`stale`, `apply`) · defect, fixed · bash's `read` collapses an empty field, and the router splits by position. So one row read as two different edits. `stale` now reports a row of other than six fields, or with an empty one, as malformed, by name. Plant `shift-row` (`mutstale:scan`), mutant 1316-18.
+- **F13 · A run-time arithmetic line hid a later parse error** · `tests/mutants.sh` `outs()`, `invalid()` · defect, fixed · `notparse` filtered after `outs`' `head -1`. So an `error token is` line found first emptied the sign, and a real parse error behind it read as a kill. The filter now runs inside `outs` (and on the mutant's log) before `head -1`. Plant `parselate` (the arithmetic line, then the parse error, in one output) kills 1316-19, the filter moved back after `head`. Plant `arithonly` (the arithmetic line alone, before a check that fails on its own: a kill) kills 1316-20, the filter dropped. My first 1316-19 dropped the filter instead of moving it, and survived: `parselate` still read BROKEN, on the arithmetic line.
+- **The review's evidence (Furnace):**
+  - 12:01:50Z–12:30:03Z, on this push's tree but for the `arithonly` plant and rows 1316-19 and -20: `route.sh` green, and `mutstale`, `mutverdict`, `labelrecord`, `harness-parse` and `harness-suites` pass. All 38 harness rows were run, MV01–13, RH01, LR01–05 and 1316-01 to 18 each killed by their expected check. 1316-19 (my first version) survived, as F13 says.
+  - 12:30:39Z–12:36:52Z, on this push's tree: the whole-table stale scan prints nothing over 988 rows, `mutverdict` passes (`parselate` BROKEN, `arithonly` killed), and MV08, 1316-19 and 1316-20 are killed by `mutverdict:mutverdict`.
+- **F14 · Limits (no fix)** · `tests/mutants.sh` `invalid()` ·
+  - The parse sign misses a script path with a space, and `mawk:` called by that name. The repo has none of either today.
+  - F10.4's nested-window OOM subtraction reaches only the harness's own rows: those that expect `mutverdict`, `mutstale` or `labelrecord`.
 
 ## For the next release's notes
 

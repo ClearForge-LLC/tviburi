@@ -1234,3 +1234,6 @@ mutant	1316-14-gawkSign	2.0
 mutant	1316-15-mawkSign	2.0
 mutant	1316-16-dashSign	2.0
 mutant	1316-17-subTxt	45.0
+mutant	1316-18-malformed	10.0
+mutant	1316-19-filterFirst	45.0
+mutant	1316-20-filterUsed	45.0

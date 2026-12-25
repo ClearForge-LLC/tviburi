@@ -245,13 +245,19 @@ fn io_name(e: &std::io::Error) -> &'static str {
 }
 
 /// The table's rows that cannot be applied as one edit, each with why: its old text not in its file exactly once, its file
-/// unreadable, or either text a bad escape. Such a row fails alone, never the scan; a row that passes it can fail at `apply`
-/// only by I/O. A short row is tests/mutants.sh's to refuse (its bad-row check). READ reads a row's file, relative to the tree.
+/// unreadable, either text a bad escape, or the row not six non-empty fields. Such a row fails alone, never the scan; a row
+/// that passes it can fail at `apply` only by I/O. READ reads a row's file, relative to the tree.
 fn stale(table: &str, read: impl Fn(&str) -> std::io::Result<String>) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for line in table.lines() {
         let f: Vec<&str> = line.split('\t').collect();
         if f[0].is_empty() || f[0] == "*" || f[0].starts_with('#') {
+            continue;
+        }
+        // Six fields, none empty, by position: bash's `read` with a tab IFS collapses an empty field, which would shift the
+        // texts between tests/mutants.sh's view of a row and this one's (#123 review, 2).
+        if f.len() != 6 || f.iter().any(|x| x.is_empty()) {
+            out.push((f[0].to_string(), format!("its row is malformed: {} fields, not six, or an empty one", f.len())));
             continue;
         }
         let why = match (f.get(1), f.get(2), f.get(3)) {
@@ -587,13 +593,15 @@ mod tests {
             _ => Err(std::io::Error::from(std::io::ErrorKind::NotFound)),
         };
         let t = "# a comment\n\nok\tonce\ttwo\tx\tt\tt\nnone\tonce\tfour\tx\tt\tt\ntwo\ttwice\tone\tx\tt\tt\ngone\tno/such\tone\tx\tt\tt\n\
-                 nl\tonce\ttwo\\nthree\tx\tt\tt\nbad\tonce\to\\qe\tx\tt\tt\nbadnew\tonce\ttwo\tx\\\tt\tt\nshort\tonce\ttwo\n";
+                 nl\tonce\ttwo\\nthree\tx\tt\tt\nbad\tonce\to\\qe\tx\tt\tt\nbadnew\tonce\ttwo\tx\\\tt\tt\nshort\tonce\ttwo\nshift\tonce\t\ttwo\tx\tt\tt\n";
         assert_eq!(stale(t, files), vec![
             ("none".to_string(), "its old text is in once 0 times, not once".to_string()),
             ("two".into(), "its old text is in twice 2 times, not once".into()),
             ("gone".into(), "its old text cannot be read (FileNotFoundError)".into()),
             ("bad".into(), r"its old text cannot be read (a bad escape \q)".into()),
             ("badnew".into(), r"its new text cannot be read (a trailing \)".into()),
+            ("short".into(), "its row is malformed: 3 fields, not six, or an empty one".into()),
+            ("shift".into(), "its row is malformed: 7 fields, not six, or an empty one".into()),
         ]);
     }
 

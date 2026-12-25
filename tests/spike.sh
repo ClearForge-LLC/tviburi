@@ -852,12 +852,15 @@ t_mutstale() { # TVI-WO-1309 S7 (1309-F21, ruled 2026-12-21): a mutant row whose
   printf '%s\t%s\t%s\t%s\t%s\t%s\n' bad-row tests/1309/split-line.out 'Q\qx' Y splitline splitline:raw \
     trail-row tests/1309/split-line.out 'Q\' Y splitline splitline:raw badnew-row tests/1309/split-line.out Q 'Y\' splitline splitline:raw \
     >>"$t/tests/mutants.tsv"
+  # #123 review, 2: a doubled tab, which bash's read collapses into a row of six and the router reads by position as seven
+  printf 'shift-row\ttests/1309/split-line.out\t\tQ\tY\tsplitline\tsplitline:raw\n' >>"$t/tests/mutants.tsv"
   env -u TVIBURI_MUTANTS TVIBURI_SCRATCH="$work" "$src/tests/mutants.sh" "$t" >"$o" 2>&1 || rc=$?
   check "scan: a stale row, its anchor absent or its file gone, is reported as that row (STALE, its count or the error) and not run; the next row still runs; exit 1" \
     "[ $rc = 1 ] && grep -nE '^(STALE|ALIVE|killed)' '$o' | cut -d' ' -f1-3 | tr '\n' ' ' \
-       | grep -qx '1:STALE  stale-row 2:STALE  gone-row 3:ALIVE  live-row 4:STALE  bad-row 5:STALE  trail-row 6:STALE  badnew-row ' \
+       | grep -qx '1:STALE  stale-row 2:STALE  gone-row 3:ALIVE  live-row 4:STALE  bad-row 5:STALE  trail-row 6:STALE  badnew-row 7:STALE  shift-row ' \
        && grep -qF 'stale-row (its old text is in tests/1309/split-line.out 0 times, not once: not run)' '$o' \
-       && grep -qF 'gone-row (its old text cannot be read (FileNotFoundError): not run)' '$o'"
+       && grep -qF 'gone-row (its old text cannot be read (FileNotFoundError): not run)' '$o' \
+       && grep -qF 'shift-row (its row is malformed: 7 fields, not six, or an empty one: not run)' '$o'"
   check "escapes: a row whose old or new text holds an escape other than \\n \\t \\\\ \\\" or ends in a backslash is STALE, by name" \
     "grep -qF 'bad-row (its old text cannot be read (a bad escape \\q): not run)' '$o' \
        && grep -qF 'trail-row (its old text cannot be read (a trailing \\): not run)' '$o' \
@@ -895,6 +898,10 @@ t_mutverdict() { # TVI-WO-1312 F24 (ruled 2026-12-24T14:48Z Q3): a mutant is kil
     printf 'parsecond\ttests/1308/pwr.sh\t%s\t%s\tpwr-second\tpwr-second\n' '      "refuses second TVI-PWR-SUPPLY' '      "( refuses second TVI-PWR-SUPPLY'
     printf 'awkparse\tmodel/stm32h7-pwr-restate.awk\t%s\t%s\tmanifest\tmanifest:regen\n' 'BEGIN {\n    print "// GENERATED' 'BEGIN { x = (\n    print "// GENERATED'
     # 1316 adversarial pass, 3: a regen's bare container that does not start (its error in the sub-suite's output)
+    # #123 review, 3: a run-time arithmetic error (not a sign) found before a parse error (a sign) in the same output
+    printf 'parselate\ttests/1308/pwr.sh\t%s\t%s\tpwr-second\tpwr-second\n' '      "refuses second TVI-PWR-SUPPLY' "      \"bash -c '(( 1 + ))'; eval '(' && refuses second TVI-PWR-SUPPLY"
+    # and the arithmetic error alone, before a check that fails on its own: a kill, since that error is no sign
+    printf 'arithonly\ttests/1308/pwr.sh\t%s\t%s\tpwr-second\tpwr-second\n' '      "refuses second TVI-PWR-SUPPLY' "      \"bash -c '(( 1 + ))'; false && refuses second TVI-PWR-SUPPLY"
     printf 'regenbox\ttests/1303/dma.sh\t%s\t%s\tdma-regen\tdma-regen\n' '"$IMAGE" python3 -I /repo/tests/1303/fields.py' '"$IMAGE-none" python3 -I /repo/tests/1303/fields.py'
     # F33: pwr.sh's container held to 200M on both branches, CI's podman and Furnace's capped-run, so the kernel kills Renode
     local cr='; }\nelse\n  [ -x "$HOME/bin/capped-run" ] || { echo "no ~/bin/capped-run; TVIBURI_CI=1 is for CI runners only" >&2; exit 2; }\n  container() { nice -n 10 "$HOME/bin/capped-run" --mem'
@@ -903,7 +910,7 @@ t_mutverdict() { # TVI-WO-1312 F24 (ruled 2026-12-24T14:48Z Q3): a mutant is kil
   env -u TVIBURI_MUTANTS TVIBURI_SCRATCH="$work" "$t/tests/mutants.sh" "$t" >"$work/mutverdict.out" 2>&1 || rc=$?
   check "mutverdict: each row by its expected check: right killed, wrong, unnamed and cross WRONG, broken BROKEN (it does not build), silent BROKEN (no verdict); exit 1" \
     "[ $rc = 1 ] && grep -E '^(killed|ALIVE|STALE|WRONG|BROKEN) ' '$work/mutverdict.out' | tr -s ' ' | cut -d' ' -f1-4 | tr '\n' '|' \
-       | grep -qx 'killed right by: splitline:raw|WRONG wrong (expects splitline:through;|WRONG unnamed (expects splitline,|WRONG cross (expects verify;|BROKEN broken (it does|BROKEN silent (pwr-zero gave|BROKEN hang (Renode reached|BROKEN nocontainer (its container|BROKEN pysyntax (a Python|BROKEN platform (its platform|BROKEN parsecond (a script|BROKEN awkparse (a script|BROKEN regenbox (its container|BROKEN oom (the kernel|' \
+       | grep -qx 'killed right by: splitline:raw|WRONG wrong (expects splitline:through;|WRONG unnamed (expects splitline,|WRONG cross (expects verify;|BROKEN broken (it does|BROKEN silent (pwr-zero gave|BROKEN hang (Renode reached|BROKEN nocontainer (its container|BROKEN pysyntax (a Python|BROKEN platform (its platform|BROKEN parsecond (a script|BROKEN awkparse (a script|BROKEN parselate (a script|killed arithonly by: pwr-second|BROKEN regenbox (its container|BROKEN oom (the kernel|' \
        && grep -q '^BROKEN broken (it does not build: error CS1061' '$work/mutverdict.out'"
   sed -i 's/check "through: splitline:/check "plant: splitline:/' "$t/tests/spike.sh"
   rc=0; TVIBURI_TESTS=splitline TVIBURI_SCRATCH="$work" "$t/tests/spike.sh" "$t" >"$work/mutverdict-labels.out" 2>&1 || rc=$?

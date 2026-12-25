@@ -109,7 +109,9 @@ while IFS=$'\t' read -r id file old new tests expect extra; do
   # prints (measured on the full suite); a platform's load error only on a row that edits one, as adv-removed plants them.
   # From the run's own outputs: not the source trees it copies, nor a nested mutants.sh's (mutverdict plants these). From
   # $work, because grep matches --exclude-dir against a command-line directory's whole path too.
-  outs() { (cd "$work" && grep -rhoE --exclude-dir='*.tree' --exclude-dir=src --exclude-dir='mutants.*' "$@" spike.*) | head -1 || true; }
+  # A sign's first line, after any line naming `not` is dropped (before head: a filtered line never hides a later one, #123 review, 3)
+  outs() { (cd "$work" && grep -rhoE --exclude-dir='*.tree' --exclude-dir=src --exclude-dir='mutants.*' "$@" spike.*) \
+    | { grep -v "${not:-^\$}" || true; } | head -1 || true; }
   invalid() {
     local x
     # TVI-WO-1316 F33: a process the kernel killed for memory, in the run's container or beside it, is no verdict. Its clean
@@ -128,7 +130,9 @@ while IFS=$'\t' read -r id file old new tests expect extra; do
     [ -z "$x" ] || { echo "Renode reached its time limit (exit 124): a hang, not a kill"; return; }
     # podman's own error line, or capped-run's refusal, in a case's container output or a sub-suite's (its regen runs a bare
     # container: 1316 adversarial pass, 3)
-    x=$(outs --include='*.stdout' --include='*.sub.txt' '^(Error: |capped-run: .*(refusing to run|is not allowed here)).*' | cut -c1-120)
+    x=$(outs --include='*.stdout' --include='*.sub.txt' '^Error: .*' | cut -c1-120)
+    [ -z "$x" ] || { echo "its container did not run: $x"; return; }
+    x=$(outs --include='*.stdout' --include='*.sub.txt' '^capped-run: .*(refusing to run|is not allowed here).*' | cut -c1-120)
     [ -z "$x" ] || { echo "its container did not run: $x"; return; }
     x=$( { grep -hoE '^(SyntaxError|IndentationError|TabError): .*' "$work/$id.log" || true   # a top-level test's Python stderr
            outs --include='*.stdout' --include='*.txt' --include='*.out' '^(SyntaxError|IndentationError|TabError): .*'; } | head -1 | cut -c1-100)
@@ -142,9 +146,9 @@ while IFS=$'\t' read -r id file old new tests expect extra; do
     # through (an emptied value in $((...))), names its `error token is` and is not a sign (1316 adversarial pass, 1 and 5).
     local parse='^[^ ]+: ([^ ]+: )?(line )?[0-9]+: (.*[Ss]yntax error|unexpected EOF while looking for matching)|^awk: ([^ ]+: )?line [0-9]+: |^g?awk: .+:[0-9]+: +\^ '
     local notparse='error token is'   # bash's run-time arithmetic error (tests/1316/harness.sh reads both lines)
-    x=$( { grep -hoE "($parse).*" "$work/$id.log" || true
-           outs --include='*.stdout' --include='*.txt' --include='*.out' --include='*.log' "($parse).*"; } \
-         | { grep -v "$notparse" || true; } | head -1 | sed -E 's|[^ ]*/([^/ ]+: )|\1|' | cut -c1-100)
+    x=$( { grep -hoE "($parse).*" "$work/$id.log" | { grep -v "$notparse" || true; } | head -1
+           not=$notparse outs --include='*.stdout' --include='*.txt' --include='*.out' --include='*.log' "($parse).*"; } \
+         | head -1 | sed -E 's|[^ ]*/([^/ ]+: )|\1|' | cut -c1-100)
     [ -z "$x" ] || { echo "a script does not parse: $x"; return; }
     case $file in *.repl|*.awk)
       x=$(outs --include=renode.out "There was an error executing command 'machine LoadPlatformDescription")
