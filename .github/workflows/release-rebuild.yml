@@ -1,0 +1,35 @@
+# TVI-WO-1312 F16 (b) (ruled 2026-12-24T14:48Z Q2 (b)): every week, every published release is rebuilt from its tag in the image
+# its own tests/spike.sh pins, and its tviburi-release.tar is held to the digest GitHub records for the release's asset
+# (ci/rebuild-tags.sh). It reads only: its token is `contents: read`, and it keeps nothing. A pull request that changes it runs
+# it too.
+name: release-rebuild
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/release-rebuild.yml"
+      - "ci/rebuild-tags.sh"
+      - "tests/ci/common.sh"
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  rebuild:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The published assets' digests (the releases API)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh api "repos/$REPO/releases" --paginate \
+            --jq '.[] | .tag_name as $t | .assets[] | select(.name == "tviburi-release.tar") | "\($t) \(.digest)"' >"$RUNNER_TEMP/digests.txt"
+          cat "$RUNNER_TEMP/digests.txt"
+      - name: Every tag rebuilt in its own pinned image, held to its asset's digest (ci/rebuild-tags.sh)
+        run: TVIBURI_CI=1 TVIBURI_SCRATCH="$RUNNER_TEMP/tviburi" ci/rebuild-tags.sh "$RUNNER_TEMP/digests.txt"

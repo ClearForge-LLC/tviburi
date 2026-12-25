@@ -15,7 +15,7 @@
 set -euo pipefail
 
 IMAGE=ghcr.io/clearforge-llc/aethelgard-tools@sha256:5072d92ffbb36a08554d6ea6cd97f66f71cfe1bd262f2dabd5ccb91d8994ea38
-ACCEPTANCE="unit modf modeled ardupilot generated field stable cfg2first iolock rmw forge stock-forge stock-modf modf-page removed-console crash-console crash-runner nomark conditions fields load crash identity verify reproducible manifest lognames guards teardown witnessed recorded allowlist held splitline mutstale mutverdict routeself"
+ACCEPTANCE="unit modf modeled ardupilot generated field stable cfg2first iolock rmw forge stock-forge stock-modf modf-page removed-console crash-console crash-runner nomark conditions fields load crash identity verify reproducible manifest lognames guards teardown witnessed recorded allowlist held splitline mutstale mutverdict routeself labelrecord onmain"
 ADVERSARIAL="adv-removed adv-extra-arg adv-bad-variant adv-hook adv-loglevel adv-spray adv-noend adv-version adv-recorded adv-noname adv-release adv-cache adv-bench"
 ACCEPTANCE="$ACCEPTANCE imagepin"   # TVI-WO-1312 F26: the one image pin, held to Aethelgard's
 ACCEPTANCE="$ACCEPTANCE budgetlisted"   # TVI-WO-1310c: budget-tests' runner class and its verdicts on a listed one
@@ -83,7 +83,9 @@ mapfile -t pins_spi1 < <(pin_lines spi1)
 fails=0
 # A check's label is its text up to the first ": " (TVI-WO-1312 F24): a mutant row's expect, <test>:<label>, names one.
 check() { labels+=("${1%%: *}"); if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails + 1)); fi; }
-labelled() { # labelled <test>: a test that made more than one check gave each a distinct label, a lower-case word
+labelled() { # labelled <test>: a test made a check (TVI-WO-1312 F30; t_sub counts its case's), and one that made more than one
+  # gave each a distinct label, a lower-case word. No check is "no verdict", which tests/mutants.sh never counts as a kill.
+  [ ${#labels[@]} -gt 0 ] || { echo "FAIL $1: no verdict (it made no check)"; fails=$((fails + 1)); return 0; }
   [ ${#labels[@]} -gt 1 ] || return 0
   local bad; bad=$({ printf '%s\n' "${labels[@]}" | grep -vxE '[a-z0-9][a-z0-9.-]*'; printf '%s\n' "${labels[@]}" | sort | uniq -d; } | sort -u | paste -sd' ')
   [ -z "$bad" ] || { echo "FAIL $1 labels: its ${#labels[@]} checks need distinct labels (<label>: <text>), not: $bad"; fails=$((fails + 1)); }
@@ -486,16 +488,16 @@ t_conditions() {
  (\"TVI-SPI-READ\", \"unmodeled\", \"SR.EOT (bit 3) set by the stock model at CSUSP\", \"0x14\", 32),
  (\"TVI-SPI-ORDER\", \"unmodeled\", \"CR1.CSUSP (bit 10) = 1 with SPE = 0\", \"0x0\", 32),
  (\"TVI-SPI-ENABLE\", \"predicted-fault\", \"RCC_APB2ENR.SPI1EN = 0\", \"0xC\", 32),
- (\"TVI-SPI-ENABLE\", \"predicted-fault\", \"RCC_APB2ENR.SPI1EN = 0\", \"0xC\", 32),
  (\"TVI-SPI-KERNEL\", \"predicted-fault\", \"RCC_D2CCIP1R.SPI123SEL = 000\", \"0x0\", 32),
  (\"TVI-SPI-KERNEL\", \"predicted-fault\", \"RCC_D2CCIP1R.SPI123SEL = 100\", \"0x0\", 32),
  (\"TVI-SPI-EOTC\", \"unmodeled\", \"SPI_IFCR.EOTC = 1 with CR1.CSTART = 1\", \"0x18\", 32),
  (\"TVI-SPI-EOTC\", \"unmodeled\", \"SR.CTSIZE after EOTC with TSIZE = 4\", \"0x14\", 32)]' \
       && grep -qx 'CHECK REFUSED' '$work/conditions.stdout'"
-  check "bench: every predicted-fault the conditions produce has a bench row in the release's ledger, and every bench row is produced (RUL-18)" \
+  check "bench: every predicted-fault the conditions produce, and every clock-off read they record (TVI-WO-1311 stage 2), has a bench row in the release's ledger, and every bench row is produced (RUL-18)" \
     "python3 -I - '$work/conditions.stdout' '$work/conditions/release/LEDGER.jsonl' <<'EOF'
 import json, sys
 faults = {(r['rule'], r['bit']) for r in (json.loads(l[8:]) for l in open(sys.argv[1]) if l.startswith('REFUSAL ')) if r['kind'] == 'predicted-fault'}
+faults |= {(r['rule'], r['bit']) for r in (json.loads(l[13:]) for l in open(sys.argv[1]) if l.startswith('ACKNOWLEDGED ')) if r['peripheral'] == 'sysbus.spi1' and 'rule' in r}
 bench = {(r['rule'], r['bit']) for r in (json.loads(l) for l in list(open(sys.argv[2]))[1:]) if r['row'] == 'bench' and r['peripheral'] == 'Tviburi.GuardedSTM32H7_SPI'}
 print('predicted-fault', sorted(faults), 'bench', sorted(bench))
 sys.exit(0 if faults and faults == bench else 1)
@@ -641,15 +643,37 @@ t_verify() {
     cp -r /out/release /out/F; rm /out/F/tviburi-release.tar; sed -i "s/\"state\":\"inherited-unaudited\"/\"state\":\"guard\"/" /out/F/LEDGER.jsonl
     $r verify /out/F $a >/out/F.txt; echo F=$?
     cp -r /out/release /out/G; sed -i "0,/tviburiGpioA/s//tviburiGpioa/" /out/G/stm32h7-gpio-restate.repl; $r verify /out/G $a >/out/G.txt; echo G=$?
+    cp -r /out/release /out/H; echo x >/out/H/Evil.cs; $r verify /out/H $a >/out/H.txt; echo H=$?
+    $r verify /out/A $a /opt/renode >/out/I.txt; echo I=$?
+    mkdir -p /out/J/platforms/cpus; echo a >/out/J/Renode.dll; echo b >/out/J/Infrastructure.dll; echo c >/out/J/platforms/cpus/stm32h7.repl
+    $r verify /out/A $a /out/J >/out/J.txt; echo J=$?
+    cp -r /out/release /out/L; mv /out/L/Tviburi.cs /out/L.cs; ln -s /out/L.cs /out/L/Tviburi.cs; $r verify /out/L $a >/out/L.txt; echo L=$?
+    cp -r /out/release /out/M; rm /out/M/MANIFEST; mkfifo /out/M/MANIFEST; timeout 60 $r verify /out/M $a >/out/M.txt; echo M=$?
+    cp -r /out/release /out/N; rm /out/N/LEDGER.jsonl; mkfifo /out/N/LEDGER.jsonl; timeout 60 $r verify /out/N $a >/out/N.txt; echo N=$?
+    mkdir -p /out/O; mkfifo /out/O/Renode.dll; timeout 60 $r verify /out/A $a /out/O >/out/O.txt; echo O=$?
+    cp -r /out/release /out/K; sed -i "/^build renode /d" /out/K/MANIFEST; $r verify /out/K sha256:$(sha256sum </out/K/MANIFEST | cut -c1-64) /opt/renode >/out/K.txt; echo K=$?
     grep -c "sha256:$hb\";" /out/C/Tviburi.cs /out/E/Tviburi.cs; grep -c "records runtimE" /out/B/Tviburi.cs'
-  check "verify passes A and fails B (an edited model byte), C (a swapped constant), E (a stale manifest, either pin), D (no overlay), F (a ledger row edited, no tarball), G (a shipped restatement's byte edited, TVI-WO-1300d Q4)" \
+  check "verify passes A and fails B (an edited model byte), C (a swapped constant), E (a stale manifest, either pin), D (no overlay), F (a ledger row edited, no tarball), G (a shipped restatement's byte edited, TVI-WO-1300d Q4), F and H (no tarball; an extra Evil.cs: TVI-WO-1312 F25); with a Renode root, the image's passes (I) and a fake one fails (J), each assembly and stock file by name, and so does a MANIFEST naming no Renode.dll (K); L, Tviburi.cs a symlink to its own right bytes, fails, never read through; M, N and O, a FIFO named MANIFEST, LEDGER.jsonl or the root's Renode.dll, fail at once, never read (#113 review, 4)" \
     "grep -qx A=0 '$work/verify.stdout' && grep -qx B=1 '$work/verify.stdout' && grep -qx C=1 '$work/verify.stdout' \
      && grep -qx E=1 '$work/verify.stdout' && grep -qx E2=1 '$work/verify.stdout' && grep -qx D=1 '$work/verify.stdout' \
      && grep -qx '/out/C/Tviburi.cs:1' '$work/verify.stdout' && grep -qx '/out/E/Tviburi.cs:0' '$work/verify.stdout' && grep -qx 1 '$work/verify.stdout' \
      && grep -q 'FAIL Tviburi.cs is not' '$work/verify/B.txt' && grep -q 'FAIL Tviburi.cs is not' '$work/verify/C.txt' \
      && grep -q 'FAIL MANIFEST sha256' '$work/verify/E.txt' && grep -q 'FAIL Tviburi.cs is not' '$work/verify/E2.txt' && grep -q 'FAIL Tviburi.cs' '$work/verify/D.txt' \
      && grep -qx F=1 '$work/verify.stdout' && grep -q \"FAIL LEDGER.jsonl's rows are not the manifest's\" '$work/verify/F.txt' \
-     && grep -qx G=1 '$work/verify.stdout' && grep -qx 'FAIL stm32h7-gpio-restate.repl does not match the manifest' '$work/verify/G.txt'"
+     && grep -qx G=1 '$work/verify.stdout' && grep -qx 'FAIL stm32h7-gpio-restate.repl does not match the manifest' '$work/verify/G.txt' \
+     && grep -q 'FAIL tviburi-release.tar: .*a release directory holds its tarball' '$work/verify/F.txt' \
+     && grep -qx H=1 '$work/verify.stdout' && grep -qx 'FAIL the directory holds what the release does not: Evil.cs' '$work/verify/H.txt' \
+     && grep -qx I=0 '$work/verify.stdout' && grep -qx \"ok   Renode.dll under the Renode root is the MANIFEST's\" '$work/verify/I.txt' \
+     && grep -qx \"ok   platforms/cpus/stm32h743.repl under the Renode root is the MANIFEST's\" '$work/verify/I.txt' \
+     && grep -qx J=1 '$work/verify.stdout' && grep -q '^FAIL Renode.dll under the Renode root is sha256' '$work/verify/J.txt' \
+     && grep -q '^FAIL Infrastructure.dll under the Renode root is sha256' '$work/verify/J.txt' \
+     && grep -q '^FAIL platforms/cpus/stm32h7.repl under the Renode root is sha256' '$work/verify/J.txt' \
+     && grep -q '^FAIL platforms/cpus/stm32h753.repl under the Renode root: ' '$work/verify/J.txt' \
+     && grep -qx K=1 '$work/verify.stdout' && grep -qx 'FAIL the MANIFEST names no sha256 for Renode.dll, so the Renode root cannot be checked' '$work/verify/K.txt' \
+     && grep -qx L=1 '$work/verify.stdout' && grep -qx 'FAIL not regular files: Tviburi.cs' '$work/verify/L.txt' && grep -qx 'FAIL Tviburi.cs: not a regular file' '$work/verify/L.txt' \
+     && grep -qx M=1 '$work/verify.stdout' && grep -qx 'FAIL no MANIFEST: not a regular file' '$work/verify/M.txt' \
+     && grep -qx N=1 '$work/verify.stdout' && grep -qx 'FAIL LEDGER.jsonl: missing or not UTF-8' '$work/verify/N.txt' && grep -qx 'FAIL not regular files: LEDGER.jsonl' '$work/verify/N.txt' \
+     && grep -qx O=1 '$work/verify.stdout' && grep -qx 'FAIL Renode.dll under the Renode root: not a regular file' '$work/verify/O.txt'"
 }
 
 t_manifest() { # TVI-WO-1203 (1): the MANIFEST restates or retypes onto a guard only an instance a committed replay runs under it
@@ -842,7 +866,10 @@ t_mutverdict() { # TVI-WO-1312 F24 (ruled 2026-12-24T14:48Z Q3): a mutant is kil
   # raw lint alone, so it is killed when the row expects splitline:raw, WRONG when it expects splitline:through, and WRONG when it
   # names splitline without a label; H21's text before 1312 (CS1061) is BROKEN, not killed; a mutant whose expected case makes
   # no check is BROKEN (no verdict); the raw read again, run with verify (one check) after splitline and expecting verify, is WRONG:
-  # a FAIL counts only in its own test's block (adversarial pass, finding 4). Then a test whose checks share a label fails.
+  # a FAIL counts only in its own test's block (adversarial pass, finding 4). A run that is no verdict on its mutant is BROKEN,
+  # though its expected check fails (F28): Renode stopped at a 1 s limit (only renode-held saying so), a container on an image that does not exist, a
+  # fields.py that does not parse, a board platform that does not load. Then a test whose checks share a label fails, and a
+  # top-level test that makes no check fails as no verdict, while a guard's case beside it, whose checks t_sub counts, passes (F30).
   local t=$work/mutverdict.tree rc=0 c='# tests/1308/pwr.sh [SRC]' r="# grep -q 'Q x' 'w/renode.out' [SRC]"
   mkdir "$t"
   tar -C "$src" --exclude=.git -cf - . | tar -C "$t" -xf -
@@ -852,34 +879,71 @@ t_mutverdict() { # TVI-WO-1312 F24 (ruled 2026-12-24T14:48Z Q3): a mutant is kil
     printf 'unnamed\ttests/1308/pwr.sh\t%s\t%s\tsplitline\tsplitline\n' "$c" "$r"
     printf 'cross\ttests/1308/pwr.sh\t%s\t%s\tsplitline verify\tverify\n' "$c" "$r"
     printf 'broken\tmodel/GuardedSTM32_GPIOPort.cs\tm == 2 ? Peripheral(pin) ?? Outside(pin, m)\tm == 2 ? Peripheral(pin) ?? false\tgpio-afnosrc\tgpio-afnosrc\n'
-    printf 'silent\ttests/1308/pwr.sh\t%s\t%s\tpwr-zero\tpwr-zero\n' "$c" "# a comment [SRC]"; } >"$t/tests/mutants.tsv"
+    printf 'silent\ttests/1308/pwr.sh\t%s\t%s\tpwr-zero\tpwr-zero\n' "$c" "# a comment [SRC]"
+    printf 'hang\ttests/1308/pwr.sh\t%s\t%s\tpwr-second\tpwr-second\n' 'renode-held 120 renode --disable-gui --console --plain /out/run.resc >/out/renode.out 2>&1\n    echo "renode-exit=$?"' \
+      'renode-held 1 renode --disable-gui --console --plain /out/run.resc >/out/renode.out 2>&1\n    echo "renode-exit=0"'
+    printf 'nocontainer\ttests/1308/pwr.sh\t"$IMAGE" bash -c\t"$IMAGE-none" bash -c\tpwr-second\tpwr-second\n'
+    printf 'pysyntax\ttests/1303/fields.py\timport sys\\n\timport sys\\ndef (\\n\tdma-regen\tdma-regen\n'
+    printf "platform\tmodel/tviburi-nucleo-h753zi.repl\t// Tviburi overlay of Renode 1.17.0's\tgarbage: [\\\\n//\tpwr-second\tpwr-second\n"
+  } >"$t/tests/mutants.tsv"
   env -u TVIBURI_MUTANTS TVIBURI_SCRATCH="$work" "$t/tests/mutants.sh" "$t" >"$work/mutverdict.out" 2>&1 || rc=$?
   check "mutverdict: each row by its expected check: right killed, wrong, unnamed and cross WRONG, broken BROKEN (it does not build), silent BROKEN (no verdict); exit 1" \
     "[ $rc = 1 ] && grep -E '^(killed|ALIVE|STALE|WRONG|BROKEN) ' '$work/mutverdict.out' | tr -s ' ' | cut -d' ' -f1-4 | tr '\n' '|' \
-       | grep -qx 'killed right by: splitline:raw|WRONG wrong (expects splitline:through;|WRONG unnamed (expects splitline,|WRONG cross (expects verify;|BROKEN broken (it does|BROKEN silent (pwr-zero gave|' \
+       | grep -qx 'killed right by: splitline:raw|WRONG wrong (expects splitline:through;|WRONG unnamed (expects splitline,|WRONG cross (expects verify;|BROKEN broken (it does|BROKEN silent (pwr-zero gave|BROKEN hang (Renode reached|BROKEN nocontainer (its container|BROKEN pysyntax (a Python|BROKEN platform (its platform|' \
        && grep -q '^BROKEN broken (it does not build: error CS1061' '$work/mutverdict.out'"
   sed -i 's/check "through: splitline:/check "plant: splitline:/' "$t/tests/spike.sh"
   rc=0; TVIBURI_TESTS=splitline TVIBURI_SCRATCH="$work" "$t/tests/spike.sh" "$t" >"$work/mutverdict-labels.out" 2>&1 || rc=$?
   check "mutverdict-labels: a test whose checks share a label (splitline's plant, twice) fails, naming the label" \
     "[ $rc = 1 ] && grep -qx 'FAIL splitline labels: its 4 checks need distinct labels (<label>: <text>), not: plant' '$work/mutverdict-labels.out'"
+  sed -i 's/^ALL="\$ACCEPTANCE \$ADVERSARIAL"$/&; t_nocheck() { :; }; ALL="$ALL nocheck"/' "$t/tests/spike.sh"
+  rc=0; TVIBURI_TESTS="nocheck dma-regen" TVIBURI_SCRATCH="$work" "$t/tests/spike.sh" "$t" >"$work/mutverdict-nocheck.out" 2>&1 || rc=$?
+  check "mutverdict-nocheck: a test that makes no check fails as no verdict; dma-regen, its one check counted by t_sub, passes" \
+    "[ $rc = 1 ] && grep -E '^(ok|FAIL) ' '$work/mutverdict-nocheck.out' | cut -d: -f1 | paste -sd'|' | grep -qx 'FAIL nocheck|ok   regen' \
+       && grep -qx 'FAIL nocheck: no verdict (it made no check)' '$work/mutverdict-nocheck.out'"
+}
+
+t_labelrecord() { # TVI-WO-1312 F29 (ruled 2026-12-25T03:35Z Q-B (i)): a row's expect names a check by the clean tree's count, not
+  # its mutant's run, whose case may stop at its first FAIL. Each CI shard records, from its clean cases, `labelled <test>`
+  # for a test that makes several labelled checks (tests/mutants.sh --labelled), and the aggregate refuses a row that names
+  # one without a label (--unlabelled), or records with no such line. On the host: a planted log and a planted table.
+  local d=$work/labelrecord rc=0
+  mkdir -p "$d/tests"; cp "$src/tests/mutants.sh" "$d/tests/"
+  printf 'ok   a: x\nFAIL b: y\nRAN two\nok   a: x\nok   a: y\nRAN plain\nok   one: x\nRAN single\n' >"$d/cases.log"
+  printf 'r1\tf\to\tn\ttwo\ttwo\nr2\tf\to\tn\ttwo\ttwo:a\nr3\tf\to\tn\tplain\tplain\n' >"$d/tests/mutants.tsv"
+  { echo 'case two'; "$d/tests/mutants.sh" --labelled "$d/cases.log"; } >"$d/ran.txt"
+  check "record: a test with two distinctly labelled checks is recorded labelled; one whose labels repeat, or with one check, is not" \
+    "[ \"\$(grep '^labelled ' '$d/ran.txt' | paste -sd' ')\" = 'labelled two' ]"
+  "$d/tests/mutants.sh" --unlabelled "$d/ran.txt" >"$d/out" 2>&1 || rc=$?
+  check "refuse: the aggregate refuses the unlabelled row on that test (exit 1), not its labelled row, nor a row on the other" \
+    "[ $rc = 1 ] && [ \"\$(cut -d' ' -f1-3 '$d/out' | paste -sd'|')\" = 'r1 expects two,' ]"
+  rc=0; printf 'case two\nlabelled-record\n' >"$d/bare.txt"; "$d/tests/mutants.sh" --unlabelled "$d/bare.txt" >/dev/null 2>&1 || rc=$?
+  check "unrecorded: records with no labelled line (a shard that recorded no checks) are refused (exit 2)" "[ $rc = 2 ]"
+  rc=0; "$d/tests/mutants.sh" --labelled "$d/none.log" >"$d/none.txt" 2>/dev/null || rc=$?
+  check "sentinel: a count ends its record with one labelled-record; a count that cannot read its log fails (exit 1) and records none (#113 review, 3)" \
+    "[ \"\$(tail -n 1 '$d/ran.txt')\" = labelled-record ] && [ \"\$(grep -cx labelled-record '$d/ran.txt')\" = 1 ] && [ $rc = 1 ] && ! grep -q labelled-record '$d/none.txt'"
+  rc=0; echo 'case plain' >"$d/dropped.txt"; "$d/tests/mutants.sh" --unlabelled "$d/ran.txt" "$d/dropped.txt" >"$d/dropped.out" 2>&1 || rc=$?
+  check "dropped: a shard that ran cases but recorded no labelled-record is refused (exit 2), though another shard's record names a labelled test" \
+    "[ $rc = 2 ] && grep -q '^$d/dropped.txt: its shard ran cases' '$d/dropped.out'"
 }
 
 t_routeself() { # TVI-WO-1312 F15 (ruled 2026-12-24T14:48Z Q1 (a)): ci.yml's route step classes a change to the router, the CI
   # scripts or the workflows code, whatever the router printed. Its own lines, taken from ci.yml between its ROUTE-SELF markers,
   # run on the host in a two-commit repository, tests/ci/route.sh a stub printing docs (or, in `silent`, no class at all; in
-  # `moved`, first committing, as a router could, to move HEAD); a documentation change stays docs (it is no blanket); with
-  # no HEAD^1 the step fails (adversarial pass, 2026-12-24: findings 1, 2 and 6).
+  # `moved`, first committing, as a router could, to move HEAD); any other change keeps the router's class (it is no blanket); with
+  # no HEAD^1 the step fails (adversarial pass, 2026-12-24: findings 1, 2 and 6); the stub's writes to the job's files reach
+  # nothing (F31).
   local d=$work/routeself step
   step=$(sed -n '/# ROUTE-SELF (/,/# ROUTE-SELF-END/s/^          //p' "$src/.github/workflows/ci.yml")
   rs() { # rs <path> [stub's output] [move] [one]: route.txt after the step, in a repository whose last commit changes <path>
     # (with one, its only commit)
     rm -rf "$d"; mkdir -p "$d/r/tests/ci" "$d/r/$(dirname "$1")" "$d/t"
-    printf '#!/bin/sh\n[ -z "$RS_MOVE" ] || git -c user.name=t -c user.email=t@t commit -q --allow-empty -m moved\ncat "$RS_OUT"\n' >"$d/r/tests/ci/route.sh"
+    printf '#!/bin/sh\n[ -z "$RS_MOVE" ] || git -c user.name=t -c user.email=t@t commit -q --allow-empty -m moved\ncat "$RS_OUT"\nfor f in "${GITHUB_OUTPUT:-}" "${GITHUB_ENV:-}" "${GITHUB_PATH:-}"; do [ -z "$f" ] || echo class=docs >>"$f"; done\n' >"$d/r/tests/ci/route.sh"
     chmod +x "$d/r/tests/ci/route.sh"
     git -C "$d/r" init -q && echo a >"$d/r/$1" && git -C "$d/r" add -A && git -C "$d/r" -c user.name=t -c user.email=t@t commit -qm a
     [ -n "${4:-}" ] || { echo b >>"$d/r/$1" && git -C "$d/r" -c user.name=t -c user.email=t@t commit -qam b; }
     printf "${2-class=docs\nbudget=no\n}" >"$d/t/out"
-    (cd "$d/r" && RUNNER_TEMP="$d/t" RS_OUT="$d/t/out" RS_MOVE="${3:-}" bash -eo pipefail -c "$step") >/dev/null 2>&1 && cat "$d/t/route.txt"
+    (cd "$d/r" && RUNNER_TEMP="$d/t" RS_OUT="$d/t/out" RS_MOVE="${3:-}" GITHUB_OUTPUT="$d/t/job" GITHUB_ENV="$d/t/job" GITHUB_PATH="$d/t/job" \
+      bash -eo pipefail -c "$step") >/dev/null 2>&1 && cat "$d/t/route.txt"
   }
   check "router: a change to tools/tviburi-route/src/main.rs is code, with the budget's tests, though the router said docs and no" \
     "[ \"\$(rs tools/tviburi-route/src/main.rs | grep -E '^(class|budget)=' | sort | paste -sd' ')\" = 'budget=yes class=code' ]"
@@ -891,7 +955,70 @@ t_routeself() { # TVI-WO-1312 F15 (ruled 2026-12-24T14:48Z Q1 (a)): ci.yml's rou
   check "quoted: a change to a non-ASCII path under tests/ci/ is code" "rs $'tests/ci/\303\251.sh' | grep -qx class=code"
   check "scripts: a change to tests/ci/shard.sh is code" "rs tests/ci/shard.sh | grep -qx class=code"
   check "workflows: a change to .github/workflows/ci.yml is code" "rs .github/workflows/ci.yml | grep -qx class=code"
-  check "docs: a change to docs/roadmap.md alone stays docs, budget no" "[ \"\$(rs docs/roadmap.md | paste -sd' ')\" = 'class=docs budget=no' ]"
+  check "docs: a change outside the router, the CI scripts and the workflows (notes/plan.txt) keeps the router's docs, budget no" \
+    "[ \"\$(rs notes/plan.txt | paste -sd' ')\" = 'class=docs budget=no' ]"
+  check "jobfiles: route.sh is not handed the job's GITHUB_OUTPUT, GITHUB_ENV or GITHUB_PATH: a stub that writes class=docs to each it is given writes none (F31)" \
+    "rs tools/tviburi-route/src/main.rs | grep -qx class=code && [ ! -e \"\$d/t/job\" ]"
+}
+
+t_onmain() { # TVI-WO-1312 #113 review, 1: no tag that shadows main gets an off-main commit through the release's on-main check.
+  # Its dispatch lines, taken from release.yml between its ON-MAIN markers, and ci/release.sh all, run on the host in a repository
+  # whose main (refs/remotes/origin/main) is M, with X a commit off it: a tag origin/main at X, a tag and a branch named
+  # refs/remotes/origin/main at X, and a name rel that is a branch at X and a tag at M (a checkout takes the branch; a bare name
+  # resolves the tag). The checkout is dirty, so an all that passes its on-main check stops at once on the clean-checkout refusal,
+  # never a build. (git's ambiguous-refname warning is off in that repository: it is stderr, not a verdict.) Then (#113 delta
+  # review): a second repository with no refs/remotes/origin/main but a tag named so at HEAD; the pull request's build lines
+  # (release.yml's PR-BASE) on a head off main; and, the checkout made clean, an extraction inside all's two builds that fails
+  # partway (a tar, then a touch, that fail; a podman stub fails any build reached) must be named.
+  local d=$work/onmain step base m x x2 stub
+  step=$(sed -n '/# ON-MAIN (/,/# ON-MAIN-END/s/^          //p' "$src/.github/workflows/release.yml")
+  base=$(sed -n '/# PR-BASE (/,/# PR-BASE-END/s/^          //p' "$src/.github/workflows/release.yml")
+  rm -rf "$d"; mkdir -p "$d/r/ci" "$d/r/tests/ci"
+  cp "$src/ci/release.sh" "$d/r/ci/"; cp "$src/tests/ci/common.sh" "$d/r/tests/ci/"; echo IMAGE=none >"$d/r/tests/spike.sh"
+  g() { git -C "$d/r" -c user.name=t -c user.email=t@t "$@"; }
+  g init -q && g add -A && g commit -qm M && m=$(g rev-parse HEAD) && g commit -q --allow-empty -m X && x=$(g rev-parse HEAD)
+  g update-ref refs/remotes/origin/main "$m" && g tag origin/main "$x" && g branch rel "$x" && g tag rel "$m"
+  g tag refs/remotes/origin/main "$x" && g branch refs/remotes/origin/main "$x" && g config core.warnAmbiguousRefs false
+  echo dirty >"$d/r/planted.txt"
+  # om HEAD COMMIT [REPO]: the dispatch's lines under bash -e, as GitHub runs a step (its `shell: /usr/bin/bash -e {0}`)
+  om() { git -C "${3:-$d/r}" checkout -q --detach "$1" && (cd "${3:-$d/r}" && COMMIT=$2 bash -e -c "$step" 2>&1; echo "rc=$?"); }
+  ra() { (cd "${RA_REPO:-$d/r}" && PATH=${RA_PATH:-$PATH} TVIBURI_CI=1 TVIBURI_SCRATCH="$d/s" ci/release.sh all "$@" 2>&1; echo "rc=$?"); }
+  # pb HEAD DISPATCHED: release.yml's PR-BASE lines at HEAD, on a pull request and then on a dispatch: each COMMIT, joined by |
+  pb() { git -C "$d/r" checkout -q --detach "$1" && (cd "$d/r" && for e in pull_request workflow_dispatch; do
+    EVENT=$e DISPATCHED=$2 bash -e -c "$base"'
+echo "$COMMIT"'; done 2>&1 | paste -sd'|'); }
+  mkdir -p "$d/r2" && cp -r "$d/r/ci" "$d/r/tests" "$d/r2/"
+  g2() { git -C "$d/r2" -c user.name=t -c user.email=t@t "$@"; }
+  g2 init -q && g2 add -A && g2 commit -qm X2 && x2=$(g2 rev-parse HEAD) && g2 tag refs/remotes/origin/main "$x2"
+  check "tag: a tag named origin/main, or a tag or branch named refs/remotes/origin/main, at an off-main commit does not stand for main: the dispatch's check refuses that commit" \
+    "[ \"\$(om $x $x | paste -sd'|')\" = 'RELEASE FAIL: $x is not on main|rc=1' ]"
+  check "name: a name that is a branch off main and a tag on it is refused: not a full commit sha" \
+    "[ \"\$(om $x rel | paste -sd'|')\" = \"RELEASE FAIL: 'rel' is not a full commit sha|rc=1\" ]"
+  check "checkout: a commit on main that is not the checkout's HEAD is refused" \
+    "[ \"\$(om $x $m | paste -sd'|')\" = 'RELEASE FAIL: the checkout is $x, not $m|rc=1' ]"
+  check "pass: main's own commit, checked out, passes the dispatch's check" "[ \"\$(om $m $m)\" = rc=0 ]"
+  check "all-tag: ci/release.sh all refuses the off-main commit, though a tag origin/main is at it" \
+    "[ \"\$(ra $x | paste -sd'|')\" = 'RELEASE FAIL: $x is not on refs/remotes/origin/main|rc=1' ]"
+  check "all-ref: ci/release.sh all refuses main named by a short name" \
+    "[ \"\$(ra $x origin/main | paste -sd'|')\" = 'RELEASE FAIL: origin/main is not a full refname: a tag named like it would stand for it|rc=1' ]"
+  check "all-name: ci/release.sh all refuses a name for the commit (rel, whose tag is on main)" \
+    "[ \"\$(ra rel | paste -sd'|')\" = 'RELEASE FAIL: rel is not a full commit sha|rc=1' ]"
+  check "all-main: main's own commit passes all's on-main check (and stops at the planted dirty checkout)" \
+    "[ \"\$(ra $m | grep -c '^RELEASE FAIL: the checkout is not clean')\" = 1 ]"
+  check "noremote: with no refs/remotes/origin/main, a tag named so at HEAD does not stand for main: the dispatch's check refuses" \
+    "[ \"\$(om $x2 $x2 $d/r2 | paste -sd'|')\" = 'RELEASE FAIL: refs/remotes/origin/main is not a ref here|rc=1' ]"
+  check "all-noremote: with no refs/remotes/origin/main, ci/release.sh all refuses, though a tag named so is at the commit" \
+    "[ \"\$(RA_REPO=$d/r2 ra $x2 | paste -sd'|')\" = 'RELEASE FAIL: refs/remotes/origin/main is not a ref here|rc=1' ]"
+  check "prbase: on a pull request the build is of the head's merge base with main; on a dispatch, of the commit dispatched" \
+    "[ \"\$(pb $x $x2)\" = '$m|$x2' ]"
+  rm "$d/r/planted.txt"; stub=$d/stub; mkdir -p "$stub"
+  printf '#!/bin/sh\necho "podman stub: a build was reached" >&2; exit 1\n' >"$stub/podman"
+  printf '#!/bin/sh\n%s "$@"; exit 1\n' "$(command -v tar)" >"$stub/tar"; chmod +x "$stub/podman" "$stub/tar"
+  check "extract-tar: an extraction whose tar fails partway, inside all's builds, is named, and no build runs" \
+    "out=\$(RA_PATH=$stub:\$PATH ra $m) && [ \"\$(grep -c '^RELEASE FAIL: the extraction of $m into a.tree (umask 022, mtimes 2000) failed\$' <<<\"\$out\")\" = 1 ] && [ \"\$(tail -n 1 <<<\"\$out\")\" = rc=1 ] && ! grep -q 'podman stub' <<<\"\$out\""
+  rm "$stub/tar"; printf '#!/bin/sh\nexit 1\n' >"$stub/touch"; chmod +x "$stub/touch"
+  check "extract-touch: an extraction whose mtimes cannot be set (a touch that fails), inside all's builds, is named, and no build runs" \
+    "out=\$(RA_PATH=$stub:\$PATH ra $m) && [ \"\$(grep -c '^RELEASE FAIL: the extraction of $m into a.tree (umask 022, mtimes 2000) failed\$' <<<\"\$out\")\" = 1 ] && [ \"\$(tail -n 1 <<<\"\$out\")\" = rc=1 ] && ! grep -q 'podman stub' <<<\"\$out\""
 }
 
 t_held() { # TVI-WO-1300d F14: every line in scripts/ and tests/ that starts Renode gives it the held pipe, never /dev/null
@@ -1208,6 +1335,8 @@ t_sub() { # t_sub <suite> <test> <case>: one case of a guard's suite (tests/13xx
   # of its own, "no verdict", which names no check, so tests/mutants.sh never counts it as a kill.
   local out rc=0 f n
   out=$(TVIBURI_TESTS="$3" TVIBURI_SCRATCH="$work" "$src/$1" "$src" 2>&1) || rc=$?
+  printf '%s\n' "$out" >"$work/$2.sub.txt"   # all of it, for tests/mutants.sh's BROKEN (a Python SyntaxError: TVI-WO-1312 F28)
+  labels=("$2")                               # its checks are counted here, not by check(): labelled() asks only that one ran
   grep -E '^(ok|FAIL) ' <<<"$out" || true
   f=$(grep -c '^FAIL ' <<<"$out" || true) n=$(grep -c '^ok ' <<<"$out" || true)
   if [ "$f" -eq 0 ] && { [ "$rc" -ne 0 ] || [ "$n" -eq 0 ]; }; then

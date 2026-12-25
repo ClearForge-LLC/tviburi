@@ -34,4 +34,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 rc=0
 timeout "$s" "$@" <"$d/stdin" || rc=$?
+# TVI-WO-1312 F28: a run stopped at its limit says so where its caller keeps the command's output, so that tests/mutants.sh
+# reads a hang as no verdict on its mutant, never as a kill, at every site that starts Renode (a held loop's too).
+[ "$rc" != 124 ] || echo "renode-exit=124 (renode-held: stopped at its ${s} s limit)" >&2
 exit "$rc"

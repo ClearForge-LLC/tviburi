@@ -299,7 +299,7 @@ ok = ok and by[(\"USART_CR1\", \"IDLEIE\")][\"state\"] == \"guard\" and by[(\"US
 ok = ok and \"TVI-USART-BRR\" in by[(\"USART_BRR\", \"BRR\")][\"behaves_as\"] and \"TVI-USART-OVERRUN\" in by[(\"USART_CR1\", \"FIFOEN\")][\"behaves_as\"]
 ok = ok and \"usart_init on an enabled port\" in by[(\"USART_BRR\", \"BRR\")][\"behaves_as\"] and by[(\"USART_CR1\", \"M1\")][\"allowed\"] == [0]
 bench = sorted((r[\"field\"], r[\"rule\"]) for r in rows if r.get(\"peripheral\") == g and r[\"row\"] == \"bench\")
-ok = ok and bench == [(\"U1\", \"TVI-USART-UE\"), (\"U2\", \"TVI-USART-BRR\"), (\"U3\", \"TVI-USART-KERNEL\"), (\"U4\", \"TVI-USART-ENABLE\")]
+ok = ok and bench == [(\"U1\", \"TVI-USART-UE\"), (\"U2\", \"TVI-USART-BRR\"), (\"U3\", \"TVI-USART-KERNEL\"), (\"U4\", \"TVI-USART-ENABLE\"), (\"U5\", \"TVI-USART-ENABLE\")]
 m = [r for r in rows if r[\"row\"] == \"model\" and r[\"peripheral\"] == \"UART.STM32F7_USART\"]
 eight = [\"uart4\", \"uart5\", \"uart7\", \"uart8\", \"usart1\", \"usart2\", \"usart3\", \"usart6\"]
 mg = [x for x in m if x[\"field\"] == \"guarded\"]; mu = [x for x in m if x[\"field\"] == \"unguarded\"]
