@@ -80,6 +80,62 @@ P1-P9 are scored in RESULTS.md; their scores are repeated here. P3's and P6's pr
 - **F18. Bench row D2's twin column recorded the old defect** (`bench/rows.tsv`, `refuses:TVI-DMA-DONE,unfinished`). D2's ELF writes S0PAR "while EN reads 1" after a memory-to-memory copy. The twin now clears EN, as silicon did on D2's bench run. It reaches the marker with no would-refuse: CR 0x680, LISR 0x20, NDTR 0, C equal to A. **Ruled 16:50Z Q6 (a):** "The fence widens to `bench/rows.tsv` D2's twin column only: `refuses:TVI-DMA-DONE,unfinished` → `passes` ... The ELF and its sha256 stay. Also fix selftest's `:134` wording ("unfinished"), one line, since the stale word would mislead the next sitting."
   - **For the kit's owner (TVI-WO-1313), both edits:** `bench/rows.tsv` D2's twin column is now `passes`, and `bench/selftest.sh:134`'s check now reads "D2's twin run, EN cleared before its PAR write, read as unclear (its own line: requirement not met)". D2's ELF and its sha256 are unchanged.
 
+## The #124 review (17:35Z) and the shard reds (17:55Z), scored
+
+The architect's independent review gave five fixes, built on 106621d and the commits after it. CI on f612e7c then gave four reds, all mine.
+
+- **R1. The CHxN rule ignored the off-state rows: HOLDS.** I checked it against RM0433 Rev 9.
+  - Table 337 p1608, the row MOE = 1, OSSR = 1, CCxE = 1, CCxNE = 0, reads: "Off-State (output enabled with inactive state) OCxN=CCxNP".
+  - OSSR on p1614: "1: When inactive, OC/OCN outputs are enabled with their inactive level as soon as CCxE=1 or CCxNE=1 (the output is still controlled by the timer)".
+  - OSSI on p1615: "1: When inactive, OC/OCN outputs are first forced with their inactive level then forced to their idle level after the deadtime. The timer maintains its control over the output."
+  - On Furnace the table's MOE = 0 rows can be aligned only from the PDF's text layer, since there is no page renderer (no `pdftoppm`). The OSSI text above says the same thing independently.
+  - **Built:** one predicate, `GuardedSTM32_Timer.OffStateDriven(ccer, bdtr, ch)`, is CCxE = 1 and (MOE ? OSSR : OSSI). It is judged from both sides, each refusing at the write that makes the state true:
+    - **TVI-TIM-CHXN** at a CCER or BDTR write, while a GPIO port's pin selects that channel's CHxN. The GPIO guard answers through `Complements(timer, ch)`.
+    - **TVI-GPIO-CHXN** at a MODER, AFRL or AFRH write that puts a pin on a CHxN whose channel is in that state.
+
+    The GPIO guard's `undriven` now holds each entry's timer and channel. The off-state levels are not modeled, only refused, as ruled.
+  - **Case `offstate`:** four plants, one for each state in each write order. The passing writes between them are its controls.
+  - **Mutants:** 1315-38 (the timer's rule), 1315-39 (the port's rule) and 1315-40 (OSSR read as OSSI).
+- **R2. A CPU write to DMAR was served as a burst transfer: CONFIRMED.**
+  - The DMA guard now sets `DmaAccess` on the timer around its own `Move`, in try/finally. Only that access is served as a burst transfer.
+  - A CPU write to DMAR with UDE = 1 refuses TVI-TIM-DMAR, unmodeled: "whether a non-burst access moves the DMA index, RM0433 does not say".
+  - At EN, a paced stream whose timer's burst is part-served (`BurstIndex` not 0) refuses TVI-DMA-REQUEST, unmodeled.
+  - **Tests:**
+    - `inflight-ccr1` now expects the CPU write's refusal, with CCR1 kept at 0.
+    - The checks that stepped DMAR by hand now run on the DMA's own accesses. `hole` uses a one-item stream on DBA = 18, and the new `hole-width` uses a half-word stream (PSIZE = MSIZE = 01).
+    - A new case, `partial`: a DBL change between bursts ends a transfer at transfer 1 of 4. DCR changed then refuses (`partial-dcr`), and so does EN with NDT 4 (`partial-en`).
+  - **Mutants:** 1315-41 (`DmaAccess` dropped) and 1315-42 (the EN check). 1315-08 and 1315-10 now expect `hole-width` and `partial-dcr`, their checks' new homes.
+- **R3. Stale ledger text: CONFIRMED.** The seven CCxNE and CCxNP rows stay `stock, wrong`, as the FTH row does. Each now states:
+  - the stock port's inversion;
+  - that the GPIO guard keeps the pin not driven;
+  - that the off state is refused.
+
+  Corrected in the same pass: the OSSR row (it said "acts only with CCxNE = 1"), the OSSI row, the timer's header (lines 27-28 still said the stock platform drives CHxN as NOT CHx) and the `Undriven` comment.
+- **R4. DMDIS's class: built.** It is now `stock, wrong`. The class gives two differences and one `unaffected:` clause:
+  - On a memory-to-peripheral stream silicon fills the FIFO from memory at EN and refills it at the threshold, ahead of the requests (§15.3.8 p644). The twin reads each item at its request.
+  - At EN on a memory-to-memory stream silicon sets DMDIS (p667). The twin reads back the value written: the guard serves FCR from its copy.
+  - `unaffected:` FIFO mode passes only there, and on the paced single-beat streams with PSIZE = MSIZE.
+
+  The read set is unchanged, 0x0 and 0x1.
+- **R5. A test gap: CONFIRMED by reasoning, not run.** The old `fifo` case's only refused stream was peripheral to memory, so `dir == PeripheralToMemory` gave the same records.
+  - **Built:** `fifo-m2p` on request 42 (memory to peripheral). DMDIS = 0 passes on the stream, then DMDIS = 1 refuses TVI-DMA-FIELD, naming request 42, as the run's only other record.
+  - **Mutant:** 1315-43.
+- **F19. Three of main's mutant rows went STALE on f612e7c: my error.** The rows were DM43-suspendTcif, S7-13-pscOverflowUdis and S7-21-pscOverflowUdisLeg.
+  - **Cause:** 1315's TCIF line in `Serve`, and its second `LimitReached` handler, contained those rows' anchors, so each anchor occurred twice.
+  - **Why it got through:** my gate ran only the 1315 rows and checked only their anchors.
+  - **Fixed in my own lines, main's rows untouched:**
+    - the handler's operands are reversed (`UdisBit & base.ReadDoubleWord(Cr1Offset)`);
+    - the TCIF line carries a comment;
+    - 1315-01, 19 and 20 are re-pointed.
+  - **The rule for next time (ruled 17:55Z):** "run your touched files' mutant rows' STALE check (`mutstale`) before pushing". The router's `stale` scan over the whole table now runs before each push.
+- **F20. `ackgate` failed** (`tests/1300/rcc.sh`). Its DMA leg wrote FCR = 0x26 (DMDIS = 1), which DMDIS's ruled row (F6) now passes at the write.
+  - **Ruled 17:55Z:** "replace the plant's DMDIS write with one that still refuses, FEIE = 1 being the obvious choice, citing p667. The fence widens to that plant line only (the same reasoning as Q5)."
+  - **Built:** FCR = 0xA2. FEIE = 1 is a tag row, 0 only (p667), so the write refuses TVI-DMA-FIELD. FTH = 10 is still the acknowledged field the refused write sets, and bit 5 (FS, read-only) is written as before. The check's "DMA DMDIS" now reads "DMA FEIE".
+  - **For the file's owner:** that line, and the check text.
+- **F21. Not built: a transfer can still end mid-burst.** If DBL changes between bursts while a stream runs, its NDT, a whole number of the old bursts, may not be one of the new. The transfer then ends part-served with no refusal; `partial` takes this route.
+  - The EN check (R2) refuses the next stream's start. Nothing refuses the end itself.
+  - A DCR write with a paced stream running is the place to refuse it. That is for a later work order.
+
 ## Adversarial pass
 
 A fresh subagent read the diff against RM0433 and the stock sources, read only. Six findings:
