@@ -834,7 +834,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 UnlockGuarded();
             }
-            Advance();
+            // A passed write: pll1_q_ck's having run is noted, then the muxes settle. The what-if calls Settle alone, so a write it
+            // judges, and that is then refused, never counts as a run; nor does a reset (PLL1 is off after one).
+            pll1qRan |= Running("pll1_q_ck");
+            Settle();
             Written?.Invoke(b, value);
         }
 
@@ -1267,14 +1270,6 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         // One measured exception (TVI-WO-1314 R-c): on revision V, SPI123SEL left pll1_q_ck, which had never run since power-on,
         // for per_ck (on hsi_ker_ck) once per_ck ran: SCK on PA5 at 250 kHz, 64 MHz / 256 (bench/results/2026-12-25.tsv sha256
         // d38c3a35... rows R2, B7). Only that mux, that input never run and that target; every other switch keeps p371's rule.
-        // A passed write: pll1_q_ck's having run is noted, then the muxes settle. The what-if calls Settle alone, so a write it
-        // judges, and that is then refused, never counts as a run; nor does a reset (PLL1 is off after one).
-        private void Advance()
-        {
-            pll1qRan |= Running("pll1_q_ck");
-            Settle();
-        }
-
         private void Settle()
         {
             foreach(var m in muxes)
@@ -1646,7 +1641,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         // from what the stock model reads back, which drops the top bit of each PLL2/3 field (a read-modify-write is no change).
         private readonly Dictionary<long, uint> divr = new Dictionary<long, uint> { [Pll1divrOffset] = DivrReset, [Pll1divrOffset + 8] = DivrReset, [Pll1divrOffset + 16] = DivrReset };
         private bool rmvfHeld;   // TVI-WO-1309 S6b: RMVF as silicon holds it (p451)
-        // TVI-WO-1314 (R-c): pll1_q_ck has run since power-on. Set by Settle the first time it runs; kept by a machine Reset, which
+        // TVI-WO-1314 (R-c): pll1_q_ck has run since power-on. Set after a passed write once it runs; kept by a machine Reset, which
         // models a system reset (as rmvfHeld is; 1309-F18's ruling), so an order where it ran before a reset keeps the old refusal.
         private bool pll1qRan;
         // Per PLL (1-3): a write to RCC_PLLnDIVR the stock model did not keep; and divr no longer silicon's value (ruled Q2).
