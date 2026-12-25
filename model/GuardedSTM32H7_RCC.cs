@@ -14,7 +14,10 @@
 // selectors, the *ENR bits as written), serves those fields on read from the copies (RUL-17), and models each kernel clock
 // mux's current input (p371-372): a mux switches to a new selector value only while a clock is present on both its
 // current and its new input; until then no clock reaches the peripheral, and a system reset changes the selector
-// back to its reset value but not the mux's input.
+// back to its reset value but not the mux's input. One exception, measured on silicon (TVI-WO-1314 R-c; bench/results/2026-12-25.tsv
+// sha256 d38c3a35... rows R2, B7): on revision V (the PWR guard's `revision`), SPI123SEL leaves pll1_q_ck for per_ck once per_ck
+// runs if pll1_q_ck has never run since power-on (`pll1qRan`, kept by a machine Reset). With no PWR guard, on revision Y, or
+// for any other mux, input or target, p371-372's rule stands.
 //
 // The kernel clock's frequency, in one place (TVI-WO-1300c, ruled 2026-11-26T04:03Z): KernelHz (a peripheral's kernel clock)
 // and BusHz (sys_ck, rcc_hclk) are the overlay's only PLL and sys_ck rule; the USART, ADC, I2C and flash guards ask them and keep
@@ -828,7 +831,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 UnlockGuarded();
             }
-            Settle();
+            Advance();
             Written?.Invoke(b, value);
         }
 
@@ -1258,6 +1261,17 @@ namespace Antmicro.Renode.Peripherals.Tviburi
 
         // After every passed write and every reset: each mux whose selector differs from its input switches when a
         // clock is present on both (p371). per_ck feeds SPI123SEL, so it settles first (the array's order).
+        // One measured exception (TVI-WO-1314 R-c): on revision V, SPI123SEL left pll1_q_ck, which had never run since power-on,
+        // for per_ck (on hsi_ker_ck) once per_ck ran: SCK on PA5 at 250 kHz, 64 MHz / 256 (bench/results/2026-12-25.tsv sha256
+        // d38c3a35... rows R2, B7). Only that mux, that input never run and that target; every other switch keeps p371's rule.
+        // A passed write: pll1_q_ck's having run is noted, then the muxes settle. The what-if calls Settle alone, so a write it
+        // judges, and that is then refused, never counts as a run; nor does a reset (PLL1 is off after one).
+        private void Advance()
+        {
+            pll1qRan |= Running("pll1_q_ck");
+            Settle();
+        }
+
         private void Settle()
         {
             foreach(var m in muxes)
@@ -1267,7 +1281,17 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 {
                     m.Current = m.Selector;
                 }
+                else if(NeverRanSwitch(m) && Running(m.Def.Sources[m.Selector]))
+                {
+                    m.Current = m.Selector;
+                }
             }
+        }
+
+        private bool NeverRanSwitch(MuxState m)
+        {
+            return m.Def == SpiMux && m.Def.Sources[m.Current] == "pll1_q_ck" && !pll1qRan && m.Def.Sources[m.Selector] == "per_ck"
+                && Pwr()?.Revision == "V";
         }
 
         private bool Running(string source)
@@ -1619,6 +1643,9 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         // from what the stock model reads back, which drops the top bit of each PLL2/3 field (a read-modify-write is no change).
         private readonly Dictionary<long, uint> divr = new Dictionary<long, uint> { [Pll1divrOffset] = DivrReset, [Pll1divrOffset + 8] = DivrReset, [Pll1divrOffset + 16] = DivrReset };
         private bool rmvfHeld;   // TVI-WO-1309 S6b: RMVF as silicon holds it (p451)
+        // TVI-WO-1314 (R-c): pll1_q_ck has run since power-on. Set by Settle the first time it runs; kept by a machine Reset, which
+        // models a system reset (as rmvfHeld is; 1309-F18's ruling), so an order where it ran before a reset keeps the old refusal.
+        private bool pll1qRan;
         // Per PLL (1-3): a write to RCC_PLLnDIVR the stock model did not keep; and divr no longer silicon's value (ruled Q2).
         private bool[] divrUnkept = new bool[4];
         private bool[] divrUnknown = new bool[4];

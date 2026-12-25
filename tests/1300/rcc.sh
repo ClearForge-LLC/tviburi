@@ -13,7 +13,7 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
 IMAGE=$(sed -n 's/^IMAGE=//p' "$here/tests/spike.sh")
-CASES="scar switch stuck clocked switched alias field pll divq pllref divm0 sw width read usart2 uncovered fields reset resetfwd spi1rst alias17c registrations hse16 recorded recordedfield recordedtwo hsesw ardupilot gen-s03 gen-hc16 oscclear oscsys rsrbyte misaligned ledger unenabled tim2 lost-pll lost-sel lost-en lost-osc lost-ckper stopped ckper-live blocked cfg2same sel5 divr pll1src kernelq spi1off cstart dma lost-alias adc3 unheld relost-sel relost-pll divr2rmw usart-lost usart-stopped usart-lost-en usart-othersel usart-unheld hse-none hse-declared adc rtcen rtcen-reset hse-zero onehome mco pllsrcon divmon f3 f3mux rangeonce f2spi f2spixfer pinsorder pinsorderrec pinsnoport pinsspe0 ackonce ackgate baselines hsidivf rmvf"
+CASES="scar switch stuck stuck-nopwr ranstop othermux clocked switched alias field pll divq pllref divm0 sw width read usart2 uncovered fields reset resetfwd spi1rst alias17c registrations hse16 recorded recordedfield recordedtwo hsesw ardupilot gen-s03 gen-hc16 oscclear oscsys rsrbyte misaligned ledger unenabled tim2 lost-pll lost-sel lost-en lost-osc lost-ckper stopped ckper-live blocked cfg2same sel5 divr pll1src kernelq spi1off cstart dma lost-alias adc3 unheld relost-sel relost-pll divr2rmw usart-lost usart-stopped usart-lost-en usart-othersel usart-unheld hse-none hse-declared adc rtcen rtcen-reset hse-zero onehome mco pllsrcon divmon f3 f3mux rangeonce f2spi f2spixfer pinsorder pinsorderrec pinsnoport pinsspe0 ackonce ackgate baselines hsidivf rmvf"
 scratch=${TVIBURI_SCRATCH:-$HOME/.cache/tviburi}
 mkdir -p "$scratch"
 work=$(mktemp -d "$scratch/rcc.XXXXXX")
@@ -45,13 +45,14 @@ run_case() { # run_case <name> <firmware path or -> <monitor lines...>
   local name=$1 fw=$2; shift 2
   mkdir -p "$work/$name"
   {
-    if [ -n "${PLATFORM_SED:-}${NOGPIO:-}" ]; then   # the board with a sed script applied (TVI-WO-1300b; as tests/1305/usart.sh)
+    if [ -n "${PLATFORM_SED:-}${NOGPIO:-}${NOPWR:-}" ]; then   # the board with a sed script applied (TVI-WO-1300b; as tests/1305/usart.sh)
       # NOGPIO=1 (TVI-WO-1309 S4b, ruled 2026-12-04T04:06Z item 7): the board without its GPIO guards: the restatement's `using` line,
       # each tviburiGpioX block and the LEDs' and button's restatement onto them, so the stock ports stay (the RCC restatement
       # registers them, as a consumer's subset without the GPIO restatement does); and without the timer guards, whose restatement
       # routes their channels onto the GPIO guards (a subset without one is without the other).
       sed -e 's#^using "\./#using "/repo/model/#' -e "${PLATFORM_SED:-}" \
         -e "${NOGPIO:+\\#^using \"/repo/model/stm32h7-\(gpio\|timer\)-restate.repl\"\$#d; /^tviburiGpio[A-K]:\$/,/^\$/d; /^tviburiTimer[18]:\$/,+1d; /@ tviburiGpio/d; /-> tviburiGpio/d}" \
+        -e "${NOPWR:+\\#^using \"/repo/model/stm32h7-pwr-restate.repl\"\$#d; /^tviburiPwr:\$/,/^    revision:/d}" \
         "$src/model/tviburi-nucleo-h753zi.repl" > "$work/$name/platform.repl"
       sed "s#^machine LoadPlatformDescription .*#machine LoadPlatformDescription @/out/platform.repl#" "$src/scripts/prelude.resc"
     elif [ -n "${PLATFORM:-}" ]; then   # a planted platform in place of the prelude's board
@@ -66,6 +67,7 @@ run_case() { # run_case <name> <firmware path or -> <monitor lines...>
   } > "$work/$name/run.resc"
   rc=0
   local guards; guards=$("$src/scripts/guards"); [ -z "${NOGPIO:-}" ] || guards=$(printf '%s\n' $guards | grep -v '^gpioPort\|^timer[18]$' | tr '\n' ' ')
+  [ -z "${NOPWR:-}" ] || guards=$(printf '%s\n' $guards | grep -vx pwr | tr '\n' ' ')   # TVI-WO-1314: the board without its PWR guard
   container -v "$src:/repo:ro,Z" -v "$work/$name:/out:Z" "$IMAGE" bash -c '
     export PATH=/opt/cargo/bin:$PATH RUSTUP_HOME=/opt/rustup CARGO_HOME=/out/cargo-home
     v=$(/repo/scripts/build-release) || exit 92
@@ -94,6 +96,7 @@ console() { "$src/scripts/monitor-output" "$work/$1/renode.out"; }
 
 run='emulation RunFor "0.001"'
 after='sysbus ReadDoubleWord 0x20000104'
+qspi='python "print(\"Q \" + str(self.Machine[\"sysbus.rcc\"].QueryKernelClock(\"spi1\")))"'
 
 rule_bits() { # rule_bits <name>: each refusal's rule and bit, one per line
   python3 -I -c 'import json, sys; print("\n".join(r["rule"] + " " + r["bit"] for r in (json.loads(l[8:]) for l in open(sys.argv[1]) if l.startswith("REFUSAL "))))' "$work/$1.stdout"
@@ -135,9 +138,41 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
     check "switch: SPI123SEL to pll2_p_ck with PLL2 off: the mux cannot switch, predicted-fault (p371)" \
       "[ \$rc = 3 ] && first_kernel switch 'r[\"rule\"] == \"TVI-SPI-KERNEL\" and r[\"kind\"] == \"predicted-fault\" and \"has not switched from pll1_q_ck\" in r[\"condition\"] and \"pll2_p_ck\" in r[\"condition\"]'" ;;
   stuck)
-    run_case stuck stuck "$run"
-    check "stuck: SPI123SEL to per_ck (running) while the input pll1_q_ck never ran: no clock, predicted-fault (p371-372)" \
-      "[ \$rc = 3 ] && first_kernel stuck 'r[\"rule\"] == \"TVI-SPI-KERNEL\" and r[\"kind\"] == \"predicted-fault\" and r[\"bit\"] == \"RCC_D2CCIP1R.SPI123SEL = 100\" and \"has not switched from pll1_q_ck\" in r[\"condition\"] and \"per_ck\" in r[\"condition\"]'" ;;
+    # TVI-WO-1314 (R-c): on revision V the mux left the never-run pll1_q_ck for per_ck (bench/results/2026-12-25.tsv rows R2, B7).
+    run_case stuck stuck "$run" 'echo "TVIBURI-MARK-AFTER"' "$after" "$qspi"
+    check "stuck (TVI-WO-1314 R-c): SPI123SEL to per_ck (running) while the input pll1_q_ck never ran, revision V: the mux switches, SPI1 starts on per_ck and passes (silicon: SCK at 250 kHz, rows R2, B7)" \
+      "[ \$rc = 0 ] && grep -qx 'CHECK PASS' '$work/stuck.stdout' && console stuck | grep -A1 -x 'TVIBURI-MARK-AFTER' | tail -n1 | grep -qx '0xAF7E0002' && console stuck | grep -q '^Q spi1: running; per_ck: CKPERSEL = 00'"
+    # The same order on revision Y, in this case so that rcc-stuck still holds p371-372's rule (mutants C01, C02).
+    t=stuck-revy
+    PLATFORM_SED='/^tviburiPwr:$/,${s/^    revision: "V"$/    revision: "Y"/}' run_case $t stuck "$run"
+    check "$t (TVI-WO-1314 R-c): the stuck order on revision Y: the mux has not switched from pll1_q_ck, TVI-SPI-KERNEL, predicted-fault, as before (p371-372)" \
+      "[ \$rc = 3 ] && first_kernel $t 'r[\"rule\"] == \"TVI-SPI-KERNEL\" and r[\"kind\"] == \"predicted-fault\" and r[\"bit\"] == \"RCC_D2CCIP1R.SPI123SEL = 100\" and \"has not switched from pll1_q_ck\" in r[\"condition\"] and \"per_ck\" in r[\"condition\"]'" ;;
+  stuck-nopwr)
+    # TVI-WO-1314 (R-c): only revision V was measured; with no PWR guard the revision is unknown: p371-372's rule stands.
+    NOPWR=1 run_case $t stuck "$run"   # the stock pwr stub stays: it answers ready, so the firmware reaches SPI1's start
+    check "$t (TVI-WO-1314 R-c): the stuck order on a board with no PWR guard: the mux has not switched from pll1_q_ck, TVI-SPI-KERNEL, predicted-fault, as before (p371-372)" \
+      "[ \$rc = 3 ] && first_kernel $t 'r[\"rule\"] == \"TVI-SPI-KERNEL\" and r[\"kind\"] == \"predicted-fault\" and r[\"bit\"] == \"RCC_D2CCIP1R.SPI123SEL = 100\" and \"has not switched from pll1_q_ck\" in r[\"condition\"] and \"per_ck\" in r[\"condition\"]'" ;;
+  ranstop)
+    # TVI-WO-1314 (R-c): pll1_q_ck ran (PLL1 on, DIVQ1EN set at reset), then stopped, before the per_ck write: the exception is for
+    # an input that never ran; a run before a machine Reset counts too (the flag is kept, as RMVF is). Unmeasured: the old rule.
+    run_case ranstop - 'sysbus WriteDoubleWord 0x58024400 0x01000001' 'sysbus WriteDoubleWord 0x58024400 0x00000001' \
+      'sysbus WriteDoubleWord 0x58024450 0x00004000' 'sysbus WriteDoubleWord 0x580244F0 0x00001000' "$qspi" 'echo "R-RESET"' \
+      'machine Reset' 'sysbus WriteDoubleWord 0x58024450 0x00004000' 'sysbus WriteDoubleWord 0x580244F0 0x00001000' "$qspi"
+    check "ranstop (TVI-WO-1314 R-c): pll1_q_ck ran and stopped, then SPI123SEL = 100: the mux has not switched (p371-372), and again after a machine Reset, which keeps that it ran" \
+      "[ \$rc = 0 ] && [ \$(console ranstop | grep -c '^Q spi1: NOT running; the mux has not switched from pll1_q_ck') = 2 ]" ;;
+  othermux)
+    # TVI-WO-1314 (R-c): the six other muxes keep p371-372's rule. RNGSEL's and ADCSEL's reset inputs (hsi48_ck, pll2_p_ck) are off
+    # from reset and have never run: a running target still waits. CKPERSEL (hsi_ker_ck, HSION = 1 from reset, p385), I2C123SEL
+    # (rcc_pclk1), USART16SEL (rcc_pclk2) and USART234578SEL (rcc_pclk1) start on an input that runs, so no never-run switch exists
+    # for them: their check is that a switch to a source that is off still waits.
+    qs=(); for p in rng adc12 i2c1 usart1 usart2; do qs+=("python \"print(\\\"Q \\\" + str(self.Machine[\\\"sysbus.rcc\\\"].QueryKernelClock(\\\"$p\\\")))\""); done
+    run_case othermux - 'sysbus WriteDoubleWord 0x58024400 0x01000001' 'sysbus WriteDoubleWord 0x58024454 0x00000100' \
+      'sysbus WriteDoubleWord 0x58024458 0x00020000' 'sysbus WriteDoubleWord 0x580244DC 0x00000040' 'sysbus WriteDoubleWord 0x580244D8 0x00000020' \
+      'sysbus WriteDoubleWord 0x5802444C 0x10000000' \
+      'sysbus WriteDoubleWord 0x58024454 0x00001109' 'sysbus WriteDoubleWord 0x580244E8 0x00220000' 'sysbus WriteDoubleWord 0x580244F0 0x00000010' "${qs[@]}"
+    check "othermux (TVI-WO-1314 R-c): RNGSEL from the never-run hsi48_ck to pll1_q_ck (running) and ADCSEL from the never-run pll2_p_ck to per_ck (running) have not switched; I2C123SEL, USART16SEL and USART234578SEL to sources that are off wait, and per_ck (CKPERSEL to csi_ker_ck, CSI off) waits: p371-372 for each" \
+      "[ \$rc = 0 ] && for p in rng adc12 i2c1 usart1 usart2; do console othermux | grep -q \"^Q \$p: NOT running; the mux has not switched\" || exit 1; done && console othermux | grep '^Q adc12:' | grep -q \"per_ck's mux has not switched from hsi_ker_ck to csi_ker_ck\""
+    ;;
   clocked)
     run_case clocked clocked "$run" 'echo "TVIBURI-MARK-AFTER"' "$after"
     check "clocked: PLL1 started, SPI1 starts on pll1_q_ck: a pass, the firmware past its last write" \
@@ -333,8 +368,10 @@ sys.exit(0 if [r[\"rule\"] for r in recs] == [$want] and all(r[\"access\"][\"val
     qs=(); for p in spi1 spi2 i2c1 usart1 rng; do qs+=("python \"print(\\\"Q \\\" + str(self.Machine[\\\"sysbus.rcc\\\"].QueryKernelClock(\\\"$p\\\")))\""); done
     run_case "$t" "$t" "${cold[@]}" "$run" 'echo "TVIBURI-MARK-AFTER"' "$after" "${qs[@]}"
     if [ $t = gen-s03 ]; then
-      check "gen-s03: sentinel-03's RCC sequence (Aethelgard 75da8053), then SPI1's start as generated: refused at SPI1, TVI-SPI-KERNEL, predicted-fault, naming SPI123SEL = 100 and p414, p371-372 (the per_ck scar; ruled 17:16Z)" \
-        "[ \$rc = 3 ] && records $t 'len(recs) == 1 and recs[0][\"rule\"] == \"TVI-SPI-KERNEL\" and recs[0][\"kind\"] == \"predicted-fault\" and recs[0][\"bit\"] == \"RCC_D2CCIP1R.SPI123SEL = 100\" and \"p414\" in recs[0][\"citation\"] and \"p371-372\" in recs[0][\"citation\"]'"
+      # TVI-WO-1314 (R-c): the per_ck scar (ruled 17:16Z) is gone on revision V: SPI123SEL = 100 with pll1_q_ck never run switches
+      # to per_ck, as silicon did (bench/results/2026-12-25.tsv rows R2, B7). The generated per_ck boards' order passes here.
+      check "gen-s03: sentinel-03's RCC sequence (Aethelgard 75da8053), then SPI1's start as generated: passes enforcing on revision V, the mux on per_ck (TVI-WO-1314 R-c; was the per_ck scar, TVI-SPI-KERNEL)" \
+        "[ \$rc = 0 ] && grep -qx 'CHECK PASS' '$work/$t.stdout' && console $t | grep -A1 -x 'TVIBURI-MARK-AFTER' | tail -n1 | grep -qx '0xAF7E0002'"
     elif [ $t = gen-hc16 ]; then
       # A planted board mismatch (TVI-WO-1309 S2, ruled 2026-12-02T19:27Z; was TVI-WO-1300c Q9's flash case): hse-crystal-16's
       # sequence is written for its 16 MHz crystal (PLLCKSELR 0x52, PLL1DIVR 0x0103064F: HSE / 5 x 80), and this board declares
@@ -349,7 +386,7 @@ sys.exit(0 if [r[\"rule\"] for r in recs] == [$want] and all(r[\"access\"][\"val
     fi
     case $t in
       ardupilot) check "ardupilot: the query finds spi1, spi2, i2c1, usart1 and rng running (§5)" "[ \$(console $t | grep -c '^Q [a-z0-9]*: running') = 5 ]" ;;
-      gen-s03) check "gen-s03: SPI1's mux has not left pll1_q_ck for per_ck: no kernel clock (§5, p371-372; not an RCC refusal)" "console $t | grep -q '^Q spi1: NOT running; the mux has not switched from pll1_q_ck'" ;;
+      gen-s03) check "gen-s03: SPI1's and SPI2's mux left the never-run pll1_q_ck for per_ck (TVI-WO-1314 R-c): both run on per_ck" "[ \$(console $t | grep -c '^Q spi[12]: running; per_ck: CKPERSEL = 00') = 2 ]" ;;
       gen-hc16) check "gen-hc16: SPI1 never started: the firmware stopped at PLL1ON, before SPI1EN (§5)" "console $t | grep -q '^Q spi1: NOT running; RCC_APB2ENR.SPI1EN = 0'" ;;
     esac ;;
   oscclear)
@@ -543,9 +580,9 @@ sys.exit(0 if [(r[\"rule\"], r[\"bit\"]) for r in recs] == [(\"TVI-RCC-CLOCK\", 
       "[ \$rc = 3 ] && console divr2rmw | grep -A1 -x 'R-DIVR2' | tail -n1 | grep -qx '0x0101008F' && records divr2rmw 'len(recs) == 1 and recs[0][\"rule\"] == \"TVI-RCC-PLL\" and recs[0][\"access\"][\"value\"] == \"0x101008E\"'" ;;
   kernelq)
     rq='python "self.Machine[\"sysbus.rcc\"].RequireKernelClock(\"spi1\", \"CR1.SPE\")"'
-    run_case kernelq - 'sysbus WriteDoubleWord 0x580244F0 0x00001000' "$rq" 'sysbus WriteDoubleWord 0x58024450 0x00004000' "$rq"
-    check "kernelq: the RCC guard's own query, asked from the monitor, refuses under rcc, TVI-RCC-KERNEL, predicted-fault: SPI123SEL = 000 with PLL1 off, then 100 with the mux stuck on pll1_q_ck (bench rows R1, R2)" \
-      "[ \$rc = 3 ] && records kernelq '[(r[\"rule\"], r[\"kind\"], r[\"peripheral\"], r[\"bit\"]) for r in recs] == [(\"TVI-RCC-KERNEL\", \"predicted-fault\", \"sysbus.rcc\", \"RCC_D2CCIP1R.SPI123SEL = 000\"), (\"TVI-RCC-KERNEL\", \"predicted-fault\", \"sysbus.rcc\", \"RCC_D2CCIP1R.SPI123SEL = 100\")]'" ;;
+    run_case kernelq - 'sysbus WriteDoubleWord 0x580244F0 0x00001000' "$rq" 'sysbus WriteDoubleWord 0x58024450 0x00001000' "$rq"
+    check "kernelq: the RCC guard's own query, asked from the monitor, refuses under rcc, TVI-RCC-KERNEL, predicted-fault: SPI123SEL = 000 with PLL1 off, then 001 with the mux stuck on pll1_q_ck, PLL2 off (bench rows R1, R2 as TVI-WO-1314 re-points it)" \
+      "[ \$rc = 3 ] && records kernelq '[(r[\"rule\"], r[\"kind\"], r[\"peripheral\"], r[\"bit\"]) for r in recs] == [(\"TVI-RCC-KERNEL\", \"predicted-fault\", \"sysbus.rcc\", \"RCC_D2CCIP1R.SPI123SEL = 000\"), (\"TVI-RCC-KERNEL\", \"predicted-fault\", \"sysbus.rcc\", \"RCC_D2CCIP1R.SPI123SEL = 001\")]'" ;;
   usart-lost|usart-lost-en)
     case $t in
       usart-lost) port=usart1; bit='RCC_D2CCIP2R.USART16SEL (5:3) = 100'; page='p417'; cause='has not switched from rcc_pclk2' ;;
