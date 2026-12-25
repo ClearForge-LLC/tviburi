@@ -56,6 +56,18 @@ Predictions are in PREDICTIONS.md (7ef70b4), committed before any of this was ru
 - **EN stays 1 after the copy,** and no record is made. That is D2's defect (silicon clears EN).
 - **MINC = 0:** the last source word lands at the one destination address. That is silicon's end state too, since each write goes to the same address. My P4 ("each destination gets the same item") was wrong in wording: only one address is written, and it holds the last item.
 
+### F10: a fixed source (probe.sh m2mone, m2mfill; 13:51Z, load 10.5)
+
+| case | CR after | NDTR | LISR | destination | silicon |
+|---|---|---|---|---|---|
+| PINC = 0, MINC = 0 (CR 0x5081) | 0x5081 | 0 | 0x20 | 0 0 0 0 | 0x11111111 at D0 |
+| PINC = 0, MINC = 1 (CR 0x5481) | 0x5481 | 0 | 0x20 | 0x11111111 × 4 | the same |
+
+- **The stock engine reads a fixed memory source once,** into a buffer that is otherwise zeros (DmaEngine.cs L58-75).
+  - An incrementing destination gets the first unit in every place (L124-140), which is right.
+  - A fixed destination gets the buffer's last unit (L141-152), which is 0. That is wrong.
+- **So F10's wrong path on DIR = 10** is PINC = 0, MINC = 0 and NDT > 1. The fixed-destination case with PINC = 1 (m2mfix) ends holding the last item, as silicon does.
+
 ## P7. TIMPRE: the timer's clock follows the RCC after the first propagation (probe.sh tfreq)
 
 | point | timer1 Frequency | silicon (HSI 64 MHz sys_ck) |
