@@ -1,0 +1,43 @@
+#!/bin/bash
+# TVI-WO-1317 step 0: one probe of Sentinel-03's HSE replay (1300d r5), cut at WALLCAP wall seconds, as 1315 F1's bisect ran
+# it (the kit's caps.log, 15:36-15:41Z: UDR=0 WALLCAP=300 RETYPE=drop HSE=16000000 ...). It runs in a copy of the 1315 kit,
+# unchanged but for its own paths, and changes no kit script. The tree is `git archive COMMIT` of this repo, with one
+# diagnostic edit at most (DIAG); a diagnostic tree may change a refusal and never reaches the fix (R1).
+# A sampler beside Renode writes TAG.series: every 2 s the wall, the records so far (refusal or would-refuse) and the
+# virtual time of the console's last stamped line.
+# Usage: probe.sh TAG COMMIT enforcing|recorded [DIAG]
+set -u
+tag=$1 commit=$2 mode=$3 diag=${4:-}
+K=${KIT:-/scratch/forge/tvi-1317/kit} R=/scratch/forge/tviburi-1317 P=$K/p17
+mkdir -p $P
+wait_mem() { while [ $(awk '/MemAvailable/{print int($2/1048576)}' /proc/meminfo) -lt 16 ]; do sleep 30; done; }
+rm -rf $K/tvi-br && mkdir $K/tvi-br && git -C $R archive $commit | tar -x -C $K/tvi-br
+T=$K/tvi-br/model/GuardedSTM32_Timer.cs
+edit() { # edit FILE OLD NEW: OLD must occur exactly once
+  python3 -I -c 'import sys; f,a,b=sys.argv[1:]; s=open(f).read(); assert s.count(a)==1, (f, a); open(f,"w").write(s.replace(a,b))' "$@"
+}
+case $diag in
+  "") ;;
+  psc-any) edit $T '"PSC[15:0]", 15, 0, new uint[] { 0, 0x3f, 0xc7 }' '"PSC[15:0]", 15, 0, Any' ;;
+  psc-narrow) edit $T '"PSC[15:0]", 15, 0, Any' '"PSC[15:0]", 15, 0, new uint[] { 0, 0x3f, 0xc7 }' ;;
+  ug-narrow) edit $T '"UG", 0, 0, Any' '"UG", 0, 0, new uint[] { 1 }' ;;
+  *) echo "unknown DIAG $diag"; exit 2 ;;
+esac
+echo "tag=$tag commit=$(git -C $R rev-parse --short $commit) mode=$mode diag=${diag:-none}" | tee $P/$tag.txt
+cd $K
+wait_mem
+rm -rf relbr/out relbr/out.target tvi-check-target
+bash img.sh 'sh /cache/tvi-br/scripts/build-release /cache/tvi-br /cache/relbr/out > /cache/relbr/hash 2>/cache/relbr/err; echo rc=$?' > $P/$tag.build 2>&1
+tail -1 $P/$tag.build | tee -a $P/$tag.txt
+bash img.sh 'cd /cache/tvi-br/tools/tviburi-check && CARGO_TARGET_DIR=/cache/tvi-check-target cargo build --offline -q; echo rc=$?' >> $P/$tag.build 2>&1
+wait_mem
+echo "load before $(cut -d' ' -f1-3 /proc/loadavg) $(date -u +%T)" | tee -a $P/$tag.txt
+bash img.sh "O=/cache/rep/br-r5-1-$tag; rm -rf \$O
+  MODE=$mode UDR=0 WALLCAP=${WALLCAP:-300} RETYPE=drop HSE=16000000 ADC_LEVELS=\"adcM1S2:10:1.40\" EXTRA=\"sysbus.usart6 CreateFileBackend @/cache/scr/r5/aethelgard-7432-1795971826153591103/tool/capture-input/usart6.bin true\" bash /cache/replay-br.sh r5 1 guarded $tag > /cache/p17/$tag.log 2>&1 &
+  p=\$!
+  while kill -0 \$p 2>/dev/null; do c=\$O/console.txt
+    [ -f \$c ] && echo \"\$(date +%s.%N) \$(grep -c '\"tviburi\":\"\(refusal\|would-refuse\)\"' \$c) \$(tail -c 65536 \$c | grep -o '\[[0-9][0-9]:[0-9][0-9]:[0-9][0-9]\.[0-9]*\]' | tail -1)\"
+    sleep 2; done > /cache/p17/$tag.series
+  wait \$p; cp \$O/console.txt /cache/p17/$tag.console.txt; cp \$O/cost.txt /cache/p17/$tag.cost 2>/dev/null; true" >> $P/$tag.txt 2>&1
+echo "load after $(cut -d' ' -f1-3 /proc/loadavg) $(date -u +%T)" | tee -a $P/$tag.txt
+grep -v '^capped' $P/$tag.log | head -4 | cut -c1-300 | tee -a $P/$tag.txt
