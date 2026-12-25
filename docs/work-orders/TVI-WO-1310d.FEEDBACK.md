@@ -102,6 +102,19 @@ Predictions: spike/1310d/PREDICTIONS.md, committed (c86b928) before any instrume
 - ci-memory.sh's per-boot awk derives the highest sample after each mark, and judge-as.sh re-derives each candidate from the table.
 - They are not the same logic. Stage 2's judge takes the ruled number from one column, and judge-as.sh retires with the stop.
 
+**F9. timer.sh's `registrations` check prints only its label when it fails, so a failure leaves no cause.** Type: backlog, outside this WO's fence. Owner: the next work order on tests/1302/timer.sh. Accepted by the architect at 16:50Z. Not fixed in #122.
+- Where: tests/1302/timer.sh:227-228. The check passes only if four things hold: `passed registrations`, the console lists `timer1 (GuardedSTM32_Timer)`, it lists `timer8 (GuardedSTM32_Timer)`, and it has the exact line `OUT0 7 STOCK0 1`.
+- Seen: #122's ci run 51779657523, shard 7 (job 160078028270), on an `Intel(R) Xeon(R) 6975P-C; nproc 4` at 11:57:32Z.
+  - The log has only `FAIL registrations: …`.
+  - The case took 7.9 s after timer-fields, about the same as its neighbours, so it did not hang.
+- Draws: one failure in at least six.
+  - The architect's rerun of that run passed.
+  - It passed on the 6975P-C in runs 51757363782 and 51752729221.
+  - It passed on the 8573C, the EPYC 7763 and the 9V45.
+  - It passed three times on Furnace, on ca25a28 under the lock, ending 15:41:15Z, 15:43:19Z and 15:51:19Z, at loads 12-19.
+- The merge to ca25a28 changed nothing under tests/1302 or model/. The cause is unknown, and it is not called a flake.
+- Fix: when the check fails, print the console's timer1 and timer8 `peripherals` lines and its `OUT0 … STOCK0 …` line (or say that line is missing), so the next failure arrives with its cause.
+
 ## Measured draws
 
 Each row is one draw, judged by the old judge as recorded and by every candidate on the same rows (spike/1310d/judge-as.sh).
