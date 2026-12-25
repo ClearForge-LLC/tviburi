@@ -1,0 +1,5 @@
+TVIBURI-PLANTED-GC collections 6/4/4 allocated 703139656
+TVIBURI-PLANTED-GC collections 7/5/5 allocated 707746952
+TVIBURI-PLANTED-GC collections 7/5/5 allocated 709735680
+TVIBURI-PLANTED-GC collections 6/4/4 allocated 706183168
+TVIBURI-PLANTED-GC collections 7/5/5 allocated 696541312

@@ -311,4 +311,20 @@ Reduction pass (diff): −2 net · 1 duplicate removed · 1 dead alternative rem
 - On Furnace (Core Ultra 7 265K) the high phase lasts past the plant, so nothing is masked (+259 MiB).
 - In general: judged difference ≈ growth − (main's judged peak − main's later level), whenever the growth arrives after the spike.
 
-**The cause, under test:** the GC's gen0 budget. Forcing `DOTNET_GCgen0size` to 200 MiB on Furnace moves main's peak to an 800 MiB spike at 2.6 s, cuts gen0 collections from about 291 to 29 a boot, and reads the plant at +158 MiB (spike/1310/gen0/gen0.txt). The 6975P-C's own gen0 figures are being measured: the plant prints `TVIBURI-PLANTED-GC` with GC.CollectionCount(0/1/2) and GC.GetTotalAllocatedBytes() when it plants. The ruling (2026-12-24T00:00Z) caps gen0 on both sides of the budget's boots only if that confirms it.
+**The cause: gen0's budget is ruled out, and the cause is still open.**
+
+Forcing `DOTNET_GCgen0size` to 200 MiB on Furnace reproduces the mechanism (spike/1310/gen0/gen0.txt): main's peak becomes an 800 MiB spike at 2.6 s, gen0 collections fall from about 291 to 29 a boot, and the plant reads +158 MiB.
+
+But the 6975P-C doesn't pick a large gen0 budget at start-up. The plant prints `TVIBURI-PLANTED-GC` (GC.CollectionCount(0/1/2), GC.GetTotalAllocatedBytes()) when it plants, and every runner had about the same GC history by then (spike/1310/gen0/ci-*.txt, furnace-d540803-planted-gc.txt):
+
+| runner | collections gen0/gen1/gen2 | allocated |
+|---|---|---|
+| Xeon 6975P-C, jobs 159786834738 and 159787301674, 10 boots | 8/6/5 in every boot | 686–691 MB |
+| EPYC 7763, job 159786976770 | 9/6/5 (one boot 13/6/5) | 688–698 MB |
+| Furnace (265K) | 6–7/4–5/4–5 | 697–710 MB |
+
+A 200 MB budget against about 26 MB would show up as about 3 gen0 collections against 25 or more over 690 MB. Instead the counts match, and most start-up collections are full ones (gen2) everywhere.
+
+So, per the ruling (2026-12-24T00:00Z), the gen0 cap (option 1) isn't built. The spike's height, and when its fall comes relative to the plant, still differ by runner for a reason not yet found.
+
+Those two draws read the plant at +78,702 and +58,826 KiB; main's spike was about 768–828 MiB there and its later level about 595–644 MiB.
