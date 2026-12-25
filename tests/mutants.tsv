@@ -1010,13 +1010,13 @@ OM11-prBase	.github/workflows/release.yml	COMMIT=$(git merge-base HEAD refs/remo
 1315-04-dmarBurst	model/GuardedSTM32_Timer.cs	else if(b == DmarOffset && UpdateDmaRequest.IsSet && DmaAccess)	else if(false)	dshot-burst	dshot-burst:burst-en
 1315-05-burstIndex	model/GuardedSTM32_Timer.cs	var target = (long)((dcr & 0x1F) + burstIndex) * 4;	var target = (long)(dcr & 0x1F) * 4;	dshot-burst	dshot-burst:burst-en
 1315-06-burstEnd	model/GuardedSTM32_Timer.cs	if(++burstIndex >= BurstTransfers)	if(++burstIndex > BurstTransfers)	dshot-burst	dshot-burst:burst-en
-1315-07-burstHole	model/GuardedSTM32_Timer.cs	if(width != 32 || target == DcrOffset || target == DmarOffset || Hole(target))	if(width != 32 || target == DmarOffset || Hole(target))	dshot-hole	dshot-hole
+1315-07-burstHole	model/GuardedSTM32_Timer.cs	if(width != 32 || target == DcrOffset || target == DmarOffset || Hole(target))	if(width != 32 || target == DmarOffset || Hole(target))	dshot-hole	dshot-hole:hole
 1315-08-burstWidth	model/GuardedSTM32_Timer.cs	if(width != 32 || target == DcrOffset	if(target == DcrOffset	dshot-hole	dshot-hole:hole-width
 1315-09-udeHeld	model/GuardedSTM32_Timer.cs	if(b == DierOffset && (word & UdeBit) == 0 && UpdateDmaRequest.IsSet)	if(false)	dshot-inflight	dshot-inflight:inflight-refusals
 1315-10-dcrMidBurst	model/GuardedSTM32_Timer.cs	else if(b == DcrOffset && burstIndex != 0 && (word & DcrBits) != dcr)	else if(false)	dshot-partial	dshot-partial:partial-dcr
 1315-11-udeGate	model/GuardedSTM32_Timer.cs	if(ude && !UpdateDmaRequest.IsSet)	if(!UpdateDmaRequest.IsSet)	dshot-ug	dshot-ug:ug-ude
 1315-12-dierServed	model/GuardedSTM32_Timer.cs	| (ude ? UdeBit : 0);	| 0;	dshot-burst	dshot-burst:burst-dier
-1315-13-dcrServed	model/GuardedSTM32_Timer.cs	case DcrOffset: return dcr;	case DcrOffset: return 0;	dshot-hole	dshot-hole
+1315-13-dcrServed	model/GuardedSTM32_Timer.cs	case DcrOffset: return dcr;	case DcrOffset: return 0;	dshot-hole	dshot-hole:hole
 1315-14-burstTransfers	model/GuardedSTM32_Timer.cs	public int BurstTransfers => (int)(dcr >> 8 & 0x1F) + 1;	public int BurstTransfers => (int)(dcr >> 8 & 0x1F);	dshot-ndt	dshot-ndt
 1315-15-pacedEdge	model/GuardedSTM32DMA.cs	                Serve(number);   // TVI-WO-1315	                // TVI-WO-1315	dshot-burst	dshot-burst:burst-next
 1315-16-pacedHoldsEn	model/GuardedSTM32DMA.cs	inner.WriteDoubleWord(offset, held ? word & ~EnBit : word);	inner.WriteDoubleWord(offset, word);	dshot-burst	dshot-burst:burst-en

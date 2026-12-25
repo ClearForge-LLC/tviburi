@@ -180,19 +180,21 @@ Kept: `source[]` (the timer at PAR, held from EN): in recorded mode a PAR write 
   - The shard sweep runs in CI only.
 - **`tests/ci/times.tsv`:** the eleven `dshot-*` cases and the 37 rows have no weight yet, so each weighs its kind's median (the file's own rule). On Furnace each `dshot` case takes 5-10 s, and the 38 rows took 4.8 min together.
 
+- **Reduction pass (diff, the review round),** over 106621d and 661dac5: nothing to remove. One predicate serves both CHxN rules, and one port helper (`OffState`) serves both sides.
 - **Reduction pass (diff):** −35 net · 3 duplicates removed · 0 dead paths removed · 1 kept (`source[]`) · 1 finding above.
 
 ## For the next release's notes
 
 - **TIM1 and TIM8 raise their update DMA request** (TIM1_UP, TIM8_UP) with `TIMx_DIER.UDE` = 1, at each update event: an overflow with UDIS = 0, or UG with URS = 0. The request is held until served.
   - `TIMx_DCR` and `TIMx_DMAR` are modeled. Each DMAR access while the request is held reaches the register at (DBA + index) × 4, and the request drops after DBL + 1 accesses (p1585-1586, p1615-1616).
-  - `TVI-TIM-DMAR`, unmodeled, refuses: a DMAR access that is not 32 bits; a burst reaching DCR, DMAR or an offset with no register; DCR changed mid-burst; UDE cleared with the request held.
+  - Only the DMA's own access is a burst transfer. `TVI-TIM-DMAR`, unmodeled, refuses: a CPU write to DMAR with UDE = 1; a DMA access that is not 32 bits; a burst reaching DCR, DMAR or an offset with no register; DCR changed mid-burst; UDE cleared with the request held.
   - `TIMx_RCR.REP` stays 0 only (F31 open).
   - `TIMx_PSC` allows 0x29 (the RM formula, not probed, p1609; bench row 1315-1).
-- **A DMA stream on request 15 or 51 (memory to peripheral) moves one item per DMAR access while its timer holds the request,** clears EN and sets TCIF at its end. It refuses `TVI-DMA-REQUEST`, unmodeled, at EN when PAR is at no guarded timer, when the timer's `UpdateDmaRequest` is not wired to that DMAMUX1 input, or when NDT is not a whole number of bursts.
+- **A DMA stream on request 15 or 51 (memory to peripheral) moves one item per DMAR access while its timer holds the request,** clears EN and sets TCIF at its end. It refuses `TVI-DMA-REQUEST`, unmodeled, at EN when PAR is at no guarded timer, when the timer's `UpdateDmaRequest` is not wired to that DMAMUX1 input, when the timer's burst is part-served, or when NDT is not a whole number of bursts.
   - **Consumers must wire it:** `tviburiTimer1: UpdateDmaRequest -> tviburiDmamux1@15` (TIM8: `@51`).
 - **DMAMUX1 pairs 15 (TIM1_UP) and 51 (TIM8_UP)** with TIM1_DMAR and TIM8_DMAR.
 - **Memory-to-memory now clears EN at its end** (D2), and PINC = MINC = 0 with NDT > 1 records `acknowledged` DMA_SxCR.MINC naming TVI-DMA-MINC (1309-F10).
-- **`DMA_SxFCR.DMDIS` = 1** passes on memory-to-memory and paced streams, and refuses `TVI-DMA-FIELD`, unmodeled, on any other at EN.
+- **`DMA_SxFCR.DMDIS` = 1** passes on memory-to-memory and paced streams, and refuses `TVI-DMA-FIELD`, unmodeled, on any other at EN. Its ledger row is `stock-wrong` (was `acknowledged`): silicon's FIFO fills from memory at EN (p644), and silicon sets DMDIS on memory to memory (p667), where the twin reads back the value written.
 - **Behaviour change (GPIO):** an inverted AF entry a guarded timer drives (TIM1/TIM8 CHxN) reads the not-driven level (the outside level, else low), since CCxNE = 0 is the only value the timer guard allows (Table 337 p1608). An unguarded timer's CHxN keeps the platform's inversion.
+  - **New refusals:** the channel's off state (CCxE = 1 with MOE = 1 and OSSR = 1, or MOE = 0 and OSSI = 1), where silicon drives OCxN, refuses unmodeled while a pin selects that CHxN: `TVI-TIM-CHXN` at the CCER or BDTR write, `TVI-GPIO-CHXN` at the MODER or AFR write.
 - **Sentinel-03's HSE ELF now runs its DShot with no refusal.**
