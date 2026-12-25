@@ -562,7 +562,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             records.Refuse("TVI-TIM-DMAR", Unmodeled, "TIMx_DMAR", "DMAB[31:0] = 0x" + word.ToString("X")
                     + (held ? " with the update DMA request held, not a paced stream's access" : ude ? " with UDE = 1 and no update DMA request held" : " with UDE = 0"),
                 held ? "a write to DMAR while the update DMA request is held (transfer " + burstIndex + " of " + BurstTransfers + " next) that is not a paced stream's DMA access (the CPU's, or a stream no timer paces): whether a non-burst access moves the DMA index, RM0433 does not say"
-                    : "a write to DMAR with no burst in flight (" + (ude ? "UDE = 1, no update event since the last burst ended" : "UDE = 0") + "), from the CPU or a stream no timer paces: which register it reaches, and whether it moves the DMA index, RM0433 does not say",
+                    : "a write to DMAR with no burst in flight (" + (ude ? "UDE = 1, no update event since UDE was set or the last burst ended" : "UDE = 0") + "), from the CPU or a stream no timer paces: which register it reaches, and whether it moves the DMA index, RM0433 does not say",
                 "RM0433 Rev 9 §38.3.28 p1585-1586; §38.4.22 p1616", State(), offset, word, width);
             return true;
         }
@@ -610,6 +610,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private bool RefusedBurst(long offset, long b, uint word, int width)
         {
             string bit = null, condition = null;
+            var burst = (int)(word >> 8 & 0x1F) + 1;   // the bursts a DCR write sets
             if(b == DierOffset && (word & UdeBit) == 0 && UpdateDmaRequest.IsSet)
             {
                 bit = "TIMx_DIER.UDE = 0 with the update DMA request held (transfer " + burstIndex + " of " + BurstTransfers + " next)";
@@ -620,11 +621,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 bit = "TIMx_DCR = 0x" + (word & DcrBits).ToString("X") + " with " + burstIndex + " of " + BurstTransfers + " transfers served";
                 condition = "DCR changed in the middle of a burst: which register the next transfer reaches, RM0433 does not say";
             }
-            else if(b == DcrOffset && (word >> 8 & 0x1F) != (dcr >> 8 & 0x1F))
+            else if(b == DcrOffset && burst != BurstTransfers)
             {
                 // TVI-WO-1318 (1315-F21): DBL changed between bursts while a paced stream runs, whose items left are not a whole
                 // number of the new bursts: its transfer would end with a burst part-served.
-                var burst = (int)(word >> 8 & 0x1F) + 1;
                 var left = machine.GetPeripheralsOfType<GuardedSTM32DMA>().SelectMany(d => d.PacedLeft(this, burst)).ToArray();
                 if(left.Length != 0)
                 {

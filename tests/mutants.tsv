@@ -1047,4 +1047,4 @@ OM11-prBase	.github/workflows/release.yml	COMMIT=$(git merge-base HEAD refs/remo
 1315-41-dmaAccess	model/GuardedSTM32_Timer.cs	UpdateDmaRequest.IsSet && DmaAccess)	UpdateDmaRequest.IsSet)	dshot-inflight	dshot-inflight:inflight-ccr1
 1315-42-enPartial	model/GuardedSTM32DMA.cs	if(paced && timer != null && timer.BurstIndex != 0)	if(false)	dshot-partial	dshot-partial:partial-en
 1315-43-fifoDir	model/GuardedSTM32DMA.cs	if(dir != MemoryToMemory && !paced)	if(dir == PeripheralToMemory && !paced)	dshot-fifo	dshot-fifo:fifo-m2p
-1318-01-dblLeft	model/GuardedSTM32_Timer.cs	else if(b == DcrOffset && (word >> 8 & 0x1F) != (dcr >> 8 & 0x1F))	else if(false)	dshot-partial	dshot-partial:partial-dbl
+1318-01-dblLeft	model/GuardedSTM32_Timer.cs	else if(b == DcrOffset && burst != BurstTransfers)	else if(false)	dshot-partial	dshot-partial:partial-dbl
