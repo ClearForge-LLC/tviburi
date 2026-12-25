@@ -178,14 +178,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         public void OnGPIO(int number, bool value)
         {
             var before = number >= 0 && number < Streams ? Items(number) : 0;
-            if(number >= 0 && number < Streams)
+            if(number >= 0 && number < Streams && PacedRoute(number))
             {
-                request[number] = value;   // TVI-WO-1315: the request's level, held until served (p641)
-                if(PacedRoute(number))
-                {
-                    Serve(number);
-                    return;
-                }
+                Serve(number);   // TVI-WO-1315: an edge of a paced request; its level is the source's (Serve)
+                return;
             }
             inner.OnGPIO(number, value);
             if(before != 0)
@@ -448,10 +444,11 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 IsEnabled(s).Value = true;
                 pacedStart[s] = Items(s);
-                // A request already held is served at EN (p641). The stock DMAMUX forwards edges only (STM32_DMAMUX.cs L44-52), so a
-                // level raised before the channel selected it never arrived; silicon's channel selects the line itself (§17.4.4 p703). The
-                // timer at PAR is the request's source: the pair check (DMAMUX1's Pairs) refuses any other.
-                request[s] |= Timer(s)?.UpdateDmaRequest.IsSet ?? false;
+                // The request's level is read at its source, the timer at PAR (the pair check, DMAMUX1's Pairs, refuses any other):
+                // the stock DMAMUX forwards edges only (STM32_DMAMUX.cs L44-52), so a level raised before the channel selected it
+                // never arrives, where silicon's channel selects the line itself (§17.4.4 p703). A request already held is served at
+                // EN (p641).
+                source[s] = Timer(s);
                 Serve(s);
             }
             else if(s >= 0 && r == CrOffset && (word & EnBit) != 0 && ((word >> 6) & 3) == MemoryToMemory && Enabled(s) && Items(s) == 0)
@@ -552,7 +549,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 var b = StreamBase(s);
                 var size = 1u << (int)((cr[s] >> 11) & 3);
-                while(request[s] && pacedStart[s] != 0 && Items(s) != 0)
+                while(source[s]?.UpdateDmaRequest.IsSet == true && pacedStart[s] != 0 && Items(s) != 0)
                 {
                     var k = pacedStart[s] - Items(s);
                     var from = inner.ReadDoubleWord(b + M0arOffset) + ((cr[s] & MincBit) != 0 ? k * size : 0);
@@ -1125,7 +1122,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private readonly uint[] programmed = new uint[Streams];
         // Suspended by software (Suspend) with no NDTR write since: TVI-DMA-OFFSET at the next enable.
         private readonly bool[] suspended = new bool[Streams];
-        private readonly bool[] request = new bool[Streams];     // TVI-WO-1315: each stream's request line, as DMAMUX1 drives it
+        private readonly GuardedSTM32_Timer[] source = new GuardedSTM32_Timer[Streams];   // TVI-WO-1315: a paced stream's timer, at EN
         private readonly uint[] pacedStart = new uint[Streams];  // a paced stream's NDT at EN (0: not running paced)
         private readonly bool[] serving = new bool[Streams];
         private string config;
