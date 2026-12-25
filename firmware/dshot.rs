@@ -1,7 +1,7 @@
 //! The DShot probe for the timer and DMA guards (TVI-WO-1315): ArduPilot's `send_pulses_DMAR` pattern (RCOutput.cpp), as
 //! Sentinel-03 runs it. No dependencies; built with rustc alone, as dma.rs. It enables DMA1's and DMA2's clocks (RCC_AHB1ENR,
 //! p455) and TIM1's (RCC_APB2ENR TIM1EN, p470), then arms TIM1 first: PSC = 0xC7, ARR = 999, DCR = DBA 13 (CCR1) | DBL 3 (four
-//! transfers, p1615), a UG that loads PSC (p1609) before UDE is set, DIER.UDE, CEN, and lets an update event pass, so its update DMA request is already held (p641) when DMA2
+//! transfers, p1615), a UG that loads PSC (p1609) before UDE is set, DIER.UDE, CEN, and waits for CNT to wrap (an update event), so its update DMA request is already held (p641) when DMA2
 //! stream 3 is enabled on DMAMUX1 channel 11, request 15 (TIM1_UP, Table 124 p697): PAR = TIM1_DMAR (p1616), M0AR = three frames
 //! of four words in AXI SRAM, NDT = 12, FCR = DMDIS | FTH full (four words), CR = M2P, word to word, MINC, PL 3, TEIE, TCIE
 //! (§15.5.5 p663). It then polls NDT until EN clears, counting each change of NDT: a step of four is one burst.
@@ -45,10 +45,18 @@ pub unsafe extern "C" fn reset() -> ! {
     w(TIM1 + 0x2C, 999); // ARR
     w(TIM1 + 0x48, 13 | 3 << 8); // DCR
     w(TIM1 + 0x14, 1); // EGR.UG: PSC loaded (p1609), with UDE still 0, so no request
-    w(TIM1 + 0x10, 0); // SR: UIF cleared (UG set it, p1597)
     w(TIM1 + 0x0C, 1 << 8); // DIER.UDE
     w(TIM1, 1); // CR1.CEN
-    while r(TIM1 + 0x10) & 1 == 0 {} // SR.UIF: the first update event, so the request is held
+    let mut prev = r(TIM1 + 0x24);
+    loop {
+        // CNT wraps at the first overflow, an update event, so the request is held (SR is not read: its CCxIF reads refuse
+        // TVI-TIM-CCIF once the counter has run)
+        let c = r(TIM1 + 0x24);
+        if c < prev {
+            break;
+        }
+        prev = c;
+    }
     w(DMAMUX1_C11CR, 15);
     w(S3 + 0x18, (TIM1 + 0x4C) as u32); // PAR = TIM1_DMAR
     w(S3 + 0x1C, FRAMES as u32); // M0AR
