@@ -6,9 +6,11 @@
 #                                         a scope row says where to probe, waits for the scope, and asks what it showed)
 #   ./run.sh --group 1 [--unattended] [--allow-erase]
 #                                         every row of the group, in rows.tsv's order. --unattended: no question is asked;
-#                                         a row that needs a hand (a power cycle, RESET) is skipped and listed, and F2/F3
-#                                         (they erase bank 2 sector 7) run only with --allow-erase. Exit 0 only if every row
-#                                         that ran confirms.
+#                                         a row that needs a hand (a power cycle, RESET) or runs out of envelope is skipped
+#                                         and listed. In every mode F2/F3 (they erase bank 2 sector 7) run only with
+#                                         --allow-erase, and an out-of-envelope row (F1, P4, R12) is asked y/n first and
+#                                         stops the run unless a power cycle is confirmed after it. Exit 0 only if every row
+#                                         that ran confirms and the run was not stopped.
 #   ./run.sh --list                       the rows, their groups and ELFs
 #
 # Needs bash, coreutils (sha256sum, date, sleep, stty, od) and probe-rs 0.32 (checked against its v0.32.0 source and its
@@ -22,8 +24,9 @@
 # for a board whose firmware stops the debug connection).
 #
 # Each step: the ELF's sha256 checked against rows.tsv (a mismatch is refused); `probe-rs download --verify`; the marker, the
-# capture words and the step's other RAM words zeroed by `probe-rs write`; `probe-rs reset`; then the step's power cycle or
-# RESET press, if any; the settle time; a scope row's questions (y/n); the marker read first, then the step's addresses. A
+# capture words and the step's other RAM words zeroed by `probe-rs write`; `probe-rs reset`; then the step's RESET press, if
+# any. Before a power cycle there is no reset: the core stays halted, the words are zeroed and RCC_RSR's flags cleared, so the
+# marker and PORRSTF read after it can only come from that power-on; the settle time; a scope row's questions (y/n); the marker read first, then the step's addresses. A
 # step whose ELF, actions, settle time, reads and questions equal an earlier step's in the same run reuses that step's
 # read-back: one run serves two rows (R1 and B6, R2 and B7), as the work order asks. A run whose marker is not
 # 0xAF7E0002 never reached its end, and is unclear. Verdict: unclear if a step's requirement fails or both its confirms and
@@ -106,6 +109,12 @@ zero_words() { # zero_words: the marker, STAGE and C0..C7, then each address giv
   zeros=$(printf '0 %.0s' $(seq "$CLEAR_WORDS"))
   probe write b32 "$CLEAR_FROM" $zeros >/dev/null || return 1
   for a in "$@"; do probe write b32 "$a" 0 >/dev/null || return 1; done
+}
+RCC_RSR=0x580244D0
+before_power() { # before_power WORDS...: before a power cycle, with the core halted (probe-rs write leaves it so): the words
+  # zeroed and RCC_RSR's flags cleared (RMVF set, then reset: RM0433 Rev 9 p450-451), so PORRSTF and the marker read after it
+  # are this power-on's. A power cycle that did not happen leaves the marker 0 (unclear), never an earlier boot's proof.
+  zero_words "$@" && probe write b32 "$RCC_RSR" 0x00010000 >/dev/null && probe write b32 "$RCC_RSR" 0 >/dev/null
 }
 
 # answers QUESTIONS: each NAME=text of a ';;'-separated list asked; y is 1, n is 0, into V and the read-back; 1 on no answer
@@ -226,6 +235,10 @@ run_step() {
         echo "  flashing ${L_ELF[i]} (sha256 ${sha:0:16}...)"
         probe download --verify "$elf" >/dev/null || { step_note="probe-rs download failed: $(err)"; return; }
         a=${L_CLEAR[i]}; [ "$a" = - ] && a=
+        # A power cycle next: no reset first. The firmware's first run is that power-on, with the flags cleared before it.
+        case ",${L_BEFORE[i]}," in
+          *,flash,power,*) before_power ${a//,/ } || { step_note="probe-rs write (zeroing the marker, clearing RCC_RSR) failed: $(err)"; return; }; continue ;;
+        esac
         zero_words ${a//,/ } || { step_note="probe-rs write (zeroing the marker) failed: $(err)"; return; }
         if [ "${L_PROBE[i]}" != - ]; then
           # the core is halted (probe-rs write): the last firmware's SCK has stopped, so a trigger armed now is this run's
@@ -239,8 +252,9 @@ run_step() {
         case ",${L_BEFORE[i]}," in *,echo,*) serial_send ;; esac
         ;;
       power)
-        # a power-on with no flash before it: the marker zeroed first, so a run that did not power-on reads as unfinished
-        case ",${L_BEFORE[i]}," in *,flash,*) ;; *) zero_words || { step_note="probe-rs write (zeroing the marker) failed: $(err)"; return; } ;; esac
+        # a power-on with no flash before it: the marker zeroed and the reset flags cleared first, so a run that did not power-on
+        # reads as unfinished (with flash, the flash branch did both)
+        case ",${L_BEFORE[i]}," in *,flash,*) ;; *) before_power || { step_note="probe-rs write (zeroing the marker, clearing RCC_RSR) failed: $(err)"; return; } ;; esac
         ask ">>> POWER CYCLE: unplug the Nucleo's USB cable, wait 5 s, plug it back in, then press Enter (or type 'skip'):" \
           || { step_note="no answer to the power-cycle question (end of input)"; return; }
         [ "${answer,,}" = skip ] && { step_note="power cycle skipped"; return; }
@@ -337,16 +351,16 @@ idc=$(read_word 0x5C001000) || idc=unread
 board="NUCLEO-H753ZI, DBGMCU_IDC $idc, ${v:-probe-rs ?}"
 say "run.sh $DATE: $board; chip $CHIP; results to $RESULTS"
 
-skip_why() { # skip_why ID: why --unattended skips the row (empty: it runs)
+ENVELOPE=" F1 P4 R12 " # the rows that run the part out of its envelope: each asked first, and a power cycle after it
+skip_why() { # skip_why ID: why the row is skipped (empty: it runs). F2/F3 need --allow-erase in every mode.
   local i
+  case $1 in F2|F3) [ $allow_erase = 1 ] || { echo "erases bank 2 sector 7: --allow-erase"; return; } ;; esac
+  [ $unattended = 1 ] || return 0
   for i in $(steps "$1"); do
     case ",${L_BEFORE[i]}," in *,power,*|*,button,*) echo "needs a hand: power cycle, RESET or an observation"; return ;; esac
     [ "${L_ASK[i]}" = - ] || { echo "needs a hand: power cycle, RESET or an observation"; return; }
   done
-  case $1 in
-    F2|F3) [ $allow_erase = 1 ] || echo "erases bank 2 sector 7: --allow-erase" ;;
-    F1|P4|R12) echo "out of envelope, then a power cycle: someone at the board" ;;
-  esac
+  case $ENVELOPE in *" $1 "*) echo "out of envelope, then a power cycle: someone at the board" ;; esac
 }
 
 if [ "$mode" = row ]; then
@@ -355,15 +369,25 @@ else
   [[ $group =~ ^[1-4]$ ]] || die "--group wants 1, 2, 3 or 4"
   list=$(ids "$group"); what="group $group"
 fi
-ran=0; good=0; skipped=; failed=
+ran=0; good=0; skipped=; failed=; stopped=
 for id in $list; do
-  if [ $unattended = 1 ]; then
-    why=$(skip_why "$id")
-    [ -n "$why" ] && { skipped="$skipped $id($why)"; say "$id skipped (unattended): $why"; continue; }
-  fi
+  why=$(skip_why "$id")
+  [ -n "$why" ] && { skipped="$skipped $id($why)"; say "$id skipped$([ $unattended = 1 ] && echo ' (unattended)'): $why"; continue; }
+  case $ENVELOPE in
+    *" $id "*)
+      # attended (unattended skipped it above): asked first, by name
+      ask ">>> $id runs the part OUT OF ENVELOPE, then needs a power cycle. Run it? (y/n):" || answer=
+      case ${answer,,} in y|yes) ;; *) skipped="$skipped $id(not run: the answer was not y)"; say "$id skipped: the answer to running it was not y"; continue ;; esac ;;
+  esac
   run_row "$id"
   ran=$((ran + 1))
   if [ "$row_verdict" = confirms ]; then good=$((good + 1)); else failed="$failed $id($row_verdict)"; fi
+  case $ENVELOPE in
+    *" $id "*)
+      # the part ran out of its envelope: nothing runs on it until a power cycle
+      ask ">>> POWER CYCLE after $id: unplug the Nucleo's USB cable, wait 5 s, plug it back in, then press Enter:" && [ "${answer,,}" != skip ] \
+        || { stopped=$id; say "stopped after $id: no power cycle confirmed, so no further row runs"; break; } ;;
+  esac
 done
-say "$what: $ran ran, $good confirm${failed:+; not confirming:$failed}${skipped:+; skipped:$skipped}"
-[ $ran -gt 0 ] && [ -z "$failed" ]
+say "$what: $ran ran, $good confirm${failed:+; not confirming:$failed}${skipped:+; skipped:$skipped}${stopped:+; stopped after $stopped}"
+[ $ran -gt 0 ] && [ -z "$failed" ] && [ -z "$stopped" ]

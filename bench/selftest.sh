@@ -8,7 +8,11 @@
 #       a row whose twin column names another rule, or ",unfinished", is printed as a FLAG, never passed silently;
 #   (3) bench/run.sh itself, through a probe-rs stand-in that serves the twin's read-back by address (its output in probe-rs
 #       0.32's hex-table form): every group 1 row unattended with --allow-erase, then P2 and P5 with their power-cycle and
-#       RESET questions answered, then an ELF whose sha256 differs (refused), then a question left unanswered (unclear).
+#       RESET questions answered, then an ELF whose sha256 differs (refused), then a question left unanswered (unclear). The
+#       stand-in keeps what run.sh writes until a reset: a power cycle confirmed that did not happen leaves the marker 0 (unclear).
+#       Then the gates (F1 asked and a power cycle after it; F2 needs --allow-erase in every mode), the verdict rule's terms from
+#       run.sh itself, and every row's verdict on the twin's read-back against the pinned list below.
+# pinned: (set from the first run)
 # The twin's read-back is recorded, not judged: in recorded mode a would-refuse write passes on, so the twin may well read as
 # a refute. SRC defaults to a `git archive HEAD` export. TVIBURI_CI=1: plain `podman run`, for a disposable CI runner only.
 set -euo pipefail
@@ -81,6 +85,9 @@ awk -F'\t' 'NR == FNR { if (!/^#/ && NF > 1) for (k = split($9, r, ","); k > 0; 
 cat >"$kit/bin/probe-rs" <<'EOF'
 #!/usr/bin/env bash
 # The self-test's probe-rs: logs each call; `download` remembers the ELF; `read b32 A 1` answers from the twin's read-back.
+# RAM as the board keeps it: a `write` holds its words (mem) until a `reset`, which runs the firmware (the twin's read-back
+# again). A power cycle is invisible to probe-rs: with STUB_POWER=1 one happened, so the first read after RCC_RSR's flags are
+# cleared (run.sh's before_power) finds the firmware's run; without it the words written before stay (no power-on).
 k=$(cd "$(dirname "$0")/.." && pwd)
 echo "$*" >>"$k/calls.log"
 # run.sh's order, as verified on the bench machine: the subcommand, then --chip and the chip, then the rest.
@@ -88,12 +95,20 @@ echo "$*" >>"$k/calls.log"
 case $1 in
   --version) echo "probe-rs 0.32.0 (selftest stand-in)" ;;
   download) for a in "$@"; do case $a in *.elf) [ -f "$a" ] || exit 1; basename "$a" >"$k/last-elf" ;; esac; done ;;
-  write|reset) ;;
+  write)
+    [ "$4" = b32 ] || { echo "error: write grammar: $*" >&2; exit 2; }
+    a=$(($5)); shift 5
+    for w in "$@"; do printf '0x%08x 0x%08x\n' "$a" "$((w))" >>"$k/mem"; a=$((a + 4)); done
+    [ "$(printf '0x%08x' $(($a - 4)))" = 0x580244d0 ] && [ "$((w))" = 65536 ] && [ -n "${STUB_POWER:-}" ] && : >"$k/power-on"
+    ;;
+  reset) rm -f "$k/mem" "$k/power-on" ;;
   read)
     [ "$4" = b32 ] && [ "$6" = 1 ] || { echo "error: read grammar: $*" >&2; exit 2; }
     a=$(printf '%s' "$5" | tr 'A-F' 'a-f')
     [ "$a" = 0x5c001000 ] && { echo "5c001000: 20036450"; exit 0; }
-    v=$(awk -v e="$(cat "$k/last-elf" 2>/dev/null)" -v a="$a" '$1 == e && $2 == a { print $3 }' "$k/values.txt")
+    [ -f "$k/power-on" ] && rm -f "$k/mem" "$k/power-on"
+    v=$(awk -v a="$(printf '0x%08x' $((a)))" '$1 == a { v = $2 } END { if (v != "") print v }' "$k/mem" 2>/dev/null)
+    [ -n "$v" ] || v=$(awk -v e="$(cat "$k/last-elf" 2>/dev/null)" -v a="$a" '$1 == e && $2 == a { print $3 }' "$k/values.txt")
     [ -n "$v" ] || exit 1
     v=$(printf '%s' "${v#0x}" | tr 'A-F' 'a-f')
     if [ -n "${STUB_BARE:-}" ]; then printf '%s\n' "$v"; else printf '%s: %s\n' "${a#0x}" "$v"; fi
@@ -113,8 +128,8 @@ lines=$(grep -cE $'^[A-Z][0-9]+\tNUCLEO-H753ZI, DBGMCU_IDC 0x20036450, probe-rs 
 [ "$lines" = $((nrows - 2)) ] && ok "unattended group 1: $lines result lines, each in bench-checks.tsv's result format" \
   || fail "unattended group 1: $lines well-formed result lines, want $((nrows - 2)) (every group 1 row but P2 and P5)"
 grep -q 'skipped:.*P2(needs a hand.*P5(needs a hand' "$work/group1.out" && ok "unattended: P2 and P5 skipped and listed" || fail "unattended: P2 and P5 not listed as skipped"
-[ $rc != 0 ] && ok "unattended: exit $rc, for a row that did not confirm on the twin's read-back" || fail "unattended: exit 0, with rows that do not confirm on the twin"
-grep -q 'never reached its end\|requirement not met' "$work/group1.out" && ok "unattended: D2's unfinished twin run read as unclear (requirement not met)" || fail "unattended: D2's missing marker not reported"
+[ $rc = 1 ] && ok "unattended: exit 1, for a row that did not confirm on the twin's read-back" || fail "unattended: exit $rc, not 1 (rows that do not confirm on the twin; 2 is run.sh's die)"
+grep -qE '^D2 unclear: .*requirement not met' "$work/group1.out" && ok "unattended: D2's unfinished twin run read as unclear (its own line: requirement not met)" || fail "unattended: D2's missing marker not reported on D2's line"
 seq=$(grep -E '^(download|write|reset)' "$kit/calls.log" | head -n 3 | cut -d' ' -f1 | paste -sd' ' -)
 [ "$seq" = "download write reset" ] && ok "flash order: download, write (the marker zeroed), reset" || fail "flash order: '$seq'"
 grep -q '^write --chip [^ ]* b32 0x20000400 0$' "$kit/calls.log" && ok "D1's DTCM word zeroed before its run" || fail "D1's 0x20000400 not zeroed"
@@ -122,11 +137,21 @@ grep -q '^download --chip [^ ]* --verify .*bench-f2.elf' "$kit/calls.log" && ok 
 
 for id in P2 P5; do
   # These two take the read's word bare, as a probe-rs that prints it without the address would (run.sh takes either).
-  rc=0; (cd "$kit" && printf '\n\n\n\n' | STUB_BARE=1 ./run.sh "$id") >"$work/$id.out" 2>&1 || rc=$?
+  : >"$kit/calls.log"
+  rc=0; (cd "$kit" && printf '\n\n\n\n' | STUB_BARE=1 STUB_POWER=1 ./run.sh "$id") >"$work/$id.out" 2>&1 || rc=$?
+  cp "$kit/calls.log" "$work/$id.calls"
   cat "$work/$id.out"
   grep -qE "^$id"$'\t'".*"$'\t'"(confirms|refutes|unclear)$" "$work/$id.out" && ok "$id attended: one result line, its questions answered" || fail "$id attended: no result line"
 done
 grep -qE $'^P5\t.*CR3_AT_BOOT=0x00000046 ' "$work/P5.out" && ok "P5: the read's bare word parsed" || fail "P5: a bare word not parsed"
+# Before a power cycle: no reset; the words zeroed and RCC_RSR's flags cleared (RMVF set, then reset), with the core halted.
+seq=$(grep -E '^(download|write|reset|read)' "$work/P5.calls" | grep -v 0x5C001000 | head -n 5 | sed -E 's/ --chip [^ ]+//; s/^(download|read) .*/\1/' | paste -sd'|' -)
+[ "$seq" = "download|write b32 0x20000100 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0|write b32 0x580244D0 0x00010000|write b32 0x580244D0 0|read" ] \
+  && ok "P5 (flash, power): download, the words zeroed, RCC_RSR's flags cleared, no reset, then the reads" || fail "P5's calls before its power cycle: '$seq'"
+# A power cycle confirmed that never happened: the words zeroed before it stay, so the row is unclear, never a verdict.
+rc=0; (cd "$kit" && printf '\n' | ./run.sh P5) >"$work/nopower.out" 2>&1 || rc=$?
+grep -qE $'^P5\t.*MARK=0x00000000 .*\tunclear$' "$work/nopower.out" && grep -q 'requirement not met.*never reached its end' "$work/nopower.out" \
+  && ok "P5 with Enter and no power cycle: MARK 0, unclear (the reset run's proof is gone)" || fail "P5 without a power cycle was not unclear"
 grep -q 'POWER CYCLE' "$work/P2.out" && grep -q 'Press RESET' "$work/P2.out" && ok "P2: the power-cycle and RESET questions asked" || fail "P2: a question missing"
 grep -qE $'^P2\t[^\t]+\t[^\t]+\t[0-9a-f]{64}\t[^\t]*\\(firmware bench-p2r.elf sha256 [0-9a-f]{64}\\)' "$work/P2.out" \
   && ok "P2: one sha256 in its firmware column (as tools/tviburi-release reads it), its second ELF's in the read-back" || fail "P2: its firmware column or read-back"
@@ -162,14 +187,42 @@ grep -q 'no serial port' "$work/g3.out" && grep -qE $'^D3\t.*\tunclear$' "$work/
 grep -q 'F2 skipped (unattended): erases' "$work/f2u.out" && ! grep -q '^download' "$kit/calls.log" \
   && ok "--unattended F2: skipped without --allow-erase, nothing flashed" || fail "--unattended F2 was not skipped"
 # P1's ten power-ons are ten runs: no step reuses another's read-back.
-(cd "$kit" && yes '' | head -n 20 | ./run.sh P1) >"$work/p1.out" 2>&1 || true
+(cd "$kit" && yes '' | head -n 20 | STUB_POWER=1 ./run.sh P1) >"$work/p1.out" 2>&1 || true
 [ "$(grep -c 'POWER CYCLE' "$work/p1.out")" = 10 ] && ! grep -q 'the run of' "$work/p1.out" \
   && ok "P1: ten power cycles asked, none reused" || fail "P1: $(grep -c 'POWER CYCLE' "$work/p1.out") power cycles asked"
 
-# An out-of-envelope row, run by name, carries the owner's approval beside its result.
-(cd "$kit" && ./run.sh F1 </dev/null) >"$work/f1.out" 2>&1 || true
-grep -qE $'^F1\t' "$work/f1.out" && grep -q "F1 ran out of envelope with the owner's approval" "$work/f1.out" \
-  && ok "F1: the owner's approval recorded with its result" || fail "F1: no approval beside the result"
+# An out-of-envelope row, run by name, is asked first and carries the owner's approval beside its result; no y, or no power
+# cycle after it, and nothing more runs. F2 named without --allow-erase is skipped in an attended run too.
+rc=0; (cd "$kit" && printf 'y\n\n' | ./run.sh F1) >"$work/f1.out" 2>&1 || rc=$?
+grep -qE $'^F1\t' "$work/f1.out" && grep -q "F1 ran out of envelope with the owner's approval" "$work/f1.out" && grep -q 'POWER CYCLE after F1' "$work/f1.out" \
+  && ok "F1: asked first, the owner's approval recorded with its result, a power cycle asked after it" || fail "F1: the question, the approval or the power cycle missing"
+: >"$kit/calls.log"
+rc=0; (cd "$kit" && printf 'n\n' | ./run.sh F1 B1) >"$work/f1n.out" 2>&1 || rc=$?
+grep -q 'F1 skipped: the answer to running it was not y' "$work/f1n.out" && ! grep -q 'bench-f1.elf' "$kit/calls.log" && grep -qE $'^B1\t' "$work/f1n.out" \
+  && ok "F1 answered n: skipped, never flashed; B1 runs" || fail "F1 answered n was not skipped"
+: >"$kit/calls.log"
+rc=0; (cd "$kit" && printf 'y\n' | ./run.sh F1 B1) >"$work/f1s.out" 2>&1 || rc=$?
+[ $rc = 1 ] && grep -q 'stopped after F1: no power cycle confirmed' "$work/f1s.out" && ! grep -q 'bench-b1.elf' "$kit/calls.log" \
+  && ok "F1 with no power cycle confirmed after it: the run stops (exit 1), B1 never flashed" || fail "F1 without a power cycle did not stop the run (exit $rc)"
+: >"$kit/calls.log"
+(cd "$kit" && ./run.sh F2 </dev/null) >"$work/f2a.out" 2>&1 || true
+grep -q 'F2 skipped: erases' "$work/f2a.out" && ! grep -q '^download' "$kit/calls.log" \
+  && ok "F2 attended without --allow-erase: skipped, nothing flashed" || fail "F2 attended without --allow-erase ran"
+
+# The verdict rule's parts, from run.sh itself: a mask, !=, |, an unread value (never holds, either way), and "-".
+tv=$(bash -c 'set -u; declare -A V; '"$(sed -n '/^term() {/,/^}/p; /^holds() {/,/^}/p' "$kit/run.sh")"'
+V[A]=0x000000F0; V[B]=unread
+r=; for c in "A&F0=F0" "A&0F=0" "A=F0" "A!=F0" "A!=0" "A=1|A=F0" "A=F0,B=0" "B!=0" "B=0" "-" "A&F0!=F0"; do
+  if holds "$c"; then r="$r $c:1(${which})"; else r="$r $c:0"; fi; done; echo "$r"' 2>&1)
+[ "$tv" = " A&F0=F0:1(A&F0=F0) A&0F=0:1(A&0F=0) A=F0:1(A=F0) A!=F0:0 A!=0:1(A!=0) A=1|A=F0:1(A=F0) A=F0,B=0:0 B!=0:0 B=0:0 -:0 A&F0!=F0:0" ] \
+  && ok "term/holds: a mask, !=, | (the alternative that holds named), an unread value and - as specified" || fail "term/holds:$tv"
+
+# Every row's verdict on the twin's read-back, pinned (Renode's SetSeed 1: the read-backs repeat). A judge with confirms and
+# refutes swapped, or a term read wrongly, moves one of these.
+pinned="$(sed -n 's/^# pinned: //p' "$src/bench/selftest.sh")"
+got_v=$(cat "$work/group1.out" "$work/P2.out" "$work/P5.out" "$work/g2.out" "$work/g3.out" "$work/f1.out" "$work/p1.out" \
+  | awk -F'\t' '/^[A-Z][0-9]+\t/ && NF == 6 { print $1 "=" $6 }' | sort -u | paste -sd' ' -)
+[ "$got_v" = "$pinned" ] && ok "every row's verdict on the twin as pinned ($(wc -w <<<"$pinned") rows)" || fail "verdicts on the twin: '$got_v', pinned '$pinned'"
 
 echo "selftest: $fails failure(s); work in $work"
 [ $fails = 0 ]

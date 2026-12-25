@@ -38,11 +38,11 @@ Then run all of group 1:
 
 This runs every group 1 row with nobody at the bench:
 - **P2 and P5 are skipped and listed:** they need a power cycle.
-- **F2 and F3 are skipped:** they erase flash and run only with `--allow-erase`.
+- **F2 and F3 are skipped:** they erase flash and run only with `--allow-erase`, in every mode, named or not.
 
 Run P2 and P5 by hand afterwards, as described below.
 
-`./run.sh --group 2` needs someone at the scope; `--unattended` skips every group 2 row. `./run.sh --group 3 --unattended` runs P3 and D3. F1, P4 and R12 run the chip out of its envelope and need a power cycle after, so they never run unattended; nor does P1 (ten power cycles). The sitting with hands at the board is `SITTING.md`.
+`./run.sh --group 2` needs someone at the scope; `--unattended` skips every group 2 row. `./run.sh --group 3 --unattended` runs P3 and D3. F1, P4 and R12 run the chip out of its envelope and need a power cycle after, so they never run unattended; nor does P1 (ten power cycles). Attended, each of F1, P4 and R12 is asked y/n first, and the run stops after it unless a power cycle is confirmed. The sitting with hands at the board is `SITTING.md`.
 
 `./run.sh --list` lists every row, its group and its ELF. `./run.sh R1 B6` runs several rows in one go.
 
@@ -53,7 +53,7 @@ Run P2 and P5 by hand afterwards, as described below.
 3. Zeroes the done-marker word and the firmware's capture words in DTCM, with `probe-rs write`.
 4. For a scope row: prints where to probe and how to set the scope, and waits for Enter. The core is halted by then, so the last firmware's clock has stopped.
 5. For a serial row: starts listening on the VCP.
-6. Runs `probe-rs reset`. An echo row (R12) then sends 20 lines.
+6. Runs `probe-rs reset`. An echo row (R12) then sends 20 lines. A step with a power cycle has no reset: steps 3 and 6 are replaced by zeroing the words and clearing RCC_RSR's reset flags (RMVF) with the core halted, so the marker and PORRSTF it reads can only come from that power-on. A power cycle confirmed but not done leaves the marker 0, and the row is unclear.
 7. Asks for the step's power cycle or RESET press, if the step has one.
 8. Waits the step's settle time.
 9. For a scope row: asks what the scope showed, y or n. The answers go into the read-back with the registers.

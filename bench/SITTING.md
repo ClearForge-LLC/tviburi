@@ -43,6 +43,8 @@ Take the pull-ups off PB8 and PB9 after I2.
 
 **Approved by Scotty, about 20:33Z on 2026-12-24: "Yes to the envelope rows".** run.sh records that approval in the results file beside each row's result. They come last, so that any odd state they leave cannot touch the rows before them.
 
+run.sh asks y/n before each, and after it asks for the power cycle; with no power cycle confirmed, it stops.
+
 They run the chip outside its rating:
 - **F1:** 0 flash wait states at 200 MHz.
 - **P4:** 400 MHz at Scale 3.
