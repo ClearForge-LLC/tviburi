@@ -178,11 +178,12 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
         'records unwired "[r[\"rule\"] for r in bad] == [\"TVI-DMA-REQUEST\"] and \"not wired to DMAMUX1 input 15\" in bad[0][\"condition\"]"' ;;
     m2m)
       # D2: memory-to-memory clears EN at its end (p654, p665). F10: from a fixed source to a fixed destination (PINC = MINC = 0,
-      # NDT = 4) the stock engine takes its wrong path, recorded as acknowledged DMA_SxCR.MINC naming TVI-DMA-MINC, non-failing.
+      # NDT = 4) the stock engine takes its wrong path, recorded as acknowledged DMA_SxCR.MINC naming TVI-DMA-MINC, non-failing, though
+      # its DMAMUX1 channel still holds 15 (TIM1_UP) from earlier use: memory to memory takes no request, so it is not paced.
       run_case m2m - "${clocks[@]}" "${buffer[@]}" "$(w 0x40020018 0x24000000)" "$(w 0x4002001C 0x24001000)" "$(w 0x40020014 4)" "$(w 0x40020010 0x5681)" \
-        "$(r CR0 0x40020010)" "$(r D3 0x2400100C)" "$(w 0x40020030 0x24000000)" "$(w 0x40020034 0x24002000)" "$(w 0x4002002C 4)" "$(w 0x40020028 0x5081)"
+        "$(r CR0 0x40020010)" "$(r D3 0x2400100C)" "$(w 0x40020030 0x24000000)" "$(w 0x40020034 0x24002000)" "$(w 0x4002002C 4)" "$(w 0x40020804 15)" "$(w 0x40020028 0x5081)"
       check "m2m-en: a memory-to-memory copy moves its 4 words and EN reads 0 at its end (p654, p665)" 'passed m2m && is m2m D3 0x14 && is m2m CR0 0x5680'
-      check "m2m-f10: PINC = MINC = 0 memory to memory records acknowledged DMA_S1CR.MINC naming TVI-DMA-MINC, and nothing else (1309-F10)" \
+      check "m2m-f10: PINC = MINC = 0 memory to memory records acknowledged DMA_S1CR.MINC naming TVI-DMA-MINC with request 15 on its channel, and nothing else (1309-F10)" \
         'passed m2m && records m2m "not bad and [(r[\"field\"], r.get(\"path\")) for r in recs if r[\"tviburi\"] == \"acknowledged\" and r[\"field\"].endswith(\".MINC\")] == [(\"DMA_S1CR.MINC\", \"TVI-DMA-MINC\")]"' ;;
     chxn)
       # Table 337 p1608: with CCxNE = 0 (the only value the timer guard allows) OCxN is not driven. PB13 on AF1 (TIM1_CH1N, DS12117
