@@ -19,6 +19,7 @@ ACCEPTANCE="unit modf modeled ardupilot generated field stable cfg2first iolock 
 ADVERSARIAL="adv-removed adv-extra-arg adv-bad-variant adv-hook adv-loglevel adv-spray adv-noend adv-version adv-recorded adv-noname adv-release adv-cache adv-bench"
 ACCEPTANCE="$ACCEPTANCE imagepin"   # TVI-WO-1312 F26: the one image pin, held to Aethelgard's
 ACCEPTANCE="$ACCEPTANCE budgetlisted"   # TVI-WO-1310c: budget-tests' runner class and its verdicts on a listed one
+ACCEPTANCE="$ACCEPTANCE budgetrow"   # #122's review: a boot with no console reaches the budget judge, refused by name
 # TVI-WO-1301: DS12117 Rev 10's AF table against ST's open pin data, every disagreement ruled (tools/tviburi-afcheck).
 ACCEPTANCE="$ACCEPTANCE afcheck"
 # The guards' suites (TVI-WO-1316 R1: the one map from suite to file). Each row's cases are its file's CASES line; each case is
@@ -225,6 +226,43 @@ t_budgetlisted() { # TVI-WO-1310c (the review of #116, 2026-12-25T04:20Z): tests
     '[ "$(be 0 "$m")" = "3 NOT JUDGED: budget-tests ran no plant judgement on runner class $m (1310c-F1)" ]'
   check "budgetlisted-end-failed: a failure on a listed class fails, exit 1" '[ "$(be 1 "$m")" = "1 1 FAILED" ]'
   check "budgetlisted-end-unlisted: no failure on an unlisted class is ALL PASS, exit 0" '[ "$(be 0 "")" = "0 ALL PASS" ] && [ "$(be 2 "")" = "1 2 FAILED" ]'
+  # test-budget.sh without runner-class.sh would read every runner as unlisted (#116's review), so it fails first, by name, when
+  # the file is missing or does not parse (#122's review, 11:15Z).
+  mkdir -p "$d/tb/tests/1201"
+  cp "$src/tests/1201/test-budget.sh" "$d/tb/tests/1201/"
+  tb() { local o r=0; o=$(TVIBURI_SCRATCH=$d/tb/scratch bash "$d/tb/tests/1201/test-budget.sh" --no-boots 2>/dev/null) || r=$?; printf '%s %s' "$r" "$o"; }
+  check "budgetlisted-load-missing: test-budget.sh with no runner-class.sh fails first, by name" '[ "$(tb)" = "1 FAIL runner-class.sh did not load" ]'
+  printf 'runner_cpu() {\n' >"$d/tb/tests/1201/runner-class.sh"
+  check "budgetlisted-load-syntax: test-budget.sh with a runner-class.sh that does not parse fails first, by name" \
+    '[ "$(tb)" = "1 FAIL runner-class.sh did not load" ]'
+}
+
+t_budgetrow() { # #122's review (11:15Z): tests/1301/ci-memory.sh's row of a boot that left no console (it exited before Renode,
+  # e.g. "release build failed") is whole, with boot_end 0, so it reaches the judge and is refused by name, failed-boot; the
+  # step does not abort. Five boots a side with a console and a cost (tests/1301/ci-memory.sh --row), the sixth branch boot with
+  # neither, judged by this tree's tools/tviburi-budget.
+  local d=$work/budgetrow h=sha256:$(printf '%064d' 0) s r none
+  mkdir -p "$d/none"
+  echo "replay-1301: release build failed" >"$d/none/replay.txt"
+  for s in main branch; do for r in 1 2 3 4 5; do
+    mkdir -p "$d/$s-$r"
+    { for m in "P 1.5 70000$r" "R 1.6 65000$r" "E 2.0 60000$r" "Z 3.0 59000$r"; do set -- $m; printf 'TVIBURI-MARK %s t=%s hwm=%s\r\n' $1 $2 $3; done
+      printf 'AETHELGARD-BOOT-BEGIN\r\nusart3: {"tviburi":"witness","model_version":"%s"}\r\nAETHELGARD-BOOT-END\r\n' "$h"; } >"$d/$s-$r/2-accept.console.txt"
+    echo "peak_tree_vmrss_kib=70000$r vmhwm_kib=70000$r wall_s=20.0 start_epoch=1" >"$d/$s-$r/2-accept.cost.txt"
+    bash "$src/tests/1301/ci-memory.sh" --row $s $r "$d/$s-$r" "$h" >"$d/$s-$r.tsv"
+  done; done
+  rc=0; bash "$src/tests/1301/ci-memory.sh" --row branch 6 "$d/none" "$h" >"$d/none.tsv" 2>/dev/null || rc=$?
+  none=$(tail -n +2 "$d/none.tsv")
+  { head -1 "$d/main-1.tsv"; for f in "$d"/main-?.tsv "$d"/branch-?.tsv "$d/none.tsv"; do tail -n +2 "$f"; done; } >"$d/runs.tsv"
+  col() { awk -F'\t' -v c="$1" 'NR == 1 { for (i = 1; i <= NF; i++) if ($i == c) k = i; next } { print $k }' "$d/main-1.tsv"; }
+  check "budgetrow-marks: each mark's VmHWM is its window's column (P's hwm_0p, R's hwm_pr, E's hwm_re, Z's hwm_ez)" \
+    '[ "$(col hwm_0p) $(col hwm_pr) $(col hwm_re) $(col hwm_ez)" = "700001 650001 600001 590001" ]'
+  check "budgetrow-whole: a boot with no console or cost gives exit 0 and a whole row, boot_end 0" \
+    '[ $rc = 0 ] && [ "$(awk -F"\t" "{print NF}" "$d/none.tsv" | sort -u | wc -l)" = 1 ] && [ "$(cut -f1,2,6 <<<"$none")" = "$(printf "branch\t6\t0")" ]'
+  pod budgetrow-judge "$src" -v "$d:/d:ro,Z" -- sh -c 'export PATH=/opt/cargo/bin:$PATH RUSTUP_HOME=/opt/rustup CARGO_HOME=/out/cargo-home;
+    cargo run --quiet --offline --locked --manifest-path /repo/tools/tviburi-budget/Cargo.toml --target-dir /out/target -- /d/runs.tsv unlisted'
+  check "budgetrow-judged: the judge refuses that boot by name, failed-boot, and nothing else (exit 1)" \
+    '[ $rc = 1 ] && [ "$(grep "^REFUSE" "$work/budgetrow-judge.stdout")" = "REFUSE failed-boot: branch boot 6 does not count (no peak sampled; no VmHWM after R; boot end 0; no witness of its release)" ]'
 }
 
 t_afcheck() { # TVI-WO-1301 (1): its unit tests (each a planted change it must catch), then the committed data
