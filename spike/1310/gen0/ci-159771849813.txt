@@ -1,0 +1,65 @@
+runner: kernel 7.0.0-1020-azure; MemTotal: 16367500 kB; MemAvailable: 14613984 kB; SwapTotal: 3145724 kB; swappiness 60; THP always [madvise] never, defrag always defer defer+madvise [madvise] never
+cpu AMD EPYC 9V45 96-Core Processor; nproc 4; L3 cache: 32 MiB (1 instance)
+main boot 1: peak 717384 KiB (VmHWM 717384) 629836/87548/0/0/14/1/717384
+branch boot 1: peak 937180 KiB (VmHWM 937180) 844624/92568/0/0/15/1/937180
+branch boot 2: peak 936380 KiB (VmHWM 936580) 843132/93248/0/0/15/1/936380
+main boot 2: peak 718268 KiB (VmHWM 718268) 631216/87052/0/0/14/1/718268
+main boot 3: peak 718740 KiB (VmHWM 718740) 631576/87164/0/0/14/1/718740
+branch boot 3: peak 940472 KiB (VmHWM 940480) 847292/93196/0/0/15/1/940472
+branch boot 4: peak 934972 KiB (VmHWM 934996) 842160/92872/0/0/15/1/934972
+main boot 4: peak 719444 KiB (VmHWM 723112) 631572/87872/0/0/14/1/719444
+main boot 5: peak 706880 KiB (VmHWM 718428) 622040/87436/0/0/14/1/706880
+branch boot 5: peak 934892 KiB (VmHWM 935176) 842464/92460/0/0/15/1/934892
+REFUSE budget: the branch's median is 218152 KiB over main's, more than 32768 KiB (32 MiB)
+MEDIANS main 718428 KiB, branch 936580 KiB, difference 218152 KiB (+213.0 MiB)
+probe out-main-1: 57 samples over 15.9 s; highest VmRSS 675108 KiB at 8.6 s: VmHWM 717100, RssAnon 582036, RssFile 93072, VmSwap 0; plant mapping Size - Rss - KiB
+  VmRSS by s: 46 286 444 505 624 629 639 648 653 624 553 555 555 556 556 557
+  RssAnon by s: 10 207 359 420 539 540 549 558 562 533 462 464 464 465 465 466
+  plant Rss by s: - - - - - - - - - - - - - - - -
+  anonymous mappings at the highest sample: 107u 62a 60a 44u 29u 29u 27u 26u 24u 24u
+probe out-branch-1: 54 samples over 15.1 s; highest VmRSS 936652 KiB at 8.4 s: VmHWM 936652, RssAnon 844084, RssFile 92568, VmSwap 0; plant mapping Size 265524 Rss 265504 KiB
+  VmRSS by s: 46 292 445 577 637 890 897 907 913 830 803 804 805 805 806 807
+  RssAnon by s: 10 213 361 493 553 800 807 817 823 739 712 714 715 715 716 717
+  plant Rss by s: - - - - - 259 259 259 259 259 259 259 259 259 259 259
+  anonymous mappings at the highest sample: 259uP 127u 62a 60a 44u 29u 29u 27u 26u 24u 24u
+probe out-branch-2: 57 samples over 16.1 s; highest VmRSS 936360 KiB at 8.7 s: VmHWM 936360, RssAnon 843112, RssFile 93248, VmSwap 0; plant mapping Size 265480 Rss 265476 KiB
+  VmRSS by s: 98 294 446 554 624 806 895 905 909 878 808 810 811 812 812 813 809
+  RssAnon by s: 29 215 361 469 539 718 804 814 818 787 717 719 720 721 721 722 719
+  plant Rss by s: - - - - - 205 259 259 259 259 259 259 259 259 259 259 -
+  anonymous mappings at the highest sample: 259uP 107u 62a 60a 44u 29u 29u 27u 26u 24u 24u
+probe out-main-2: 52 samples over 14.2 s; highest VmRSS 674160 KiB at 7.9 s: VmHWM 717776, RssAnon 581772, RssFile 92388, VmSwap 0; plant mapping Size - Rss - KiB
+  VmRSS by s: 105 418 447 604 648 639 649 655 599 541 543 543 544 544 545
+  RssAnon by s: 37 335 363 519 563 549 559 565 509 451 452 453 454 454 455
+  plant Rss by s: - - - - - - - - - - - - - - -
+  anonymous mappings at the highest sample: 87u 62a 60a 44u 39u 29u 29u 27u 26u 24u 24u
+probe out-main-3: 53 samples over 14.5 s; highest VmRSS 675032 KiB at 8.2 s: VmHWM 718380, RssAnon 582280, RssFile 92752, VmSwap 0; plant mapping Size - Rss - KiB
+  VmRSS by s: 96 293 445 568 637 634 648 653 659 542 544 544 546 546 547
+  RssAnon by s: 28 214 361 483 553 545 558 563 568 451 454 454 455 455 457
+  plant Rss by s: - - - - - - - - - - - - - - -
+  anonymous mappings at the highest sample: 87u 62a 60a 44u 39u 29u 29u 27u 26u 24u 24u
+probe out-branch-3: 55 samples over 15.4 s; highest VmRSS 940612 KiB at 8.7 s: VmHWM 940612, RssAnon 847416, RssFile 93196, VmSwap 0; plant mapping Size 265584 Rss 265576 KiB
+  VmRSS by s: 71 293 446 574 642 894 901 909 913 857 804 806 806 807 807 808
+  RssAnon by s: 13 214 361 490 557 804 811 818 822 766 713 715 715 716 716 717
+  plant Rss by s: - - - - - 259 259 259 259 259 259 259 259 259 259 259
+  anonymous mappings at the highest sample: 259uP 87u 62a 60a 44u 38u 29u 29u 27u 26u 24u 24u
+probe out-branch-4: 56 samples over 15.6 s; highest VmRSS 932244 KiB at 8.3 s: VmHWM 932244, RssAnon 839372, RssFile 92872, VmSwap 0; plant mapping Size 265480 Rss 265476 KiB
+  VmRSS by s: 105 417 447 582 624 886 895 904 909 863 808 810 811 812 812 813
+  RssAnon by s: 36 333 363 498 540 797 805 814 818 773 717 719 720 721 722 723
+  plant Rss by s: - - - - - 259 259 259 259 259 259 259 259 259 259 259
+  anonymous mappings at the highest sample: 259uP 107u 62a 60a 44u 29u 29u 27u 26u 24u 24u
+probe out-main-4: 55 samples over 15.1 s; highest VmRSS 688840 KiB at 4.6 s: VmHWM 723112, RssAnon 600968, RssFile 87872, VmSwap 0; plant mapping Size - Rss - KiB
+  VmRSS by s: 59 291 446 569 638 639 648 653 658 597 543 544 545 545 546 547
+  RssAnon by s: 11 211 361 484 553 548 557 562 567 506 452 453 454 454 455 456
+  plant Rss by s: - - - - - - - - - - - - - - - -
+  anonymous mappings at the highest sample: 127u 62a 60a 44u 29u 29u 27u 24u 24u 21u
+probe out-main-5: 55 samples over 15.0 s; highest VmRSS 718772 KiB at 4.6 s: VmHWM 718772, RssAnon 631336, RssFile 87436, VmSwap 0; plant mapping Size - Rss - KiB
+  VmRSS by s: 83 291 444 502 637 633 647 650 656 571 541 542 543 543 544 544
+  RssAnon by s: 15 212 360 417 552 544 557 560 565 480 451 451 453 453 454 454
+  plant Rss by s: - - - - - - - - - - - - - - - -
+  anonymous mappings at the highest sample: 127u 62a 60a 47u 44u 29u 29u 27u 24u 24u 21u
+probe out-branch-5: 58 samples over 16.4 s; highest VmRSS 933032 KiB at 9.0 s: VmHWM 933032, RssAnon 840572, RssFile 92460, VmSwap 0; plant mapping Size 265488 Rss 265484 KiB
+  VmRSS by s: 23 305 441 492 624 623 890 901 906 911 805 808 810 811 812 812 813
+  RssAnon by s: 3 225 357 407 539 538 801 811 816 820 714 718 720 720 721 721 722
+  plant Rss by s: - - - - - - 259 259 259 259 259 259 259 259 259 259 259
+  anonymous mappings at the highest sample: 259uP 107u 62a 60a 44u 29u 29u 27u 26u 24u 24u
+ok   planted-256-MiB: refused by 'budget', the medians 218152 KiB apart

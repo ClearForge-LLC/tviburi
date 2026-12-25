@@ -26,7 +26,7 @@ if [ -n "$cases" ]; then
 fi
 if [ -n "$mutants" ]; then
   TVIBURI_MUTANTS="$mutants" "$here/tests/mutants.sh" | tee "$ci/mutants.log"; mrc=${PIPESTATUS[0]}
-  sed -nE 's/^(killed|ALIVE|STALE) +([^ ]+).*/mutant \2/p' "$ci/mutants.log" >>"$ran"
+  sed -nE 's/^(killed|ALIVE|STALE|WRONG|BROKEN) +([^ ]+).*/mutant \2/p' "$ci/mutants.log" >>"$ran"
 fi
 echo "shard $1 of $2: cases exit $crc, mutants exit $mrc; recorded $(wc -l <"$ran") of $(wc -l <"$ci/plan.txt") planned"
 [ $crc -eq 0 ] && [ $mrc -eq 0 ]

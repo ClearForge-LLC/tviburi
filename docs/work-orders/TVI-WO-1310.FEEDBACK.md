@@ -292,3 +292,162 @@ Reduction pass (diff): −2 net · 1 duplicate removed · 1 dead alternative rem
 **Reduction pass (diff):** nothing to remove.
 - The "`spread` refused" predicate is read twice, in `judge` and `report`. Both read the one `refusals` list, and a helper would add lines.
 - `STEP` is shared by the two re-planted tests.
+
+## TVI-WO-1310c: the plant on the Xeon 6975P-C (ruled 2026-12-24T22:53Z and 2026-12-25T00:00Z)
+
+**1310c-F1: the budget on main today can't see about 200 MiB of late growth on the Xeon 6975P-C.** This is a fact about main's `budget` job, not just its test.
+
+**What happens on that runner** (#116's probe, job 159775790686; spike/1310/gen0/ci-159775790686.txt):
+- Every boot, main's and the branch's alike, rises to about 768–800 MiB by 4.5 s. RssAnon then falls about 215 MiB by 5–6 s.
+- Main's judged peak, `max(peak, VmHWM)`, is that early spike: 796–800 MiB.
+- Main's highest VmRSS after 6 s is 585–601 MiB.
+- So any growth that arrives after the spike and stays under the spike's height doesn't move main's judged peak or the branch's. The gap is about 200 MiB here.
+- A branch that adds 150 MiB of steady memory after start-up would pass the 32 MiB budget on this runner.
+
+**The 256 MiB plant shows it.** The plant is made at about 5–6 s, by the first guard's module initializer. It is fully resident: its mapping holds 262,256–262,400 KiB of Rss in 5 of 5 branch boots, VmSwap is 0, and AnonHugePages is 0. The rest doesn't shrink: the branch's later level is the plant plus about 6 MiB over main's. The plant still reads only +77 MiB in this draw, and +53 and +58 MiB in #112's (jobs 159735320208, 159652231833).
+
+**Other runners:**
+- On an AMD EPYC 9V45 (job 159771849813) the spike masks about 62 MiB, and the plant reads +213 MiB.
+- On Furnace (Core Ultra 7 265K) the high phase lasts past the plant, so nothing is masked (+259 MiB).
+- In general: judged difference ≈ growth − (main's judged peak − main's later level), whenever the growth arrives after the spike.
+
+**The cause: gen0's budget is ruled out, and the cause is still open.**
+
+Forcing `DOTNET_GCgen0size` to 200 MiB on Furnace reproduces the mechanism (spike/1310/gen0/gen0.txt): main's peak becomes an 800 MiB spike at 2.6 s, gen0 collections fall from about 291 to 29 a boot, and the plant reads +158 MiB.
+
+But the 6975P-C doesn't pick a large gen0 budget at start-up. The plant prints `TVIBURI-PLANTED-GC` (GC.CollectionCount(0/1/2), GC.GetTotalAllocatedBytes()) when it plants, and every runner had about the same GC history by then (spike/1310/gen0/ci-*.txt, furnace-d540803-planted-gc.txt):
+
+| runner | collections gen0/gen1/gen2 | allocated |
+|---|---|---|
+| Xeon 6975P-C, jobs 159786834738 and 159787301674, 10 boots | 8/6/5 in every boot | 686–691 MB |
+| EPYC 7763, job 159786976770 | 9/6/5 (one boot 13/6/5) | 688–698 MB |
+| Furnace (265K) | 6–7/4–5/4–5 | 697–710 MB |
+
+A 200 MB budget against about 26 MB would show up as about 3 gen0 collections against 25 or more over 690 MB. Instead the counts match, and most start-up collections are full ones (gen2) everywhere.
+
+So, per the ruling (2026-12-25T00:00Z), the gen0 cap (option 1) isn't built. The spike's height, and when its fall comes relative to the plant, still differ by runner for a reason not yet found.
+
+Those two draws read the plant at +78,702 and +58,826 KiB; main's spike was about 768–828 MiB there and its later level about 595–644 MiB.
+
+**The GCINFO diagnostic (ruled 2026-12-25T00:45Z; draws by real pushes only, ruled 01:25Z).** The plant prints `TVIBURI-PLANTED-GCINFO` from GC.GetGCMemoryInfo() when it plants. Each push below records the draw before it. All figures are MB, one line per branch boot, in spike/1310/gen0/.
+
+It is meant to tell two readings apart:
+- (a) the early spike is freed start-up heap the GC still holds committed, and the fall is the GC returning it. On the 6975P-C that return comes before the plant; on the others, after.
+- (b) the spike is outside the GC heap.
+
+On the 6975P-C, (a) predicts committed ≈ heap at plant time.
+
+| draw | runner | heap | committed | committed − heap | fragmented | last GC (index, gen) | the plant |
+|---|---|---|---|---|---|---|---|
+| Furnace, c6ab4dd, 00:46–00:49Z, load 5.5→9.0 | Core Ultra 7 265K | 207 (one boot 234) | 444 (401) | 238 (168) | 6.3 (1.0) | 7, gen2 (6, gen0) | +213.4 MiB, pass |
+| run 51696891740, job 159809169853, c6ab4dd | EPYC 7763 | 224–231 | 361–366 | 130–141 | 0.5 | 9–11, gen0–1 | +221.0 MiB, pass |
+| run of 2160d1c (push 1), job 159824007111 | EPYC 9V45 | 209 | 330–371 | 121–162 | 5.8–6.2 | 8–13, gen0–1 | +207.7 MiB, pass |
+| run of 826bc34 (push 2), job 159831012899 | EPYC 9V74 | 208–231 | 334–366 | 125–157 | 0.8–6.1 | 8–12, gen0–1 | +237.9 MiB, pass |
+| run of d0697f8 (push 3), job 159835436070 | EPYC 9V45 | 209 | 366–371 | 157–162 | 6.0–6.1 | 8–11, gen0–1 | +212.8 MiB, pass |
+
+On all four the plant comes before the fall: about 8 s on Furnace (~200 MiB), about 12–16 s on the EPYC 7763, about 10–11 s on the EPYC 9V45 (~100 MiB) and about 12 s on the EPYC 9V74.
+
+Before the diagnostic, run 51692285435 (job 159794260774, 2ae5d8c) drew a 6975P-C: FAIL, +119.7 MiB (main 799,864 KiB, branch 922,404 KiB), with collections at plant 8/6/5 in every boot over ~692 MB.
+- That makes six 6975P-C draws, all failing: +52.9 and +57.8 MiB (#112, jobs 159735320208 and 159652231833), and +76.9, +76.9, +57.4 and +119.7 MiB (#116, jobs 159775790686, 159786834738, 159787301674 and 159794260774).
+
+**The time box closed (02:00Z) without a 6975P-C draw of the diagnostic.** All three pushes allowed (2160d1c, 826bc34, d0697f8) drew EPYCs (9V45, 9V74, 9V45).
+- The diagnostic doesn't separate (a) from (b) on the runner that matters.
+- Everywhere it did run, the GC held 120–240 MB committed over a 207–231 MB heap when the plant was made. That is free space, not fragmentation (under 7 MB). On each of those runners the fall comes after the plant.
+- That fits (a), but it doesn't prove it: (a)'s prediction is about the 6975P-C, and that runner was never measured.
+- No fix is proposed. The bound the plant is held to, per runner class, is the architect's to rule on, as this test's known limit (ruled 2026-12-25T00:45Z).
+
+
+### The 02:15Z ruling: on the 6975P-C the budget says NOT JUDGED
+
+There is no per-runner bound on the plant. A loosened bound would turn the test green while the budget stays blind there, so it was refused, as option 2 was. The rule is that a gate that judged nothing counts for nothing. The real fix is TVI-WO-1310d (a judge that sees growth after the start-up spike), and the list empties when it lands.
+
+**Built (107e00e, then the trim below):**
+- **The list:** `tools/tviburi-budget/not-judged.txt` is its only home. It holds one CPU model per line, now `Intel(R) Xeon(R) 6975P-C`, citing 1310c-F1 and the six draws. The judge takes it in by `include_str!`, and test-budget.sh reads the file.
+- **The judge:** usage is now `tviburi-budget RUNS.tsv MODEL`. A missing or empty MODEL is exit 2. `verdict(boots, model)` decides:
+  - on a listed model it gives only `NOT JUDGED: runner class MODEL, where main's early spike masks about 200 MiB of later growth (1310c-F1)` and exit 3, never PASS, REFUSE or MEDIANS;
+  - on any other model it gives today's report, with exit 0 or 1.
+  - So 3 is distinct from 1 (refused) and 2 (unreadable).
+- **ci-memory.sh:** it reads the model once, from the host's `/proc/cpuinfo`, and passes it to the judge.
+  - The boots still run on a listed runner. The table stays printed, and a 6975P-C draw still records the probe and GCINFO numbers 1310d needs.
+  - A failed `pinned` or `witnessed` check still overrides the exit to 1, which is still red.
+- **test-budget.sh**, the planted case, has two exclusive paths:
+  - Listed host: it wants exit 3, exactly that line for this host's own model, and no other verdict line, with every boot planted.
+  - Any other host: the unchanged 128 MiB check, which wants exit 1, so a NOT JUDGED there fails.
+- **Unit tests (33):**
+  - `the_list_is_the_measured_one` pins the list;
+  - `a_listed_runner_is_not_judged` covers a passing table, the plant's, and one with a failed boot;
+  - `an_unlisted_runner_is_judged_as_today` covers the EPYC 9V74, 9V45 and 7763, the Xeon 6973P-C, the 265K, a longer name, a shorter name, the empty model and a comment line.
+- **Mutants:**
+  - T10-11-judgesListed is killed by `a_listed_runner_is_not_judged`;
+  - T10-12-notJudgedEverywhere is killed by `an_unlisted_runner_is_judged_as_today`;
+  - T10-13-notJudgedExitsZero is killed by `a_listed_runner_is_not_judged`.
+  - Each was killed by hand in its own target dir, by test failures, not build errors. Through `tests/mutants.sh` (TVIBURI_MUTANTS, 02:15Z, load 18.5) the result was ALL MUTANTS KILLED.
+
+**Proved on Furnace, one container at a time, outside the lock** (02:15–02:25Z, load 13.9–18.5, MemAvailable 42–44 GiB):
+- **The real tree** (Furnace is not listed): judged; the plant refused at +282.0 MiB (by `spread`, advisory medians, the 20:07Z clause); ALL PASS.
+- **Spike A**, a copy listing Furnace's model with its unit tests made to follow: `NOT JUDGED: runner class Intel(R) Core(TM) Ultra 7 265K, …`, exit 3; test-budget's case says "not judged … (exit 3)"; ALL PASS.
+- **Spike B**, a copy whose judge takes in the Xeon-only list while the file test-budget reads lists Furnace: the judge judged (`budget`, exit 1), and test-budget FAILED the listed path, as it must.
+- The spike copies were made from `git archive` in /scratch/forge/tvi-1310c/nj; nothing in the tree has a hook for them.
+
+**Adversarial pass** (a fresh reviewer, read-only, on 107e00e): no serious defect in the gate. No path turns a 3 into a 0 or a PASS, and there is no environment override.
+- **Findings and what was done:**
+  - The model was trimmed by the judge but not by the two scripts. Both scripts now trim trailing whitespace. Real cpuinfo has none, and the failure would have been red, not a false pass.
+  - `spike/1310/judge.sh`, the 1310 rejudge tool, calls the judge with one argument. Its trees predate the new argument, and passing one would break them, so it is left as is and retired for trees from 107e00e on.
+  - A listed runner can never go green. That is what the ruling asks for: CI is red with the NOT JUDGED reason, and then one rerun-failed-jobs is legitimate.
+- **Mutation gaps it named:**
+  - test-budget.sh's listed-path conditions have no mutant. They are exercised only on a listed host, and spike B shows that path fails a judged run.
+  - The judge's `trim`/`is_empty` guard has none either.
+
+**Reduction pass (diff):** nothing to remove; 2 kept and stated.
+- The model read (`sed` on /proc/cpuinfo) appears in ci-memory.sh and test-budget.sh. test-budget reads the host itself, so its check doesn't rest on the step's own report.
+- The NOT JUDGED text is in the judge, its unit test and test-budget's `want`. The two tests pin what the gate prints.
+- The probe (the sampler and the fixture's address, GC and GCINFO lines) stays until 1310d. The 6975P-C's GCINFO is still unmeasured, and the boots run on a listed runner, so the next draw there records it.
+
+### #116's review (04:20Z): the architect's correction, and four fixes
+
+An independent reviewer read `a25eac1` and found no defect in the build. The correction is to the 02:15Z ruling itself, and the architect recorded the error as theirs. That ruling had `budget-tests` pass on a listed runner once it saw NOT JUDGED. A draw with `budget-tests` on a 6975P-C and `budget` on an EPYC would then go green with no plant judged. A PR that broke ci-memory.sh's sampler could merge on that draw. Before #116 the same draw was red. That breaks the rule that a gate which judged nothing counts for nothing.
+
+**Ruled and built (91223ff, then the adversarial pass's f459c17):**
+- **`budget-tests` on a listed class** still checks the step: exit 3, exactly this class's NOT JUDGED line and no other verdict line, the plant in every one of at least 5 boots.
+  - Then it ends `NOT JUDGED: budget-tests ran no plant judgement on runner class <model> (1310c-F1)`, exit 3. It is never green.
+  - Any failure still exits 1, on a listed class too. So a broken run is never NOT JUDGED and never earns the rerun.
+  - The one rerun-failed-jobs applies to it, as to `budget`.
+  - The class is read before any case, so `--no-boots` on a listed class ends NOT JUDGED as well.
+- **One home for the shell side.** `tests/1201/runner-class.sh` is sourced by both scripts and holds four functions:
+  - `runner_cpu`, the model read;
+  - `listed_class`, the lookup in not-judged.txt;
+  - `listed_planted`, the step check;
+  - `budget_tests_end`, the last line and the exit.
+  ci-memory.sh and test-budget.sh now read the model one way, the judge's: both ends trimmed, and only then are empty lines and `#` comments dropped. Before, the scripts trimmed the trailing end only and filtered comments before trimming.
+  - A known gap: the shell's `[[:space:]]` is ASCII, while Rust's `trim` also strips Unicode blanks such as U+00A0. No `/proc/cpuinfo` holds those.
+- **A new case, `tests/spike.sh` `budgetlisted`.** It drives the four functions from a planted cpuinfo and a planted list: indented and trailing blanks, an indented comment, an empty model, part of a name, another class's line, a second REFUSE, MEDIANS or PASS line, too few boots, an unplanted boot, and the end on listed and unlisted classes with and without a failure.
+- **The judge:**
+  - `model_arg` takes the argument count, the trim and the empty check out of `main`, so a test and a mutant can reach them.
+  - `not_judged(list, model)` and `verdict(boots, list, model)` take the list as an argument. `a_listed_runner_is_not_judged`, `an_unlisted_runner_is_judged_as_today` and the new `a_list_is_read_trimmed_then_filtered` use a list of their own, so they keep running when 1310d empties not-judged.txt.
+  - Only `the_list_is_the_measured_one` reads the compiled-in list. 35 unit tests.
+- **Mutants:**
+  - T10-11 and T10-12 are re-anchored.
+  - T10-14..T10-19 (`unit`) cover the argument count, trim and empty check, and the list's trim, empty-line filter and comment filter.
+  - T10-20..T10-37 (`budgetlisted`) cover every condition of the four shell functions. T10-33, `budget-tests` exits 0 on a listed class, is the architect's.
+  - Through `tests/mutants.sh`: T10-11..T10-34 were all killed at 91223ff (04:19-04:20Z, load 5.05). The 18 `budgetlisted` rows were all killed again at f459c17 (04:22Z, load 6.07). Each was killed by its intended check: for example T10-33 by `budgetlisted-end`, T10-29 by `budgetlisted-step-other`, T10-37 by `budgetlisted-step-verdicts`.
+- **The date:** the 00:00Z ruling was 2026-12-25, not 2026-12-24 (two places above).
+
+**Proved on Furnace with real boots** (f459c17 copies, one container at a time under the suite lock, 04:22-04:28Z, load 6.07-7.32, MemAvailable 45 GiB). Main is e110180, and each copy lists Furnace's model with its unit test made to follow:
+- **Spike A:** the step printed `NOT JUDGED: runner class Intel(R) Core(TM) Ultra 7 265K, …`. `budget-tests` printed its own NOT JUDGED line and exited 3, with no `ALL PASS`.
+- **Spike A with T10-33 applied:** the same output, but exit 0, green. That is the hole the correction closes. `budgetlisted` kills that mutant.
+- **The real tree** (Furnace is not listed; `test-budget.sh origin/main`): ALL PASS, the plant refused by `budget`, at a25eac1 by +212.5 MiB and at the pushed head's tree (2fb4539, 04:29-04:32Z, load 6.19) by +213.4 MiB (218546 KiB). Route on it: exit 0, 0 inventory failures.
+- The wiring that `budgetlisted` can't reach (the class read, the `if`, the final call in test-budget.sh) is held by these two runs and, in CI, by a listed draw.
+
+**Adversarial pass** (a fresh read-only reviewer, on 91223ff): no serious defect. It traced each mutant to its intended assertion and found none equivalent or vacuous.
+- **Fixed in f459c17:**
+  - `--no-boots` on a listed class exited 0.
+  - The end's listed guard, its failure guard and the verdict-line alternation had no mutant (now T10-35..T10-37, with REFUSE and MEDIANS plants).
+- **Stated in runner-class.sh:** the Unicode trim gap. Also, an unreadable not-judged.txt reads as unlisted in the shell. That fails the step regardless, because the judge takes the file in when it is built.
+- **Kept:** the NOT JUDGED text appears in the judge and in `listed_planted`'s `want`. A drift fails closed (exit 1).
+
+**Reduction pass (diff):** −1 duplicate, −1 dead guard, 2 kept and stated.
+- **The duplicate:** the cpuinfo read, once a `sed` pipeline in each script, is now `runner_cpu`.
+- **The dead guard:** `[ -n "$cpu" ]` in the lookup. The empty-line filter after the trim already keeps an empty model unlisted (T10-26).
+- **Kept:**
+  - The lookup in Rust (`listed`) and in shell (`listed_class`): budget-tests reads the list itself, so its check does not rest on the judge it tests.
+  - The NOT JUDGED text pinned in the tests, as before.

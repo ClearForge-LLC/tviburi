@@ -1,0 +1,9 @@
+# tools/tviburi-budget/not-judged.txt: runner classes the memory budget does not judge (TVI-WO-1310c, ruled
+# 2026-12-25T02:15Z). One CPU model per line, exactly as /proc/cpuinfo's first `model name` gives it; `#` starts a comment.
+# The judge (src/main.rs, by include_str!) says NOT JUDGED on a listed model and exits 3; tests/1201/test-budget.sh reads this
+# file to know which runners must say so. The list empties when TVI-WO-1310d's judge sees growth after the start-up spike.
+#
+# 1310c-F1: main's early spike masks about 200 MiB of later growth. Six draws of the 256 MiB plant, all refused short of its
+# 128 MiB bound: +52.9 and +57.8 MiB (#112, CI jobs 159735320208, 159652231833); +76.9, +76.9, +57.4 and +119.7 MiB
+# (#116, CI jobs 159775790686, 159786834738, 159787301674, 159794260774).
+Intel(R) Xeon(R) 6975P-C

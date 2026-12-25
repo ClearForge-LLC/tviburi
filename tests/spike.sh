@@ -14,9 +14,11 @@
 # Exit 0 only if every selected test passed.
 set -euo pipefail
 
-IMAGE=ghcr.io/clearforge-llc/aethelgard-tools@sha256:1e0ab105ec42bdba66b773464f0b6679d622e4afdafef30ec4931e4326f49c63
-ACCEPTANCE="unit modf modeled ardupilot generated field stable cfg2first iolock rmw forge stock-forge stock-modf modf-page removed-console crash-console crash-runner nomark conditions fields load crash identity verify reproducible manifest lognames guards teardown witnessed recorded allowlist held splitline mutstale"
+IMAGE=ghcr.io/clearforge-llc/aethelgard-tools@sha256:5072d92ffbb36a08554d6ea6cd97f66f71cfe1bd262f2dabd5ccb91d8994ea38
+ACCEPTANCE="unit modf modeled ardupilot generated field stable cfg2first iolock rmw forge stock-forge stock-modf modf-page removed-console crash-console crash-runner nomark conditions fields load crash identity verify reproducible manifest lognames guards teardown witnessed recorded allowlist held splitline mutstale mutverdict routeself"
 ADVERSARIAL="adv-removed adv-extra-arg adv-bad-variant adv-hook adv-loglevel adv-spray adv-noend adv-version adv-recorded adv-noname adv-release adv-cache adv-bench"
+ACCEPTANCE="$ACCEPTANCE imagepin"   # TVI-WO-1312 F26: the one image pin, held to Aethelgard's
+ACCEPTANCE="$ACCEPTANCE budgetlisted"   # TVI-WO-1310c: budget-tests' runner class and its verdicts on a listed one
 # TVI-WO-1300: the RCC guard's cases live in tests/1300/rcc.sh; each is a test here, rcc-<case>, run as part of the
 # acceptance group, so CI and tests/mutants.sh reach them.
 RCC_CASES=$(sed -n 's/^CASES="\(.*\)"$/\1/p' "$(dirname "$0")/1300/rcc.sh")
@@ -79,7 +81,13 @@ fi
 . "$src/tests/1309/pins.sh"   # pin_lines (TVI-WO-1309 S4a): a plant that starts a bus routes its pins first
 mapfile -t pins_spi1 < <(pin_lines spi1)
 fails=0
-check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails + 1)); fi; }
+# A check's label is its text up to the first ": " (TVI-WO-1312 F24): a mutant row's expect, <test>:<label>, names one.
+check() { labels+=("${1%%: *}"); if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails + 1)); fi; }
+labelled() { # labelled <test>: a test that made more than one check gave each a distinct label, a lower-case word
+  [ ${#labels[@]} -gt 1 ] || return 0
+  local bad; bad=$({ printf '%s\n' "${labels[@]}" | grep -vxE '[a-z0-9][a-z0-9.-]*'; printf '%s\n' "${labels[@]}" | sort | uniq -d; } | sort -u | paste -sd' ')
+  [ -z "$bad" ] || { echo "FAIL $1 labels: its ${#labels[@]} checks need distinct labels (<label>: <text>), not: $bad"; fails=$((fails + 1)); }
+}
 
 pod() { # pod <name> <tree> [podman args...] -- <command...>: one container; sets $rc; outputs in $work/<name>
   local name=$1 tree=$2; shift 2
@@ -160,6 +168,71 @@ t_unit() {
   check "reference check, release program and budget judge: unit tests pass" '[ $rc -eq 0 ]'
 }
 
+t_imagepin() { # TVI-WO-1312 F26: tests/ci/image-pin.sh holds this tree's one pin to a copy of Aethelgard's, and anything
+  # but one pin on each side is no comparison (exit 2). .github/workflows/image-pin.yml runs it on the live file.
+  local d=$work/imagepin img same drift tag empty missing two other none junk
+  mkdir -p "$d/two/tests" "$d/other/tests" "$d/none/tests"
+  img=$(sed -n 's/^IMAGE=//p' "$src/tests/spike.sh")
+  printf '%s\n' "$img" >"$d/same"
+  printf '%s%s\n' "${img%?}" "$([ "${img: -1}" = 0 ] && echo 1 || echo 0)" >"$d/drift"
+  printf '%s\n' "${img%@*}:latest" >"$d/tag"
+  : >"$d/empty"
+  printf 'IMAGE=%s\nIMAGE=%s\n' "$img" "$img" >"$d/two/tests/spike.sh"
+  printf 'IMAGE=%s\nIMAGE=latest\n' "$img" >"$d/other/tests/spike.sh"
+  printf 'ACCEPTANCE=unit\n' >"$d/none/tests/spike.sh"
+  printf '%s\n# a comment\n' "$img" >"$d/junk"
+  imagepin_run() { local o r=0; o=$(sh "$src/tests/ci/image-pin.sh" "$@" 2>&1) || r=$?; printf '%s %s' "$r" "$o"; }
+  same=$(imagepin_run "$d/same"); drift=$(imagepin_run "$d/drift"); tag=$(imagepin_run "$d/tag")
+  empty=$(imagepin_run "$d/empty"); missing=$(imagepin_run "$d/absent"); two=$(imagepin_run "$d/same" "$d/two")
+  other=$(imagepin_run "$d/same" "$d/other"); none=$(imagepin_run "$d/same" "$d/none"); junk=$(imagepin_run "$d/junk")
+  check "pin-same: the tree's own pin, one line as Aethelgard's file holds it, passes" '[ "${same%% *}" = 0 ]'
+  check "pin-drift: one digest digit changed is IMAGE DRIFT (exit 1), naming both pins" \
+    '[ "${drift%% *}" = 1 ] && grep -qF "Tviburi pins $img; Aethelgard main pins $(cat "$d/drift")" <<<"$drift"'
+  check "pin-tag: a tag in place of a digest is no comparison (exit 2)" '[ "${tag%% *}" = 2 ]'
+  check "pin-empty: an empty fetch is no comparison (exit 2)" '[ "${empty%% *}" = 2 ]'
+  check "pin-missing: no fetched file is no comparison (exit 2)" '[ "${missing%% *}" = 2 ]'
+  check "pin-two: a tree that pins twice is no comparison (exit 2)" '[ "${two%% *}" = 2 ]'
+  check "pin-other: a tree with its pin and a second IMAGE= is no comparison (exit 2)" '[ "${other%% *}" = 2 ]'
+  check "pin-none: a tree with no IMAGE= is no comparison (exit 2)" '[ "${none%% *}" = 2 ]'
+  check "pin-junk: Aethelgard's pin with a second line is no comparison (exit 2)" '[ "${junk%% *}" = 2 ]'
+}
+
+t_budgetlisted() { # TVI-WO-1310c (the review of #116, 2026-12-25T04:20Z): tests/1201/runner-class.sh off any listed runner.
+  # The runner class read from a planted cpuinfo, its lookup in a planted not-judged list (trimmed at both ends, then no empty
+  # line or `#` comment is a model), and budget-tests' two verdicts on a listed class: the step's output it accepts, and its
+  # own end, NOT JUDGED (exit 3) and never green, while a failure still fails (exit 1). test-budget.sh runs them for real.
+  local d=$work/budgetlisted m="Intel(R) Test CPU" nj two refuse medians
+  mkdir -p "$d"
+  . "$src/tests/1201/runner-class.sh"
+  printf 'processor\t: 0\nmodel name\t:  \t%s \t\nflags\t\t: fpu\nmodel name\t: Other CPU\n' "$m" >"$d/cpuinfo"
+  printf '# a comment\n\n   %s \t\n  # Intel(R) Indented Comment\n' "$m" >"$d/list"
+  is() { if listed_class "$1" "$d/list"; then echo yes; else echo no; fi; }
+  lp() { local o r=0; o=$(listed_planted "$m" "$@") || r=$?; printf '%s %s' "$r" "$o"; }
+  be() { local o r=0; o=$(budget_tests_end "$@") || r=$?; printf '%s %s' "$r" "$o"; }
+  nj="NOT JUDGED: runner class $m, where main's early spike masks about 200 MiB of later growth (1310c-F1)"
+  two=$nj$'\n'"PASS: every boot counts"
+  refuse=$nj$'\n'"REFUSE budget: over" medians=$nj$'\n'"MEDIANS main 1 KiB"
+  check "budgetlisted-cpu: the first model name, trimmed at both ends" '[ "$(runner_cpu "$d/cpuinfo")" = "$m" ]'
+  check "budgetlisted-listed: a model the list holds, indented and with trailing blanks, is listed" '[ "$(is "$m")" = yes ]'
+  check "budgetlisted-exact: part of a listed model is not listed" '[ "$(is "Test CPU")" = no ]'
+  check "budgetlisted-comment: a comment, indented or not, is no model" '[ "$(is "# a comment")" = no ] && [ "$(is "# Intel(R) Indented Comment")" = no ]'
+  check "budgetlisted-empty: an empty model is never listed" '[ "$(is "")" = no ]'
+  check "budgetlisted-step: exit 3, only this class's NOT JUDGED line, the plant in each of 5 boots is accepted" '[ "$(lp 3 "$nj" 5 5)" = "0 " ]'
+  check "budgetlisted-step-rc: the same line with exit 1 fails" '[ "$(lp 1 "$nj" 5 5 | cut -c1-23)" = "1 FAIL planted-256-MiB:" ]'
+  check "budgetlisted-step-other: another class's NOT JUDGED line fails" \
+    '[ "$(lp 3 "${nj/Test CPU/Other CPU}" 5 5 | cut -c1-23)" = "1 FAIL planted-256-MiB:" ]'
+  check "budgetlisted-step-two: a second verdict line beside it fails" \
+    '[ "$(lp 3 "$two" 5 5 | cut -c1-23)" = "1 FAIL planted-256-MiB:" ]'
+  check "budgetlisted-step-verdicts: a REFUSE or a MEDIANS line beside it fails" \
+    '[ "$(lp 3 "$refuse" 5 5 | cut -c1-23)" = "1 FAIL planted-256-MiB:" ] && [ "$(lp 3 "$medians" 5 5 | cut -c1-23)" = "1 FAIL planted-256-MiB:" ]'
+  check "budgetlisted-step-few: 4 boots fail" '[ "$(lp 3 "$nj" 4 4 | cut -c1-23)" = "1 FAIL planted-256-MiB:" ]'
+  check "budgetlisted-step-unplanted: the plant in 4 of 5 boots fails" '[ "$(lp 3 "$nj" 5 4 | cut -c1-23)" = "1 FAIL planted-256-MiB:" ]'
+  check "budgetlisted-end: no failure on a listed class is NOT JUDGED, exit 3, never green" \
+    '[ "$(be 0 "$m")" = "3 NOT JUDGED: budget-tests ran no plant judgement on runner class $m (1310c-F1)" ]'
+  check "budgetlisted-end-failed: a failure on a listed class fails, exit 1" '[ "$(be 1 "$m")" = "1 1 FAILED" ]'
+  check "budgetlisted-end-unlisted: no failure on an unlisted class is ALL PASS, exit 0" '[ "$(be 0 "")" = "0 ALL PASS" ] && [ "$(be 2 "")" = "1 2 FAILED" ]'
+}
+
 t_afcheck() { # TVI-WO-1301 (1): its unit tests (each a planted change it must catch), then the committed data
   pod afcheck "$src" -- sh -c 'export PATH=/opt/cargo/bin:$PATH RUSTUP_HOME=/opt/rustup CARGO_HOME=/out/cargo-home;
     cargo test --offline --locked --manifest-path /repo/tools/tviburi-afcheck/Cargo.toml --target-dir /out/target &&
@@ -171,20 +244,20 @@ t_afcheck() { # TVI-WO-1301 (1): its unit tests (each a planted change it must c
 
 t_modf() {
   run modf modf
-  check "SPI1 MODF path exits REFUSED (3)" '[ $rc -eq 3 ]'
-  check "the refusal names rule, peripheral, register, bit, condition, model version, citation" "records '$work/modf.stdout' '$fields'"
-  check "the refusal is the SSI=0 mode fault, after the witness (seq 1)" \
+  check "exit: SPI1 MODF path exits REFUSED (3)" '[ $rc -eq 3 ]'
+  check "record: the refusal names rule, peripheral, register, bit, condition, model version, citation" "records '$work/modf.stdout' '$fields'"
+  check "ssi0: the refusal is the SSI=0 mode fault, after the witness (seq 1)" \
     "records '$work/modf.stdout' 'recs[0][\"rule\"] == \"TVI-SPI-MODF\" and recs[0][\"bit\"] == \"CR1.SSI (bit 12) = 0\" and recs[0][\"seq\"] == 1'"
-  check "the trace still records the refused access" \
+  check "trace: the trace still records the refused access" \
     "grep -q 'spi1: \[cpu: 0x[0-9A-F]*\] WriteUInt32 to 0x0 (Control1), value 0x1\$' '$work/modf/renode-log.txt'"
-  check "the MODF scar is a predicted-fault, citing RM0433 Rev 9 p2184 (gate clause 4; RUL-18)" \
+  check "scar: the MODF scar is a predicted-fault, citing RM0433 Rev 9 p2184 (gate clause 4; RUL-18)" \
     "records '$work/modf.stdout' 'recs[0][\"kind\"] == \"predicted-fault\" and \"RM0433 Rev 9 §50.5.2 p2184\" in recs[0][\"citation\"]'"
 }
 
 t_modeled() {
   run modeled modeled
-  check "modeled path (SSI=1 before CFG2) exits PASS (0)" '[ $rc -eq 0 ]'
-  check "modeled path: no refusal record" "! grep -q '^REFUSAL' '$work/modeled.stdout'"
+  check "exit: modeled path (SSI=1 before CFG2) exits PASS (0)" '[ $rc -eq 0 ]'
+  check "norecord: modeled path: no refusal record" "! grep -q '^REFUSAL' '$work/modeled.stdout'"
 }
 
 t_stable() {
@@ -196,8 +269,8 @@ t_stable() {
 
 t_ardupilot() {
   run ardupilot ardupilot
-  check "ArduPilot's SPI start, exchange and stop, as measured, PASS (0) in enforcing mode" '[ $rc -eq 0 ]'
-  check "...and its enable carries MASRX by read-modify-write, as on silicon (CR1 0x101)" \
+  check "pass: ArduPilot's SPI start, exchange and stop, as measured, PASS (0) in enforcing mode" '[ $rc -eq 0 ]'
+  check "masrx: ...and its enable carries MASRX by read-modify-write, as on silicon (CR1 0x101)" \
     "grep -q 'spi1: \[cpu: 0x[0-9A-F]*\] WriteUInt32 to 0x0 (Control1), value 0x101\$' '$work/ardupilot/renode-log.txt'"
 }
 
@@ -237,25 +310,25 @@ t_rmw() {
 
 t_forge() {
   run forge forge
-  check "imitation records on USART3 reach the log (the test is not vacuous)" 'forged_in forge'
-  check "a forged refusal on USART3 is ignored: the modeled path still PASSes (0)" '[ $rc -eq 0 ]'
+  check "reach: imitation records on USART3 reach the log (the test is not vacuous)" 'forged_in forge'
+  check "ignored: a forged refusal on USART3 is ignored: the modeled path still PASSes (0)" '[ $rc -eq 0 ]'
 }
 
 t_stock-forge() {
   [ -d "$work/stock.tree" ] || fixture stock model/tviburi-nucleo-h753zi.repl "$guarded_spi1" "$stock_spi1"
   run stock-forge forge "$work/stock.tree"
-  check "stock model + forged witness and end on USART3: the forgery reaches the log" 'forged_in stock-forge'
-  check "stock model + forged witness and end on USART3 does not PASS (1, no witness)" \
+  check "reach: stock model + forged witness and end on USART3: the forgery reaches the log" 'forged_in stock-forge'
+  check "nopass: stock model + forged witness and end on USART3 does not PASS (1, no witness)" \
     "[ \$rc -eq 1 ] && grep -q '^PROBLEM spi1: no load witness' '$work/stock-forge.stdout'"
 }
 
 t_stock-modf() {
   [ -d "$work/stock.tree" ] || fixture stock model/tviburi-nucleo-h753zi.repl "$guarded_spi1" "$stock_spi1"
   run stock-modf modf "$work/stock.tree"
-  check "unguarded stock model at SPI1 does not PASS the MODF firmware (1)" '[ $rc -eq 1 ]'
+  check "nopass: unguarded stock model at SPI1 does not PASS the MODF firmware (1)" '[ $rc -eq 1 ]'
   # Gate clause 4's stock half, by what it claims (TVI-WO-1203 (3)): stock Renode runs the MODF firmware past the faulting
   # write to its end (the after-the-last-write marker, Renode exit 0), and the run fails only because no guard witnessed it.
-  check "stock Renode passes the MODF path: its two writes are the MODF firmware's (CFG2 = MASTER|SSM, then CR1 = SPE with SSI = 0, p2184's trigger), the firmware reaches its end marker 0xAF7E0002 with Renode exit 0, and the run's only problems are spi1's missing witness and end (gate clause 4)" \
+  check "writes: stock Renode passes the MODF path: its two writes are the MODF firmware's (CFG2 = MASTER|SSM, then CR1 = SPE with SSI = 0, p2184's trigger), the firmware reaches its end marker 0xAF7E0002 with Renode exit 0, and the run's only problems are spi1's missing witness and end (gate clause 4)" \
     "grep -qx 'VERDICT FAIL (check exit 1, renode exit 0, after-marker=0xAF7E0002)' '$work/stock-modf.stdout' \
      && [ \"\$(grep '^PROBLEM' '$work/stock-modf.stdout' | cut -d: -f1-2 | paste -sd'|')\" = 'PROBLEM spi1: no load witness|PROBLEM spi1: no end record' ] \
      && [ \"\$(grep -a 'spi1: \[cpu: [^]]*\] Write' '$work/stock-modf/renode-log.txt' | sed 's/.*Write[A-Za-z0-9]* to \(0x[0-9A-F]*\) .*value \(0x[0-9A-F]*\)\$/\1=\2/' | paste -sd' ')\" = '0xC=0x4400000 0x0=0x1' ]"
@@ -321,10 +394,10 @@ t_removed-console() {
   # A removed guard (spi1 stock, as in stock-forge), at the runner and at the records-only check reading Aethelgard's console.
   [ -d "$work/stock.tree" ] || fixture stock model/tviburi-nucleo-h753zi.repl "$guarded_spi1" "$stock_spi1"
   run removed-runner modeled "$work/stock.tree"
-  check "removed guard, at Tviburi's runner: the modeled path does not PASS (1), no load witness for spi1" \
+  check "runner: removed guard, at Tviburi's runner: the modeled path does not PASS (1), no load witness for spi1" \
     "[ \$rc -eq 1 ] && grep -q '^PROBLEM spi1: no load witness' '$work/removed-runner.stdout'"
   aet_console removed-console "$work/stock.tree" modeled
-  check "removed guard, at the records-only check on Aethelgard's console (virtual stamp, one space): CHECK FAIL, and its only problems are spi1's missing witness and end, so every other guard's witness and end were read from that framing; Renode exit 0 (gate clause 3)" \
+  check "console: removed guard, at the records-only check on Aethelgard's console (virtual stamp, one space): CHECK FAIL, and its only problems are spi1's missing witness and end, so every other guard's witness and end were read from that framing; Renode exit 0 (gate clause 3)" \
     "grep -qx 'renode-exit=0' '$work/removed-console.stdout' && grep -qx 'CHECK FAIL' '$work/removed-console.stdout' \
      && [ \"\$(grep '^PROBLEM' '$work/removed-console.stdout' | cut -d: -f1-2 | paste -sd'|')\" = 'PROBLEM spi1: no load witness|PROBLEM spi1: no end record' ] \
      && aet_framed removed-console rcc && ! grep -aq 'spi1: {\"tviburi\"' '$work/removed-console/renode.out'"
@@ -366,7 +439,7 @@ need_check() { # build the reference check once, into $work/check-build, for the
 t_conditions() {
   need_check
   renode_in conditions "$src" /repo/tests/conditions.resc
-  check "every rule branch refuses as declared, with its kind, in order, and the pass cases do not" "records '$work/conditions.stdout' '
+  check "refuse: every rule branch refuses as declared, with its kind, in order, and the pass cases do not" "records '$work/conditions.stdout' '
 [(r[\"rule\"], r[\"kind\"], r[\"bit\"], r[\"access\"][\"offset\"], r[\"access\"][\"width\"]) for r in recs] == [
  (\"TVI-SPI-MODF\", \"unmodeled\", \"CFG2.MASTER (bit 22) = 0\", \"0x0\", 32),
  (\"TVI-SPI-MODF\", \"unmodeled\", \"CFG2.SP[2:0] (bits 21:19) != 000\", \"0x0\", 32),
@@ -418,7 +491,7 @@ t_conditions() {
  (\"TVI-SPI-EOTC\", \"unmodeled\", \"SPI_IFCR.EOTC = 1 with CR1.CSTART = 1\", \"0x18\", 32),
  (\"TVI-SPI-EOTC\", \"unmodeled\", \"SR.CTSIZE after EOTC with TSIZE = 4\", \"0x14\", 32)]' \
       && grep -qx 'CHECK REFUSED' '$work/conditions.stdout'"
-  check "every predicted-fault the conditions produce, and every clock-off read they record (TVI-WO-1311 stage 2), has a bench row in the release's ledger, and every bench row is produced (RUL-18)" \
+  check "bench: every predicted-fault the conditions produce, and every clock-off read they record (TVI-WO-1311 stage 2), has a bench row in the release's ledger, and every bench row is produced (RUL-18)" \
     "python3 -I - '$work/conditions.stdout' '$work/conditions/release/LEDGER.jsonl' <<'EOF'
 import json, sys
 faults = {(r['rule'], r['bit']) for r in (json.loads(l[8:]) for l in open(sys.argv[1]) if l.startswith('REFUSAL ')) if r['kind'] == 'predicted-fault'}
@@ -429,11 +502,11 @@ sys.exit(0 if faults and faults == bench else 1)
 EOF
 "
   local console; console=$("$src/scripts/monitor-output" "$work/conditions/renode.out")
-  check "the conditions script reached its end" 'grep -qx TVIBURI-END <<<"$console"'
-  check "reads return silicon's value: CR1.SSI from the copy, CFG2 from the copy" \
+  check "end: the conditions script reached its end" 'grep -qx TVIBURI-END <<<"$console"'
+  check "silicon: reads return silicon's value: CR1.SSI from the copy, CFG2 from the copy" \
     "[ \"\$(grep -A1 -x READ-CR1 <<<\"\$console\" | tail -n1)\" = 0x00001000 ] && [ \"\$(grep -A1 -x READ-CFG2 <<<\"\$console\" | tail -n1)\" = 0x10000000 ]"
   local r; r() { grep -A1 -x "$1" <<<"$console" | tail -n1; }
-  check "reads from the copies: IOLOCK from the latch (L2), CFG1 and CRCPOLY at reset, MASRX, IER.OVRIE (C2, C4)" \
+  check "copies: reads from the copies: IOLOCK from the latch (L2), CFG1 and CRCPOLY at reset, MASRX, IER.OVRIE (C2, C4)" \
     '[ "$(r READ-CR1-L2)" = 0x00001001 ] && [ "$(r READ-CFG1)" = 0x00070007 ] && [ "$(r READ-CRCPOLY)" = 0x00000107 ] && [ "$(r READ-CR1-MASRX)" = 0x00000100 ] && [ "$(r READ-IER)" = 0x00000040 ] && [ "$(r READ-IER-RESET)" = 0x00000000 ]'
 }
 
@@ -454,7 +527,7 @@ t_fields() {
   local cases; mapfile -t cases <"$work/fields-cases/cases.txt"
   { echo "include @/repo/scripts/prelude.resc"; plant_lines - "${cases[@]}"; echo 'echo "TVIBURI-END"'; echo quit; } >"$work/fields.resc"
   renode_in fields "$src" /cases/fields.resc -v "$work/fields.resc:/cases/fields.resc:ro,Z"
-  check "every ledger row: the disallowed value refuses by name, unmodeled; allowed values pass; no-register offsets refuse (gate clause 6)" \
+  check "rows: every ledger row: the disallowed value refuses by name, unmodeled; allowed values pass; no-register offsets refuse (gate clause 6)" \
     "python3 -I - '$work/fields.resc' '$work/fields.stdout' <<'EOF' &&
 import json, sys
 cases = {}
@@ -487,7 +560,7 @@ sys.exit(0 if ok else 1)
 EOF
 grep -qx 'CHECK REFUSED' '$work/fields.stdout'"
   local console; console=$("$src/scripts/monitor-output" "$work/fields/renode.out")
-  check "the field sweep reached its end" 'grep -qx TVIBURI-END <<<"$console"'
+  check "end: the field sweep reached its end" 'grep -qx TVIBURI-END <<<"$console"'
 }
 
 t_load() {
@@ -521,7 +594,7 @@ t_identity() {
   # changed byte in any model file or in the ledger's data changes it.
   [ -d "$work/modeled" ] || run modeled modeled
   local v; v=$(version_of modeled)
-  check "the modeled run's witness and end report the release hash of the release it built" \
+  check "hash: the modeled run's witness and end report the release hash of the release it built" \
     "spi1_records modeled '[r[\"tviburi\"] for r in recs] == [\"witness\", \"acknowledged\", \"end\"] and (recs[1][\"field\"], recs[1][\"value\"], recs[1][\"reset\"], recs[1][\"reset_value\"]) == (\"SPI_CR1.SPE\", \"1\", \"twin\", \"0\") and all(r[\"model_version\"] == \"$v\" for r in recs)'"
   # TVI-WO-1309 S5 (ruled 2026-12-06T06:51Z): the modeled run's records pinned exactly, its one acknowledged record
   # SPI_CR1.SPE set against the twin's reset 0; mutant S5-13 drops it.
@@ -531,7 +604,7 @@ t_identity() {
     printf "include @/repo/scripts/prelude.resc\nquit\n" >/out/empty.resc; cd /out
     env -i /opt/renode/renode --disable-gui --console --plain /out/empty.resc <"$(/repo/scripts/renode-held --fifo /tmp)" >/out/renode.out 2>&1
     /check/debug/tviburi-check $v /out/renode-log.txt $(/repo/scripts/guards)'
-  check "the witness's version is the same with TVIBURI_MODEL_DIR at another directory (and the run PASSes), and with an empty environment" \
+  check "envdir: the witness's version is the same with TVIBURI_MODEL_DIR at another directory (and the run PASSes), and with an empty environment" \
     "grep -qx 'VERDICT PASS' '$work/id-otherdir.stdout' && [ \$(version_of id-otherdir) = $v ] && spi1_records id-otherdir 'recs[0][\"model_version\"] == \"$v\"' \
      && [ \$(version_of id-empty) = $v ] && spi1_records id-empty 'recs[0][\"tviburi\"] == \"witness\" and recs[0][\"model_version\"] == \"$v\"'"
   fixture id-records model/Refusal.cs '// Tviburi records runtime' '// Tviburi records runtime.'
@@ -539,16 +612,16 @@ t_identity() {
   local f
   for f in id-records id-guard; do
     run "$f" modeled "$work/$f.tree"
-    check "one byte changed in a model file ($f): PASS (0) with a different release hash, which its witness reports" \
+    check "$f: one byte changed in a model file ($f): PASS (0) with a different release hash, which its witness reports" \
       "[ \$rc -eq 0 ] && [ \$(version_of $f) != $v ] && spi1_records $f 'recs[0][\"model_version\"] == \"'\$(version_of $f)'\"'"
   done
   fixture id-bench model/bench-checks.tsv 'read SR, CFG2, CR1' 'read SR, CFG2 and CR1'
   pod id-bench "$work/id-bench.tree" -- /repo/scripts/build-release
   fixture id-platform model/tviburi-nucleo-h753zi.repl '// Tviburi overlay' '// Tviburi'"'"'s overlay'
   pod id-platform "$work/id-platform.tree" -- /repo/scripts/build-release
-  check "a source the release reads but does not ship (the platform's comment) is a source line: the release hash changes (as ruled 13:45Z)" \
+  check "source: a source the release reads but does not ship (the platform's comment) is a source line: the release hash changes (as ruled 13:45Z)" \
     "[ \$(version_of id-platform) != $v ] && [ \"\$(grep '^overlay ' '$work/id-platform/release/MANIFEST')\" = \"\$(grep '^overlay ' '$work/modeled/release/MANIFEST')\" ]"
-  check "one byte changed in the bench data (no C#): a different release hash, and different ledger rows" \
+  check "bench: one byte changed in the bench data (no C#): a different release hash, and different ledger rows" \
     "[ \$(version_of id-bench) != $v ] && ! cmp -s <(tail -n +2 '$work/id-bench/release/LEDGER.jsonl') <(tail -n +2 '$work/modeled/release/LEDGER.jsonl')"
 }
 
@@ -585,17 +658,17 @@ t_manifest() { # TVI-WO-1203 (1): the MANIFEST restates or retypes onto a guard 
   # instance the consumer's committed platform does not declare or the replay does not re-type. Here: it passes on this tree,
   # and refuses each planted break by name.
   pod manifest "$src" -- sh -c '/repo/scripts/build-release >/dev/null'
-  check "the release builds, restating and retyping onto guards (each instance checked by the release program itself)" \
+  check "builds: the release builds, restating and retyping onto guards (each instance checked by the release program itself)" \
     "[ \$rc = 0 ] && grep -q '^restate ' '$work/manifest/release/MANIFEST' && grep -q '^retype ' '$work/manifest/release/MANIFEST'"
   # TVI-WO-2100 Q23 (B), Q25: every property row, in pins.tsv's order, and each build line with its assembly's sha256.
-  check "the MANIFEST carries every property row of pins.tsv in its order, and each build line its string and sha256" \
+  check "props: the MANIFEST carries every property row of pins.tsv in its order, and each build line its string and sha256" \
     "[ \"\$(sed -n 's/^property /property\t/p' '$work/manifest/release/MANIFEST')\" = \"\$(grep '^property' '$src/tools/tviburi-release/pins.tsv' | sed 's/\t/ /2g')\" ] \
      && [ \$(grep -c '^property ' '$work/manifest/release/MANIFEST') -gt 30 ] && grep -qx 'tviburi-release-manifest 3' '$work/manifest/release/MANIFEST' \
      && [ \"\$(grep '^build ' '$work/manifest/release/MANIFEST')\" = \"\$(grep '^build' '$src/tools/tviburi-release/pins.tsv' | tr '\t' ' ')\" ] \
      && [ \$(grep -cE '^build [a-z]+ [^ ]+ [0-9a-f]{64}\$' '$work/manifest/release/MANIFEST') = 2 ]"
   # TVI-WO-1300d Q4: the ten restatements shipped, each a `file` line in load order (the core, then the units) and a member.
   local order="rcc gpio dmamux timer dma flash usart i2c adc pwr"
-  check "the MANIFEST lists the ten restatements as files in load order, each its committed bytes, and the tarball holds them after the four" \
+  check "restates: the MANIFEST lists the ten restatements as files in load order, each its committed bytes, and the tarball holds them after the four" \
     "[ \"\$(sed -n 's/^file [0-9a-f]\\{64\\} \\(stm32h7-.*\\)\$/\\1/p' '$work/manifest/release/MANIFEST' | tr '\\n' ' ')\" = \"\$(for u in \$order; do printf 'stm32h7-%s-restate.repl ' \$u; done)\" ] \
      && [ -z \"\$(for u in \$order; do grep -qx \"file \$(sha256sum < '$src/model/stm32h7-'\$u'-restate.repl' | cut -c1-64) stm32h7-\$u-restate.repl\" '$work/manifest/release/MANIFEST' || echo \$u; done)\" ] \
      && [ \"\$(tar -tf '$work/manifest/release/tviburi-release.tar' | tr '\\n' ' ')\" = \"MANIFEST Tviburi.cs TviburiRelease.cs.template LEDGER.jsonl \$(for u in \$order; do printf 'stm32h7-%s-restate.repl ' \$u; done)\" ]"
@@ -605,14 +678,14 @@ t_manifest() { # TVI-WO-1203 (1): the MANIFEST restates or retypes onto a guard 
     pod "manifest-$1" "$work/manifest-$1.tree" -- sh -c '/repo/scripts/build-release'
     [ "$rc" != 0 ] && grep -qF -- "$5" "$work/manifest-$1.stdout"
   }
-  check "planted: the class row names timer5, which no committed restatement runs guarded: the release refuses, naming it" \
+  check "timer5-class: planted: the class row names timer5, which no committed restatement runs guarded: the release refuses, naming it" \
     "planted timer5 tools/tviburi-release/pins.tsv \"\$row\" $'Tviburi.GuardedSTM32_Timer\ttimer1 timer5 timer8\t-' 'restates timer5, which no committed restatement'"
   # TVI-WO-1300d Q4: a restatement the replay loads but the release's core and units do not name would be left out of the tarball.
   fixture manifest-eleventh tests/1301/replay-1301.sh '  if [ -f /repo/model/stm32h7-pwr-restate.repl ]; then' \
     $'  if [ -f /repo/model/stm32h7-extra-restate.repl ]; then cat /repo/model/stm32h7-extra-restate.repl; fi\n  if [ -f /repo/model/stm32h7-pwr-restate.repl ]; then'
   echo '// planted' >"$work/manifest-eleventh.tree/model/stm32h7-extra-restate.repl"
   pod manifest-eleventh "$work/manifest-eleventh.tree" -- sh -c '/repo/scripts/build-release'
-  check "planted: an eleventh restatement (loaded by the replay) that the release's core and units do not name: the release refuses, naming the set" \
+  check "eleventh: planted: an eleventh restatement (loaded by the replay) that the release's core and units do not name: the release refuses, naming the set" \
     "[ \$rc != 0 ] && grep -qF 'not exactly the release' '$work/manifest-eleventh.stdout'"
   # timer5 again, with every form of a restatement that Renode would not load as the guard: commented out (block and one line), its
   # `as` in a trailing comment, an entry cancelled after, and a variable that is not one identifier (adversarial pass, 2a).
@@ -624,30 +697,30 @@ t_manifest() { # TVI-WO-1203 (1): the MANIFEST restates or retypes onto a guard 
     'tviburi Timer5: Tviburi.GuardedSTM32_Timer @ sysbus 0x40000C00 as "timer5"' \
     >>"$work/manifest-commented.tree/model/stm32h7-timer-restate.repl"
   pod manifest-commented "$work/manifest-commented.tree" -- sh -c '/repo/scripts/build-release'
-  check "planted: a restatement of timer5 commented out (block, one line), with its name only in a comment, cancelled after, or under a variable that is not one identifier, does not qualify it: the release refuses, naming it" \
+  check "timer5-comment: planted: a restatement of timer5 commented out (block, one line), with its name only in a comment, cancelled after, or under a variable that is not one identifier, does not qualify it: the release refuses, naming it" \
     "[ \$rc != 0 ] && grep -q 'restates timer5, which no committed restatement' '$work/manifest-commented.stdout'"
   fixture manifest-block tools/tviburi-release/pins.tsv "$row" $'Tviburi.GuardedSTM32_Timer\ttimer1 timer5 timer8\t-'
   printf '%s\n' '/*' 'tviburiTimer5: Tviburi.GuardedSTM32_Timer @ sysbus 0x40000C00 as "timer5"' '*/' \
     >>"$work/manifest-block.tree/model/stm32h7-timer-restate.repl"
   pod manifest-block "$work/manifest-block.tree" -- sh -c '/repo/scripts/build-release'
-  check "planted: a restatement inside a block comment: the release refuses the file by name" \
+  check "block-comment: planted: a restatement inside a block comment: the release refuses the file by name" \
     "[ \$rc != 0 ] && grep -q 'stm32h7-timer-restate.repl: a block comment' '$work/manifest-block.stdout'"
-  check "planted: a name the pinned chain does not declare (timer05) in the stock column: the release refuses it (adversarial pass, 2d)" \
+  check "timer05: planted: a name the pinned chain does not declare (timer05) in the stock column: the release refuses it (adversarial pass, 2d)" \
     "planted typo tools/tviburi-release/pins.tsv \"\$row\" $'Tviburi.GuardedSTM32_Timer\ttimer1 timer05 timer8\t-' 'names timer05, which the pinned stock chain does not declare'"
-  check "planted: a class row naming timer1 twice: the release refuses it" \
+  check "timer1-twice: planted: a class row naming timer1 twice: the release refuses it" \
     "planted dup tools/tviburi-release/pins.tsv \"\$row\" $'Tviburi.GuardedSTM32_Timer\ttimer1 timer8 timer1\t-' 'class row names timer1 twice'"
   # R1: a consumer instance qualifies by the consumer's committed platform and the replay's re-typing rule, case-sensitively.
-  check "planted: spi3 as the consumer's, which the committed fixture does not declare: the release refuses, naming it (R1)" \
+  check "spi3: planted: spi3 as the consumer's, which the committed fixture does not declare: the release refuses, naming it (R1)" \
     "planted spi3 tools/tviburi-release/pins.tsv \"\$spi\" $'Tviburi.GuardedSTM32H7_SPI\t-\tspi1 spi2 spi3' 'retypes spi3, which no committed replay runs'"
-  check "planted: Spi1 as the consumer's, which differs from the fixture's spi1 only by case: the release refuses, naming it (R1)" \
+  check "spi1-case: planted: Spi1 as the consumer's, which differs from the fixture's spi1 only by case: the release refuses, naming it (R1)" \
     "planted Spi1 tools/tviburi-release/pins.tsv \"\$spi\" $'Tviburi.GuardedSTM32H7_SPI\t-\tspi1 spi2 Spi1' 'retypes Spi1, which no committed replay runs'"
   # TVI-WO-2100 Q23 (B): the property rows against the guards' constructors, read from model/*.cs.
   local prow=$'property\tTviburi.GuardedSTM32H7_PWR\trevision\trequired\t'
-  check "planted (R3): the PWR guard's revision row commented out: the release refuses, naming the class map's guard and its parameter" \
+  check "r3: planted (R3): the PWR guard's revision row commented out: the release refuses, naming the class map's guard and its parameter" \
     "planted norow tools/tviburi-release/pins.tsv \"\$prow\" \"# \$prow\" 'Tviburi.GuardedSTM32H7_PWR, a guard of the class map: its constructor parameter revision has no property row'"
-  check "planted (R2): a row naming revisions, which the PWR guard does not take: the release refuses the row by name" \
+  check "r2: planted (R2): a row naming revisions, which the PWR guard does not take: the release refuses the row by name" \
     "planted noparam tools/tviburi-release/pins.tsv \"\$prow\" $'property\tTviburi.GuardedSTM32H7_PWR\trevisions\trequired\t' 'the property row Tviburi.GuardedSTM32H7_PWR revisions names no public constructor parameter'"
-  check "planted: the timer's frequency, which has no C# default, declared optional: the release refuses the row by name" \
+  check "frequency: planted: the timer's frequency, which has no C# default, declared optional: the release refuses the row by name" \
     "planted nodefault tools/tviburi-release/pins.tsv $'property\tTviburi.GuardedSTM32_Timer\tfrequency\trequired' $'property\tTviburi.GuardedSTM32_Timer\tfrequency\toptional' 'Tviburi.GuardedSTM32_Timer frequency is optional, but the parameter has no C# default'"
   # R1: a peripheral Tviburi class the class map does not name (a bus interface in its base list) with a parameter and no row;
   # and Records, a helper with no bus interface, needs none (the tree builds above).
@@ -655,16 +728,16 @@ t_manifest() { # TVI-WO-1203 (1): the MANIFEST restates or retypes onto a guard 
   printf '%s\n' 'namespace Antmicro.Renode.Peripherals.Tviburi' '{' '    public class TviburiExtra : IBytePeripheral' '    {' \
     '        public TviburiExtra(IMachine machine, string mode = Records.Enforcing) { }' '    }' '}' >"$work/manifest-extra.tree/model/TviburiExtra.cs"
   pod manifest-extra "$work/manifest-extra.tree" -- sh -c '/repo/scripts/build-release'
-  check "planted (R1): a peripheral Tviburi class outside the class map, its parameter with no row: the release refuses, naming the class and the parameter" \
+  check "r1: planted (R1): a peripheral Tviburi class outside the class map, its parameter with no row: the release refuses, naming the class and the parameter" \
     "[ \$rc != 0 ] && grep -qF 'Tviburi.TviburiExtra, a peripheral Tviburi class: its public constructor parameter mode has no property row' '$work/manifest-extra.stdout'"
   # A restatement the committed replay does not load: the DMA guard's `cat`, commented out.
-  check "planted: the replay's cat of model/stm32h7-dma-restate.repl commented out: the release refuses the restatement by name" \
+  check "replay-dma: planted: the replay's cat of model/stm32h7-dma-restate.repl commented out: the release refuses the restatement by name" \
     "planted unloaded tests/1301/replay-1301.sh '    { echo; cat /repo/model/stm32h7-dma-restate.repl; echo' '#    { echo; cat /repo/model/stm32h7-dma-restate.repl; echo' 'model/stm32h7-dma-restate.repl: no committed replay loads it'"
   # Every restatement is its generator's output from the pinned stm32h7.repl, byte for byte: so its addresses, registrations
   # and names are the stock entry's, not a hand edit's (adversarial pass, 2b).
   pod manifest-regen "$src" -- sh -c 'f=/opt/renode/platforms/cpus/stm32h7.repl; for g in /repo/model/stm32h7-*-restate.awk; do
       n=${g##*/}; awk -v sha=$(sha256sum $f | cut -c1-64) -f "$g" $f > "/out/${n%.awk}.repl" || exit 1; done'
-  check "every model/stm32h7-*-restate.repl regenerates from its model/stm32h7-*-restate.awk and the pinned stm32h7.repl, byte for byte, and none lacks a generator" \
+  check "regen: every model/stm32h7-*-restate.repl regenerates from its model/stm32h7-*-restate.awk and the pinned stm32h7.repl, byte for byte, and none lacks a generator" \
     '[ $rc = 0 ] && ( for f in "$src"/model/stm32h7-*-restate.repl; do cmp -s "$f" "$work/manifest-regen/${f##*/}" || exit 1; done )'
 }
 
@@ -711,16 +784,16 @@ t_guards() { # TVI-WO-1204 (6): scripts/guards is the one list, held to the comm
       tviburi-nucleo-h753zi.repl; do awk -f "$src/tests/1204/board-guards.awk" "$1/model/$f"; done | sort | paste -sd' ' -
   }
   listed() { "$1/scripts/guards" | tr ' ' '\n' | sort | paste -sd' ' -; }
-  check "scripts/guards, the one list, names exactly the instances the committed board runs under a guard ($(listed "$src" | wc -w))" \
+  check "list: scripts/guards, the one list, names exactly the instances the committed board runs under a guard ($(listed "$src" | wc -w))" \
     '[ "$(listed "$src")" = "$(board_guards "$src")" ] && [ "$(listed "$src" | wc -w)" -ge 31 ]'
   # Planted: a guard declared on the board and not in the list (as a work order adding a guard would leave it): the hold fails.
   fixture guards-extra model/tviburi-nucleo-h753zi.repl 'using "./stm32h7-adc-restate.repl"' 'using "./stm32h7-adc-restate.repl"'
   printf '\nspi2: Tviburi.GuardedSTM32H7_SPI @ sysbus 0x40003800\n' >>"$work/guards-extra.tree/model/tviburi-nucleo-h753zi.repl"
-  check "planted: a guard on the board (spi2) that the list does not name is caught" \
+  check "unlisted: planted: a guard on the board (spi2) that the list does not name is caught" \
     '[ "$(listed "$work/guards-extra.tree")" != "$(board_guards "$work/guards-extra.tree")" ]'
   # No other file keeps the list, in any order: no runner, harness or CI line names ten or more guards (the replay's own USART
   # restatement loop names eight, for another purpose: their properties).
-  check "no file but scripts/guards keeps a copy of the list (no line elsewhere names ten or more guards)" \
+  check "copies: no file but scripts/guards keeps a copy of the list (no line elsewhere names ten or more guards)" \
     '! grep -rIlE "($(scripts_guards_alt))( [A-Za-z0-9]+)*( ($(scripts_guards_alt))){9}" "$src/scripts" "$src/tests" "$src/.github" 2>/dev/null | grep -v "^$src/scripts/guards\$" | grep -q .'
 }
 scripts_guards_alt() { "$src/scripts/guards" | tr ' ' '|'; }
@@ -742,13 +815,13 @@ t_splitline() { # TVI-WO-1309 S6b+S8 (ruled 2026-12-07T00:06Z): Renode logs from
   # The monitor's lines: a query (Q ...), the console with \r removed, a `peripherals` listing's "name (Class)", checks.py's
   # REGISTERED, and the hse16 print (HSE guard=).
   raw() { local fs=("$@"); [ $# -gt 0 ] || fs=("$src"/tests/13*/*.sh); grep -nE "grep -[a-z]+ '(\^?Q[^']*|[^']*\(\w+\)|REGISTERED[^']*|HSE guard=[^']*|TVICHK[^']*)' '[^']*renode\.out'|tr -d '\\\\r' < '[^']*renode\.out'" "${fs[@]}"; }
-  check "splitline: in the plant, a raw read of renode.out misses the query line the log entry split" "! grep -q '$q' '$f'"
-  check "splitline: read through scripts/monitor-output, the same line is whole" "'$src/scripts/monitor-output' '$f' | grep -q '$q'"
+  check "plant: splitline: in the plant, a raw read of renode.out misses the query line the log entry split" "! grep -q '$q' '$f'"
+  check "through: splitline: read through scripts/monitor-output, the same line is whole" "'$src/scripts/monitor-output' '$f' | grep -q '$q'"
   # The lint is not vacuous: it finds the raw reads the suites made before this stage (usart.sh's registrations at main 38d4753).
   local old=$work/splitline-raw.sh
   printf '%s\n' "\"passed registrations && grep -q 'usart1 (GuardedSTM32F7_USART)' '\$work/registrations/renode.out'\"" > "$old"
-  check "splitline: the lint finds a raw read of a peripherals listing (usart.sh's, before TVI-WO-1309 S6b+S8)" "raw '$old' | grep -q ."
-  check "splitline: no case reads a monitor line from renode.out raw (a query line, a peripherals listing, REGISTERED, HSE guard=, or the console with \\r removed): $(raw | cut -d: -f1,2 | sed "s|^$src/||" | tr '\n' ' ')" '! raw | grep -q .'
+  check "lint: splitline: the lint finds a raw read of a peripherals listing (usart.sh's, before TVI-WO-1309 S6b+S8)" "raw '$old' | grep -q ."
+  check "raw: splitline: no case reads a monitor line from renode.out raw (a query line, a peripherals listing, REGISTERED, HSE guard=, or the console with \\r removed): $(raw | cut -d: -f1,2 | sed "s|^$src/||" | tr '\n' ' ')" '! raw | grep -q .'
 }
 
 t_mutstale() { # TVI-WO-1309 S7 (1309-F21, ruled 2026-12-21): a mutant row whose old text is not in its file exactly once fails as
@@ -758,15 +831,72 @@ t_mutstale() { # TVI-WO-1309 S7 (1309-F21, ruled 2026-12-21): a mutant row whose
   local t=$work/mutstale.tree rc=0
   mkdir "$t"
   tar -C "$src" --exclude=.git -cf - . | tar -C "$t" -xf -
-  printf 'stale-row\ttests/1309/split-line.out\tthree\tfour\tsplitline\ngone-row\tno/such.file\tone\ttwo\tsplitline\nlive-row\ttests/1309/split-line.out\tQ adc12: running\tQ adc12: stopped\tsplitline\n' >"$t/tests/mutants.tsv"
+  printf 'stale-row\ttests/1309/split-line.out\tthree\tfour\tsplitline\tsplitline:raw\ngone-row\tno/such.file\tone\ttwo\tsplitline\tsplitline:raw\nlive-row\ttests/1309/split-line.out\tQ adc12: running\tQ adc12: stopped\tsplitline\tsplitline:raw\n' >"$t/tests/mutants.tsv"
   env -u TVIBURI_MUTANTS TVIBURI_SCRATCH="$work" "$src/tests/mutants.sh" "$t" >"$work/mutstale.out" 2>&1 || rc=$?
   check "mutstale: a stale row, its anchor absent or its file gone, is reported as that row (STALE, its count or the error) and not run; the next row still runs; exit 1" \
     "[ $rc = 1 ] && grep -nE '^(STALE|ALIVE|killed)' '$work/mutstale.out' | cut -d' ' -f1-3 | tr '\n' ' ' | grep -qx '1:STALE  stale-row 2:STALE  gone-row 3:ALIVE  live-row ' && grep -qF 'stale-row (its old text is in tests/1309/split-line.out 0 times, not once: not run)' '$work/mutstale.out' && grep -qF 'gone-row (its old text cannot be read (FileNotFoundError): not run)' '$work/mutstale.out'"
 }
 
+t_mutverdict() { # TVI-WO-1312 F24 (ruled 2026-12-24T14:48Z Q3): a mutant is killed only by the check its row expects. On a planted
+  # tree (pwr.sh given an empty case, zero), five rows: a comment in pwr.sh turned into a raw renode.out read fails splitline's
+  # raw lint alone, so it is killed when the row expects splitline:raw, WRONG when it expects splitline:through, and WRONG when it
+  # names splitline without a label; H21's text before 1312 (CS1061) is BROKEN, not killed; a mutant whose expected case makes
+  # no check is BROKEN (no verdict); the raw read again, run with verify (one check) after splitline and expecting verify, is WRONG:
+  # a FAIL counts only in its own test's block (adversarial pass, finding 4). Then a test whose checks share a label fails.
+  local t=$work/mutverdict.tree rc=0 c='# tests/1308/pwr.sh [SRC]' r="# grep -q 'Q x' 'w/renode.out' [SRC]"
+  mkdir "$t"
+  tar -C "$src" --exclude=.git -cf - . | tar -C "$t" -xf -
+  sed -i 's/^CASES="second /CASES="zero second /; s/^  \*) echo "unknown case: $t" >&2; exit 2 ;;$/  zero) ;;\n&/' "$t/tests/1308/pwr.sh"
+  { printf 'right\ttests/1308/pwr.sh\t%s\t%s\tsplitline\tsplitline:raw\n' "$c" "$r"
+    printf 'wrong\ttests/1308/pwr.sh\t%s\t%s\tsplitline\tsplitline:through\n' "$c" "$r"
+    printf 'unnamed\ttests/1308/pwr.sh\t%s\t%s\tsplitline\tsplitline\n' "$c" "$r"
+    printf 'cross\ttests/1308/pwr.sh\t%s\t%s\tsplitline verify\tverify\n' "$c" "$r"
+    printf 'broken\tmodel/GuardedSTM32_GPIOPort.cs\tm == 2 ? Peripheral(pin) ?? Outside(pin, m)\tm == 2 ? Peripheral(pin) ?? false\tgpio-afnosrc\tgpio-afnosrc\n'
+    printf 'silent\ttests/1308/pwr.sh\t%s\t%s\tpwr-zero\tpwr-zero\n' "$c" "# a comment [SRC]"; } >"$t/tests/mutants.tsv"
+  env -u TVIBURI_MUTANTS TVIBURI_SCRATCH="$work" "$t/tests/mutants.sh" "$t" >"$work/mutverdict.out" 2>&1 || rc=$?
+  check "mutverdict: each row by its expected check: right killed, wrong, unnamed and cross WRONG, broken BROKEN (it does not build), silent BROKEN (no verdict); exit 1" \
+    "[ $rc = 1 ] && grep -E '^(killed|ALIVE|STALE|WRONG|BROKEN) ' '$work/mutverdict.out' | tr -s ' ' | cut -d' ' -f1-4 | tr '\n' '|' \
+       | grep -qx 'killed right by: splitline:raw|WRONG wrong (expects splitline:through;|WRONG unnamed (expects splitline,|WRONG cross (expects verify;|BROKEN broken (it does|BROKEN silent (pwr-zero gave|' \
+       && grep -q '^BROKEN broken (it does not build: error CS1061' '$work/mutverdict.out'"
+  sed -i 's/check "through: splitline:/check "plant: splitline:/' "$t/tests/spike.sh"
+  rc=0; TVIBURI_TESTS=splitline TVIBURI_SCRATCH="$work" "$t/tests/spike.sh" "$t" >"$work/mutverdict-labels.out" 2>&1 || rc=$?
+  check "mutverdict-labels: a test whose checks share a label (splitline's plant, twice) fails, naming the label" \
+    "[ $rc = 1 ] && grep -qx 'FAIL splitline labels: its 4 checks need distinct labels (<label>: <text>), not: plant' '$work/mutverdict-labels.out'"
+}
+
+t_routeself() { # TVI-WO-1312 F15 (ruled 2026-12-24T14:48Z Q1 (a)): ci.yml's route step classes a change to the router, the CI
+  # scripts or the workflows code, whatever the router printed. Its own lines, taken from ci.yml between its ROUTE-SELF markers,
+  # run on the host in a two-commit repository, tests/ci/route.sh a stub printing docs (or, in `silent`, no class at all; in
+  # `moved`, first committing, as a router could, to move HEAD); a documentation change stays docs (it is no blanket); with
+  # no HEAD^1 the step fails (adversarial pass, 2026-12-24: findings 1, 2 and 6).
+  local d=$work/routeself step
+  step=$(sed -n '/# ROUTE-SELF (/,/# ROUTE-SELF-END/s/^          //p' "$src/.github/workflows/ci.yml")
+  rs() { # rs <path> [stub's output] [move] [one]: route.txt after the step, in a repository whose last commit changes <path>
+    # (with one, its only commit)
+    rm -rf "$d"; mkdir -p "$d/r/tests/ci" "$d/r/$(dirname "$1")" "$d/t"
+    printf '#!/bin/sh\n[ -z "$RS_MOVE" ] || git -c user.name=t -c user.email=t@t commit -q --allow-empty -m moved\ncat "$RS_OUT"\n' >"$d/r/tests/ci/route.sh"
+    chmod +x "$d/r/tests/ci/route.sh"
+    git -C "$d/r" init -q && echo a >"$d/r/$1" && git -C "$d/r" add -A && git -C "$d/r" -c user.name=t -c user.email=t@t commit -qm a
+    [ -n "${4:-}" ] || { echo b >>"$d/r/$1" && git -C "$d/r" -c user.name=t -c user.email=t@t commit -qam b; }
+    printf "${2-class=docs\nbudget=no\n}" >"$d/t/out"
+    (cd "$d/r" && RUNNER_TEMP="$d/t" RS_OUT="$d/t/out" RS_MOVE="${3:-}" bash -eo pipefail -c "$step") >/dev/null 2>&1 && cat "$d/t/route.txt"
+  }
+  check "router: a change to tools/tviburi-route/src/main.rs is code, with the budget's tests, though the router said docs and no" \
+    "[ \"\$(rs tools/tviburi-route/src/main.rs | grep -E '^(class|budget)=' | sort | paste -sd' ')\" = 'budget=yes class=code' ]"
+  check "silent: a router that printed no class, on a change to itself, is code" \
+    "[ \"\$(rs tools/tviburi-route/src/main.rs 'class=doc\n' | paste -sd' ')\" = 'class=code budget=yes' ]"
+  check "moved: a router that commits first, to move HEAD, cannot hide its change: code" \
+    "rs tools/tviburi-route/src/main.rs 'class=docs\nbudget=no\n' 1 | grep -qx class=code"
+  check "shallow: with no HEAD^1 the step fails, never docs" "! rs tools/tviburi-route/src/main.rs 'class=docs\nbudget=no\n' '' 1"
+  check "quoted: a change to a non-ASCII path under tests/ci/ is code" "rs $'tests/ci/\303\251.sh' | grep -qx class=code"
+  check "scripts: a change to tests/ci/shard.sh is code" "rs tests/ci/shard.sh | grep -qx class=code"
+  check "workflows: a change to .github/workflows/ci.yml is code" "rs .github/workflows/ci.yml | grep -qx class=code"
+  check "docs: a change to docs/roadmap.md alone stays docs, budget no" "[ \"\$(rs docs/roadmap.md | paste -sd' ')\" = 'class=docs budget=no' ]"
+}
+
 t_held() { # TVI-WO-1300d F14: every line in scripts/ and tests/ that starts Renode gives it the held pipe, never /dev/null
   starts() { grep -rnE --exclude='*.tsv' '(^|[ ;(/])renode +(--[a-z]|"\$\{args)' "$src/scripts" "$src/tests" 2>/dev/null | grep -vE '^[^:]*:[0-9]+:\s*#|renode --version' ; }
-  check "held: every Renode started by a harness or the runner reads a held pipe carrying quit (scripts/renode-held, or its --fifo, or the replays' own), none /dev/null ($(starts | wc -l) sites)" \
+  check "pipe: held: every Renode started by a harness or the runner reads a held pipe carrying quit (scripts/renode-held, or its --fifo, or the replays' own), none /dev/null ($(starts | wc -l) sites)" \
     '[ "$(starts | wc -l)" -ge 20 ] && ! starts | grep -q "/dev/null" && ! starts | grep -vqE "renode-held|<\"\\\$held\"|< \"\\\$held\""'
   # TVI-WO-1309 S1 (ruled 2026-12-02T02:02Z): the run mode leaves no writer and no pipe directory behind, whether its command
   # ends, times out, or renode-held itself is sent TERM. On the host: no container, no Renode.
@@ -779,7 +909,7 @@ t_held() { # TVI-WO-1300d F14: every line in scripts/ and tests/ that starts Ren
   sleep 0.5; kill -TERM "$p"; r=0; wait "$p" || r=$?; echo "term-rc=$r" >>"$h.out"
   echo "left=$(ls -A "$h" | wc -l) holders=$(holders | wc -l)" >>"$h.out"
   holders | xargs -r kill 2>/dev/null || true
-  check "held: the run mode kills its writer and removes the pipe's directory on exit, for a command that ends, one timed out, and renode-held sent TERM (TVI-WO-1309 S1; $(tr '\n' ' ' <"$h.out"))" \
+  check "runmode: held: the run mode kills its writer and removes the pipe's directory on exit, for a command that ends, one timed out, and renode-held sent TERM (TVI-WO-1309 S1; $(tr '\n' ' ' <"$h.out"))" \
     "grep -qx ended-rc=0 '$h.out' && grep -qx timeout-rc=124 '$h.out' && grep -qx term-rc=143 '$h.out' && grep -qx 'left=0 holders=0' '$h.out'"
 }
 
@@ -793,7 +923,7 @@ t_witnessed() {
   grep -v '\] timer8: ' "$d/all.txt" >"$d/less.txt"
   sed 's/\] \([A-Za-z0-9_]*\): /] x\1: /' "$d/all.txt" >"$d/renamed.txt"
   { cat "$m"; echo 'restate Timers.STM32_Timer timer5 platforms/cpus/stm32h7.repl'; } >"$d/planted.MANIFEST"
-  check "witnessed: a witness for each instance the MANIFEST restates or retypes passes; one missing (timer8), the same count under other names, or a planted restatement (timer5) with no witness each fails, naming what lacks one" \
+  check "each: witnessed: a witness for each instance the MANIFEST restates or retypes passes; one missing (timer8), the same count under other names, or a planted restatement (timer5) with no witness each fails, naming what lacks one" \
     "[ \$rc = 0 ] && [ \$(wc -l <'$d/all.txt') -ge 30 ] && bash '$src/tests/1301/witnessed.sh' '$d/all.txt' '$m' >/dev/null \
      && ! bash '$src/tests/1301/witnessed.sh' '$d/less.txt' '$m' >'$d/less.out' && grep -q 'no witness for timer8 (of ' '$d/less.out' \
      && ! bash '$src/tests/1301/witnessed.sh' '$d/renamed.txt' '$m' >/dev/null \
@@ -809,7 +939,7 @@ t_witnessed() {
     printf '[00:00:01.000000000] [INFO] %s: {"tviburi":"end","seq":1,"guard":"G","model_version":"%s"}\n' "$i" "$v"
   done >"$d/subset.txt"
   pod witnessed-agree "$src" -v "$work/check-build:/check:ro,Z" -v "$d:/d:ro,Z" -- sh -c "/check/debug/tviburi-check $v /d/subset.txt $sub >/dev/null; echo C1=\$?; /check/debug/tviburi-check $v /d/subset.txt $all >/dev/null; echo C2=\$?"
-  check "witnessed: on a subset run (the DMA unit left out), witnessed.sh given the restated instances and tviburi-check given the same list both pass; against every instance under a guard both fail (dma1 dma2 named)" \
+  check "subset: witnessed: on a subset run (the DMA unit left out), witnessed.sh given the restated instances and tviburi-check given the same list both pass; against every instance under a guard both fail (dma1 dma2 named)" \
     "bash '$src/tests/1301/witnessed.sh' '$d/subset.txt' '$m' $sub >/dev/null && ! bash '$src/tests/1301/witnessed.sh' '$d/subset.txt' '$m' >'$d/subset.out' \
      && grep -q 'no witness for dma1 dma2 (of ' '$d/subset.out' && grep -qx C1=0 '$work/witnessed-agree.stdout' && grep -qx C2=1 '$work/witnessed-agree.stdout' \
      && ! bash '$src/tests/1301/witnessed.sh' '$d/subset.txt' '$m' timer5 >/dev/null"
@@ -833,7 +963,7 @@ t_recorded() {
   # RUL-19, gate clause 7: a recorded run logs would-refuse records, goes on, and is never a pass.
   [ -d "$work/recorded.tree" ] || fixture recorded model/tviburi-nucleo-h753zi.repl "$spi1_mode" "${spi1_mode/enforcing/recorded}"
   run recorded modf "$work/recorded.tree"
-  check "modf, recorded: a recorded witness, would-refuse TVI-SPI-MODF predicted-fault first, the after-marker, an end; not a pass (1)" \
+  check "modf: modf, recorded: a recorded witness, would-refuse TVI-SPI-MODF predicted-fault first, the after-marker, an end; not a pass (1)" \
     "[ \$rc -eq 1 ] && grep -q 'after-marker=0xAF7E0002' '$work/recorded.stdout' && grep -qx 'CHECK FAIL' '$work/recorded.stdout' \
      && spi1_records recorded '(recs[0][\"tviburi\"] == \"witness\" and recs[0][\"mode\"] == \"recorded\" and recs[1][\"tviburi\"] == \"would-refuse\"
           and recs[1][\"rule\"] == \"TVI-SPI-MODF\" and recs[1][\"kind\"] == \"predicted-fault\" and recs[-1][\"tviburi\"] == \"end\"
@@ -848,7 +978,7 @@ t_recorded() {
   # recorded, it is served by the stock model, whose TXP is always 1, so it is not 0.
   # Every rule per access (model/Refusal.cs's contract; TVI-WO-1204 (3), ruled 12:21Z, which moved this check from "one record per
   # access"): the 32-bit TXDR write, with 8-bit frames, breaks two rules, TVI-SPI-WIDTH and TVI-SPI-ORDER, and records both.
-  check "recorded: refused accesses go on (CFG2's copy reads 0x02000000; the refused SR read is the stock value); every rule per access: the 32-bit TXDR write (8-bit frames) records TVI-SPI-WIDTH and TVI-SPI-ORDER" \
+  check "goes-on: recorded: refused accesses go on (CFG2's copy reads 0x02000000; the refused SR read is the stock value); every rule per access: the 32-bit TXDR write (8-bit frames) records TVI-SPI-WIDTH and TVI-SPI-ORDER" \
     "[ \"\$(grep -A1 -x READ-CFG2 <<<\"\$console\" | tail -n1)\" = 0x02000000 ] && grep -A1 -x READ-SR <<<\"\$console\" | tail -n1 | grep -qv '^0x00000000\$' \
      && spi1_records recorded-monitor '[(r[\"tviburi\"], r.get(\"rule\"), r.get(\"access\", {}).get(\"offset\")) for r in recs] == [(\"witness\", None, None), (\"would-refuse\", \"TVI-SPI-FIELD\", \"0xC\"), (\"would-refuse\", \"TVI-SPI-WIDTH\", \"0x20\"), (\"would-refuse\", \"TVI-SPI-ORDER\", \"0x20\"), (\"would-refuse\", \"TVI-SPI-ORDER\", \"0x0\"), (\"would-refuse\", \"TVI-SPI-READ\", \"0x14\"), (\"end\", None, None)]'"
   # Every rule inside the write chain too (model/Refusal.cs; TVI-WO-1204 adversarial pass): SPE set on the reset SPI, a slave with
@@ -856,7 +986,7 @@ t_recorded() {
   { echo 'include @/repo/scripts/prelude.resc'; plant_lines - 'sysbus WriteDoubleWord 0x580244F0 0x1000' "${pins_spi1[@]}" 'sysbus WriteDoubleWord 0x40013000 0x1' 'echo "TVIBURI-END"' 'quit'; } \
     >"$work/recorded-write.resc"
   renode_in recorded-write "$work/recorded.tree" /cases/r.resc -v "$work/recorded-write.resc:/cases/r.resc:ro,Z"
-  check "recorded: SPE set on the reset SPI (a slave; no kernel clock) records TVI-SPI-MODF and TVI-SPI-KERNEL, both at that CR1 write" \
+  check "spe: recorded: SPE set on the reset SPI (a slave; no kernel clock) records TVI-SPI-MODF and TVI-SPI-KERNEL, both at that CR1 write" \
     "spi1_records recorded-write '[(r[\"tviburi\"], r.get(\"rule\"), r.get(\"access\", {}).get(\"offset\")) for r in recs] == [(\"witness\", None, None), (\"would-refuse\", \"TVI-SPI-MODF\", \"0x0\"), (\"would-refuse\", \"TVI-SPI-KERNEL\", \"0x0\"), (\"end\", None, None)]'"
 }
 
@@ -871,7 +1001,7 @@ t_adv-removed() {
   local f
   for f in rm-guard rm-runtime renamed no-overlay; do
     run "adv-$f" modeled "$work/$f.tree"
-    check "guard removed ($f): the modeled path does not PASS (1)" '[ $rc -eq 1 ]'
+    check "$f: guard removed ($f): the modeled path does not PASS (1)" '[ $rc -eq 1 ]'
   done
 }
 
@@ -899,21 +1029,21 @@ t_adv-loglevel() {
   fixture loglevel-after scripts/prelude.resc "$prelude_line" "$prelude_line
 logLevel 3"
   run adv-loglevel-modf modf "$work/loglevel-after.tree"
-  check "logLevel 3 after load cannot hide a refusal (Error): REFUSED (3)" '[ $rc -eq 3 ]'
+  check "after-refusal: logLevel 3 after load cannot hide a refusal (Error): REFUSED (3)" '[ $rc -eq 3 ]'
   run adv-loglevel-modeled modeled "$work/loglevel-after.tree"
-  check "logLevel 3 after load hides the end record: the modeled path does not PASS (1)" '[ $rc -eq 1 ]'
+  check "after-end: logLevel 3 after load hides the end record: the modeled path does not PASS (1)" '[ $rc -eq 1 ]'
   fixture loglevel-before scripts/prelude.resc 'emulation SetSeed 1' 'logLevel 3
 emulation SetSeed 1'
   run adv-loglevel-before modeled "$work/loglevel-before.tree"
-  check "logLevel 3 before load hides the witness: the modeled path does not PASS (1)" \
+  check "before-witness: logLevel 3 before load hides the witness: the modeled path does not PASS (1)" \
     "[ \$rc -eq 1 ] && grep -q '^PROBLEM spi1: no load witness' '$work/adv-loglevel-before.stdout'"
 }
 
 t_adv-spray() {
   run adv-spray spray
-  check "record bytes written to SPI1 reach the log under spi1 (the test is not vacuous)" \
+  check "reach: record bytes written to SPI1 reach the log under spi1 (the test is not vacuous)" \
     "grep -q 'spi1: \[cpu: 0x[0-9A-F]*\] WriteUInt32 to 0x18 (InterruptStatusFlagsClear), value 0x7674227B' '$work/adv-spray/renode-log.txt'"
-  check "...and none is taken as a record: the modeled path PASSes (0) with no PROBLEM" \
+  check "none: ...and none is taken as a record: the modeled path PASSes (0) with no PROBLEM" \
     "[ \$rc -eq 0 ] && ! grep -q '^PROBLEM' '$work/adv-spray.stdout'"
 }
 
@@ -926,9 +1056,9 @@ t_adv-version() {
     /check/debug/tviburi-check "$w" /run/renode-log.txt $(/repo/scripts/guards) >/dev/null; echo wrong=$?
     /check/debug/tviburi-check /run/renode-log.txt $(/repo/scripts/guards) >/dev/null; echo none=$?
     /check/debug/tviburi-check "$v" /run/renode-log.txt spi2 >/run-unnamed.txt; echo unnamed=$?; grep -c "not named" /run-unnamed.txt'
-  check "the check passes the modeled run only with its expected version: wrong (1) and none (1) fail (gate clause 7)" \
+  check "version: the check passes the modeled run only with its expected version: wrong (1) and none (1) fail (gate clause 7)" \
     "grep -qx right=0 '$work/adv-version.stdout' && grep -qx wrong=1 '$work/adv-version.stdout' && grep -qx none=1 '$work/adv-version.stdout'"
-  check "spi1's records, with spi2 named instead, are records from an unnamed source: FAIL (1)" \
+  check "unnamed: spi1's records, with spi2 named instead, are records from an unnamed source: FAIL (1)" \
     "grep -qx unnamed=1 '$work/adv-version.stdout' && grep -qxE '[1-9][0-9]*' '$work/adv-version.stdout'"
 }
 
@@ -945,7 +1075,7 @@ t_adv-noend() {
   fixture noend scripts/tviburi-spike 'echo "TVIBURI-END"
 quit' 'quit'
   run adv-noend modeled "$work/noend.tree"
-  check "a script that ends before its end marker (Renode disposes cleanly) does not PASS (1)" \
+  check "ends-early: a script that ends before its end marker (Renode disposes cleanly) does not PASS (1)" \
     "[ \$rc -eq 1 ] && grep -qx 'CHECK PASS' '$work/adv-noend.stdout'"
   # A monitor error stops the script; Renode then exits on EOF, sometimes before it disposes (measured,
   # TVI-WO-0100b FEEDBACK), so the check may pass or fail; the run must not PASS either way.
@@ -954,15 +1084,15 @@ quit' 'no_such_monitor_command
 echo "TVIBURI-END"
 quit'
   run adv-noend-error modeled "$work/noend-error.tree"
-  check "a script stopped by a monitor error does not PASS (1)" '[ $rc -eq 1 ]'
+  check "monitor-error: a script stopped by a monitor error does not PASS (1)" '[ $rc -eq 1 ]'
 }
 
 t_adv-noname() {
   # RUL-10 (c): no model, script or test reads an environment variable, a path or the assembly's location as the
   # model's identity. The only TVIBURI_ name left is in the tests that set it to show it is ignored.
-  check "no Environment, Assembly.Location or TVIBURI_MODEL_DIR in model/ or scripts/" \
+  check "env: no Environment, Assembly.Location or TVIBURI_MODEL_DIR in model/ or scripts/" \
     "! grep -rnE 'Environment\\.|Assembly\\.Location|GetExecutingAssembly|TVIBURI_MODEL_DIR' '$src/model' '$src/scripts'"
-  check "the runner's only identity input is the release it builds (no model-version script)" "[ ! -e '$src/tests/model-version' ]"
+  check "runner: the runner's only identity input is the release it builds (no model-version script)" "[ ! -e '$src/tests/model-version' ]"
 }
 
 t_adv-bench() {
@@ -991,7 +1121,7 @@ t_adv-bench() {
       bench-noread:'R14: not a result' bench-refutes:'R14: refuted on silicon'; do
     why=${f#*:}; f=${f%%:*}
     pod "$f" "$work/$f.tree" -- /repo/scripts/build-release
-    check "the release refuses ($f): $why" "[ \$rc -ne 0 ] && grep -q 'REFUSED: .*$why' '$work/$f.stdout' && [ ! -e '$work/$f/release/MANIFEST' ]"
+    check "$f: the release refuses ($f): $why" "[ \$rc -ne 0 ] && grep -q 'REFUSED: .*$why' '$work/$f.stdout' && [ ! -e '$work/$f/release/MANIFEST' ]"
   done
   pod bench-confirms "$work/bench-confirms.tree" -- /repo/scripts/build-release
   check "bench-confirms: a row with a board, a date, a firmware sha256, a read-back and confirms builds, and its ledger row carries the five" \
@@ -1040,11 +1170,11 @@ t_adv-release() {
       rel-readfor:'236 audited rows name no read set, not 235' rel-fit:'I2C_ICR.Res2_1: read for 0x4, which does not fit bits 2:1'; do
     why=${f#*:}; f=${f%%:*}
     pod "$f" "$work/$f.tree" -- /repo/scripts/build-release
-    check "the release refuses ($f): $why" "[ \$rc -ne 0 ] && grep -q 'REFUSED: .*$why' '$work/$f.stdout' && [ ! -e '$work/$f/release/MANIFEST' ]"
+    check "$f: the release refuses ($f): $why" "[ \$rc -ne 0 ] && grep -q 'REFUSED: .*$why' '$work/$f.stdout' && [ ! -e '$work/$f/release/MANIFEST' ]"
   done
   fixture rel-build tools/tviburi-release/pins.tsv 'aet1605' 'aet1606'
   run adv-rel-build modeled "$work/rel-build.tree"
-  check "a release naming another Renode build than the image's does not run: FAIL (1)" \
+  check "other-build: a release naming another Renode build than the image's does not run: FAIL (1)" \
     "[ \$rc -eq 1 ] && grep -q 'VERDICT FAIL (Renode is not the build the release names' '$work/adv-rel-build.stdout'"
 }
 
@@ -1064,126 +1194,38 @@ t_adv-cache() {
       mv /out/renode-log.txt /out/$r-log.txt
     done
     echo a=$a; echo b=$b; echo cached=$(find /out/home/.config/renode/compiler-cache -type f | wc -l)'
-  check "cache on, second boot of a changed release: its witness reports its own hash, or there is no witness" \
+  check "own-hash: cache on, second boot of a changed release: its witness reports its own hash, or there is no witness" \
     "b=\$(sed -n 's/^b=//p' '$work/adv-cache.stdout'); a=\$(sed -n 's/^a=//p' '$work/adv-cache.stdout'); [ -n \"\$b\" ] && [ \"\$a\" != \"\$b\" ] \
      && grep -q \"spi1: {.tviburi.:.witness.*\$a\" '$work/adv-cache/a-log.txt' && grep -qE '^cached=[1-9]' '$work/adv-cache.stdout' \
      && ! grep -q \"spi1: {.tviburi.:.witness.*\$a\" '$work/adv-cache/b-log.txt'"
   # Measured, and stronger than fail-closed: one file means a new constant is a new compilation unit, so the
   # cache holds nothing to reuse, and the second boot reports its own release.
-  check "...and it in fact reports its own release" "grep -q \"spi1: {.tviburi.:.witness.*\$(sed -n 's/^b=//p' '$work/adv-cache.stdout')\" '$work/adv-cache/b-log.txt'"
+  check "reports: ...and it in fact reports its own release" "grep -q \"spi1: {.tviburi.:.witness.*\$(sed -n 's/^b=//p' '$work/adv-cache.stdout')\" '$work/adv-cache/b-log.txt'"
 }
 
-t_rcc() { # t_rcc <case>: one case of tests/1300/rcc.sh on this source, its ok/FAIL lines counted here
-  local out rrc=0
-  out=$(TVIBURI_TESTS="$1" TVIBURI_SCRATCH="$work" "$src/tests/1300/rcc.sh" "$src" 2>&1) || rrc=$?
+t_sub() { # t_sub <suite> <test> <case>: one case of a guard's suite (tests/13xx/<guard>.sh) on this source, its ok and FAIL lines
+  # counted here. It passes only with at least one ok and no FAIL (TVI-WO-1312 F24); an exit or a run with no check line is a FAIL
+  # of its own, "no verdict", which names no check, so tests/mutants.sh never counts it as a kill.
+  local out rc=0 f n
+  out=$(TVIBURI_TESTS="$3" TVIBURI_SCRATCH="$work" "$src/$1" "$src" 2>&1) || rc=$?
   grep -E '^(ok|FAIL) ' <<<"$out" || true
-  local f; f=$(grep -c '^FAIL ' <<<"$out" || true)
-  if [ "$rrc" -ne 0 ] && [ "$f" -eq 0 ]; then
-    echo "FAIL rcc-$1: tests/1300/rcc.sh exited $rrc with no verdict"; f=1
+  f=$(grep -c '^FAIL ' <<<"$out" || true) n=$(grep -c '^ok ' <<<"$out" || true)
+  if [ "$f" -eq 0 ] && { [ "$rc" -ne 0 ] || [ "$n" -eq 0 ]; }; then
+    echo "FAIL $2: no verdict ($1 exited $rc with $n ok and no FAIL)"; f=1
   fi
   fails=$((fails + f))
 }
-for c in $RCC_CASES; do eval "t_rcc-$c() { t_rcc $c; }"; done
-t_gpio() { # t_gpio <case>: one case of tests/1301/gpio.sh on this source, its ok/FAIL lines counted here (TVI-WO-1301)
-  local out grc=0
-  out=$(TVIBURI_TESTS="$1" TVIBURI_SCRATCH="$work" "$src/tests/1301/gpio.sh" "$src" 2>&1) || grc=$?
-  grep -E '^(ok|FAIL) ' <<<"$out" || true
-  local f; f=$(grep -c '^FAIL ' <<<"$out" || true)
-  if [ "$grc" -ne 0 ] && [ "$f" -eq 0 ]; then
-    echo "FAIL gpio-$1: tests/1301/gpio.sh exited $grc with no verdict"; f=1
-  fi
-  fails=$((fails + f))
-}
-for c in $GPIO_CASES; do eval "t_gpio-$c() { t_gpio $c; }"; done
-t_timer() { # t_timer <case>: one case of tests/1302/timer.sh on this source, its ok/FAIL lines counted here (TVI-WO-1302)
-  local out trc=0
-  out=$(TVIBURI_TESTS="$1" TVIBURI_SCRATCH="$work" "$src/tests/1302/timer.sh" "$src" 2>&1) || trc=$?
-  grep -E '^(ok|FAIL) ' <<<"$out" || true
-  local f; f=$(grep -c '^FAIL ' <<<"$out" || true)
-  if [ "$trc" -ne 0 ] && [ "$f" -eq 0 ]; then
-    echo "FAIL timer-$1: tests/1302/timer.sh exited $trc with no verdict"; f=1
-  fi
-  fails=$((fails + f))
-}
-for c in $TIMER_CASES; do eval "t_timer-$c() { t_timer $c; }"; done
-t_dma() { # t_dma <case>: one case of tests/1303/dma.sh on this source, its ok/FAIL lines counted here (TVI-WO-1303)
-  local out trc=0
-  out=$(TVIBURI_TESTS="$1" TVIBURI_SCRATCH="$work" "$src/tests/1303/dma.sh" "$src" 2>&1) || trc=$?
-  grep -E '^(ok|FAIL) ' <<<"$out" || true
-  local f; f=$(grep -c '^FAIL ' <<<"$out" || true)
-  if [ "$trc" -ne 0 ] && [ "$f" -eq 0 ]; then
-    echo "FAIL dma-$1: tests/1303/dma.sh exited $trc with no verdict"; f=1
-  fi
-  fails=$((fails + f))
-}
-for c in $DMA_CASES; do eval "t_dma-$c() { t_dma $c; }"; done
-t_flash() { # t_flash <case>: one case of tests/1304/flash.sh on this source, its ok/FAIL lines counted here (TVI-WO-1304)
-  local out trc=0
-  out=$(TVIBURI_TESTS="$1" TVIBURI_SCRATCH="$work" "$src/tests/1304/flash.sh" "$src" 2>&1) || trc=$?
-  grep -E '^(ok|FAIL) ' <<<"$out" || true
-  local f; f=$(grep -c '^FAIL ' <<<"$out" || true)
-  if [ "$trc" -ne 0 ] && [ "$f" -eq 0 ]; then
-    echo "FAIL flash-$1: tests/1304/flash.sh exited $trc with no verdict"; f=1
-  fi
-  fails=$((fails + f))
-}
-for c in $FLASH_CASES; do eval "t_flash-$c() { t_flash $c; }"; done
-t_usart() { # t_usart <case>: one case of tests/1305/usart.sh on this source, its ok/FAIL lines counted here (TVI-WO-1305)
-  local out trc=0
-  out=$(TVIBURI_TESTS="$1" TVIBURI_SCRATCH="$work" "$src/tests/1305/usart.sh" "$src" 2>&1) || trc=$?
-  grep -E '^(ok|FAIL) ' <<<"$out" || true
-  local f; f=$(grep -c '^FAIL ' <<<"$out" || true)
-  if [ "$trc" -ne 0 ] && [ "$f" -eq 0 ]; then
-    echo "FAIL usart-$1: tests/1305/usart.sh exited $trc with no verdict"; f=1
-  fi
-  fails=$((fails + f))
-}
-for c in $USART_CASES; do eval "t_usart-$c() { t_usart $c; }"; done
-t_i2c() { # t_i2c <case>: one case of tests/1306/i2c.sh on this source, its ok/FAIL lines counted here (TVI-WO-1306)
-  local out trc=0
-  out=$(TVIBURI_TESTS="$1" TVIBURI_SCRATCH="$work" "$src/tests/1306/i2c.sh" "$src" 2>&1) || trc=$?
-  grep -E '^(ok|FAIL) ' <<<"$out" || true
-  local f; f=$(grep -c '^FAIL ' <<<"$out" || true)
-  if [ "$trc" -ne 0 ] && [ "$f" -eq 0 ]; then
-    echo "FAIL i2c-$1: tests/1306/i2c.sh exited $trc with no verdict"; f=1
-  fi
-  fails=$((fails + f))
-}
-for c in $I2C_CASES; do eval "t_i2c-$c() { t_i2c $c; }"; done
-t_adc() { # t_adc <case>: one case of tests/1307/adc.sh on this source, its ok/FAIL lines counted here (TVI-WO-1307)
-  local out trc=0
-  out=$(TVIBURI_TESTS="$1" TVIBURI_SCRATCH="$work" "$src/tests/1307/adc.sh" "$src" 2>&1) || trc=$?
-  grep -E '^(ok|FAIL) ' <<<"$out" || true
-  local f; f=$(grep -c '^FAIL ' <<<"$out" || true)
-  if [ "$trc" -ne 0 ] && [ "$f" -eq 0 ]; then
-    echo "FAIL adc-$1: tests/1307/adc.sh exited $trc with no verdict"; f=1
-  fi
-  fails=$((fails + f))
-}
-for c in $ADC_CASES; do eval "t_adc-$c() { t_adc $c; }"; done
-t_1308() { # t_1308 <suite> <case>: one case of tests/1308/<suite>.sh on this source, its ok/FAIL lines counted here (TVI-WO-1308)
-  local out trc=0
-  out=$(TVIBURI_TESTS="$2" TVIBURI_SCRATCH="$work" "$src/tests/1308/$1.sh" "$src" 2>&1) || trc=$?
-  grep -E '^(ok|FAIL) ' <<<"$out" || true
-  local f; f=$(grep -c '^FAIL ' <<<"$out" || true)
-  if [ "$trc" -ne 0 ] && [ "$f" -eq 0 ]; then
-    echo "FAIL $1-$2: tests/1308/$1.sh exited $trc with no verdict"; f=1
-  fi
-  fails=$((fails + f))
-}
-for c in $DMAMUX_CASES; do eval "t_dmamux-$c() { t_1308 dmamux $c; }"; done
-for c in $PWR_CASES; do eval "t_pwr-$c() { t_1308 pwr $c; }"; done
-t_1311() { # t_1311 <case>: one case of tests/1311/enable.sh on this source, its ok/FAIL lines counted here (TVI-WO-1311)
-  local out trc=0
-  out=$(TVIBURI_TESTS="$1" TVIBURI_SCRATCH="$work" "$src/tests/1311/enable.sh" "$src" 2>&1) || trc=$?
-  grep -E '^(ok|FAIL) ' <<<"$out" || true
-  local f; f=$(grep -c '^FAIL ' <<<"$out" || true)
-  if [ "$trc" -ne 0 ] && [ "$f" -eq 0 ]; then
-    echo "FAIL enable-$1: tests/1311/enable.sh exited $trc with no verdict"; f=1
-  fi
-  fails=$((fails + f))
-}
-for c in $ENABLE_CASES; do eval "t_enable-$c() { t_1311 $c; }"; done
+for c in $RCC_CASES; do eval "t_rcc-$c() { t_sub tests/1300/rcc.sh rcc-$c $c; }"; done
+for c in $GPIO_CASES; do eval "t_gpio-$c() { t_sub tests/1301/gpio.sh gpio-$c $c; }"; done
+for c in $TIMER_CASES; do eval "t_timer-$c() { t_sub tests/1302/timer.sh timer-$c $c; }"; done
+for c in $DMA_CASES; do eval "t_dma-$c() { t_sub tests/1303/dma.sh dma-$c $c; }"; done
+for c in $FLASH_CASES; do eval "t_flash-$c() { t_sub tests/1304/flash.sh flash-$c $c; }"; done
+for c in $USART_CASES; do eval "t_usart-$c() { t_sub tests/1305/usart.sh usart-$c $c; }"; done
+for c in $I2C_CASES; do eval "t_i2c-$c() { t_sub tests/1306/i2c.sh i2c-$c $c; }"; done
+for c in $ADC_CASES; do eval "t_adc-$c() { t_sub tests/1307/adc.sh adc-$c $c; }"; done
+for c in $DMAMUX_CASES; do eval "t_dmamux-$c() { t_sub tests/1308/dmamux.sh dmamux-$c $c; }"; done
+for c in $PWR_CASES; do eval "t_pwr-$c() { t_sub tests/1308/pwr.sh pwr-$c $c; }"; done
+for c in $ENABLE_CASES; do eval "t_enable-$c() { t_sub tests/1311/enable.sh enable-$c $c; }"; done
 
 for t in ${TVIBURI_TESTS:-acceptance}; do
   case "$t" in
@@ -1192,7 +1234,7 @@ for t in ${TVIBURI_TESTS:-acceptance}; do
     all) sel=$ALL ;;
     *) case " $ALL " in *" $t "*) sel=$t ;; *) echo "unknown test: $t" >&2; exit 2 ;; esac ;;
   esac
-  for u in $sel; do "t_$u"; echo "RAN $u"; done
+  for u in $sel; do labels=(); "t_$u"; labelled "$u"; echo "RAN $u"; done
 done
 
 echo "outputs: $work"

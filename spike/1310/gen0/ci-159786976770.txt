@@ -1,0 +1,70 @@
+runner: kernel 7.0.0-1020-azure; MemTotal: 16367500 kB; MemAvailable: 14805320 kB; SwapTotal: 3145724 kB; swappiness 60; THP always [madvise] never, defrag always defer defer+madvise [madvise] never
+cpu AMD EPYC 7763 64-Core Processor; nproc 4; L3 cache: 32 MiB (1 instance)
+main boot 1: peak 727528 KiB (VmHWM 727528) 640188/87340/0/0/14/1/727528
+branch boot 1: peak 954632 KiB (VmHWM 954632) 861612/93020/0/0/15/1/954632
+branch boot 2: peak 952888 KiB (VmHWM 952888) 860180/92708/0/0/15/1/952888
+main boot 2: peak 726344 KiB (VmHWM 726548) 639504/87044/0/0/14/1/726344
+main boot 3: peak 726020 KiB (VmHWM 726020) 639064/86956/0/0/14/1/726020
+branch boot 3: peak 953524 KiB (VmHWM 953524) 861016/92508/0/0/15/1/953524
+branch boot 4: peak 953000 KiB (VmHWM 953004) 860188/92832/0/0/14/1/953000
+main boot 4: peak 724484 KiB (VmHWM 725272) 638036/86844/0/0/14/1/724484
+main boot 5: peak 725848 KiB (VmHWM 725848) 639036/86812/0/0/14/1/725848
+branch boot 5: peak 949164 KiB (VmHWM 949168) 856380/92792/0/0/14/1/949164
+REFUSE budget: the branch's median is 226984 KiB over main's, more than 32768 KiB (32 MiB)
+MEDIANS main 726020 KiB, branch 953004 KiB, difference 226984 KiB (+221.7 MiB)
+probe out-main-1: 91 samples over 27.6 s; highest VmRSS 726956 KiB at 6.3 s: VmHWM 726956, RssAnon 639616, RssFile 87340, VmSwap 0; plant mapping Size - Rss - KiB
+  VmRSS by s: 94 263 406 429 437 581 709 555 648 660 669 675 585 589 596 600 563 492 493 494 494 495 495 495 496 496 497 497
+  RssAnon by s: 25 188 322 344 352 496 624 469 562 570 578 584 493 498 505 509 472 401 402 403 403 404 404 404 404 404 406 406
+  plant Rss by s: - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  anonymous mappings at the highest sample: 86u 63u 52u 48u 47u 39u 31u 29u 28u 27u 24u 24u
+probe out-branch-1: 90 samples over 27.8 s; highest VmRSS 954632 KiB at 11.5 s: VmHWM 954632, RssAnon 861612, RssFile 93020, VmSwap 0; plant mapping Size 262280 Rss 262200 KiB
+  VmRSS by s: 46 245 319 428 437 584 702 555 648 917 925 930 841 846 853 842 811 751 752 753 753 753 754 754 754 754 755 755
+  RssAnon by s: 9 171 236 343 352 499 617 470 562 827 834 840 750 755 762 751 720 661 661 662 662 662 663 663 663 663 664 665
+  plant Rss by s: - - - - - - - - - 256 256 256 256 256 256 256 256 256 256 256 256 256 256 256 256 256 256 256
+  TVIBURI-PLANTED-GC collections 13/6/5 allocated 688166296
+  anonymous mappings at the highest sample: 256uP 119u 63a 55u 48u 29u 28u 27u 26u 24u 24u 22u
+probe out-branch-2: 90 samples over 28.1 s; highest VmRSS 952308 KiB at 11.6 s: VmHWM 952308, RssAnon 859644, RssFile 92664, VmSwap 0; plant mapping Size 262484 Rss 262472 KiB
+  VmRSS by s: 43 237 317 426 434 583 701 554 568 803 924 929 847 851 858 864 832 774 758 760 760 760 761 761 761 761 763 763 763
+  RssAnon by s: 8 162 234 342 349 498 616 469 482 714 834 839 756 761 767 774 741 683 667 669 669 669 670 670 670 671 672 672 672
+  plant Rss by s: - - - - - - - - - - 256 256 256 256 256 256 256 256 256 256 256 256 256 256 256 256 256 256 256
+  TVIBURI-PLANTED-GC collections 9/6/5 allocated 695090176
+  anonymous mappings at the highest sample: 256uP 119u 78u 63a 48u 29u 28u 27u 26u 24u 24u
+probe out-main-2: 94 samples over 28.3 s; highest VmRSS 722252 KiB at 6.6 s: VmHWM 722252, RssAnon 635208, RssFile 87044, VmSwap 0; plant mapping Size - Rss - KiB
+  VmRSS by s: 76 248 388 429 436 583 697 553 566 653 669 674 584 589 595 574 544 494 494 495 495 496 497 497 497 497 498 498 499
+  RssAnon by s: 14 174 306 344 352 498 612 468 480 566 579 583 493 499 504 484 454 403 404 405 405 405 406 406 406 406 408 408 409
+  plant Rss by s: - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  anonymous mappings at the highest sample: 104u 76u 48u 47u 47u 36u 29u 28u 27u 24u 24u
+probe out-main-3: 93 samples over 28.0 s; highest VmRSS 724088 KiB at 6.7 s: VmHWM 724088, RssAnon 637132, RssFile 86956, VmSwap 0; plant mapping Size - Rss - KiB
+  VmRSS by s: 35 244 317 426 434 582 692 552 564 647 657 668 576 582 588 597 564 494 494 495 495 495 496 496 497 497 498 498 498
+  RssAnon by s: 6 169 234 342 349 497 607 468 479 561 567 577 485 492 498 506 473 403 403 404 404 404 405 406 406 406 407 407 407
+  plant Rss by s: - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  anonymous mappings at the highest sample: 82u 61u 48u 47u 38u 33u 31u 29u 28u 27u 24u 24u
+probe out-branch-3: 92 samples over 28.6 s; highest VmRSS 952768 KiB at 11.9 s: VmHWM 952768, RssAnon 860304, RssFile 92464, VmSwap 0; plant mapping Size 262332 Rss 262328 KiB
+  VmRSS by s: 35 237 317 427 434 582 702 553 565 652 918 927 923 851 858 863 828 758 758 759 760 760 760 761 761 761 761 762 762
+  RssAnon by s: 6 163 235 343 350 498 617 468 480 565 828 837 832 761 767 773 737 667 668 669 669 669 670 670 670 671 671 672 672
+  plant Rss by s: - - - - - - - - - - 256 256 256 256 256 256 256 256 256 256 256 256 256 256 256 256 256 256 256
+  TVIBURI-PLANTED-GC collections 9/6/5 allocated 697615184
+  anonymous mappings at the highest sample: 256uP 119u 78u 63a 48u 29u 28u 27u 26u 24u 24u
+probe out-branch-4: 91 samples over 28.4 s; highest VmRSS 953212 KiB at 12.0 s: VmHWM 953212, RssAnon 860380, RssFile 92832, VmSwap 0; plant mapping Size 262472 Rss 262468 KiB
+  VmRSS by s: 32 239 318 428 435 583 701 553 566 654 918 928 838 844 851 857 823 750 750 751 751 751 753 753 753 753 753 754 754
+  RssAnon by s: 5 164 235 343 350 498 616 468 481 566 827 837 747 753 760 766 733 659 659 660 660 661 662 662 662 662 662 663 663
+  plant Rss by s: - - - - - - - - - - 256 256 256 256 256 256 256 256 256 256 256 256 256 256 256 256 256 256 256
+  TVIBURI-PLANTED-GC collections 9/6/5 allocated 693423728
+  anonymous mappings at the highest sample: 256uP 119u 78u 63a 48u 29u 28u 27u 24u 24u 22u
+probe out-main-4: 92 samples over 27.7 s; highest VmRSS 720572 KiB at 6.3 s: VmHWM 720572, RssAnon 633728, RssFile 86844, VmSwap 0; plant mapping Size - Rss - KiB
+  VmRSS by s: 86 248 367 428 436 620 703 553 623 655 665 673 583 590 597 570 533 493 494 495 495 496 496 496 496 497 498 498
+  RssAnon by s: 18 174 284 344 352 535 618 468 538 565 575 583 493 499 506 479 442 403 403 404 404 405 405 406 406 406 407 407
+  plant Rss by s: - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  anonymous mappings at the highest sample: 82u 63u 49u 48u 47u 35u 31u 29u 28u 27u 24u 24u
+probe out-main-5: 92 samples over 27.9 s; highest VmRSS 725848 KiB at 6.6 s: VmHWM 725848, RssAnon 639036, RssFile 86812, VmSwap 0; plant mapping Size - Rss - KiB
+  VmRSS by s: 46 248 383 429 436 583 703 553 582 652 663 669 579 585 592 597 560 493 494 495 495 495 496 496 496 496 497 497
+  RssAnon by s: 9 173 300 344 352 498 618 468 497 563 573 579 489 494 501 506 469 403 403 404 404 405 405 405 405 406 407 407
+  plant Rss by s: - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+  anonymous mappings at the highest sample: 127u 63a 48u 42u 40u 31u 29u 28u 27u 24u 24u 17u
+probe out-branch-5: 91 samples over 28.4 s; highest VmRSS 948724 KiB at 11.9 s: VmHWM 948724, RssAnon 855976, RssFile 92748, VmSwap 0; plant mapping Size 262416 Rss 262412 KiB
+  VmRSS by s: 83 248 366 429 437 560 701 553 565 649 914 923 832 838 845 850 823 749 750 751 751 751 752 752 752 752 752 754 754
+  RssAnon by s: 15 173 283 344 352 475 617 468 480 562 824 833 741 747 754 759 732 659 659 660 660 660 661 661 662 662 662 663 663
+  plant Rss by s: - - - - - - - - - - 256 256 256 256 256 256 256 256 256 256 256 256 256 256 256 256 256 256 256
+  TVIBURI-PLANTED-GC collections 9/6/5 allocated 692673688
+  anonymous mappings at the highest sample: 256uP 115u 78u 63a 48u 29u 28u 27u 26u 24u 24u
+ok   planted-256-MiB: refused by 'budget', the medians 226984 KiB apart
