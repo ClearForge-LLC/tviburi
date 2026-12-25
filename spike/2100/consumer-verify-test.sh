@@ -11,7 +11,8 @@
 set -eu
 here=$(cd "$(dirname "$0")/../.." && pwd)
 tar=$(cd "$(dirname "$1")" && pwd)/$(basename "$1") pin=$2
-w=$(mktemp -d "${TVIBURI_SCRATCH:-$HOME/.cache/tviburi}/consumer-test.XXXXXX")
+scratch=${TVIBURI_SCRATCH:-$HOME/.cache/tviburi}; mkdir -p "$scratch"   # CI names a folder under $RUNNER_TEMP that does not exist yet (#113, run 51750302766)
+w=$(mktemp -d "$scratch/consumer-test.XXXXXX")
 trap 'rm -rf "$w"' EXIT
 v() { "$here/ci/release.sh" consumer "$@" 2>&1 || true; }
 bad=0
