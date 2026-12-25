@@ -189,10 +189,11 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
   softreset) check "softreset: PE cleared with a received byte unread passes; ISR then reads 0x1 (RXNE reset, TXE set, no TC: p1959, p2011; the stock model alone keeps RXNE, measure.md I4) and CR2 keeps 0x204EC (configuration, p1959)" \
     "passes softreset && [ \"\$(readout softreset READ)\" = 0x00000001 ] && [ \"\$(readout softreset READ2)\" = 0x000204EC ]" ;;
   clock)
-    # With I2C1EN = 0 the RCC guard locks the port on the bus: the write is dropped there with no record (p373; ruled Q7).
+    # TVI-WO-1311 (RUL-18, amended 2026-12-24): no bus lock; with I2C1EN = 0 the guard drops the read and a write of the value CR1 holds (it changes
+    # nothing, ruled 2026-12-24T14:48Z (a)), with no record (p373; ruled Q7).
     run_case clock - 'sysbus ReadDoubleWord 0x40005400' 'sysbus WriteDoubleWord 0x40005400 0x0' "$clk" 'echo "R-CR1"' 'sysbus ReadDoubleWord 0x40005400'
-    check "clock: CR1 read and written with I2C1EN = 0 (ArduPilot's pre-enable pair) are dropped by the bus lock with no record (p373; ruled Q7), and the run passes" \
-      "passed clock && grep -q 'Tried to write a locked peripheral: machine-0.i2c1. Address 0x40005400' '$work/clock/renode.out' && [ \"\$(readout clock CR1)\" = 0x00000000 ]" ;;
+    check "clock: CR1 read and written 0 with I2C1EN = 0 (ArduPilot's pre-enable pair) are dropped by the guard with no record (p373; ruled Q7; TVI-WO-1311: i2c1 is not locked), and the run passes" \
+      "passed clock && ! grep -q 'locked peripheral: machine-0.i2c1' '$work/clock/renode.out' && [ \"\$(readout clock CR1)\" = 0x00000000 ]" ;;
   registrations)
     run_case registrations - "$clk" 'sysbus LogPeripheralAccess sysbus.i2c1 true' 'sysbus WriteDoubleWord 0x40005410 0x10C7123C' 'sysbus ReadDoubleWord 0x40005400' 'peripherals'
     check "registrations: peripherals lists i2c1-i2c3 as the guard, the BME280 under i2c1, and i2c4 as stock; the access log names the registers as the stock model's (Timing, Control1; measure.md §2.4)" \
@@ -303,7 +304,7 @@ EOF
   ledger)
     mkdir -p "$work/ledger"
     rc=0; container -v "$src:/repo:ro,Z" -v "$work/ledger:/out:Z" "$IMAGE" sh -c '/repo/scripts/build-release /repo /out/release >/dev/null' </dev/null >"$work/ledger.stdout" 2>&1 || rc=$?
-    check "ledger: the release carries the I2C guard's field rows, bench rows I1 and I2 (I2 the (rule, bit) kernel emits, TVI-WO-1309 S7), over its 11 registers (TIMINGR's PRESC, SCLH, SCLL, DNF, ANFOFF, PE, START modeled; SCLDEL and SDADEL stock-wrong, TVI-WO-1309 S8 F12.3; NACKF, NACKCF, NACKIE and STOP modeled by the guard, NACKF's STOPF time named inferred (TVI-WO-1306a); ICR's reserved bits 1, 2 and 6 acknowledged); the manifest restates i2c1-i2c3 and not i2c4; the stock type's guarded row lists the three, the unguarded row i2c4" \
+    check "ledger: the release carries the I2C guard's field rows, bench rows I1-I3 (I2 the (rule, bit) kernel emits, TVI-WO-1309 S7; I3 TVI-WO-1311), over its 11 registers (TIMINGR's PRESC, SCLH, SCLL, DNF, ANFOFF, PE, START modeled; SCLDEL and SDADEL stock-wrong, TVI-WO-1309 S8 F12.3; NACKF, NACKCF, NACKIE and STOP modeled by the guard, NACKF's STOPF time named inferred (TVI-WO-1306a); ICR's reserved bits 1, 2 and 6 acknowledged); the manifest restates i2c1-i2c3 and not i2c4; the stock type's guarded row lists the three, the unguarded row i2c4" \
       "[ \$rc = 0 ] && python3 -I -c '
 import json, sys
 rows = [json.loads(l) for l in open(sys.argv[1]).read().splitlines()[1:]]
@@ -323,7 +324,7 @@ ok = ok and len(mu) == 1 and \"guarded_by\" not in mu[0] and mu[0][\"instances\"
 r = sorted(l.split()[2] for l in open(sys.argv[2]) if l.startswith(\"restate I2C.STM32F7_I2C \"))
 ok = ok and r == [\"i2c1\", \"i2c2\", \"i2c3\"]
 b = sorted((x[\"field\"], x[\"rule\"], x[\"bit\"]) for x in rows if x.get(\"peripheral\") == g and x[\"row\"] == \"bench\")
-ok = ok and [x[:2] for x in b] == [(\"I1\", \"TVI-I2C-RESET\"), (\"I2\", \"TVI-I2C-KERNEL\")] and b[1][2] == \"RCC_D2CCIP2R.I2C123SEL = 01\"
+ok = ok and [x[:2] for x in b] == [(\"I1\", \"TVI-I2C-RESET\"), (\"I2\", \"TVI-I2C-KERNEL\"), (\"I3\", \"TVI-I2C-ENABLE\")] and b[1][2] == \"RCC_D2CCIP2R.I2C123SEL = 01\"
 sys.exit(0 if ok else 1)
 ' '$work/ledger/release/LEDGER.jsonl' '$work/ledger/release/MANIFEST' '$src/model/GuardedSTM32F7_I2C.cs'" ;;
   regen)

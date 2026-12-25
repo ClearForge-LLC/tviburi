@@ -141,3 +141,6 @@ tools/tviburi-route/src/main.rs	AGENTS.md
 tools/tviburi-route/src/main.rs	GEMINI.md
 spike/1309/PREDICTIONS-S7.md	FEEDBACK.md
 spike/1309/PREDICTIONS-S7.md	TVI-WO-1309.FEEDBACK.md
+# TVI-WO-1312 F15: routeself names a documentation path as the file a planted commit changes, in a scratch repository: it reads no document.
+tests/spike.sh	docs/
+tests/spike.sh	roadmap.md

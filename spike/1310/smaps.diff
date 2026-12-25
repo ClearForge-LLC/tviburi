@@ -1,0 +1,17 @@
+--- /scratch/forge/tvi-1310/probe2/replay.orig
++++ /scratch/forge/tvi-1310/probe2/tree/tests/1301/replay-1301.sh
+@@ -195,11 +195,12 @@
+   # lines, 2 threads; seen in CI run 45286469273 and on Furnace), so the last whole snapshot stays, with its own sum.
+   if [ $s -gt $peak ]; then
+     peak=$s
+-    { echo "pid $top of $k matched; rss_sum_kib $s"; cat /proc/$top/status /proc/$top/smaps_rollup 2>/dev/null; } > /tmp/peak-proc.new
+-    grep -q '^RssAnon:' /tmp/peak-proc.new && mv /tmp/peak-proc.new /tmp/peak-proc.txt
++    { echo "pid $top of $k matched; rss_sum_kib $s"; cat /proc/$top/status /proc/$top/smaps_rollup 2>/dev/null; } > /tmp/peak-proc.new; cat /proc/$top/smaps > /tmp/peak-smaps.new 2>/dev/null
++    grep -q '^RssAnon:' /tmp/peak-proc.new && mv /tmp/peak-proc.new /tmp/peak-proc.txt && mv /tmp/peak-smaps.new /tmp/peak-smaps.txt
+   fi
+   sleep 0.1
+ done
+ wait $!
+ cp /tmp/peak-proc.txt /out/$n-$mode.peak-proc.txt 2>/dev/null
++cp /tmp/peak-smaps.txt /out/$n-$mode.peak-smaps.txt 2>/dev/null
+ echo "mode=$mode wall_s=$(awk -v a=$start -v b=$(date +%s.%N) 'BEGIN{printf "%.2f", b-a}') peak_tree_vmrss_kib=$peak vmhwm_kib=$hwm load=$(cut -d' ' -f1-3 /proc/loadavg)" | tee /out/$n-$mode.cost.txt

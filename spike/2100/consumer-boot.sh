@@ -7,8 +7,8 @@
 # TMPDIR the tool dir, in the consumer's pinned image, with no network, one container at a time.
 set -eu
 cap=$1 plat=$2 rel=$3 out=$4 inj=${5:-}
-img=ghcr.io/clearforge-llc/aethelgard-tools@sha256:1e0ab105ec42bdba66b773464f0b6679d622e4afdafef30ec4931e4326f49c63
 here=$(cd "$(dirname "$0")" && pwd)
+img=$(sed -n 's/^IMAGE=//p' "$here/../../tests/spike.sh")   # the one pin (TVI-WO-1312 F26)
 [ ! -e "$out" ] || { echo "consumer-boot: $out exists" >&2; exit 2; }
 mkdir -p "$out"
 cp -a "$cap/varlib" "$out/varlib"

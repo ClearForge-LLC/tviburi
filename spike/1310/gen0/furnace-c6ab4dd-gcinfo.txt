@@ -1,0 +1,21 @@
+MEDIANS main 794480 KiB, branch 1013030 KiB, difference 218550 KiB (+213.4 MiB)
+probe out-main-1: 49 samples over 13.1 s; highest VmRSS 799508 KiB at 3.7 s: VmHWM 799508, RssAnon 712468, RssFile 87040, VmSwap 0; plant mapping Size - Rss - KiB
+probe out-branch-1: 48 samples over 13.2 s; highest VmRSS 1100856 KiB at 4.0 s: VmHWM 1100856, RssAnon 1010756, RssFile 90100, VmSwap 0; plant mapping Size 299148 Rss 262156 KiB
+TVIBURI-PLANTED-GC collections 6/4/4 allocated 707374584
+TVIBURI-PLANTED-GCINFO heap 233691992 committed 401321984 fragmented 984936 promoted 39949376 last-gc index 6 generation 0
+probe out-branch-2: 51 samples over 14.0 s; highest VmRSS 1008560 KiB at 7.7 s: VmHWM 1008560, RssAnon 917604, RssFile 90956, VmSwap 0; plant mapping Size 262280 Rss 262160 KiB
+TVIBURI-PLANTED-GC collections 7/5/5 allocated 715218320
+TVIBURI-PLANTED-GCINFO heap 206862576 committed 444379136 fragmented 6342720 promoted 200519856 last-gc index 7 generation 2
+probe out-main-2: 53 samples over 14.2 s; highest VmRSS 793932 KiB at 4.2 s: VmHWM 793932, RssAnon 707328, RssFile 86604, VmSwap 0; plant mapping Size - Rss - KiB
+probe out-main-3: 52 samples over 13.9 s; highest VmRSS 788744 KiB at 4.2 s: VmHWM 788744, RssAnon 703332, RssFile 85412, VmSwap 0; plant mapping Size - Rss - KiB
+probe out-branch-3: 51 samples over 14.2 s; highest VmRSS 1013088 KiB at 7.8 s: VmHWM 1013088, RssAnon 921724, RssFile 91364, VmSwap 0; plant mapping Size 262280 Rss 262152 KiB
+TVIBURI-PLANTED-GC collections 7/5/5 allocated 710853000
+TVIBURI-PLANTED-GCINFO heap 206851352 committed 444379136 fragmented 6343520 promoted 200507832 last-gc index 7 generation 2
+probe out-branch-4: 51 samples over 14.1 s; highest VmRSS 1011168 KiB at 7.7 s: VmHWM 1011168, RssAnon 920076, RssFile 91092, VmSwap 0; plant mapping Size 262280 Rss 262152 KiB
+TVIBURI-PLANTED-GC collections 7/5/5 allocated 714599912
+TVIBURI-PLANTED-GCINFO heap 206885176 committed 444444672 fragmented 6345248 promoted 200539928 last-gc index 7 generation 2
+probe out-main-4: 52 samples over 13.9 s; highest VmRSS 778168 KiB at 4.0 s: VmHWM 778168, RssAnon 692564, RssFile 85604, VmSwap 0; plant mapping Size - Rss - KiB
+probe out-main-5: 52 samples over 13.9 s; highest VmRSS 793232 KiB at 4.2 s: VmHWM 793232, RssAnon 707552, RssFile 85680, VmSwap 0; plant mapping Size - Rss - KiB
+probe out-branch-5: 52 samples over 14.3 s; highest VmRSS 1014144 KiB at 7.7 s: VmHWM 1014144, RssAnon 923496, RssFile 90648, VmSwap 0; plant mapping Size 262280 Rss 262160 KiB
+TVIBURI-PLANTED-GC collections 7/5/5 allocated 709862648
+TVIBURI-PLANTED-GCINFO heap 207007664 committed 444551168 fragmented 6460296 promoted 200547368 last-gc index 7 generation 2

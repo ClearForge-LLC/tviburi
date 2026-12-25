@@ -1,0 +1,149 @@
+# TVI-WO-1312 FEEDBACK
+
+## (1) Measure (stop posted 2026-12-24T14:41Z; branch head `f544aea`)
+
+The predictions are `spike/1312/PREDICTIONS.md` (`ec13e31`); the measurements are `spike/1312/RESULTS.md`, and the commands that reproduce each row are in its last section. The rulings this stage awaits are listed in `RESULTS.md`, Q1–Q7.
+
+- **F1 · `H21-afNoSourceHold` does not compile and counts as killed** · `tests/mutants.tsv` (H21), `tests/spike.sh` `t_gpio` · defect · Its new text (`?? false`) makes `Tviburi.cs` fail with CS1061, so no guard loads, `gpio.sh` exits 1 with no verdict, and the wrapper's "no verdict" `FAIL` counts as the kill (main's run `51589351279`, and locally). The audit's "latent today (the mutants compile)" is wrong for this row. The guard it targets (the AF hold with no source) has no live mutant. · Recommendation: F24 (2), a non-compiling mutant is `BROKEN`, never killed, and H21's text is changed to compile. · Decision: the architect (Q3).
+- **F2 · The tools image has drifted from Aethelgard's for 24 days** · `tests/spike.sh:17` against Aethelgard `container/IMAGE` (#442, 2026-11-30) · defect · `1e0ab105` against `5072d92f`. These are identical: the two Renode assemblies, the three stock `.repl`, and v0.3.0's tarball built in each. The suite on `5072d92f` is unmeasured. · Recommendation: Q6 (a). · Decision: the architect, told to 1310.
+- **F3 · Prediction P4 failed: v0.3.0 already has an attestation** · GitHub's attestations API · process · It is GitHub's automatic release attestation for an immutable release (in-toto `release/v0.2`), binding tag, commit and the asset's digest. It is not build provenance. This weakens the case for adding provenance (F16 (c)). · Recommendation: no provenance; the scheduled rebuild instead. · Decision: the architect (Q2).
+- **F4 · A careless router edit is already caught; a deliberate one is not** · `tools/tviburi-route` tests and inventory; `tests/ci/route.sh` · limit · The router's 14 tests catch an `is_docs` that returns true everywhere (5 fail). The inventory catches a narrower one (43 failures). An edit to `route.sh`'s last line passes both and exits 0 with `class=docs`. In-PR fixes protect only against edits outside `ci.yml`. · GitHub's "Available rules for rulesets" page (read 2026-12-24) says a required status check is matched by check name, optionally pinned to a source app. That page documents no rule requiring a workflow taken from a fixed ref. So whether any ruleset can stop a PR redefining `ci` is unconfirmed. · Recommendation: Q1 (a); (c) to the owner, with that question. · Decision: the owner, for (c).
+- **F5 · No status check is required on `main`** · rulesets `21606545`, `23911800`, `30400898` · limit · `ci`'s verdict binds only through review. Already open in `docs/handoff.md` ("whether a required status check names `ci`"). · Decision: the owner.
+- **F6 · The audit's F18 figures are stale** · `git ls-files '*.py'` · process · 47 files and 5,374 lines today, against the audit's 38 and 4,426. Python 3.13.5 is in the pinned image. · No decision.
+- **F7 · The flakes did not recur** · `adc-rate2`, `i2c-nackpll` · limit · 0 of 20, with the load at 4.42–13.11. Widening rate2 to one ADC cycle would lose its 395.5-against-396 cycle separation. · Recommendation: roadmap row 132 stands. · Decision: the architect (Q4).
+
+**What (1) cost:**
+- containers: about 30, each under 6 GiB;
+- 20 case runs of about 5 s each;
+- four release builds;
+- disk: under 1 GiB in `/scratch/forge/tvi1312-work`, pruned at merge.
+
+### The architect's rulings on (1) (2026-12-24T14:48Z, on the bus to `tvi1312`; quoted)
+
+- **Q1, F15:**
+  - (a) yes: inline forcing in `ci.yml`, so any path under `tools/tviburi-route/`, `tests/ci/` or `.github/` is classed code;
+  - (b) no: the base router adds code and closes the same hole no better, since a PR runs its own `ci.yml`;
+  - (c), a required workflow from `main`, goes in FEEDBACK as the owner's (the architect carries it);
+  - plant (a): a commit that edits the router must run the suite.
+- **Q2, F16:**
+  - (a) yes: no upload from a PR run, and a main-only dispatch;
+  - (b) yes: a scheduled rebuild of each tag, compared with the asset's digest;
+  - (c) no provenance work: the scheduled rebuild is the evidence;
+  - don't contact the S25 architect: the `head_branch == main` check for `s25_create_release` is recorded in FEEDBACK as an owner item (the architect carries it).
+- **Q3, F24:**
+  - check-level `expect` (`<test>[:<label>]`), and `BROKEN` for a mutant that does not compile, on every row;
+  - fix H21's row text in the format commit;
+  - the format commit lands first, and 1311 merges main after it.
+- **Q4:** the windows stay as they are; `hzpllon`'s exit code is 1311's.
+- **Q5, F25:** (i), the Rust `verify` as the one verifier; no format 4 and no minor bump. The fence widens to its callers: `spike/2100/*`, `tests/1301/ci-enforcing.sh` and `ci/release.sh`.
+- **Q6, F26:** re-pin to `5072d92f`, in its own commit, run under the full suite, **after 1310 merges** (1310's budget figures were measured on today's image). If Stage 1 is otherwise ready first, it ships without the re-pin, which follows in its own PR.
+- **Q7, F18:** not built in 1312; the table goes in FEEDBACK as recorded. RUL-14's amendment ("say what is true") is the architect's, in a docs PR; an in-image run is a later work order.
+- **Staging:**
+  - Stage 1: F24 (format first), F15 (a), F26 (per Q6);
+  - Stage 2: F16 (a)+(b), F25 (i).
+
+**For the owner (carried by the architect):**
+- **(O1)** a ruleset requiring a workflow taken from `main`. Without it, any in-PR routing guard can be undone by an edit to `ci.yml`. GitHub's ruleset page documents required status checks by name only (F4).
+- **(O2)** `s25_create_release` refusing a run whose `head_branch` is not `main` or whose event is not `workflow_dispatch`.
+
+## Stage 1 — F24 and F15 (F26 deferred per Q6)
+
+Commits, in order:
+- `9838e81`: labels; one sub-suite wrapper.
+- The format commit: six columns; WRONG and BROKEN; H21; `mutverdict`; MV01–05.
+- F15: the `ROUTE-SELF` forcing; `routeself`; RS01–02 (RS03 was added with the hardening).
+- The adversarial-pass commit.
+
+**Evidence, all local; the full gate is below:**
+- 13 sample rows: each `killed … by: <expect>`, H21 by `gpio-afnosrc` (143 s, load 4.54).
+- MV01–06 and RS01–06: each killed by the check its row names.
+- `mutverdict` and `routeself` (8 checks): ALL PASS.
+- `route`: inventory 0 failures, `class=code`.
+
+- **F8 · The adversarial pass found the forcing beatable by the change's own `route.sh`** · `.github/workflows/ci.yml` route step · defect, fixed · The reviewer was a fresh agent given the diff and not my conclusions.
+  - **Finding 1:** a `route.sh` or router that makes an empty commit moved HEAD, so `HEAD^1..HEAD` was empty and its `class=docs` stood (reproduced). The paths are now read before `route.sh` runs; plant `moved`, mutant RS04.
+  - **Finding 2:** a failed diff (no `HEAD^1`) left the forcing silent. It now stops the job; `shallow`, RS05.
+  - **Finding 6:** git quoted a non-ASCII path, so the grep missed it. Now read with `core.quotePath=false`; `quoted`, RS06.
+  - **Finding 4:** nothing planted a FAIL in one test while expecting another. The `cross` row does now, on `verify` after `splitline`; MV06 drops the block reset and is killed.
+  - **Finding 7:** `labelled()`'s line now reads `FAIL <test> labels: …`, so it cannot pass for a check labelled with the test's name.
+  - Also before the pass: the forcing now writes `class=code` and `budget=yes` whatever the router printed, not only over an exact `class=docs` (`silent`, RS03).
+  - Decision: none; fixed in this stage.
+- **F9 · Sub-suite cases with several checks stay test-level** · `tests/1300/rcc.sh`, `tests/1301/gpio.sh` · limit · `t_sub` passes the sub-suites' own `ok`/`FAIL` lines through; they never reach `spike.sh`'s `check`, so `labelled` does not see them.
+  - Six cases make two checks that share a label or have a non-slug one: gpio-opendrain, gpio-analogout, rcc-ardupilot, rcc-gen-hc16, rcc-gen-s03 and rcc-registrations.
+  - Their eight rows (C04, C19, H02, S6b-47 to S6b-51) expect the case unlabelled, so any FAIL in the case kills them. That is the old granularity.
+  - Labelling those checks means editing 1311's sub-suites, outside this stage's files.
+  - Recommendation: a later WO labels the sub-suite checks, and `mutants.sh` then treats several checks with an unusable label as `needlabel`.
+  - Decision: the architect.
+- **F10 · Under `class=code` the change's own router still decides the plan and the expected set** · `tests/ci/shard.sh` (`route plan`), `tests/ci/aggregate.sh` (`route aggregate`) · limit · A router edit that drops a case from the shared case-list parsing drops it from both, and CI is green. The forcing closes the skip; only O1 closes this. · Decision: the owner (O1).
+- **F11 · The expects are derived, not re-proven** · `tests/mutants.tsv` · limit · Every converted row's expect is the check that failed first for it in main's green run `51589351279` (`spike/1312/convert-mutants.py`). The 13 sampled rows and the new MV and RS rows were run locally; every row runs in this stage's full gate. `tests/ci/shard.sh`'s record regex has no mutant of its own: a missing verdict word fails CI's aggregate as a missing row. · No decision.
+- **Reduction pass (diff): −68 net · 1 duplicate removed (nine identical sub-suite wrappers, now `t_sub`) · 0 dead paths removed · 0 protected kept · 2 findings below.**
+  - **R1:** the map from suite to file is stated twice in `tests/spike.sh`: in the `*_CASES` lines near the top and in the `t_sub` lines near the bottom. `tools/tviburi-route` parses the top ones, so making them one table is a router change, for a later WO.
+  - **R2:** the label grammar (`[a-z0-9][a-z0-9.-]*`) is stated in both `labelled()` and `mutants.sh`'s awk. The awk needs it for the sub-suite lines (F9). If F9's WO routes those lines through `check`, the awk copy can go.
+- **F12 · Citations name all of `tests/spike.sh`** · `tests/ci/citations.tsv` · nit · The two new rows (`docs/`, `roadmap.md`) cover `routeself`'s planted path, but the format is per file, so a later read of `docs/roadmap.md` in `spike.sh` would pass the inventory unlisted. · No decision.
+
+### Stage 1's gate (`c4f4446`, under the suite lock, 16:16:10Z–18:51:59Z, load 6–20)
+
+- **Green:**
+  - route: `class=code`, `budget=yes`;
+  - cases: 567, shard 1/1, exit 0;
+  - aggregate: 1404 of 1404, 0 failures;
+  - budget-tests: ALL PASS;
+  - enforcing: ENFORCING PASS.
+- The 12 MV and RS rows were each killed by the check their rows name.
+- **Red:** two mutants BROKEN (F20), and `budget` REFUSE on spread (F21).
+- Main then moved: 1310 (#109) and #111. Stage 1 merged it (`ebd0fb4`), and 1310's seven T10 rows got the sixth column `unit`.
+- **After the fix (`3ecb43a`):**
+  - cases `unit` and `dmamux-f11stock`: ALL PASS;
+  - LV06 was killed by `dmamux-f11stock`, and T10-01 to T10-07 each by `unit`;
+  - every row's old text occurs exactly once (0 stale).
+- Under the architect's 17:21Z rule, the shard sweep on this head ran only in CI. Its short steps ran on Furnace (the PR body).
+
+- **F20 · Two rows had been "killed" only because their mutant did not build** · `tests/mutants.tsv` · defect, fixed · The BROKEN verdict found what it was built for:
+  - **LV06-namedTyped** (`TryGetByName<T>`, CS0311): it now casts (`(T)p`). That is the failure 1300d guarded against: a stock rcc under the guard's type throws in a StateChanged handler. Killed by `dmamux-f11stock`.
+  - **US62-pllPortReset** (CS0103) assigned the USART's `pllUntrusted`. That state left the USART in #57 (TVI-WO-1300c) for the RCC guard's `KernelHz`, so the USART holds no copy to reset. The row is retired, with its `times.tsv` line.
+  - Both had been vacuous since their last change. 1309-F (CI on `a807e60`) saw LV06's "killed" on an old tree and stopped there.
+  - Decision: none; fixed in this stage.
+- **F21 · `budget` refused on spread on both sides, which a median cannot resolve** · `tests/1301/ci-memory.sh` on Furnace · limit · Stage 1 changes no model, firmware or tool code: only `tests/`, `spike/`, `docs/` and `.github/`.
+  - Main's peaks spanned 754120–847784 KiB (93664 KiB) and the branch's 675568–886420 KiB (210852 KiB). The medians were 3812 KiB apart.
+  - It is the levels step that 1310-F7 measured: about 48 MiB apart, and on Furnace 49 of 70 boots sat above the base level. 1310-F7 also found it is not background GC. Here it showed at load 6–20 while other builders ran.
+  - **Measured again on the merged head `6625f4a`** (18:58:56Z, load 9 to 14): REFUSE `budget`, at +36.4 MiB (main median 754964 KiB, branch 792280 KiB), and REFUSE `spread` (the branch's floor band holds 1 of 5).
+  - Main's and the branch's release tarballs are byte-identical: sha256 `672842c2…`, v0.3.0's.
+  - Both sides' boots sit on the same levels, about 755, 790, 800 and 842 MiB. Main drew three low boots and the branch one.
+  - So the judge compared one artifact with itself, and its verdict here is the level step alone.
+  - No fix in this WO. CI's `budget` job is the record.
+  - Decision: none.
+
+### The merges of main, and the review of `dafbccb` (architect, 2026-12-25T03:05Z)
+
+- **The merges:** `ebd0fb4` (1310, #109, #111), `5596577` (1310b, #115) and `dafbccb` (1311 #110, F26 #118).
+  - `dafbccb` merged `tests/mutants.tsv` by row id, three-way against the last merged base `1c09144`. It takes main's text where main changed a row (1311's C26, TM20, S7-09) and this branch's where it did (H21, LV06). It drops I231, as 1311 did.
+  - **The expects merged in:** each of 1311's 46 CK rows expects its own one `enable-*` case. Every `enable` case makes one check, and in #118's CI each row was killed by that check, none by "no verdict".
+  - F26's IP rows expect `imagepin:pin-drift`, `:pin-two`, `:pin-tag`, `:pin-missing` and `:pin-two`.
+  - **F26's own record** is [TVI-WO-1312.FEEDBACK-F26.md](TVI-WO-1312.FEEDBACK-F26.md).
+- **The review** confirmed the conversion row for row, found nothing skipped or loosened, and named the limit and five open findings below. **(a) and (c) are ruled into Stage 2, ahead of its own scope; (b), (d) and (e) ride along with it.** None is built in Stage 1.
+
+- **F27 · F24's acceptance holds per check for only part of the table** · `tests/mutants.tsv` (896 rows at `dafbccb`, counted) · limit, stated · "A mutant killed by the wrong check is reported as the wrong kill" holds only where the expect names one check.
+  - **It holds for 93 rows with a label, other than `conditions:refuse`.**
+  - **It holds for the rows on a single-check test:** most of the 661 sub-suite rows (every `enable-*` row among them), and 26 rows on single-check `spike.sh` tests.
+  - **It does not hold for three groups:**
+    - **64 rows expect `unit`** (`tests/spike.sh:162-167`). That is one check over three `cargo test` runs, so any failing Rust test kills them, and so does any container failure that is not a compile error.
+    - **52 rows expect `conditions:refuse`.** That is one list-equality check over every refusal of the run.
+    - **8 sub-suite rows on six multi-check cases** (F9) are test-level.
+  - The 69 rows that name more than one test are held to the test their expect names.
+  - `spike/1312/RESULTS.md:43` said this for `unit`. F9 and the acceptance line did not. Decision: none; stated.
+- **F28 · A timeout or a non-build failure still reads "killed"** · `tests/mutants.sh:84-86` (`built()` matches only C# and rustc errors) · defect, open · These all fail the expected check and count as kills:
+  - a Renode hang (exit 124);
+  - a podman failure;
+  - a Python SyntaxError in a `fields.py` (5 rows);
+  - a platform-load error from a mutated `.repl` or `.awk` (15 rows).
+  - Recommendation: TIMEOUT and BROKEN patterns for these, each with a plant. **Ruled into Stage 2.**
+- **F29 · `needlabel` counts the checks on the mutant's own run** · `tests/mutants.sh:81` (`c > 1`) · defect, open · A multi-check case that stops at its first FAIL gives `c == 1`, so an unlabelled row on it is not reported.
+  - Recommendation: take the count from the clean tree's run. Stage 2, riding along.
+- **F30 · "At least one ok" is enforced only in `t_sub`** · `tests/spike.sh:1200`, the dispatch loop · defect, open · A top-level test that makes no check passes.
+  - Recommendation: fail a test whose `labels` is empty after `t_$u`, with a mutant. **Ruled into Stage 2.**
+- **F31 · `route.sh` inherits `GITHUB_OUTPUT` and `GITHUB_ENV`** · `.github/workflows/ci.yml:48` · defect, open · The change's own `route.sh` can write to the job's output and environment files itself. Whether that can get past the ROUTE-SELF forcing, which writes after it, is not measured here. Either way it lies within O1's ceiling (F10).
+  - Recommendation: `env -u GITHUB_OUTPUT -u GITHUB_ENV tests/ci/route.sh`. Stage 2, riding along.
+- **F32 · Nits** · open · Stage 2, riding along:
+  - `tests/ci/citations.tsv:145-146` exempts all of `tests/spike.sh` for `docs/` and `roadmap.md` (F12);
+  - MV01–06, RS01–06, `mutverdict` and `routeself` have no `tests/ci/times.tsv` weight, so the planner uses its default;
+  - the 46 CK expects were recorded only in `dafbccb`'s message, and are now in this section.
