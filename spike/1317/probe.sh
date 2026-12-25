@@ -23,7 +23,11 @@ case $diag in
   ug-narrow) edit $T '"UG", 0, 0, Any' '"UG", 0, 0, new uint[] { 1 }' ;;
   *) echo "unknown DIAG $diag"; exit 2 ;;
 esac
-echo "tag=$tag commit=$(git -C $R rev-parse --short $commit) mode=$mode diag=${diag:-none}" | tee $P/$tag.txt
+# The kit's replay script for the tree: a commit that still has spike/2100/consumer-verify.sh (7c3399c, 570e848) verifies with
+# it, as the bisect did (the kit's replay-br.sh.pre-verify, its script at 15:36-15:41Z); a later one with its own
+# tviburi-release verify, which takes the Renode root (the kit's replay-br.sh).
+rb=replay-br.sh; [ -f $K/tvi-br/spike/2100/consumer-verify.sh ] && rb=replay-br.sh.pre-verify
+echo "tag=$tag commit=$(git -C $R rev-parse --short $commit) mode=$mode diag=${diag:-none} script=$rb" | tee $P/$tag.txt
 cd $K
 wait_mem
 rm -rf relbr/out relbr/out.target tvi-check-target
@@ -33,7 +37,7 @@ bash img.sh 'cd /cache/tvi-br/tools/tviburi-check && CARGO_TARGET_DIR=/cache/tvi
 wait_mem
 echo "load before $(cut -d' ' -f1-3 /proc/loadavg) $(date -u +%T)" | tee -a $P/$tag.txt
 bash img.sh "O=/cache/rep/br-r5-1-$tag; rm -rf \$O
-  MODE=$mode UDR=0 WALLCAP=${WALLCAP:-300} RETYPE=drop HSE=16000000 ADC_LEVELS=\"adcM1S2:10:1.40\" EXTRA=\"sysbus.usart6 CreateFileBackend @/cache/scr/r5/aethelgard-7432-1795971826153591103/tool/capture-input/usart6.bin true\" bash /cache/replay-br.sh r5 1 guarded $tag > /cache/p17/$tag.log 2>&1 &
+  MODE=$mode UDR=0 WALLCAP=${WALLCAP:-300} RETYPE=drop HSE=16000000 ADC_LEVELS=\"adcM1S2:10:1.40\" EXTRA=\"sysbus.usart6 CreateFileBackend @/cache/scr/r5/aethelgard-7432-1795971826153591103/tool/capture-input/usart6.bin true\" bash /cache/$rb r5 1 guarded $tag > /cache/p17/$tag.log 2>&1 &
   p=\$!
   while kill -0 \$p 2>/dev/null; do c=\$O/console.txt
     [ -f \$c ] && echo \"\$(date +%s.%N) \$(grep -c '\"tviburi\":\"\(refusal\|would-refuse\)\"' \$c) \$(tail -c 65536 \$c | grep -o '\[[0-9][0-9]:[0-9][0-9]:[0-9][0-9]\.[0-9]*\]' | tail -1)\"
