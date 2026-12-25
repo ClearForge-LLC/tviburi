@@ -342,8 +342,9 @@ On the 6975P-C, (a) predicts committed ≈ heap at plant time.
 | Furnace, c6ab4dd, 00:46–00:49Z, load 5.5→9.0 | Core Ultra 7 265K | 207 (one boot 234) | 444 (401) | 238 (168) | 6.3 (1.0) | 7, gen2 (6, gen0) | +213.4 MiB, pass |
 | run 51696891740, job 159809169853, c6ab4dd | EPYC 7763 | 224–231 | 361–366 | 130–141 | 0.5 | 9–11, gen0–1 | +221.0 MiB, pass |
 | run of 2160d1c (push 1), job 159824007111 | EPYC 9V45 | 209 | 330–371 | 121–162 | 5.8–6.2 | 8–13, gen0–1 | +207.7 MiB, pass |
+| run of 826bc34 (push 2), job 159831012899 | EPYC 9V74 | 208–231 | 334–366 | 125–157 | 0.8–6.1 | 8–12, gen0–1 | +237.9 MiB, pass |
 
-On all three the plant comes before the ~200 MiB fall: about 8 s on Furnace, about 12–16 s on the EPYC 7763, and about 10–11 s on the EPYC 9V45 (where the fall is about 100 MiB).
+On all four the plant comes before the fall: about 8 s on Furnace (~200 MiB), about 12–16 s on the EPYC 7763, about 10–11 s on the EPYC 9V45 (~100 MiB) and about 12 s on the EPYC 9V74.
 
 Before the diagnostic, run 51692285435 (job 159794260774, 2ae5d8c) drew a 6975P-C: FAIL, +119.7 MiB (main 799,864 KiB, branch 922,404 KiB), with collections at plant 8/6/5 in every boot over ~692 MB.
 - That makes six 6975P-C draws, all failing: +52.9 and +57.8 MiB (#112, jobs 159735320208 and 159652231833), and +76.9, +76.9, +57.4 and +119.7 MiB (#116, jobs 159775790686, 159786834738, 159787301674 and 159794260774).
