@@ -62,20 +62,16 @@ if [ -n "${TVIBURI_MUTANTS+set}" ]; then
   done
 fi
 
-python3 -I - "$src" "${TVIBURI_MUTANTS-*}" >"$work/stale" <<'PY'
-import sys
-src, only = sys.argv[1], sys.argv[2].split()
-for line in open(src + "/tests/mutants.tsv", encoding="ascii"):
-    f = line.rstrip("\n").split("\t")
-    if f[0] in ("", "*") or f[0].startswith("#") or (only != ["*"] and f[0] not in only):
-        continue
-    try:   # a missing file or a bad escape fails that row, never the run
-        n = open(src + "/" + f[1]).read().count("" if f[2] == "(empty)" else f[2].encode().decode("unicode_escape"))
-    except (OSError, UnicodeError, IndexError) as e:
-        n = "cannot be read (" + type(e).__name__ + ")"
-    if n != 1:
-        print(f[0], n if isinstance(n, str) else "is in %s %d times, not once" % (f[1], n), sep="\t")
-PY
+# The stale scan and each mutant's edit are tools/tviburi-route's (TVI-WO-1316 S1; they were inline Python, and RUL-14 as
+# amended (b) keeps a mutant's kill out of Python), built from this checkout, never a mutated tree, and run in the image.
+. "$here/tests/ci/common.sh"   # IMAGE, container(), cargo_route, and $ci for the router's build
+trap 'rm -rf "$ci"' EXIT
+cargo_route build >"$ci/route-build.log" 2>&1 || { cat "$ci/route-build.log"; echo "tools/tviburi-route does not build" >&2; exit 2; }
+rt() { # rt TREE ro|rw ARGS...: the router on TREE; its stderr (capped-run's scope line, an error) printed only if it fails
+  local tree=$1 mode=$2; shift 2
+  container -v "$ci:/w:ro,Z" -v "$tree:/t:$mode,Z" -w /t "$IMAGE" /w/target/debug/tviburi-route "$@" 2>"$ci/rt.err" || { cat "$ci/rt.err" >&2; return 1; }
+}
+rt "$src" ro stale tests/mutants.tsv >"$work/stale" || { echo "the stale scan failed" >&2; exit 2; }
 
 alive=0
 while IFS=$'\t' read -r id file old new tests expect extra; do
@@ -84,19 +80,14 @@ while IFS=$'\t' read -r id file old new tests expect extra; do
   [ -n "$expect" ] && [ -z "$extra" ] && [ -z "${tests##*[a-z]*}" ] && case " $tests " in *" ${expect%%:*} "*) true ;; *) false ;; esac \
     || { echo "bad row $id: six non-empty fields required, the sixth one of the tests named, or a test and a label" >&2; exit 2; }
   if n=$(awk -F'\t' -v m="$id" '$1 == m { print $2; f = 1 } END { exit !f }' "$work/stale"); then
-    echo "STALE  $id (its old text $n: not run)"
+    echo "STALE  $id ($n: not run)"
     alive=$((alive + 1))
     continue
   fi
   tree=$work/$id
   mkdir "$tree"
   tar -C "$src" --exclude=.git -cf - . | tar -C "$tree" -xf -
-  python3 -I -c '
-import sys
-unescape = lambda t: "" if t == "(empty)" else t.encode().decode("unicode_escape")
-p, o, n = sys.argv[1], unescape(sys.argv[2]), unescape(sys.argv[3])
-s = open(p).read()   # read before the write opens it: open(p, "w") empties the file
-open(p, "w").write(s.replace(o, n))' "$tree/$file" "$old" "$new"
+  rt "$tree" rw apply "$file" "$old" "$new" || { echo "$id: its edit could not be applied, though its old text is once in $file" >&2; exit 2; }
   rc=0
   TVIBURI_TESTS="$tests" TVIBURI_SCRATCH="$work" "$here/tests/spike.sh" "$tree" >"$work/$id.log" 2>&1 || rc=$?
   # The expected test's block: its lines before its `RAN` line, after the previous one.

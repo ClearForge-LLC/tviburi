@@ -1215,3 +1215,11 @@ mutant	OM08-dispatchShowRef	0.5
 mutant	OM09-extractChain	0.5
 mutant	OM10-extractNamed	0.5
 mutant	OM11-prBase	0.5
+mutant	1316-01-staleOnce	10.0
+mutant	1316-02-staleUnreadable	10.0
+mutant	1316-03-badEscape	10.0
+mutant	1316-04-trailing	10.0
+mutant	1316-05-ascii	10.0
+mutant	1316-06-applyReplace	26.0
+mutant	1316-07-applyWrite	10.0
+mutant	1316-08-staleNew	10.0

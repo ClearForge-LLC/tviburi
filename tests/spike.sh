@@ -852,13 +852,28 @@ t_mutstale() { # TVI-WO-1309 S7 (1309-F21, ruled 2026-12-21): a mutant row whose
   # that row (STALE), before any run, and the run goes on with the next row; it never aborts. On the host: the planted live
   # row's only test is splitline, which reads the file the row changes (its plant) but not the words it changes, so it runs and
   # stays alive; a mutant applied as anything but that one edit (the file emptied, say) fails splitline and reads as killed.
-  local t=$work/mutstale.tree rc=0
+  # TVI-WO-1316 S1: the scan is tools/tviburi-route's, and it holds a row's new text to the same four escapes as its old.
+  local t=$work/mutstale.tree rc=0 arc=0 o=$work/mutstale.out
   mkdir "$t"
   tar -C "$src" --exclude=.git -cf - . | tar -C "$t" -xf -
   printf 'stale-row\ttests/1309/split-line.out\tthree\tfour\tsplitline\tsplitline:raw\ngone-row\tno/such.file\tone\ttwo\tsplitline\tsplitline:raw\nlive-row\ttests/1309/split-line.out\tQ adc12: running\tQ adc12: stopped\tsplitline\tsplitline:raw\n' >"$t/tests/mutants.tsv"
-  env -u TVIBURI_MUTANTS TVIBURI_SCRATCH="$work" "$src/tests/mutants.sh" "$t" >"$work/mutstale.out" 2>&1 || rc=$?
-  check "mutstale: a stale row, its anchor absent or its file gone, is reported as that row (STALE, its count or the error) and not run; the next row still runs; exit 1" \
-    "[ $rc = 1 ] && grep -nE '^(STALE|ALIVE|killed)' '$work/mutstale.out' | cut -d' ' -f1-3 | tr '\n' ' ' | grep -qx '1:STALE  stale-row 2:STALE  gone-row 3:ALIVE  live-row ' && grep -qF 'stale-row (its old text is in tests/1309/split-line.out 0 times, not once: not run)' '$work/mutstale.out' && grep -qF 'gone-row (its old text cannot be read (FileNotFoundError): not run)' '$work/mutstale.out'"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\n' bad-row tests/1309/split-line.out 'Q\qx' Y splitline splitline:raw \
+    trail-row tests/1309/split-line.out 'Q\' Y splitline splitline:raw badnew-row tests/1309/split-line.out Q 'Y\' splitline splitline:raw \
+    >>"$t/tests/mutants.tsv"
+  env -u TVIBURI_MUTANTS TVIBURI_SCRATCH="$work" "$src/tests/mutants.sh" "$t" >"$o" 2>&1 || rc=$?
+  check "scan: a stale row, its anchor absent or its file gone, is reported as that row (STALE, its count or the error) and not run; the next row still runs; exit 1" \
+    "[ $rc = 1 ] && grep -nE '^(STALE|ALIVE|killed)' '$o' | cut -d' ' -f1-3 | tr '\n' ' ' \
+       | grep -qx '1:STALE  stale-row 2:STALE  gone-row 3:ALIVE  live-row 4:STALE  bad-row 5:STALE  trail-row 6:STALE  badnew-row ' \
+       && grep -qF 'stale-row (its old text is in tests/1309/split-line.out 0 times, not once: not run)' '$o' \
+       && grep -qF 'gone-row (its old text cannot be read (FileNotFoundError): not run)' '$o'"
+  check "escapes: a row whose old or new text holds an escape other than \\n \\t \\\\ \\\" or ends in a backslash is STALE, by name" \
+    "grep -qF 'bad-row (its old text cannot be read (a bad escape \\q): not run)' '$o' \
+       && grep -qF 'trail-row (its old text cannot be read (a trailing \\): not run)' '$o' \
+       && grep -qF 'badnew-row (its new text cannot be read (a trailing \\): not run)' '$o'"
+  printf 'accent\ttests/1309/split-line.out\tQ\t\xc3\xa9\tsplitline\tsplitline:raw\n' >"$t/tests/mutants.tsv"
+  env -u TVIBURI_MUTANTS TVIBURI_SCRATCH="$work" "$src/tests/mutants.sh" "$t" >"$work/mutstale-ascii.out" 2>&1 || arc=$?
+  check "ascii: a table that is not ASCII stops the run before any row, exit 2" \
+    "[ $arc = 2 ] && grep -q 'tests/mutants.tsv is not ASCII' '$work/mutstale-ascii.out' && ! grep -qE '^(killed|ALIVE|STALE) ' '$work/mutstale-ascii.out'"
 }
 
 t_mutverdict() { # TVI-WO-1312 F24 (ruled 2026-12-24T14:48Z Q3): a mutant is killed only by the check its row expects. On a planted
