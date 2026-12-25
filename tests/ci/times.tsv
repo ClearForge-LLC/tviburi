@@ -1210,3 +1210,8 @@ mutant	LR04-sentinel	0.3
 mutant	LR05-dropped	0.3
 mutant	OM05-dispatchFullSha	0.5
 mutant	OM06-dispatchHead	0.5
+mutant	OM07-allShowRef	0.5
+mutant	OM08-dispatchShowRef	0.5
+mutant	OM09-extractChain	0.5
+mutant	OM10-extractNamed	0.5
+mutant	OM11-prBase	0.5

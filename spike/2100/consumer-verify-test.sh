@@ -48,7 +48,8 @@ out=$(v "$w/symlink.tar" "$pin")
 expect symlink "FAIL tviburi-release.tar does not hold exactly these files" "$out"
 expect symlink-fails "VERIFY FAIL" "$out"
 rm -rf "$w/f" && cp -r "$w/x" "$w/f" && rm "$w/f/MANIFEST" && mkfifo "$w/f/MANIFEST" && (cd "$w/f" && tar -cf "$w/fifo.tar" $order)
-expect fifo "FAIL no MANIFEST: not a regular file" "$(v "$w/fifo.tar" "$pin")"
+# Under a timeout: a verifier that read the FIFO would block on it, and the plant must fail, not hang (#113 delta review).
+expect fifo "FAIL no MANIFEST: not a regular file" "$(timeout 600 "$here/ci/release.sh" consumer "$w/fifo.tar" "$pin" 2>&1 || true)"
 mkdir -p "$w/fake/platforms/cpus" && echo a >"$w/fake/Renode.dll" && echo b >"$w/fake/Infrastructure.dll" && echo c >"$w/fake/platforms/cpus/stm32h7.repl"
 out=$(v "$tar" "$pin" "$w/fake")
 expect renode-dll "FAIL Renode.dll under the Renode root is sha256" "$out"

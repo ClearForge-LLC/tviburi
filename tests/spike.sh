@@ -966,9 +966,13 @@ t_onmain() { # TVI-WO-1312 #113 review, 1: no tag that shadows main gets an off-
   # whose main (refs/remotes/origin/main) is M, with X a commit off it: a tag origin/main at X, a tag and a branch named
   # refs/remotes/origin/main at X, and a name rel that is a branch at X and a tag at M (a checkout takes the branch; a bare name
   # resolves the tag). The checkout is dirty, so an all that passes its on-main check stops at once on the clean-checkout refusal,
-  # never a build. (git's ambiguous-refname warning is off in that repository: it is stderr, not a verdict.)
-  local d=$work/onmain step m x
+  # never a build. (git's ambiguous-refname warning is off in that repository: it is stderr, not a verdict.) Then (#113 delta
+  # review): a second repository with no refs/remotes/origin/main but a tag named so at HEAD; the pull request's build lines
+  # (release.yml's PR-BASE) on a head off main; and, the checkout made clean, an extraction inside all's two builds that fails
+  # partway (a tar, then a touch, that fail; a podman stub fails any build reached) must be named.
+  local d=$work/onmain step base m x x2 stub
   step=$(sed -n '/# ON-MAIN (/,/# ON-MAIN-END/s/^          //p' "$src/.github/workflows/release.yml")
+  base=$(sed -n '/# PR-BASE (/,/# PR-BASE-END/s/^          //p' "$src/.github/workflows/release.yml")
   rm -rf "$d"; mkdir -p "$d/r/ci" "$d/r/tests/ci"
   cp "$src/ci/release.sh" "$d/r/ci/"; cp "$src/tests/ci/common.sh" "$d/r/tests/ci/"; echo IMAGE=none >"$d/r/tests/spike.sh"
   g() { git -C "$d/r" -c user.name=t -c user.email=t@t "$@"; }
@@ -976,8 +980,16 @@ t_onmain() { # TVI-WO-1312 #113 review, 1: no tag that shadows main gets an off-
   g update-ref refs/remotes/origin/main "$m" && g tag origin/main "$x" && g branch rel "$x" && g tag rel "$m"
   g tag refs/remotes/origin/main "$x" && g branch refs/remotes/origin/main "$x" && g config core.warnAmbiguousRefs false
   echo dirty >"$d/r/planted.txt"
-  om() { g checkout -q --detach "$1" && (cd "$d/r" && COMMIT=$2 bash -eo pipefail -c "$step" 2>&1; echo "rc=$?"); }   # om HEAD COMMIT
-  ra() { (cd "$d/r" && TVIBURI_CI=1 TVIBURI_SCRATCH="$d/s" ci/release.sh all "$@" 2>&1; echo "rc=$?"); }
+  # om HEAD COMMIT [REPO]: the dispatch's lines under bash -e, as GitHub runs a step (its `shell: /usr/bin/bash -e {0}`)
+  om() { git -C "${3:-$d/r}" checkout -q --detach "$1" && (cd "${3:-$d/r}" && COMMIT=$2 bash -e -c "$step" 2>&1; echo "rc=$?"); }
+  ra() { (cd "${RA_REPO:-$d/r}" && PATH=${RA_PATH:-$PATH} TVIBURI_CI=1 TVIBURI_SCRATCH="$d/s" ci/release.sh all "$@" 2>&1; echo "rc=$?"); }
+  # pb HEAD DISPATCHED: release.yml's PR-BASE lines at HEAD, on a pull request and then on a dispatch: each COMMIT, joined by |
+  pb() { git -C "$d/r" checkout -q --detach "$1" && (cd "$d/r" && for e in pull_request workflow_dispatch; do
+    EVENT=$e DISPATCHED=$2 bash -e -c "$base"'
+echo "$COMMIT"'; done 2>&1 | paste -sd'|'); }
+  mkdir -p "$d/r2" && cp -r "$d/r/ci" "$d/r/tests" "$d/r2/"
+  g2() { git -C "$d/r2" -c user.name=t -c user.email=t@t "$@"; }
+  g2 init -q && g2 add -A && g2 commit -qm X2 && x2=$(g2 rev-parse HEAD) && g2 tag refs/remotes/origin/main "$x2"
   check "tag: a tag named origin/main, or a tag or branch named refs/remotes/origin/main, at an off-main commit does not stand for main: the dispatch's check refuses that commit" \
     "[ \"\$(om $x $x | paste -sd'|')\" = 'RELEASE FAIL: $x is not on main|rc=1' ]"
   check "name: a name that is a branch off main and a tag on it is refused: not a full commit sha" \
@@ -993,6 +1005,20 @@ t_onmain() { # TVI-WO-1312 #113 review, 1: no tag that shadows main gets an off-
     "[ \"\$(ra rel | paste -sd'|')\" = 'RELEASE FAIL: rel is not a full commit sha|rc=1' ]"
   check "all-main: main's own commit passes all's on-main check (and stops at the planted dirty checkout)" \
     "[ \"\$(ra $m | grep -c '^RELEASE FAIL: the checkout is not clean')\" = 1 ]"
+  check "noremote: with no refs/remotes/origin/main, a tag named so at HEAD does not stand for main: the dispatch's check refuses" \
+    "[ \"\$(om $x2 $x2 $d/r2 | paste -sd'|')\" = 'RELEASE FAIL: refs/remotes/origin/main is not a ref here|rc=1' ]"
+  check "all-noremote: with no refs/remotes/origin/main, ci/release.sh all refuses, though a tag named so is at the commit" \
+    "[ \"\$(RA_REPO=$d/r2 ra $x2 | paste -sd'|')\" = 'RELEASE FAIL: refs/remotes/origin/main is not a ref here|rc=1' ]"
+  check "prbase: on a pull request the build is of the head's merge base with main; on a dispatch, of the commit dispatched" \
+    "[ \"\$(pb $x $x2)\" = '$m|$x2' ]"
+  rm "$d/r/planted.txt"; stub=$d/stub; mkdir -p "$stub"
+  printf '#!/bin/sh\necho "podman stub: a build was reached" >&2; exit 1\n' >"$stub/podman"
+  printf '#!/bin/sh\n%s "$@"; exit 1\n' "$(command -v tar)" >"$stub/tar"; chmod +x "$stub/podman" "$stub/tar"
+  check "extract-tar: an extraction whose tar fails partway, inside all's builds, is named, and no build runs" \
+    "out=\$(RA_PATH=$stub:\$PATH ra $m) && [ \"\$(grep -c '^RELEASE FAIL: the extraction of $m into a.tree (umask 022, mtimes 2000) failed\$' <<<\"\$out\")\" = 1 ] && [ \"\$(tail -n 1 <<<\"\$out\")\" = rc=1 ] && ! grep -q 'podman stub' <<<\"\$out\""
+  rm "$stub/tar"; printf '#!/bin/sh\nexit 1\n' >"$stub/touch"; chmod +x "$stub/touch"
+  check "extract-touch: an extraction whose mtimes cannot be set (a touch that fails), inside all's builds, is named, and no build runs" \
+    "out=\$(RA_PATH=$stub:\$PATH ra $m) && [ \"\$(grep -c '^RELEASE FAIL: the extraction of $m into a.tree (umask 022, mtimes 2000) failed\$' <<<\"\$out\")\" = 1 ] && [ \"\$(tail -n 1 <<<\"\$out\")\" = rc=1 ] && ! grep -q 'podman stub' <<<\"\$out\""
 }
 
 t_held() { # TVI-WO-1300d F14: every line in scripts/ and tests/ that starts Renode gives it the held pipe, never /dev/null

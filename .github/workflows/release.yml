@@ -64,7 +64,8 @@ jobs:
           # The sha and HEAD lines also bind the commit built and named ("$COMMIT") to the one checked.
           [[ $COMMIT =~ ^[0-9a-f]{40}$ ]] || { echo "RELEASE FAIL: '$COMMIT' is not a full commit sha"; exit 1; }
           [ "$(git rev-parse HEAD)" = "$COMMIT" ] || { echo "RELEASE FAIL: the checkout is $(git rev-parse HEAD), not $COMMIT"; exit 1; }
-          git merge-base --is-ancestor HEAD refs/remotes/origin/main || { echo "RELEASE FAIL: $COMMIT is not on main"; exit 1; }
+          main=$(git show-ref --verify --hash refs/remotes/origin/main 2>/dev/null) || { echo "RELEASE FAIL: refs/remotes/origin/main is not a ref here"; exit 1; }
+          git merge-base --is-ancestor HEAD "$main" || { echo "RELEASE FAIL: $COMMIT is not on main"; exit 1; }
           # ON-MAIN-END
       - name: Pull the pinned tools image, by digest
         run: podman pull "$(sed -n 's/^IMAGE=//p' tests/spike.sh)"
@@ -73,8 +74,10 @@ jobs:
           EVENT: ${{ github.event_name }}
           DISPATCHED: ${{ inputs.commit }}
         run: |
+          # PR-BASE (TVI-WO-1312 #113 review, 2): tests/spike.sh's onmain runs these two lines.
           COMMIT=$DISPATCHED
           [ "$EVENT" != pull_request ] || COMMIT=$(git merge-base HEAD refs/remotes/origin/main)
+          # PR-BASE-END
           TVIBURI_CI=1 TVIBURI_SCRATCH="$RUNNER_TEMP/tviburi" RELEASE_OUT="$RUNNER_TEMP/release" ci/release.sh all "$COMMIT" refs/remotes/origin/main
           cat "$RUNNER_TEMP/release/summary.md" >>"$GITHUB_STEP_SUMMARY"
       - name: "Pull request: its own tree built twice, compared and verified (ci/release.sh dry; not a release)"

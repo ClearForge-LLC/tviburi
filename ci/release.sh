@@ -24,6 +24,9 @@
 #                                     Prints every line of the verifier's; exit 0 only on VERIFY PASS
 # Exit 0 only when every step held; 1 on a failed check (named); 2 on a usage error.
 set -euo pipefail
+# belt-and-suspenders: every step of twice (run inside `h=$(twice ... | tail)`, where bash drops -e without this) checks its
+# own status; this keeps -e there for a step added without one (TVI-WO-1312 #113 delta review, 1).
+shopt -s inherit_errexit
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/tests/ci/common.sh"   # here, IMAGE, container(), scratch
 fail() { echo "RELEASE FAIL: $*"; exit 1; }
 
@@ -74,17 +77,18 @@ consumer() { # consumer TAR PIN [ROOT]: see the header. The verifier is built in
      /v/tviburi-release verify /d "$@"' _ "$pin" ${r:+"$r"}
 }
 
-extract() { # extract COMMIT DIR UMASK STAMP: the commit's tree, as a consumer's checkout would differ from this one
-  mkdir -p "$2"
-  (umask "$3" && git -C "$here" archive "$1" | tar -C "$2" -xf - -m --no-same-permissions)
-  find "$2" -exec touch -h -t "$4" {} +
+extract() { # extract COMMIT DIR UMASK STAMP: the commit's tree, as a consumer's checkout would differ from this one. Its status is
+  # its first failed step's: its callers name the failure with `||`, under which bash runs it with -e off (#113 delta review, 1)
+  mkdir -p "$2" &&
+    (umask "$3" && git -C "$here" archive "$1" | tar -C "$2" -xf - -m --no-same-permissions) &&
+    find "$2" -exec touch -h -t "$4" {} +
 }
 
 twice() { # twice COMMIT: two builds of COMMIT from two extractions, compared and verified; the hash on stdout's last line
   local commit=$1 h1 h2
   [ -z "$(git -C "$here" status --porcelain --untracked-files=normal)" ] || fail "the checkout is not clean: $(git -C "$here" status --porcelain | head -n 3 | tr '\n' ' ')"
-  extract "$commit" "$ci/a.tree" 022 200001010000
-  extract "$commit" "$ci/b.tree" 077 203012312359
+  extract "$commit" "$ci/a.tree" 022 200001010000 || fail "the extraction of $commit into a.tree (umask 022, mtimes 2000) failed"
+  extract "$commit" "$ci/b.tree" 077 203012312359 || fail "the extraction of $commit into b.tree (umask 077, mtimes 2030) failed"
   h1=$(build_tree "$ci/a.tree" "$ci/a") || fail "the first build failed: $(tail -n 3 "$ci/a/build.err")"
   h2=$(build_tree "$ci/b.tree" "$ci/b") || fail "the second build failed: $(tail -n 3 "$ci/b/build.err")"
   [ "$h1" = "$h2" ] || fail "the two builds printed different hashes: $h1, $h2"
@@ -102,18 +106,20 @@ dry() { # dry COMMIT
 }
 
 all() { # all COMMIT [MAIN]
-  local commit=$1 main h1 out=${RELEASE_OUT:-$ci/out}
+  local commit=$1 main mainsha h1 out=${RELEASE_OUT:-$ci/out}
   main=${2:-refs/remotes/origin/main}
   [[ $main == refs/* ]] || fail "$main is not a full refname: a tag named like it would stand for it"
   [[ $commit =~ ^[0-9a-f]{40}$ ]] || fail "$commit is not a full commit sha"
   git -C "$here" rev-parse --verify -q "$commit^{commit}" >/dev/null || fail "$commit is not a commit"
-  git -C "$here" merge-base --is-ancestor "$commit" "$main" || fail "$commit is not on $main"
+  # Only the exact ref: with no such ref here, rev-parse would take a tag named like it (#113 delta review, 2)
+  mainsha=$(git -C "$here" show-ref --verify --hash "$main" 2>/dev/null) || fail "$main is not a ref here"
+  git -C "$here" merge-base --is-ancestor "$commit" "$mainsha" || fail "$commit is not on $main"
   h1=$(twice "$commit" | tee /dev/stderr | tail -n 1)
   mkdir -p "$out"
   for f in tviburi-release.tar MANIFEST LEDGER.jsonl; do cp "$ci/a/release/$f" "$out/$f"; done
   { echo "## Tviburi release (not tagged, not published)"; echo
     echo "| | |"; echo "|---|---|"
-    echo "| commit | \`$commit\` (on \`$main\` at \`$(git -C "$here" rev-parse "$main")\`) |"
+    echo "| commit | \`$commit\` (on \`$main\` at \`$mainsha\`) |"
     echo "| release hash (sha256 of MANIFEST; the witnesses' model_version) | \`$h1\` |"
     echo "| ledger sha256 (LEDGER.jsonl) | \`sha256:$(sha256sum <"$out/LEDGER.jsonl" | cut -c1-64)\` |"
     echo "| ledger rows (MANIFEST \`ledger-rows\`) | \`sha256:$(sed -n 's/^ledger-rows \([0-9a-f]*\) .*/\1/p' "$out/MANIFEST")\` |"

@@ -344,3 +344,44 @@ Reduction pass (diff): −3 lines net (the helper: main.rs −1, its rows −2) 
     - the fixed script: rc 0, all 18 plants hold;
     - the old script (`67c8d4d`'s): rc 1, no plant run, and `mktemp: failed to create directory via template '…/consumer/consumer-test.XXXXXX': No such file or directory`, the failure in the CI log.
   - **The lesson:** I had run each of the release job's steps by hand, never the job as CI runs it. A run of the job's steps as written, in a fresh runner folder, would have caught this before the push.
+
+### The delta review of `69eadbf`, the merge and `fc97a3e` (architect, 2026-12-25T08:55Z): two fixes and three rows, in one push
+
+- **F42 · `twice` ran with errexit off, so a failed extraction went unnoticed · fixed** · `ci/release.sh`
+  - **The finding** (the review): `twice` is only ever called inside `h=$(twice … | tee | tail)`. Without `inherit_errexit`, bash drops `-e` in a command substitution, so a failed `git archive | tar`, or `find … touch`, in `extract` went on. A tree missing files, or one whose mtimes were never perturbed, could build twice, identically, and pass.
+  - **Measured first** (bash 5.2, on Furnace), on a function that fails mid-pipeline, called inside `h=$(f | tail -n 1)`:
+    - without `inherit_errexit`, it goes on;
+    - with it, a plain call aborts (rc 1, unnamed);
+    - **but called as `f || fail`, it goes on even with `inherit_errexit`.** bash runs the left side of `||` with `-e` off, and the function's status is its last command's.
+    
+    So the fix as worded (`inherit_errexit`, and `|| fail` on each call) would not catch a failed `tar` in `extract`.
+  - **The fix:**
+    - `extract` chains its steps with `&&`, so its status is its first failed step's;
+    - each call names the failure: `RELEASE FAIL: the extraction of <commit> into a.tree (umask 022, mtimes 2000) failed`, and the same for b.tree;
+    - `shopt -s inherit_errexit` is added, labelled `belt-and-suspenders:`. Every step of `twice` now checks its own status, so it keeps `-e` there for a step added later without one.
+  - **Plants** (`t_onmain`, in its planted repository, with the checkout made clean, and stubs on `PATH`):
+    - `extract-tar`: a `tar` that extracts and then exits 1;
+    - `extract-touch`: a `touch` that exits 1.
+    
+    Each must give the named FAIL and rc 1, with no build reached: a `podman` stub fails any build and is checked for.
+  - **Mutants:**
+    - OM09 (the `&&` after the extraction, made `;`): killed by `extract-tar`;
+    - OM10 (the call's `|| fail` dropped): killed by `extract-touch`.
+  - **The mutant the review asked for, `inherit_errexit` dropped, survives, measured:** with each step checked, no reachable step depends on it. It is protected redundancy, so it has no row.
+- **F43 · main resolved by `rev-parse`, so a tag named like the remote ref stood for it where the ref is missing · fixed** · `ci/release.sh`, `release.yml`
+  - Both `all` and the dispatch resolve main with `git show-ref --verify --hash`, so only the exact ref counts. A missing ref fails as `RELEASE FAIL: refs/remotes/origin/main is not a ref here`.
+  - **Plants** (`t_onmain`, a second repository with no `refs/remotes/origin/main` and a tag named so at HEAD): `noremote` (the dispatch) and `all-noremote`.
+  - **Mutants:** OM08 and OM07, each `rev-parse` back.
+- **F44 · the review's rows, closed where cheap:**
+  - **The PR's merge base (F36) had no test:** `release.yml`'s build lines now sit between `PR-BASE` markers. `t_onmain`'s `prbase` runs them on a head off main: the merge base on a pull request, the commit dispatched on a dispatch. Mutant OM11 (`rev-parse HEAD`) is killed by it.
+  - **The consumer test's `fifo` plant had no timeout:** it now runs under `timeout 600`, so a verifier that read the FIFO fails the plant and does not hang the job.
+  - **`t_onmain` ran the dispatch lines under `bash -eo pipefail`:** they now run under `bash -e`, as GitHub runs a step (`shell: /usr/bin/bash -e {0}`), and the test says so.
+- **OM01 re-anchored:** F43 rewrote the dispatch's on-main line, so OM01, which puts the bare `origin/main` back, now anchors on `git merge-base --is-ancestor HEAD "$main"`. It is still killed by `onmain:tag`.
+
+**Evidence** (Furnace, from `git archive` snapshots and a shared clone, under my containers lock, 08:33Z to 08:40Z, load 19 to 32):
+- **Cases:** `onmain` (13 checks), `labelrecord`, `mutverdict` and `verify`: ALL PASS.
+- **Mutants, each killed by its expected check:** OM01 to OM11. A temporary row dropping `inherit_errexit` read ALIVE, as measured above.
+- **The table:** 958 rows, 0 stale.
+- **`release.yml`'s pull-request steps, run as written** (`r10/sim.sh`: `all` on the merge base, `dry`, `planted.sh`, the consumer test, enforcing), in a fresh `RUNNER_TEMP`: all rc 0, ENFORCING PASS.
+
+Reduction pass (diff): −1 line net in `ci/release.sh`'s summary (the `rev-parse` of main replaced by the `show-ref` result: 1 duplicate removed) · 0 dead paths removed · 1 protected kept (`inherit_errexit`, labelled) · 0 findings

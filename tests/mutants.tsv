@@ -960,7 +960,7 @@ MV13-subSaved	tests/spike.sh	printf '%s\\n' "$out" >"$work/$2.sub.txt"	true	mutv
 LR01-labelledCount	tests/mutants.sh	if (c > 1 && !plain) print "labelled "	if (c > 2 && !plain) print "labelled "	labelrecord	labelrecord:record
 LR02-unlabelledRow	tests/mutants.sh	$6 !~ /:/ && ($6 in s)	$6 !~ /:/ && ($6 in s) && 0	labelrecord	labelrecord:refuse
 LR03-noRecord	tests/mutants.sh	[ -n "$L" ] || { echo "no record names	true || { echo "no record names	labelrecord	labelrecord:unrecorded
-OM01-dispatchBareMain	.github/workflows/release.yml	git merge-base --is-ancestor HEAD refs/remotes/origin/main ||	git merge-base --is-ancestor HEAD origin/main ||	onmain	onmain:tag
+OM01-dispatchBareMain	.github/workflows/release.yml	git merge-base --is-ancestor HEAD "$main"	git merge-base --is-ancestor HEAD origin/main	onmain	onmain:tag
 OM02-allBareMain	ci/release.sh	main=${2:-refs/remotes/origin/main}\n  [[ $main == refs/* ]] ||	main=${2:-origin/main}\n  true ||	onmain	onmain:all-tag
 OM03-allShortRef	ci/release.sh	[[ $main == refs/* ]] || fail	true || fail	onmain	onmain:all-ref
 OM04-allFullSha	ci/release.sh	[[ $commit =~ ^[0-9a-f]{40}$ ]] || fail	true || fail	onmain	onmain:all-name
@@ -969,3 +969,8 @@ LR04-sentinel	tests/mutants.sh	echo labelled-record; exit 0 ;;	exit 0 ;;	labelre
 LR05-dropped	tests/mutants.sh	[ "$(grep -cx labelled-record "$r")" = 1 ] ||	true ||	labelrecord	labelrecord:dropped
 OM05-dispatchFullSha	.github/workflows/release.yml	[[ $COMMIT =~ ^[0-9a-f]{40}$ ]] || {	true || {	onmain	onmain:name
 OM06-dispatchHead	.github/workflows/release.yml	[ "$(git rev-parse HEAD)" = "$COMMIT" ] || {	true || {	onmain	onmain:checkout
+OM07-allShowRef	ci/release.sh	mainsha=$(git -C "$here" show-ref --verify --hash "$main" 2>/dev/null)	mainsha=$(git -C "$here" rev-parse "$main" 2>/dev/null)	onmain	onmain:all-noremote
+OM08-dispatchShowRef	.github/workflows/release.yml	main=$(git show-ref --verify --hash refs/remotes/origin/main 2>/dev/null)	main=$(git rev-parse refs/remotes/origin/main 2>/dev/null)	onmain	onmain:noremote
+OM09-extractChain	ci/release.sh	--no-same-permissions) &&	--no-same-permissions);	onmain	onmain:extract-tar
+OM10-extractNamed	ci/release.sh	extract "$commit" "$ci/a.tree" 022 200001010000 || fail "the extraction of $commit into a.tree (umask 022, mtimes 2000) failed"	extract "$commit" "$ci/a.tree" 022 200001010000	onmain	onmain:extract-touch
+OM11-prBase	.github/workflows/release.yml	COMMIT=$(git merge-base HEAD refs/remotes/origin/main)	COMMIT=$(git rev-parse HEAD)	onmain	onmain:prbase
