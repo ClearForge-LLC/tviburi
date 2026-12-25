@@ -25,7 +25,7 @@ READ_1206 = {
     ('TIMx_DIER', 'TIE'): ('acknowledged by name', 'the stock model: interrupt enables (STM32_Timer.cs L215-233); with CCxE = 0 a running channel no longer reaches the pin (the guard gates it); read for 0x0: written 0 only, the mode the timer runs in on both sides: outputs (CCxS = 00), edge-aligned upcounting, updates enabled, no input XOR, no trigger interrupt (the guard holds SMCR.SMS at 0 and refuses EGR.TG) (TVI-WO-1206 A7; p1595, p1597; STM32_Timer.cs L222; STM32_Timer.cs L656)'),
     ('TIMx_DIER', 'UIE'): ('stock, wrong (with UIE = 0 silicon still sets UIF at an update event (p1597); the stock model does not at UG; unaffected: no firmware reads TIMx_SR (spike/1206/data: the armed run (main-8e15435/reads.tsv), the 14 generated boots and the fixture (gen-reads.tsv)); the interrupt is off on both sides)', 'the stock model: interrupt enables (STM32_Timer.cs L215-233); with CCxE = 0 a running channel no longer reaches the pin (the guard gates it); read for 0x0 (TVI-WO-1206; p1595, p1597; STM32_Timer.cs L216; STM32_Timer.cs L86)'),
     ('TIMx_EGR', 'UG'): ("stock, wrong (at UG silicon sets UIF whatever UIE (p1597, p1599) and clears the prescaler's sub-count; the stock model sets UIF only with UIE = 1 and keeps the clock's fractional sub-count; unaffected: no firmware reads TIMx_SR or CNT (spike/1206/data: the armed run (main-8e15435/reads.tsv), the 14 generated boots and the fixture (gen-reads.tsv)); every UG comes with CR1 = 0, the counter stopped, ARR and PSC already in force on both sides; the sub-count can shift the phase by under one counter tick at ArduPilot's second setup (7.77 s), which no firmware reads)", 'the stock model: reinitialises the counter (STM32_Timer.cs L266-295); probed (T1, the control); read for 0x1 (TVI-WO-1206; p1531, p1533, p1557, p1558, p1589, p1597, p1599; STM32_Timer.cs L266; STM32_Timer.cs L268)'),
-    ('TIMx_PSC', 'PSC[15:0]'): ("stock, wrong (the stock model applies a new PSC at the write, where silicon loads it at the next update event (p1531, p1609); unaffected: every PSC write is made with the counter stopped and followed by UG, which loads it on silicon: ArduPilot's two configurations and every generated boot's and the fixture's (spike/1206/data/main-8e15435/gen-writes.tsv))", 'the stock model: CK_CNT = f / (PSC + 1) (p1609); probed (T1, the control); read for 0x0,0x3f,0xc7 (TVI-WO-1206; p1531, p1533, p1609; STM32_Timer.cs L349; STM32_Timer.cs L351-356)'),
+    ('TIMx_PSC', 'PSC[15:0]'): ("stock, wrong (the stock model applies a new PSC at the write, where silicon loads it at the next update event (p1531, p1609); unaffected: every PSC write is made with the counter stopped and followed by UG, which loads it on silicon: ArduPilot's two configurations and every generated boot's and the fixture's (spike/1206/data/main-8e15435/gen-writes.tsv))", 'the stock model: CK_CNT = f / (PSC + 1) (p1609); probed (T1, the control); read for 0x0,0x29,0x3f,0xc7 (0x29: TVI-WO-1315, the RM formula, not probed: CK_CNT = f / (PSC + 1), p1609, bench row 1315-1; the rest TVI-WO-1206; p1531, p1533, p1609; STM32_Timer.cs L349; STM32_Timer.cs L351-356)'),
 }
 # TVI-WO-1206 readings END
 
@@ -56,7 +56,7 @@ S6A_NARROW = {
     ('TIMx_DIER', 'CC4IE'): 'new uint[] { 0 }',
     ('TIMx_DIER', 'TIE'): 'new uint[] { 0 }',
     ('TIMx_DIER', 'UIE'): 'new uint[] { 0 }',
-    ('TIMx_PSC', 'PSC[15:0]'): 'new uint[] { 0, 0x3f, 0xc7 }',
+    ('TIMx_PSC', 'PSC[15:0]'): 'new uint[] { 0, 0x29, 0x3f, 0xc7 }',   # 0x29: TVI-WO-1315 (ruled 2026-12-25T13:55Z item 2), bench row 1315-1
 }
 
 
@@ -104,6 +104,8 @@ def cls(reg, f, msb, lsb, reset):
             return ('Any', I, 'the stock model: interrupt enables (STM32_Timer.cs L215-233); with CCxE = 0 a running channel no longer reaches the pin (the guard gates it)')
         if base in ('COMIE', 'BIE', 'COMDE'):
             return ('Zero', U, '0 only: the stock model reserves the bit; COM and break are not modeled')
+        if base == 'UDE':   # TVI-WO-1315
+            return ('Any', G, 'kept by the guard (a stock tag): raises the update DMA request (TIM1_UP, TIM8_UP; Table 124 p697) at each update event, an overflow with UDIS = 0 or a UG with URS = 0 (p1588), held until the DMA has served DBL + 1 transfers through DMAR (p641, p1585-1586); cleared while the request is held refuses (TVI-TIM-DMAR, unmodeled)')
         return ('Zero', T, '0 only: a DMA request enable, a stock tag; DMA is the next 13NN')
     if reg == 'TIMx_SR':
         # TVI-WO-1205, ruled 2026-11-26T17:02Z: each SR field read against ArduPilot's armed run (Aethelgard 4400h's Sentinel-03:
@@ -144,7 +146,7 @@ def cls(reg, f, msb, lsb, reset):
         if re.fullmatch(r'CC[1-4]P', base):
             return ('Any', G, 'kept by the guard and applied once to the driven level, OCx = OCxREF xor CCxP (Table 337 p1608); the stock model never applies it to an output; locked at LOCK level 2 (p1607)')
         if re.fullmatch(r'CC[1-3]NE|CC[1-4]NP', base):
-            return ('Zero', sw('a CHxN pin in AF mode shows NOT CHx through the GPIO port\'s invertedAFPins, whatever CCxNE says, where silicon leaves it Hi-Z with CCxNE = 0 (Table 337 p1608): a GPIO-guard row, ' + RULED + ' Q5 (a)'), '0 only: the guard has no complementary output to gate')
+            return ('Zero', sw('the stock GPIO port shows NOT CHx on a CHxN pin in AF mode through its invertedAFPins, whatever CCxNE says, where silicon leaves it Hi-Z with CCxNE = 0 outside the channel\'s off state (Table 337 p1608); the GPIO guard keeps such a pin not driven, and refuses the off state, CCxE = 1 with MOE = 1 and OSSR = 1 or MOE = 0 and OSSI = 1, where silicon drives it (TVI-GPIO-CHXN, TVI-TIM-CHXN; TVI-WO-1315), ' + RULED + ' Q5 (a)'), '0 only: the guard has no complementary output to gate')
         return ('Zero', U, '0 only: channels 5 and 6 are not modeled (the stock model reserves bits 16-31)')
     if reg == 'TIMx_CNT':
         if base == 'UIFCPY':
@@ -162,14 +164,18 @@ def cls(reg, f, msb, lsb, reset):
         if base == 'MOE':
             return ('Any', G, 'kept by the guard: with MOE = 0 the outputs are disabled (OSSI = 0, Hi-Z, driven low) or at their idle level OISx (OSSI = 1) (Table 337 p1608, p1614); set only by software, since AOE and the break inputs are refused')
         if base == 'OSSI':
-            return ('Any', G, 'kept by the guard: with MOE = 0, an enabled output goes to its idle level OISx (1) or is released (0, Hi-Z, driven low) (p1615, Table 337 p1608); locked at LOCK level 2')
+            return ('Any', G, 'kept by the guard: with MOE = 0, an enabled output goes to its idle level OISx (1) or is released (0, Hi-Z, driven low) (p1615, Table 337 p1608); with OSSI = 1 and CCxE = 1 silicon also drives OCxN, which refuses where a pin selects it (TVI-TIM-CHXN, TVI-GPIO-CHXN); locked at LOCK level 2')
         if base == 'OSSR':
-            return ('Any', G, 'kept by the guard: it acts only with CCxNE = 1 (Table 337 p1608), which is refused, so it changes no output; locked at LOCK level 2 (p1614)')
+            return ('Any', G, 'kept by the guard: with MOE = 1 it changes no OCx output the guard drives (CCxNE = 1 is refused), but with CCxE = 1 silicon drives OCxN at its inactive level (Table 337 p1608, p1614), which refuses where a pin selects it (TVI-TIM-CHXN, TVI-GPIO-CHXN); locked at LOCK level 2 (p1614)')
         if base == 'LOCK':
             return ('Any', G, 'kept by the guard: frozen by the first BDTR write after reset (p1615); level 1 locks DTG, BKE, BKP, AOE and OISx/OISxN, level 2 also CCxP, CCxNP, OSSR and OSSI, level 3 also OCxM and OCxPE (p1615); a write that would change a locked bit is a predicted-fault (silicon keeps the old value)')
         return ('Zero', T if base in ('DTG', 'BKE', 'BKP', 'AOE') else U, '0 only: ' + {'DTG': 'no dead time is modeled', 'AOE': 'MOE is never set by the update event', 'BKE': 'no break input is modeled', 'BKP': 'no break input is modeled'}.get(base, 'the break inputs and their filters are not modeled (the stock model reserves bits 16-31)'))
-    if reg == 'TIMx_DCR':
-        return ('Zero', U, '0 only: DMA bursts are not modeled (DMA is the next 13NN)')
+    if reg == 'TIMx_DCR':   # TVI-WO-1315
+        if base == 'DBL':
+            return ('{' + ', '.join(str(i) for i in range(18)) + '}', G, 'kept by the guard (the stock model has no DCR): a burst is DBL + 1 transfers through DMAR, 1 to 18 (p1615); 10010-11111 are not defined; changed with part of a burst served refuses (TVI-TIM-DMAR, unmodeled)')
+        if base == 'DBA':
+            return ('Any', G, 'kept by the guard: transfer k of a burst reaches the register at (DBA + k) x 4 from TIMx_CR1 (p1615-1616), judged as that register; one that reaches DCR, DMAR or an offset with no register refuses at the access (TVI-TIM-DMAR, unmodeled)')
+        return ('Zero', RES, 'reserved: dropped, reads 0')
     if reg == 'TIMx_CCMR3':
         return ('Any', sw('the stock model has no CCMR3 and drops a write; OC5REF and OC6REF reach no pin and nothing modeled while CC5E = CC6E = 0 and GC5Cx = 0, so the value is kept by the guard and served on read (' + RULED + ' Q7; ArduPilot writes 0x1016868)'), 'kept by the guard and served on read; drives nothing')
     if reg in ('TIMx_CCR5', 'TIMx_CCR6'):
@@ -194,7 +200,7 @@ for line in open(tsv):
         tim1.append((off, f, msb, lsb, reset))
     reg = re.sub(r'^TIM1_', 'TIMx_', reg)
     if off == 0x4C:
-        continue   # DMAR: every access refuses (TVI-TIM-DMAR); the table cannot say "no value"
+        continue   # DMAR: a burst's access is judged as the register it reaches, any other refuses (TVI-TIM-DMAR); no value of its own
     rv = int(reset.replace(' ', ''), 16)
     fv = (rv >> lsb) & ((1 << (msb - lsb + 1)) - 1)
     rows.append((reg, off, f, msb, lsb, acc, fv, page))

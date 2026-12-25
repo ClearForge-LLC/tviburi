@@ -185,7 +185,7 @@ G24-latchRecorded	model/GuardedSTM32_GPIOPort.cs	afFaulted |= entering;	;	gpio-r
 H01-driveByMode	model/GuardedSTM32_GPIOPort.cs	var level = m == 1 ? ((odr >> pin) & 1) == 1                       //	var level = true ? ((odr >> pin) & 1) == 1                       //	gpio-analogled	gpio-analogled
 H02-switchDrives	model/GuardedSTM32_GPIOPort.cs	            Drive(changed);	            ;	gpio-analogout	gpio-analogout
 H03-afEntry	model/GuardedSTM32_GPIOPort.cs	return sources.Any(g => g.IsSet) ^ inverted.Contains(pin * 16 + af);	return null;	gpio-afenter	gpio-afenter
-H04-afInverted	model/GuardedSTM32_GPIOPort.cs	return sources.Any(g => g.IsSet) ^ inverted.Contains(pin * 16 + af);	return sources.Any(g => g.IsSet);	gpio-afentern	gpio-afentern
+H04-afInverted	model/GuardedSTM32_GPIOPort.cs	return sources.Any(g => g.IsSet) ^ inverted.Contains(pin * 16 + af);	return sources.Any(g => g.IsSet);	dshot-chxn	dshot-chxn:chxn-stock
 H05-odrLatched	model/GuardedSTM32_GPIOPort.cs	: b == OdrOffset ? odr :	: b == OdrOffset ? Idr() :	gpio-afodr	gpio-afodr
 H06-idrAnalog	model/GuardedSTM32_GPIOPort.cs	m != 3 && Connections[pin].IsSet	Connections[pin].IsSet	gpio-inputidr	gpio-inputidr
 H07-undrivenLow	model/GuardedSTM32_GPIOPort.cs	Outside(pin, m) ?? false;	Outside(pin, m);	gpio-analoghold	gpio-analoghold
@@ -1004,6 +1004,49 @@ OM11-prBase	.github/workflows/release.yml	COMMIT=$(git merge-base HEAD refs/remo
 1316-18-malformed	tools/tviburi-route/src/main.rs	if f.len() != 6 || f.iter().any(|x| x.is_empty()) {	if false {	mutstale	mutstale:scan
 1316-19-filterFirst	tests/mutants.sh	| { grep -v "${not:-^\\$}" || true; } | head -1 || true; }	| head -1 | { grep -v "${not:-^\\$}" || true; } || true; }	mutverdict	mutverdict:mutverdict
 1316-20-filterUsed	tests/mutants.sh	| { grep -v "${not:-^\\$}" || true; } | head -1 || true; }	| head -1 || true; }	mutverdict	mutverdict:mutverdict
+1315-01-overflowRaises	model/GuardedSTM32_Timer.cs	{ if((UdisBit & base.ReadDoubleWord(Cr1Offset)) == 0) { RaiseUpdateDma(); } };	{ };	dshot-burst	dshot-burst:burst-en
+1315-02-ugRaises	model/GuardedSTM32_Timer.cs	                RaiseUpdateDma();   // TVI-WO-1315: UG	                // TVI-WO-1315: UG	dshot-ug	dshot-ug:ug-tim1
+1315-03-ugUrs	model/GuardedSTM32_Timer.cs	(cr1 & (UdisBit | UrsBit)) == 0)	(cr1 & UdisBit) == 0)	dshot-ug	dshot-ug:ug-tim8
+1315-04-dmarBurst	model/GuardedSTM32_Timer.cs	else if(b == DmarOffset && UpdateDmaRequest.IsSet && DmaAccess)	else if(false)	dshot-burst	dshot-burst:burst-en
+1315-05-burstIndex	model/GuardedSTM32_Timer.cs	var target = (long)((dcr & 0x1F) + burstIndex) * 4;	var target = (long)(dcr & 0x1F) * 4;	dshot-burst	dshot-burst:burst-en
+1315-06-burstEnd	model/GuardedSTM32_Timer.cs	if(++burstIndex >= BurstTransfers)	if(++burstIndex > BurstTransfers)	dshot-burst	dshot-burst:burst-en
+1315-07-burstHole	model/GuardedSTM32_Timer.cs	if(width != 32 || target == DcrOffset || target == DmarOffset || Hole(target))	if(width != 32 || target == DmarOffset || Hole(target))	dshot-hole	dshot-hole:hole
+1315-08-burstWidth	model/GuardedSTM32_Timer.cs	if(width != 32 || target == DcrOffset	if(target == DcrOffset	dshot-hole	dshot-hole:hole-width
+1315-09-udeHeld	model/GuardedSTM32_Timer.cs	if(b == DierOffset && (word & UdeBit) == 0 && UpdateDmaRequest.IsSet)	if(false)	dshot-inflight	dshot-inflight:inflight-refusals
+1315-10-dcrMidBurst	model/GuardedSTM32_Timer.cs	else if(b == DcrOffset && burstIndex != 0 && (word & DcrBits) != dcr)	else if(false)	dshot-partial	dshot-partial:partial-dcr
+1315-11-udeGate	model/GuardedSTM32_Timer.cs	if(ude && !UpdateDmaRequest.IsSet)	if(!UpdateDmaRequest.IsSet)	dshot-ug	dshot-ug:ug-ude
+1315-12-dierServed	model/GuardedSTM32_Timer.cs	| (ude ? UdeBit : 0);	| 0;	dshot-burst	dshot-burst:burst-dier
+1315-13-dcrServed	model/GuardedSTM32_Timer.cs	case DcrOffset: return dcr;	case DcrOffset: return 0;	dshot-hole	dshot-hole:hole
+1315-14-burstTransfers	model/GuardedSTM32_Timer.cs	public int BurstTransfers => (int)(dcr >> 8 & 0x1F) + 1;	public int BurstTransfers => (int)(dcr >> 8 & 0x1F);	dshot-ndt	dshot-ndt
+1315-15-pacedEdge	model/GuardedSTM32DMA.cs	                Serve(number);   // TVI-WO-1315	                // TVI-WO-1315	dshot-burst	dshot-burst:burst-next
+1315-16-pacedHoldsEn	model/GuardedSTM32DMA.cs	inner.WriteDoubleWord(offset, held ? word & ~EnBit : word);	inner.WriteDoubleWord(offset, word);	dshot-burst	dshot-burst:burst-en
+1315-17-servedAtEn	model/GuardedSTM32DMA.cs	                source[s] = Timer(s);\n                Serve(s);	                source[s] = Timer(s);	dshot-burst	dshot-burst:burst-en
+1315-18-servePerRequest	model/GuardedSTM32DMA.cs	while(source[s]?.UpdateDmaRequest.IsSet == true && pacedStart[s] != 0	while(source[s] != null && pacedStart[s] != 0	dshot-burst	dshot-burst:burst-en
+1315-19-serveTcif	model/GuardedSTM32DMA.cs	                    ((IFlagRegisterField[])IrqStatusField.GetValue(inner))[s].Value = true;   // TCIF (p659)\n                    inner.WriteDoubleWord(b + CrOffset	                    inner.WriteDoubleWord(b + CrOffset	dshot-burst	dshot-burst:burst-next
+1315-20-serveEnClear	model/GuardedSTM32DMA.cs	TCIF (p659)\n                    inner.WriteDoubleWord(b + CrOffset, inner.ReadDoubleWord(b + CrOffset) & ~EnBit);	TCIF (p659)\n                    inner.WriteDoubleWord(b + CrOffset, inner.ReadDoubleWord(b + CrOffset));	dshot-burst	dshot-burst:burst-next
+1315-21-m2mEnClear	model/GuardedSTM32DMA.cs	inner.WriteDoubleWord(offset, word & ~EnBit);   // TVI-WO-1315 (D2)	inner.WriteDoubleWord(offset, word);   // TVI-WO-1315 (D2)	dshot-m2m	dshot-m2m:m2m-en
+1315-22-f10Path	model/GuardedSTM32DMA.cs	return (word & (PincBit | MincBit)) == 0 && n > 1 &&	return false &&	dshot-m2m	dshot-m2m:m2m-f10
+1315-23-ndtBursts	model/GuardedSTM32DMA.cs	if(paced && burst != 0 && items % (ulong)burst != 0)	if(false)	dshot-ndt	dshot-ndt
+1315-24-fifoStream	model/GuardedSTM32DMA.cs	if(dir != MemoryToMemory && !paced)	if(!paced)	dshot-fifo	dshot-fifo:fifo-m2m
+1315-25-pacedRaised	model/GuardedSTM32DMA.cs	RaisedFromMemory.Concat(PacedFromMemory).ToArray();	RaisedFromMemory;	dshot-burst	dshot-burst:burst-en
+1315-26-pacedMinc	model/GuardedSTM32DMA.cs	MincPath(s, word) && !Paced(s, word);	MincPath(s, word);	dshot-ug	dshot-ug:ug-minc
+1315-27-pair15	model/GuardedSTM32H7_DMAMUX.cs	            new Pair(15, "TIM1_UP"	            new Pair(14, "TIM1_UP"	dshot-burst	dshot-burst:burst-en
+1315-28-pair51	model/GuardedSTM32H7_DMAMUX.cs	            new Pair(51, "TIM8_UP"	            new Pair(50, "TIM8_UP"	dshot-ug	dshot-ug:ug-tim8
+1315-29-isEnabledCheck	model/GuardedSTM32DMA.cs	            if(IsEnabledField == null)	            if(IsEnabledField != null)	dshot-burst	dshot-burst:burst-en
+1315-30-runningHeld	model/GuardedSTM32DMA.cs	var held = paced || (s >= 0 && r == CrOffset && (word & EnBit) != 0 && pacedStart[s] != 0);	var held = paced;	dshot-burst	dshot-burst:burst-next
+1315-31-pacedSource	model/GuardedSTM32DMA.cs	if(paced && (timer == null || !timer.UpdateDmaRequest.Endpoints	if(false && (timer == null || !timer.UpdateDmaRequest.Endpoints	dshot-notimer	dshot-notimer:notimer
+1315-32-pacedWired	model/GuardedSTM32DMA.cs	(timer == null || !timer.UpdateDmaRequest.Endpoints.Any(e => ReferenceEquals(e.Receiver, dmamux) && e.Number == id))	(timer == null)	dshot-notimer	dshot-notimer:notimer-unwired
+1315-33-chxnUndriven	model/GuardedSTM32_GPIOPort.cs	            if(undriven.ContainsKey(pin * 16 + af))	            if(false)	dshot-chxn	dshot-chxn:chxn-n
+1315-34-chxnReceiver	model/GuardedSTM32_GPIOPort.cs	SetValue(receiver, af && !undriven.ContainsKey(pin * 16 + Af(afrl, afrh, pin)));	SetValue(receiver, af);	dshot-chxn	dshot-chxn:chxn-n
+1315-35-chxnGuardedOnly	model/GuardedSTM32_GPIOPort.cs	if(p is GuardedSTM32_Timer && inverted.Contains(pin * 16 + e.Number))	if(inverted.Contains(pin * 16 + e.Number))	dshot-chxn	dshot-chxn:chxn-stock
+1315-36-pacedDir	model/GuardedSTM32DMA.cs	return ((crWord >> 6) & 3) == MemoryToPeripheral && dmamux != null	return dmamux != null	dshot-m2m	dshot-m2m:m2m-f10
+1315-37-chxnReconnect	model/GuardedSTM32_GPIOPort.cs	SetValue(receiver, af && !undriven.ContainsKey(pin * 16 + Af(afrl, afrh, pin)));	SetValue(receiver, (bool)receiver.GetType().GetProperty("IsConnected").GetValue(receiver) && af && !undriven.ContainsKey(pin * 16 + Af(afrl, afrh, pin)));	dshot-chxn	dshot-chxn:chxn-afsw
+1315-38-chxnTim	model/GuardedSTM32_Timer.cs	|| RefusedBurst(offset, b, word, width) || RefusedChxn(offset, b, word, width))	|| RefusedBurst(offset, b, word, width))	dshot-offstate	dshot-offstate:offstate-tim
+1315-39-chxnGpio	model/GuardedSTM32_GPIOPort.cs	|| RefusedMco(offset, b, word, width) || RefusedChxn(offset, b, word, width)	|| RefusedMco(offset, b, word, width)	dshot-offstate	dshot-offstate:offstate-gpio
+1315-40-offStateOssr	model/GuardedSTM32_Timer.cs	((bdtr & MoeBit) != 0 ? OssrBit : OssiBit)	((bdtr & MoeBit) != 0 ? OssiBit : OssiBit)	dshot-offstate	dshot-offstate:offstate-tim
+1315-41-dmaAccess	model/GuardedSTM32_Timer.cs	UpdateDmaRequest.IsSet && DmaAccess)	UpdateDmaRequest.IsSet)	dshot-inflight	dshot-inflight:inflight-ccr1
+1315-42-enPartial	model/GuardedSTM32DMA.cs	if(paced && timer != null && timer.BurstIndex != 0)	if(false)	dshot-partial	dshot-partial:partial-en
+1315-43-fifoDir	model/GuardedSTM32DMA.cs	if(dir != MemoryToMemory && !paced)	if(dir == PeripheralToMemory && !paced)	dshot-fifo	dshot-fifo:fifo-m2p
 BS01-neverRanSwitch	model/GuardedSTM32H7_RCC.cs	else if(NeverRanSwitch(m) && Running(m.Def.Sources[m.Selector]))	else if(false)	rcc-stuck	rcc-stuck
 BS02-ranNoted	model/GuardedSTM32H7_RCC.cs	            pll1qRan |= Running("pll1_q_ck");\n	(empty)	rcc-ranstop	rcc-ranstop
 BS03-revisionV	model/GuardedSTM32H7_RCC.cs	                && Pwr()?.Revision == "V";	;	rcc-stuck	rcc-stuck

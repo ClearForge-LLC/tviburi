@@ -234,11 +234,11 @@ sys.exit(0 if [r[\"rule\"] for r in recs] == [\"TVI-SPI-ORDER\"] else 1)
     run_case ackgate - 'sysbus WriteDoubleWord 0x580244D8 0x00000001' 'sysbus WriteDoubleWord 0x580244E0 0x00000001' \
       'sysbus WriteDoubleWord 0x580244F0 0x00001011' 'sysbus WriteDoubleWord 0x580244E8 0x00200000' \
       'sysbus WriteDoubleWord 0x58024410 0x01408000' 'sysbus WriteDoubleWord 0x40013008 0x00478007' 'sysbus WriteDoubleWord 0x40011000 0x00004040' \
-      'sysbus WriteDoubleWord 0x40005400 0x00100002' 'sysbus WriteDoubleWord 0x40020024 0x00000026' 'sysbus WriteDoubleWord 0x5802000A 0x0000FFFF' \
+      'sysbus WriteDoubleWord 0x40005400 0x00100002' 'sysbus WriteDoubleWord 0x40020024 0x000000A2' 'sysbus WriteDoubleWord 0x5802000A 0x0000FFFF' \
       'sysbus WriteByte 0x4001002C 0x05'
     # TVI-WO-1309 S6b: the TIM1 leg was a PSC byte; PSC now refuses at its path (TVI-TIM-PSC) and records no value, so the leg sets
     # ARR, a row the value trigger still records (0xFF05, reset 0xFFFF), and S5-11 still has a field to record.
-    check "ackgate (TVI-WO-1309 S5): recorded, each guard's would-refused write (RCC MCO1, SPI CRCEN, USART CMIE, I2C SMBHEN, DMA DMDIS, a misaligned GPIO word, a TIM1 byte) records no acknowledged field it sets (TIMPRE, TXDMAEN, TCIE, TXIE, FTH, OSPEEDR, ARR); the passing enables do" \
+    check "ackgate (TVI-WO-1309 S5): recorded, each guard's would-refused write (RCC MCO1, SPI CRCEN, USART CMIE, I2C SMBHEN, DMA FEIE, a misaligned GPIO word, a TIM1 byte) records no acknowledged field it sets (TIMPRE, TXDMAEN, TCIE, TXIE, FTH, OSPEEDR, ARR); the passing enables do" \
       "acks ackgate 'all(w in would for w in (\"TVI-RCC-FIELD\", \"TVI-SPI-FIELD\", \"TVI-USART-FIELD\", \"TVI-I2C-FIELD\", \"TVI-DMA-FIELD\", \"TVI-GPIO-WIDTH\", \"TVI-TIM-WIDTH\")) and \"RCC_AHB1ENR.DMA1EN\" in f(\"rcc\") and not set(r[\"field\"] for r in a) & {\"RCC_CFGR.TIMPRE\", \"SPI_CFG1.TXDMAEN\", \"USART_CR1.TCIE\", \"I2C_CR1.TXIE\", \"DMA_S0FCR.FTH[1:0]\", \"GPIOx_OSPEEDR.OSPEEDR[15:0]\", \"TIMx_ARR.ARR[15:0]\"}'" ;;
   baselines)
     # TVI-WO-1309 S5 (ruled 2026-12-06T04:17Z): no baseline read with side effects. Each of the seven guards' registers that hold

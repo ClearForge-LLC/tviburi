@@ -10,7 +10,7 @@
 # restatements the boot loads are the tarball's members, never this checkout's model/. The harness is this checkout's
 # tests/1301/replay-1301.sh, ACCEPT_MODE=enforcing.
 # Its self-test (a planted refusal in three guards, not GPIO alone): the HSI boot again with three monitor writes each
-# guard refuses, RCC_CFGR.MCO1 = 101 (reserved), a DMA1 stream's FCR.DMDIS = 1 and PA5 on a blank AF, before the
+# guard refuses, RCC_CFGR.MCO1 = 101 (reserved), a DMA1 stream's FCR.FEIE = 1 and PA5 on a blank AF, before the
 # ELF loads; the check must REFUSE, naming all three. Exit 0 only if both boots PASS and the plant REFUSES as planted.
 # TVI-WO-1309 S5 (ruled 2026-12-06T04:17Z item 4): each of the two boots is also held to its acknowledged fields' count per
 # instance, tests/1301/acknowledged.tsv's, through --expect (each end record's `acknowledged=<n>`), and prints every acknowledged
@@ -116,11 +116,11 @@ for b in hsi hse; do
 done
 # Each plant's bus clock first (with it off, the plant's write refuses TVI-<class>-ENABLE before its own rule, TVI-WO-1311), each
 # on an AHB enable: an APB enable at reset is itself refused on this platform (TVI-RCC-VOS: its PWR guard holds VOS3, measured),
-# and its peripheral then stays unclocked. DMA1EN (p455), GPIOAEN (p461); then MCO1 = 101 (p391: reserved), DMA1 stream 0 FCR = 0x25,
-# DMDIS (p667), and PA5 on AF6 in AF mode (blank in DS12117 Table 9 p89), as the suite's adv-monitor case plants it.
-plant='sysbus WriteDoubleWord 0x580244D8 0x1; sysbus WriteDoubleWord 0x580244E0 0x1; sysbus WriteDoubleWord 0x58024410 0x01400000; sysbus WriteDoubleWord 0x40020024 0x25; sysbus WriteDoubleWord 0x58020020 0x00600000; sysbus WriteDoubleWord 0x58020000 0xABFFFBFF'
+# and its peripheral then stays unclocked. DMA1EN (p455), GPIOAEN (p461); then MCO1 = 101 (p391: reserved), DMA1 stream 0 FCR = 0xA1,
+# FEIE = 1 with the rest at FCR's reset 0x21 (p667; TVI-WO-1315 Q5 (a): DMDIS is judged at EN now), and PA5 on AF6 in AF mode (blank in DS12117 Table 9 p89), as the suite's adv-monitor case plants it.
+plant='sysbus WriteDoubleWord 0x580244D8 0x1; sysbus WriteDoubleWord 0x580244E0 0x1; sysbus WriteDoubleWord 0x58024410 0x01400000; sysbus WriteDoubleWord 0x40020024 0xA1; sysbus WriteDoubleWord 0x58020020 0x00600000; sysbus WriteDoubleWord 0x58020000 0xABFFFBFF'
 boot plant aet-1c32c8ea-ardupilot sentinel-02 a799dfb6633537e74a8c3b7d8b6a464f185c255e377a612b7f9fcf8378dab1ef "${hsi[@]}" -e ACCEPT_PLANT="$plant"
-check "plant: a refusal in three guards (RCC MCO1, DMA1 DMDIS, GPIOA PA5 AF6) before the ELF: the check REFUSES, naming each" \
+check "plant: a refusal in three guards (RCC MCO1, DMA1 FEIE, GPIOA PA5 AF6) before the ELF: the check REFUSES, naming each" \
   "grep -qx 'CHECK REFUSED' '$work/plant/check.txt' && grep -q '\"rule\":\"TVI-RCC-FIELD\"' '$work/plant/check.txt' \
    && grep -q '\"rule\":\"TVI-GPIO-AF\"' '$work/plant/check.txt' && grep -q '\"rule\":\"TVI-DMA-FIELD\"' '$work/plant/check.txt'"
 echo "outputs: $work"
