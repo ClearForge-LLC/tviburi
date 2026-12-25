@@ -1,0 +1,32 @@
+# TVI-WO-1316 FEEDBACK
+
+## (0) Measure (2026-12-25, 07:50Z–08:10Z; branch head `8431e12`)
+
+The predictions are `spike/1316/PREDICTIONS.md` (`55211bf`). The measurements are `spike/1316/RESULTS.md` and `spike/1316/python-inventory.tsv`, with the commands under `spike/1316/measure/`. No ruling came on Q1–Q3, so their defaults stand: a `§` with no page is not indexed; an unnamed citation is its file's document; a page with no footer takes its neighbours' range.
+
+## S1 — the `mutants.sh` ports and F33
+
+### Rulings quoted
+
+- **Q4 (architect, 2026-12-25T10:22Z, on the bus to `tvi1312`):** "Q4: (i). Delete S7-01, S7-14 and S7-15. Their successors are appended, and FEEDBACK maps old to new. This is a ruled exception to the hot-file rule, these three rows only. Quote it in FEEDBACK."
+  - S7-01-staleSkip → 1316-01-staleOnce: a row whose old text is not in its file exactly once is STALE.
+  - S7-14-mutantWriteOrder → 1316-07-applyWrite: the edit is written over the file, never emptying it first.
+  - S7-15-staleUnreadable → 1316-02-staleUnreadable: an unreadable file is STALE for that row alone.
+- **The F33 CI risk (same note):** "accepted as you stated it. If `mutverdict` goes red for that cause alone, take the counter-file plant, and say so in FEEDBACK."
+
+### Findings
+
+- **F1 · The port is stricter than the Python it replaces** · `tools/tviburi-route` `unescape`, `stale` · limit · The table's text fields used Python's `unicode_escape`, which takes every Python escape. In practice the table holds only four: `\n` (401), `\\` (35), `\t` (14) and `\"` (6). The router takes those four. Any other escape, or a trailing backslash, makes the row STALE, in its old text or its new. Before, a bad escape in a new text reached the apply and aborted the run. Now the scan reports it, and an apply can fail only by I/O. Equivalence was checked before the Python was deleted: both scans over all 971 rows gave the same output (empty), and all 971 mutated files were byte-identical, with their modes kept. · No decision.
+- **F2 · `Killed` and exit 137 are not an OOM's sign** · `tests/spike.sh` `t_crash`, `t_crash-console`, `t_crash-runner` · limit · A clean `crash-runner` prints a bare `Killed` in its `renode.out`, and `crash.stdout` holds one too (measured 2026-12-25T09:56Z). So the harness cannot tell a kernel's kill from the cases' own. F33's sign is the kernel's count, `/proc/vmstat oom_kill`, read before and after each mutant's run. · No decision.
+- **F3 · A host-wide OOM count is shared by nested runs and other jobs** · `tests/mutants.sh` `invalid()` · limit · `mutverdict`'s `oom` row is a real OOM inside every run of `mutverdict`. Without accounting, every row whose tests include `mutverdict` read BROKEN (measured: 1316-09 and 1316-10, 10:14Z). Each run now records its own rows' count in `oom-counted`, and an outer run subtracts its nested runs'. Another job's OOM on a shared Furnace still reads BROKEN, which is not a kill, so it fails safe. CI's runners are unshared. · No decision.
+- **F4 · The OOM plant's CI half is unmeasured** · `tests/spike.sh` `t_mutverdict` (`oom`) · limit · On CI the row caps `pwr.sh`'s container with `podman run --memory 200m --memory-swap 200m`. Nothing in the repo used `--memory` on a runner before. If CI's rootless podman refuses it, the row reads "its container did not run", and the ruled fallback (above) applies. · Decision: ruled 10:22Z.
+- **F5 · The image's awk is mawk** · `tests/mutants.sh` `invalid()` · limit · mawk's compile errors do not always say "syntax error" (`awk: line 1: missing ) near }`), and dash spells it "Syntax error". So the parse sign is one anchored form per parser, each measured: bash and dash `[Ss]yntax error` after `NAME: [eval: ][line ]N: `; mawk `awk: [FILE: ]line N: `; gawk, the host's, its caret line. The anchoring matters: a nested run's BROKEN line quotes a sign mid-line, in a file `outs()` scans. · No decision.
+- **F6 · The apply's failure has no plant** · `tests/mutants.sh` (`rt … apply … || … exit 2`) · limit · Once the scan has passed a row, its apply can fail only by I/O (a full disk, a container that does not start). Nothing plants that cheaply, so the line has no mutant. Without it, `set -e` would still stop the run, unnamed. · No decision.
+- **F7 · `mutverdict` and its rows weigh more than `times.tsv` says** · `tests/ci/times.tsv` · limit · Its three new plants (two parse shapes and a real OOM) take it from 26 s to 67–81 s on Furnace. `times.tsv` is append-only, so the old weights stand, and the shards' balance moves until it is re-weighed from CI's own times. The new rows' weights are measured. · No decision.
+- **F8 · F9's `needlabel` waits for its labels** · `tests/mutants.sh` · process · Refusing a row with no label on any case that makes several checks, as F9 recommends, turns the eight F9 rows WRONG until their cases are labelled. So it lands in the same stage as the `rcc.sh` and `gpio.sh` labels, after TVI-WO-1314's `rcc.sh` commit reaches main. · No decision.
+
+## For the next release's notes
+
+- `tests/mutants.sh`'s stale scan and apply are `tools/tviburi-route`'s: no Python decides a mutant's kill.
+- A mutant whose shell or awk does not parse, or whose run the kernel OOM-killed, reads BROKEN.
+- The seven generator compares run in the pinned tools image.
