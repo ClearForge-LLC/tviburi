@@ -88,6 +88,26 @@ echo "selftest: the twin, in $IMAGE (loadavg $(cut -d' ' -f1-3 /proc/loadavg))"
 container -v "$src:/repo:ro,Z" -v "$work/out:/out:Z" "$IMAGE" bash /repo/bench/twin.sh </dev/null >"$work/twin.log" 2>&1 \
   || { cat "$work/twin.log"; fail "bench/twin.sh exited non-zero"; exit 1; }
 grep '^twin: ' "$work/twin.log" || true
+
+# The log race (TVI-WO-1314, ruled 2026-12-25T21:30Z). A would-refuse logged after RunFor returns, before the first read,
+# stands for one Renode's asynchronous logger still held when the firmware's run ended. F3 is a passes row. A copy of
+# bench/twin.sh that logs one there must name it among F3's rules. Before the fix, a second logFile at that point put such a
+# record in read-log.txt, and the run read as passing (F2's two would-refuses, lost on 5ded88e).
+lt=$work/late; mkdir -p "$lt/out"; cp -a "$src" "$lt/src"
+cat >"$lt/late.line" <<'EOF'
+    printf '%s\n' "log '{\"tviburi\":\"would-refuse\",\"seq\":99,\"rule\":\"TVI-LATE\"}'"
+EOF
+awk 'NR == FNR { l = $0; next } !d && /^    for nv in \$\{reads/ { print l; d = 1 } { print }' "$lt/late.line" "$src/bench/twin.sh" >"$lt/src/bench/twin.sh"
+if ! grep -q TVI-LATE "$lt/src/bench/twin.sh"; then
+  fail "late-record plant: no reads loop in bench/twin.sh to plant before"
+elif container -v "$lt/src:/repo:ro,Z" -v "$lt/out:/out:Z" "$IMAGE" bash /repo/bench/twin.sh F3 </dev/null >"$lt/twin.log" 2>&1; then
+  line=$(awk -F'\t' '$1 == "F3"' "$lt/out/twin.tsv")
+  [ "$(cut -f4 <<<"$line")" = TVI-LATE ] && [[ $(cut -f6 <<<"$line") != *END=missing* ]] \
+    && ok "late-record plant: a would-refuse logged after the run, before the first read, is F3's (one logFile, split at the first R- marker)" \
+    || fail "late-record plant: F3's twin line is '$line', want rules TVI-LATE and the end marker in the log"
+else
+  fail "late-record plant: bench/twin.sh exited non-zero ($lt/twin.log)"
+fi
 rows=$src/bench/rows.tsv
 nguards=$("$src/scripts/guards" | wc -w)
 
