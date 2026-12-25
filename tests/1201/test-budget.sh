@@ -14,7 +14,11 @@
 #    On a runner whose CPU model tools/tviburi-budget/not-judged.txt lists, instead (TVI-WO-1310c, ruled 2026-12-25T02:15Z):
 #    the step must judge nothing, exiting 3 with only `NOT JUDGED: runner class <this runner's model>, ...` (1310c-F1: there
 #    main's early spike masks about 200 MiB of later growth, and the plant read +52.9 to +119.7 MiB). On any other runner a
-#    NOT JUDGED fails the case: there the plant is still held to its 128 MiB bound, unchanged.
+#    NOT JUDGED fails the case: there the plant is still held to its 128 MiB bound, unchanged. On a listed class no plant is
+#    judged, so budget-tests itself is never green there (the review of #116, 04:20Z, correcting the 02:15Z ruling): with no
+#    failure it ends `NOT JUDGED: budget-tests ran no plant judgement on runner class <model> (1310c-F1)`, exit 3.
+#    The runner class, the lookup and these two verdicts are tests/1201/runner-class.sh's, which tests/spike.sh `budgetlisted`
+#    drives off any listed runner.
 #    Why (TVI-WO-1309): on three CI runs of #86 the 64 MiB managed plant failed three ways, one per runner. On a Xeon 8573
 #    its large-object allocation set off a full GC that freed as much as it added (+2.8 MiB). On an EPYC 7763 two of its
 #    boots came in low (a 38.9 MiB spread). On a Xeon 8370 main's own boots spread 70 MiB (bimodal), which no plant can
@@ -29,14 +33,16 @@
 #    at +88.4 MiB (one process, RssAnon about 90 MiB over main's: no double count), while CI measured +54.0 to
 #    +64.3 MiB (runs 45285950556, 45286469273, 45294287114, 45302732365). The plant costs what the GC around it
 #    makes it cost, not exactly 64 MiB.
-# Exit 0 only if every case gives what it should.
+# Exit 0 only if every case gives what it should, on an unlisted runner class; 3 if so on a listed one; 1 on any failure.
 set -uo pipefail
 here=$(cd "$(dirname "$0")/../.." && pwd)
 step=$here/tests/1301/ci-memory.sh
+. "$here/tests/1201/runner-class.sh"
 scratch=${TVIBURI_SCRATCH:-$HOME/.cache/tviburi}
 mkdir -p "$scratch"
 work=$(mktemp -d "$scratch/budget-test.XXXXXX")
 fails=0
+listed=
 args=("$@")
 
 # The branch must be this pull request's merge (ruled 2026-11-24T02:24Z): a BRANCH whose second parent is not the
@@ -124,16 +130,14 @@ if [ "${1:-}" = --no-boots ]; then shift; else
   boots=$(ls -d "$outs"/out-branch-* 2>/dev/null | wc -l)
   echo "     the plant ran in $ran of $boots branch boots"
   advisory=$(grep -c '^MEDIANS .* (advisory: `spread` refused, so no budget is claimed)$' <<<"$out")
-  cpu=$(sed -n 's/^model name[[:space:]]*: //p' /proc/cpuinfo | head -1 | sed 's/[[:space:]]*$//')
-  if [ -n "$cpu" ] && grep -v -e '^#' -e '^[[:space:]]*$' "$here/tools/tviburi-budget/not-judged.txt" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | grep -qxF "$cpu"; then
-    # A listed runner class (TVI-WO-1310c, ruled 2026-12-25T02:15Z): the step judges nothing, and says so for this runner.
-    want="NOT JUDGED: runner class $cpu, where main's early spike masks about 200 MiB of later growth (1310c-F1)"
-    if [ $rc = 3 ] && grep -qxF "$want" <<<"$out" && [ "$(grep -c '^\(NOT JUDGED\|REFUSE\|MEDIANS\|PASS\)' <<<"$out")" = 1 ] && [ "$boots" -ge 5 ] && [ "$ran" = "$boots" ]; then
-      echo "ok   planted-256-MiB: not judged on $cpu, a listed runner class (exit 3)"
-    else
-      echo "FAIL planted-256-MiB: on $cpu, a listed runner class: exit $rc, the plant in $ran of $boots boots (want exit 3 and only '$want', every boot)"
-      fails=$((fails + 1))
-    fi
+  cpu=$(runner_cpu)
+  if listed_class "$cpu" "$here/tools/tviburi-budget/not-judged.txt"; then
+    # A listed runner class (TVI-WO-1310c, ruled 2026-12-25T02:15Z): the step judges nothing, and must say so for this runner.
+    # Then budget-tests is NOT JUDGED too, never green (corrected at #116's review, 04:20Z), unless something failed.
+    listed=$cpu
+    if listed_planted "$cpu" "$rc" "$out" "$boots" "$ran"; then
+      echo "     planted-256-MiB: the step said NOT JUDGED on $cpu, a listed runner class (exit 3), as it must; no plant judged"
+    else fails=$((fails + 1)); fi
   elif [ $rc = 1 ] && { [ "$names" = budget ] || [ "$names" = "budget spread" ] || { [ "$names" = spread ] && [ "$advisory" = 1 ]; }; } && [ "$boots" -ge 5 ] && [ "$ran" = "$boots" ] && [ -n "$d" ] && [ "$d" -gt $((128 * 1024)) ] && [ "$d" -le $((512 * 1024)) ]; then
     echo "ok   planted-256-MiB: refused by '$names', the medians $d KiB apart"
   else
@@ -142,4 +146,4 @@ if [ "${1:-}" = --no-boots ]; then shift; else
   fi
 fi
 rm -rf "$work"
-[ $fails = 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }
+budget_tests_end "$fails" "$listed"

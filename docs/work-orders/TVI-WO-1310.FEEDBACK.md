@@ -293,7 +293,7 @@ Reduction pass (diff): −2 net · 1 duplicate removed · 1 dead alternative rem
 - The "`spread` refused" predicate is read twice, in `judge` and `report`. Both read the one `refusals` list, and a helper would add lines.
 - `STEP` is shared by the two re-planted tests.
 
-## TVI-WO-1310c: the plant on the Xeon 6975P-C (ruled 2026-12-24T22:53Z and 2026-12-24T00:00Z)
+## TVI-WO-1310c: the plant on the Xeon 6975P-C (ruled 2026-12-24T22:53Z and 2026-12-25T00:00Z)
 
 **1310c-F1: the budget on main today can't see about 200 MiB of late growth on the Xeon 6975P-C.** This is a fact about main's `budget` job, not just its test.
 
@@ -325,7 +325,7 @@ But the 6975P-C doesn't pick a large gen0 budget at start-up. The plant prints `
 
 A 200 MB budget against about 26 MB would show up as about 3 gen0 collections against 25 or more over 690 MB. Instead the counts match, and most start-up collections are full ones (gen2) everywhere.
 
-So, per the ruling (2026-12-24T00:00Z), the gen0 cap (option 1) isn't built. The spike's height, and when its fall comes relative to the plant, still differ by runner for a reason not yet found.
+So, per the ruling (2026-12-25T00:00Z), the gen0 cap (option 1) isn't built. The spike's height, and when its fall comes relative to the plant, still differ by runner for a reason not yet found.
 
 Those two draws read the plant at +78,702 and +58,826 KiB; main's spike was about 768–828 MiB there and its later level about 595–644 MiB.
 
