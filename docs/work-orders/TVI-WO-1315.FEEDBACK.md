@@ -76,8 +76,9 @@ P1-P9 are scored in RESULTS.md; their scores are repeated here. P3's and P6's pr
 - **F15. USART1 receive over DMA needed no cut.** Built by 1311 (`usart-dmarx`); in the branch's replay DMA1 stream 0 reads USART1's RDR 8,320 times and the CPU never does, as on main.
 - **F16. Only TIM1, TIM8, TIM2 and TIM5 may be clocked** (the RCC guard's TIMxEN rows). A test that wants a stock timer's edge must use TIM2 or TIM5: `chxn-afsw` uses TIM2, after TIM3EN refused TVI-RCC-FIELD.
 
-- **F17. Enforcing's plant used DMDIS = 1** (`tests/1301/ci-enforcing.sh:121`, FCR = 0x25, expecting TVI-DMA-FIELD). As F6 rules, DMDIS is judged at EN, so the plant's write no longer refuses. Outside the fence: Q5, TODO.
-- **F18. Bench row D2's twin column recorded the old defect** (`bench/rows.tsv`, `refuses:TVI-DMA-DONE,unfinished`). D2's ELF writes S0PAR "while EN reads 1" after a memory-to-memory copy. The twin now clears EN, as silicon did on D2's bench run. It reaches the marker with no would-refuse: CR 0x680, LISR 0x20, NDTR 0, C equal to A. Outside the fence: Q6, TODO.
+- **F17. Enforcing's plant used DMDIS = 1** (`tests/1301/ci-enforcing.sh:121`, FCR = 0x25, expecting TVI-DMA-FIELD). As F6 rules, DMDIS is judged at EN, so the plant's write no longer refuses. **Ruled 16:50Z Q5 (a):** "The fence widens to `tests/1301/ci-enforcing.sh`'s plant only: the value at :121 becomes `0x40020024 0xA1`: FEIE = 1, the rest at silicon's FCR reset 0x21, citing p667; the DMDIS wording at :13, :120 and :123 is corrected. FEIE's row allows 0 only, so the plant still refuses `TVI-DMA-FIELD`, unmodeled, at the write, and the grep stays the same." Done (d15b502), and `plant` passes.
+- **F18. Bench row D2's twin column recorded the old defect** (`bench/rows.tsv`, `refuses:TVI-DMA-DONE,unfinished`). D2's ELF writes S0PAR "while EN reads 1" after a memory-to-memory copy. The twin now clears EN, as silicon did on D2's bench run. It reaches the marker with no would-refuse: CR 0x680, LISR 0x20, NDTR 0, C equal to A. **Ruled 16:50Z Q6 (a):** "The fence widens to `bench/rows.tsv` D2's twin column only: `refuses:TVI-DMA-DONE,unfinished` → `passes` ... The ELF and its sha256 stay. Also fix selftest's `:134` wording ("unfinished"), one line, since the stale word would mislead the next sitting."
+  - **For the kit's owner (TVI-WO-1313), both edits:** `bench/rows.tsv` D2's twin column is now `passes`, and `bench/selftest.sh:134`'s check now reads "D2's twin run, EN cleared before its PAR write, read as unclear (its own line: requirement not met)". D2's ELF and its sha256 are unchanged.
 
 ## Adversarial pass
 
@@ -117,6 +118,7 @@ Kept: `source[]` (the timer at PAR, held from EN): in recorded mode a PAR write 
   - **mutants:** the 37 1315 rows and H04, ALL MUTANTS KILLED, each by the check its row names (4.8 min).
   - **enforcing:** hsi and hse CHECK PASS, nothing gained. `plant` FAIL: see F17 (Q5).
   - **bench selftest:** every ELF's sha256 as rows.tsv; one failure, D2's twin column: see F18 (Q6).
+- **After Q5 and Q6, on d15b502** (16:44-16:53Z, load 7.8-16.2): route 0; **enforcing: ENFORCING PASS**, hsi, hse and `plant`; **bench selftest: 0 failures**, D2 passes on the twin.
   - budget-tests: ALL PASS.
   - budget: PASS (every boot counts; the window median within 32 MiB of main's).
   - The shard sweep runs in CI only.
