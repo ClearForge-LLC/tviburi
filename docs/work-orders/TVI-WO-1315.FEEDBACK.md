@@ -32,10 +32,10 @@ P1-P9 are scored in RESULTS.md; their scores are repeated here. P3's and P6's pr
   - On main be7fecf, Sentinel-03's HSE replay took 16,638 s at load 12.6-13.9, against r5's 416 s at load 2.7 (1300d) and 615 s on 44afe7d at load 26.9. Virtual 0-5.95 s took about 3 minutes; the 6.1 s of refusing DShot took the rest, about 0.9 s per refusal.
   - On this branch the same replay takes 552 s at load 9.1-11.6, because the stretch no longer refuses (F2). The cause on main is not fixed here.
   - **The bisect:** TODO.
-- **F2. Sentinel-03's DShot refusals are gone.** The replay on 3003b55 (1300d r5's command, the corrected kit):
+- **F2. Sentinel-03's DShot refusals are gone.** The replay on 88c45f8 (1300d r5's command, the corrected kit; the guards as at the PR's head but for the adversarial fixes, which touch no path this ELF takes):
   - rc 0, `CHECK PASS`, 34 witnesses, 506 acknowledged records, 34 ends, no refusal and no would-refuse.
   - The three new acknowledged records are DMA2 stream 3's, each once: `DMA_S3FCR.FTH[1:0]`, `DMA_S3FCR.DMDIS` and `DMA_S3CR.EN`. On main the stream refused at EN before they were reached.
-  - **The bursts moved:** TODO (the TIM1 access log).
+  - **The bursts moved** (the same replay on 3003b55 with TIM1's accesses logged, 476 s at load 12.4; the same records): 556,548 DMAR writes and 7,323 DCR writes. 556,548 = 76 × 7,323 exactly: each DShot frame's 19 bursts of DBL + 1 = 4, every frame moved whole. The planted ELF counts one burst per TIM1_UP (`dshot-elf`: three frames, NDT steps of 4, the first at EN on the held request).
 - **F3. The stock DMAMUX forwards edges only** (STM32_DMAMUX.cs L44-52). A request raised before its channel selects it never reaches the stream, where silicon's channel selects the line itself (§17.4.4 p703). The timer raises TIM1_UP at the first update event, before ArduPilot writes C11CR, so a paced stream would never see it. The DMA guard therefore reads the request's level at the timer guard its PAR names, held from EN (`source[]`).
 - **F4. The stock DMA's `HandleEnable` runs on every EN = 1 write** (STM32DMA.cs L194, L237-244), not only the rising one. A running paced stream's CR rewrite with EN still set would move it whole. The guard holds EN back from the stock model on a paced stream, at EN and while it runs, and sets the stream's private `isEnabled` itself (checked at load).
 - **F5. A paced stream with nothing to pace it refuses `TVI-DMA-REQUEST`, unmodeled, at EN:**
@@ -84,6 +84,17 @@ A fresh subagent ran the diff-sized pass. Taken:
 Kept: `source[]` (the timer at PAR, held from EN): in recorded mode a PAR write on a running stream passes, and the stream stays on the timer it was enabled on. Out of the fence, reported: the suites' shared helpers (`check`, `run_case`, `readout`, `records`) are copied in each tests/13NN suite, `dshot.sh` included; a shared library is a new mechanism.
 
 ## Gates
+
+- **R4, the armed run** (step 0's command; main be7fecf's tree against 3003b55's, interleaved, 14:58-15:04Z):
+
+| run | wall | VmHWM | load (1 min, before → after) | records |
+|---|---|---|---|---|
+| main-3 | 77.34 s | 667,808 KiB | 10.82 → 9.63 | no refusal or would-refuse; 34 witnesses and ends |
+| br-1 | 77.33 s | 671,812 KiB | 9.63 → 10.62 | the same |
+| main-4 | 78.10 s | 665,396 KiB | 10.62 → 11.42 | the same |
+| br-2 | 79.47 s | 667,104 KiB | 11.42 → 10.87 | the same |
+
+  - Means 77.72 s (main) and 78.40 s (branch): +0.9%, under R4's 25%. Step 0's baseline (89.6 s and 92.3 s on 9f18fee) was at load ~19.
 
 TODO.
 
