@@ -559,7 +559,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private GuardedSTM32H7_RCC rcc;
         private bool placed;
 
-        // ---- the pairs (ruled Q3): each request the DMA guard raises or acknowledges (its RaisedToMemory, RaisedFromMemory), the
+        // ---- the pairs (ruled Q3): each request the DMA guard raises or acknowledges (its RaisedToMemory, RaisedFromMemory, PacedFromMemory), the
         // data register its peripheral moves through. tests/1308/dmamux.sh `pairs` holds the two lists equal.
 
         private sealed class Pair
@@ -585,6 +585,9 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private static readonly Pair[] Pairs =
         {
             new Pair(9, "adc1_dma", true, 0x40022040, "ADC1_DR", "Table 124 p697; Table 8 p134 (ADC1-ADC2 0x40022000), Table 223 p1043 (ADC1 at 0x000); §25.6.15 p1027 (ADC_DR 0x40)"),
+            // TVI-WO-1315: the timers' update requests, paced (the DMA guard's PacedFromMemory), each to its timer's DMAR.
+            new Pair(15, "TIM1_UP", false, 0x4001004C, "TIM1_DMAR", "Table 124 p697; Table 8 p134 (TIM1 0x40010000); §38.4.22 p1616 (TIMx_DMAR 0x4C)"),
+            new Pair(51, "TIM8_UP", false, 0x4001044C, "TIM8_DMAR", "Table 124 p697; Table 8 p134 (TIM8 0x40010400); §38.4.22 p1616 (TIMx_DMAR 0x4C)"),
             new Pair(37, "spi1_rx_dma", true, 0x40013030, "SPI1_RXDR", "Table 124 p698; Table 8 p134 (SPI1 0x40013000); §50.11.9 p2228 (SPI_RXDR 0x30)"),
             new Pair(38, "spi1_tx_dma", false, 0x40013020, "SPI1_TXDR", "Table 124 p698; Table 8 p134 (SPI1 0x40013000); §50.11.8 p2227 (SPI_TXDR 0x20)"),
             new Pair(39, "spi2_rx_dma", true, 0x40003830, "SPI2_RXDR", "Table 124 p698; Table 8 p135 (SPI2 0x40003800); §50.11.9 p2228 (SPI_RXDR 0x30)"),
