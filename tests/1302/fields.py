@@ -63,7 +63,7 @@ S6A_NARROW = {
 # TVI-WO-1315 (ruled 2026-12-25T13:55Z item 2): PSC = 0x29, Sentinel-03's DShot prescaler, allowed by the RM's formula and marked as
 # not probed, with bench row 1315-1, so the value set still says which values silicon confirmed.
 ALLOW_1315 = {('TIMx_PSC', 'PSC[15:0]'): 'new uint[] { 0, 0x29, 0x3f, 0xc7 }'}
-NOTE_1315 = {('TIMx_PSC', 'PSC[15:0]'): '; 0x29: RM formula, not probed (CK_CNT = f / (PSC + 1), p1609; TVI-WO-1315, bench row 1315-1)'}
+NOTE_1315 = {('TIMx_PSC', 'PSC[15:0]'): ('read for 0x0,0x3f,0xc7 (TVI-WO-1206;', 'read for 0x0,0x29,0x3f,0xc7 (0x29: TVI-WO-1315, the RM formula, not probed: CK_CNT = f / (PSC + 1), p1609, bench row 1315-1; the rest TVI-WO-1206;')}
 
 
 def sw(detail):
@@ -247,7 +247,10 @@ for reg, off, f, msb, lsb, acc, fv, page in rows:
     allowed = S6A_NARROW.get((reg, name), allowed)  # TVI-WO-1309 S6a
     k, behaves = READ_1206.get((reg, name), (k, behaves))  # TVI-WO-1206
     allowed = ALLOW_1315.get((reg, name), allowed)  # TVI-WO-1315
-    behaves += NOTE_1315.get((reg, name), '')
+    if (reg, name) in NOTE_1315:
+        was, now = NOTE_1315[(reg, name)]
+        assert behaves.count(was) == 1, (reg, name)
+        behaves = behaves.replace(was, now)
     esc = lambda s: s.replace('\\', '\\\\').replace('"', '\\"')
     path = S6B_PATH.get((reg, name))  # TVI-WO-1309 S6b
     if path:
