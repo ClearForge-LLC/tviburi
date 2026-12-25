@@ -1,0 +1,193 @@
+825 {'other': 191, 'named': 633, 'noverdict': 1}
+OTHER	M10-iolockCheck	iolock	|	IOLOCK then CFG2 exits REFUSED (3) by TVI-SPI-IOLOCK
+OTHER	M16-resetHistory	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	M18-resetCr1	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	M19-loadRefuses	load	|	mode "Recorded" in the platform: a TVI-LOAD refusal at seq 0, no witness, every SPI1 access refused (3) (gate clause 7)
+OTHER	R09-malformed	unit	|	reference check and release program: unit tests pass
+OTHER	N02-fieldAllowList	fields	|	every ledger row: the disallowed value refuses by name, unmodeled; allowed values pass; no-register offsets refuse (gate clause 6)
+OTHER	N16-cfg1Reset	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	N20-dataWidth	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	U07-sourcesInManifest	identity	|	a source the release reads but does not ship (the platform's comment) is a source line: the release hash changes (as ruled 13:45Z)
+OTHER	US28-restate	manifest	|	every model/stm32h7-*-restate.repl regenerates from its model/stm32h7-*-restate.awk and the pinned stm32h7.repl, byte for byte, and none lacks a gener
+OTHER	MF10-loaded	manifest	|	planted: the replay's cat of model/stm32h7-dma-restate.repl commented out: the release refuses the restatement by name
+OTHER	RP01-propNoRow	unit	|	reference check and release program: unit tests pass
+OTHER	AP04-maskNewlineInString	unit	|	reference check and release program: unit tests pass
+OTHER	R20-endRequiredCrash	crash	|	a simulator killed after its witness does not PASS (1, no end record, the witness seen)
+OTHER	R32-witnessModeRecorded	adv-recorded	|	a recorded-mode witness is never a pass: the modeled path FAILs (1) (gate clause 7; RUL-19)
+OTHER	R08-afterEnd	unit	|	reference check and release program: unit tests pass
+OTHER	N05-masterUnknownAtEnable	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	N06-modfcClears	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	N25-orderCr2	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	M33-resetMasterUnknown	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	N30-readRxdrEmpty	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	MF12-cannedRow	manifest pwr-ledger	|	the release builds, restating and retyping onto guards (each instance checked by the release program itself)
+OTHER	RA02-buildLineSha	manifest	|	the MANIFEST carries every property row of pins.tsv in its order, and each build line its string and sha256
+OTHER	AP10-overlayBase	unit	|	reference check and release program: unit tests pass
+OTHER	R24-witnessRequiredRemovedConsole	removed-console	|	removed guard, at Tviburi's runner: the modeled path does not PASS (1), no load witness for spi1
+OTHER	R28-sourceFilterSpray	adv-spray	|	...and none is taken as a record: the modeled path PASSes (0) with no PROBLEM
+OTHER	R34-restateFileLines	manifest	|	the MANIFEST lists the ten restatements as files in load order, each its committed bytes, and the tarball holds them after the four
+OTHER	S6a-09-computedNamed	adv-release	|	the release refuses (rel-computed): TIM8EN is computed by .GuardedSTM32_Tim., neither a rule of this file nor a guard
+OTHER	S6b-07-pathAudited	unit	|	reference check and release program: unit tests pass
+OTHER	S6b-30-spiEotcReset	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	S7-05-unrunDashes	adv-bench	|	the release refuses (bench-unrun): R14: not a result
+OTHER	S7-16-benchDate	adv-bench	|	the release refuses (bench-date): R14: not a result
+OTHER	R07-witnessRequired	unit	|	reference check and release program: unit tests pass
+OTHER	S05-afterMarker	nomark	|	modeled firmware without its end marker does not PASS (1)
+OTHER	N08-cfg2KnowsMaster	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	N11-iolockKind	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	N26-orderCstart	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	R16-consoleCr	unit	|	reference check and release program: unit tests pass
+OTHER	M34-resetIer	conditions	|	reads from the copies: IOLOCK from the latch (L2), CFG1 and CRCPOLY at reset, MASRX, IER.OVRIE (C2, C4)
+OTHER	N32-suspendSetsFlag	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	U08-stockPin	adv-release	|	the release refuses (rel-pin): not the pinned
+OTHER	F01-allowedList	unit	|	reference check and release program: unit tests pass
+OTHER	MF03-stockTypo	manifest	|	planted: a name the pinned chain does not declare (timer05) in the stock column: the release refuses it (adversarial pass, 2d)
+OTHER	TD01-endFlush	teardown	|	the runner's quit and three held quits each write every guard's witness and end record, in the log file and on the console (TVI-WO-1204 (2))
+OTHER	Q26-stubCanned	unit pwr-ledger	|	reference check and release program: unit tests pass
+OTHER	AP11-propRowForm	unit	|	reference check and release program: unit tests pass
+OTHER	R26-sourceFilterForge	forge	|	a forged refusal on USART3 is ignored: the modeled path still PASSes (0)
+OTHER	R35-restateMembers	manifest verify	|	the MANIFEST lists the ten restatements as files in load order, each its committed bytes, and the tarball holds them after the four
+OTHER	S5-12-lckrUnread	rcc-baselines	|	gpioPortA: the guard reports ['GPIOx_OSPEEDR=twin', 'GPIOx_LCKR=twin'], baselines.tsv holds ['GPIOx_OSPEEDR=twin', 'GPIOx_LCKR=0']
+OTHER	S6a-10-noReadForPin	adv-release	|	the release refuses (rel-readfor): 236 audited rows name no read set, not 235
+OTHER	S6b-08-pathParse	unit	|	reference check and release program: unit tests pass
+OTHER	S7-06-confirmsChecked	adv-bench	|	the release refuses (bench-malformed): R14: not a result
+OTHER	S7-17-benchBoard	adv-bench	|	the release refuses (bench-noboard): R14: not a result
+OTHER	M11-iolockLatch	iolock	|	IOLOCK then CFG2 exits REFUSED (3) by TVI-SPI-IOLOCK
+OTHER	M12-cfg2WhileEnabled	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	M13-i2smod	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	S03-oneArgument	adv-extra-arg	|	an extra runner argument fails (1)
+OTHER	N04-dsizeAtEnable	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	N13-iolockCertainty	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	N18-cfg1WhileEnabled	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	R13-unnamedSource	unit	|	reference check and release program: unit tests pass
+OTHER	DM35-instances	unit	|	reference check and release program: unit tests pass
+OTHER	AD43-restateName	manifest	|	every model/stm32h7-*-restate.repl regenerates from its model/stm32h7-*-restate.awk and the pinned stm32h7.repl, byte for byte, and none lacks a gener
+OTHER	MF05-cancel	manifest	|	planted: a restatement of timer5 commented out (block, one line), with its name only in a comment, cancelled after, or under a variable that is not on
+OTHER	RP04-propOptional	unit	|	reference check and release program: unit tests pass
+OTHER	AP07-typeParameters	unit	|	reference check and release program: unit tests pass
+OTHER	R25-witnessRequiredStockForge	stock-forge	|	stock model + forged witness and end on USART3 does not PASS (1, no witness)
+OTHER	C40-mco1Reserved	rcc-fields	|	every field outside the allow-list refuses by name, TVI-RCC-FIELD, unmodeled (382 cases; gate clause 6)
+OTHER	S6b-27-spiEotcSent	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	M22-refusalAtError	adv-loglevel	|	logLevel 3 after load cannot hide a refusal (Error): REFUSED (3)
+OTHER	M28-unaligned	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	R11-trailingInput	unit	|	reference check and release program: unit tests pass
+OTHER	S02-checkMustPass	stock-modf	|	unguarded stock model at SPI1 does not PASS the MODF firmware (1)
+OTHER	N01-noteMasterStateAfterCr1	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	N24-orderTxdr	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	N29-readWriteOnly	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	F02-ack1300	unit rcc-ledger	|	reference check and release program: unit tests pass
+OTHER	MF07-consumerStock	unit	|	reference check and release program: unit tests pass
+OTHER	MF09-consumerRun	manifest	|	planted: spi3 as the consumer's, which the committed fixture does not declare: the release refuses, naming it (R1)
+OTHER	RA01-asmSha	adv-release	|	the release refuses (rel-renode): Renode.dll is sha256 5734eb0cd95a[0-9a-f]*, not the pinned 5734eb0cd95b
+OTHER	AP09-stockBase	unit	|	reference check and release program: unit tests pass
+OTHER	R22-endRequiredCrashRunner	crash-runner	|	crash, at Tviburi's runner: Renode killed at spi1's first write (exit 137, not a timeout), after its witness: the run does not PASS (1); the check on 
+OTHER	G28-coreTimerOutputs	manifest	|	every model/stm32h7-*-restate.repl regenerates from its model/stm32h7-*-restate.awk and the pinned stm32h7.repl, byte for byte, and none lacks a gener
+OTHER	S6a-08-readSetCheck	adv-release	|	the release refuses (rel-wider): SPI_CR2.TSIZE: allows any value, wider than it was read for
+OTHER	S6b-06-pathNamedTwice	unit	|	reference check and release program: unit tests pass
+OTHER	S6b-29-spiEotcSpe	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	S7-03-benchNoRow	adv-bench	|	the release refuses (bench-norow): with no row in model/bench-checks.tsv (RUL-18): Tviburi.GuardedSTM32DMA TVI-DMA-ROUTE$
+OTHER	M03-hardwareSs	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	M04-ssoeSplit	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	M05-ssiop	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	M27-subwordAtRegister	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	R04-sequence	unit	|	reference check and release program: unit tests pass
+OTHER	R05-witnessVersion	unit	|	reference check and release program: unit tests pass
+OTHER	S01-refusedExit	modf	|	SPI1 MODF path exits REFUSED (3)
+OTHER	M32-loadRefusalAtNaming	load	|	mode "Recorded" in the platform: a TVI-LOAD refusal at seq 0, no witness, every SPI1 access refused (3) (gate clause 7)
+OTHER	N17-readCrcPolyReset	conditions	|	reads from the copies: IOLOCK from the latch (L2), CFG1 and CRCPOLY at reset, MASRX, IER.OVRIE (C2, C4)
+OTHER	R18-wouldRefuse	unit	|	reference check and release program: unit tests pass
+OTHER	T03-witnessMode	recorded	|	modf, recorded: a recorded witness, would-refuse TVI-SPI-MODF predicted-fault first, the after-marker, an end; not a pass (1)
+OTHER	S04-cfg2Same	conditions rcc-cfg2same	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	I234-restateSet	manifest	|	every model/stm32h7-*-restate.repl regenerates from its model/stm32h7-*-restate.awk and the pinned stm32h7.repl, byte for byte, and none lacks a gener
+OTHER	RP03-propGuard	unit	|	reference check and release program: unit tests pass
+OTHER	AP06-unsafeModifier	unit	|	reference check and release program: unit tests pass
+OTHER	S6b-26-spiEotcArm	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	M09-speGate	modf	|	SPI1 MODF path exits REFUSED (3)
+OTHER	M25-readCfg2Copy	rmw	|	read-modify-write of CFG2 after SSIOP=1: the guard's copy follows silicon, REFUSED (3) on SSIOP
+OTHER	M26-readIolock	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	M31-cfg2ReadAfterHistory	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	R14-refusalKind	unit	|	reference check and release program: unit tests pass
+OTHER	N23-readIerCopy	conditions	|	reads from the copies: IOLOCK from the latch (L2), CFG1 and CRCPOLY at reset, MASRX, IER.OVRIE (C2, C4)
+OTHER	N28-readNoRegister	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	MF08-twice	manifest	|	planted: a class row naming timer1 twice: the release refuses it
+OTHER	RP06-propLines	manifest	|	the MANIFEST carries every property row of pins.tsv in its order, and each build line its string and sha256
+OTHER	AP08-peripheralName	unit	|	reference check and release program: unit tests pass
+OTHER	C41-mco2Reserved	rcc-fields	|	every field outside the allow-list refuses by name, TVI-RCC-FIELD, unmodeled (382 cases; gate clause 6)
+OTHER	S6b-28-spiEotcRead	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	S7-02-undeclaredKind	adv-bench	|	bench-undeclared: with TVI-SPI-CFG2-SPE left out of SPI's table, its refusal is unmodeled and says why; MODF and IOLOCK stay predicted-fault
+OTHER	M02-tiMode	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	M07-historyCheck	cfg2first	|	CFG2 written before SSI exits REFUSED (3) on the master-state history (D1)
+OTHER	N14-readIolockFromLatch	conditions	|	reads from the copies: IOLOCK from the latch (L2), CFG1 and CRCPOLY at reset, MASRX, IER.OVRIE (C2, C4)
+OTHER	N21-ssoePasses	ardupilot	|	ArduPilot's SPI start, exchange and stop, as measured, PASS (0) in enforcing mode
+OTHER	N22-recordKind	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	R12-witnessMode	unit	|	reference check and release program: unit tests pass
+OTHER	N31-readSrAfterSuspend	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	M35-resetEotBySuspend	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	U03-usingAfterDeclaration	unit	|	reference check and release program: unit tests pass
+NOVERDICT	H21-afNoSourceHold	gpio-afnosrc	|	gpio-afnosrc: tests/1301/gpio.sh exited 1 with no verdict
+OTHER	MF04-lineComment	manifest	|	planted: a restatement of timer5 commented out (block, one line), with its name only in a comment, cancelled after, or under a variable that is not on
+OTHER	MF11-cannedNamed	unit	|	reference check and release program: unit tests pass
+OTHER	AP02-maskBlockComment	unit	|	reference check and release program: unit tests pass
+OTHER	AP13-guardUnread	unit	|	reference check and release program: unit tests pass
+OTHER	R21-endRequiredCrashConsole	crash-console	|	crash, at the records-only check on Aethelgard's console: Renode killed (137) by the case once spi1's witness was on the console (seen before the kill
+OTHER	R37-restateSet	manifest	|	planted: an eleventh restatement (loaded by the replay) that the release's core and units do not name: the release refuses, naming the set
+OTHER	S6a-01-rccUnchanged	rcc-fields	|	every field outside the allow-list refuses by name, TVI-RCC-FIELD, unmodeled (382 cases; gate clause 6)
+OTHER	S6a-12-computedSpared	unit	|	reference check and release program: unit tests pass
+OTHER	S7-08-confirmsBuilds	adv-bench	|	bench-confirms: a row with a board, a date, a firmware sha256, a read-back and confirms builds, and its ledger row carries the five
+OTHER	S7-19-tableDeclared	adv-bench	|	the release refuses (bench-nodecl): GuardedSTM32H7_SPI.cs: declares .* 0 times, not once
+OTHER	M06-ssi	modf	|	SPI1 MODF path exits REFUSED (3)
+OTHER	R06-endRequired	unit	|	reference check and release program: unit tests pass
+OTHER	R10-duplicateKey	unit	|	reference check and release program: unit tests pass
+OTHER	N03-noRegister	fields	|	every ledger row: the disallowed value refuses by name, unmodeled; allowed values pass; no-register offsets refuse (gate clause 6)
+OTHER	N10-iolockOnlyFromSpe0	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	N12-iolockUncertainAfterDisable	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	N15-readCfg1Copy	conditions	|	reads from the copies: IOLOCK from the latch (L2), CFG1 and CRCPOLY at reset, MASRX, IER.OVRIE (C2, C4)
+OTHER	N34-orderCsusp	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	R19-unframedRecord	unit	|	reference check and release program: unit tests pass
+OTHER	U01-bitOverlap	unit	|	reference check and release program: unit tests pass
+OTHER	U06-ledgerOrder	unit	|	reference check and release program: unit tests pass
+OTHER	F03-sweepEnable	unit fields	|	reference check and release program: unit tests pass
+OTHER	DM34-restateGen	manifest	|	every model/stm32h7-*-restate.repl regenerates from its model/stm32h7-*-restate.awk and the pinned stm32h7.repl, byte for byte, and none lacks a gener
+OTHER	AP01-maskLineComment	unit	|	reference check and release program: unit tests pass
+OTHER	AP12-rowWidth	unit	|	reference check and release program: unit tests pass
+OTHER	C36-fieldsSweep	rcc-fields	|	every field outside the allow-list refuses by name, TVI-RCC-FIELD, unmodeled (382 cases; gate clause 6)
+OTHER	S5-13-spiAckDropped	identity	|	the modeled run's witness and end report the release hash of the release it built
+OTHER	S6a-11-readFits	adv-release	|	the release refuses (rel-fit): I2C_ICR.Res2_1: read for 0x4, which does not fit bits 2:1
+OTHER	S7-07-refutesStops	adv-bench	|	the release refuses (bench-refutes): R14: refuted on silicon
+OTHER	S7-18-benchReadBack	adv-bench	|	the release refuses (bench-noread): R14: not a result
+OTHER	M08-historyNote	cfg2first	|	CFG2 written before SSI exits REFUSED (3) on the master-state history (D1)
+OTHER	M15-resetIolock	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	M17-resetCfg2	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	R02-sourceFilter	unit	|	reference check and release program: unit tests pass
+OTHER	R03-timestamp	unit	|	reference check and release program: unit tests pass
+OTHER	S04-scriptEnd	adv-noend	|	a script that ends before its end marker (Renode disposes cleanly) does not PASS (1)
+OTHER	N07-modfcNeedsHistory	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	N19-cfg1Kind	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	R17-virtualStamp	unit	|	reference check and release program: unit tests pass
+OTHER	N27-iolockKindAtRefusal	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	T02-recordedKind	recorded	|	modf, recorded: a recorded witness, would-refuse TVI-SPI-MODF predicted-fault first, the after-marker, an end; not a pass (1)
+OTHER	U02-bitGap	unit	|	reference check and release program: unit tests pass
+OTHER	U09-runnerRenodeBuild	adv-release	|	a release naming another Renode build than the image's does not run: FAIL (1)
+OTHER	FL32-restate	manifest	|	every model/stm32h7-*-restate.repl regenerates from its model/stm32h7-*-restate.awk and the pinned stm32h7.repl, byte for byte, and none lacks a gener
+OTHER	MF01-restated	manifest	|	planted: the class row names timer5, which no committed restatement runs guarded: the release refuses, naming it
+OTHER	AP03-maskVerbatim	unit	|	reference check and release program: unit tests pass
+OTHER	AP14-declaredTwice	unit	|	reference check and release program: unit tests pass
+OTHER	R33-refusedVerdictHook	adv-hook	|	a monitor write hook on spi1 is installed (it changed the value) and does not displace the guard: REFUSED (3)
+OTHER	S4b-01-cellSplit	generated	|	the generated firmware's SPI1 sequence PASSes (0) in enforcing mode
+OTHER	S6a-02-spiUnchanged	fields	|	every ledger row: the disallowed value refuses by name, unmodeled; allowed values pass; no-register offsets refuse (gate clause 6)
+OTHER	S6b-56-spiEotcTwice	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	S7-20-tableQuoted	adv-bench	|	the release refuses (bench-unquoted): PredictedFaults holds TVI-SPI-KERNEL, not a rule
+OTHER	M01-slave	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	R01-refusalFirst	unit	|	reference check and release program: unit tests pass
+OTHER	S06-variantMustMatch	adv-bad-variant	|	a variant that names no firmware path fails (1)
+OTHER	N09-cfg2ReadMasterUnknown	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	R15-usageVersion	unit	|	reference check and release program: unit tests pass
+OTHER	N33-eotcClearsFlag	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
+OTHER	T01-modeChecked	load	|	mode "Recorded" in the platform: a TVI-LOAD refusal at seq 0, no witness, every SPI1 access refused (3) (gate clause 7)
+OTHER	U11-ackHomeRow	unit	|	reference check and release program: unit tests pass
+OTHER	US37-checkGuarded	unit	|	reference check and release program: unit tests pass
+OTHER	MF02-bareVar	manifest	|	planted: a restatement of timer5 commented out (block, one line), with its name only in a comment, cancelled after, or under a variable that is not on
+OTHER	MF06-blockComment	manifest	|	planted: a restatement inside a block comment: the release refuses the file by name
+OTHER	RP02-propNoParam	unit	|	reference check and release program: unit tests pass
+OTHER	AP05-attributes	unit	|	reference check and release program: unit tests pass
+OTHER	S6b-25-spiEotcCstart	conditions	|	every rule branch refuses as declared, with its kind, in order, and the pass cases do not
