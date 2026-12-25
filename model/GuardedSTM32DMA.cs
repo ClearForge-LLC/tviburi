@@ -448,7 +448,11 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 IsEnabled(s).Value = true;
                 pacedStart[s] = Items(s);
-                Serve(s);   // a request already held is served at EN (p641)
+                // A request already held is served at EN (p641). The stock DMAMUX forwards edges only (STM32_DMAMUX.cs L44-52), so a
+                // level raised before the channel selected it never arrived; silicon's channel selects the line itself (§17.4.4 p703). The
+                // timer at PAR is the request's source: the pair check (DMAMUX1's Pairs) refuses any other.
+                request[s] |= Timer(s)?.UpdateDmaRequest.IsSet ?? false;
+                Serve(s);
             }
             else if(s >= 0 && r == CrOffset && (word & EnBit) != 0 && ((word >> 6) & 3) == MemoryToMemory && Enabled(s) && Items(s) == 0)
             {
@@ -523,6 +527,11 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             return dmamux != null && PacedFromMemory.Contains(dmamux.ReadDoubleWord(4 * (ChannelBase + s)) & 0x7F);
         }
 
+        private GuardedSTM32_Timer Timer(int s)
+        {
+            return machine.SystemBus.WhatIsAt(inner.ReadDoubleWord(StreamBase(s) + ParOffset))?.Peripheral as GuardedSTM32_Timer;
+        }
+
         private IFlagRegisterField IsEnabled(int s)
         {
             return (IFlagRegisterField)IsEnabledField.GetValue(((Array)StreamsField.GetValue(inner)).GetValue(s));
@@ -586,7 +595,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             var b = StreamBase(s);
             var id = dmamux == null ? 0 : dmamux.ReadDoubleWord(4 * (ChannelBase + s)) & 0x7F;
             var paced = dir == MemoryToPeripheral && PacedFromMemory.Contains(id);
-            var timer = paced ? machine.SystemBus.WhatIsAt(inner.ReadDoubleWord(b + ParOffset))?.Peripheral as GuardedSTM32_Timer : null;
+            var timer = paced ? Timer(s) : null;
             var burst = timer?.BurstTransfers ?? 0;
             var refused = false;
             if(paced && burst != 0 && items % (ulong)burst != 0)
