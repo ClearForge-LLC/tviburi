@@ -10,12 +10,48 @@
 //! none, up to the next footer (step 0's Q3). Hashes are over the lines' raw bytes, each with its line ending
 //! (the held RM0433 text is CRLF; DS12117's is LF).
 
-/// One page citation: its 1-based line, and its first and last page (equal for a single page).
-#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+/// One page citation: its 1-based line, its place among the line's citations (from 0), its first and last page (equal
+/// for a single page), and the document its clause names, if any (`named`).
+#[derive(Debug, PartialEq, Eq, Clone)]
 pub struct Cite {
     pub line: usize,
+    pub ord: usize,
     pub first: u32,
     pub last: u32,
+    pub named: Option<String>,
+}
+
+/// The document a citation at char `at` of LINE names by the clause rule (step 2's measurement, ruled 2026-12-25T14:30Z Q8):
+/// the last document name before it on its line (RM0433, DS12117, ES0392, AN<n>, PM<n> or UM<n>, as a word), unless a
+/// bracket, `;`, `: ` or `. ` falls between that name and the citation.
+pub fn named(line: &[char], at: usize) -> Option<String> {
+    let mut found: Option<(String, usize)> = None;
+    let mut i = 0;
+    while i < at {
+        if i > 0 && word_char(line[i - 1]) {
+            i += 1;
+            continue;
+        }
+        let rest: String = line[i..at].iter().take(8).collect();
+        let fixed = ["RM0433", "DS12117", "ES0392"].into_iter().find(|d| rest.starts_with(d)).map(str::to_string);
+        let prefixed = || {
+            ["AN", "PM", "UM"].into_iter().find_map(|d| {
+                let n = line.get(i + 2..at).unwrap_or(&[]).iter().take_while(|c| c.is_ascii_digit()).count();
+                (rest.starts_with(d) && n > 0).then(|| line[i..i + 2 + n].iter().collect::<String>())
+            })
+        };
+        match fixed.or_else(prefixed) {
+            Some(d) if !line.get(i + d.chars().count()).copied().is_some_and(word_char) => {
+                let end = i + d.chars().count();
+                found = Some((d, end));
+                i = end;
+            }
+            _ => i += 1,
+        }
+    }
+    let (d, end) = found?;
+    let gap: String = line[end..at].iter().collect();
+    (!(gap.contains(['(', ')', ';']) || gap.contains(": ") || gap.contains(". "))).then_some(d)
 }
 
 fn word_char(c: char) -> bool {
@@ -67,7 +103,8 @@ pub fn scan(text: &str) -> Vec<Cite> {
                 }
             }
             if !chars.get(j).copied().is_some_and(word_char) {
-                out.push(Cite { line: n + 1, first, last });
+                let ord = out.iter().filter(|c: &&Cite| c.line == n + 1).count();
+                out.push(Cite { line: n + 1, ord, first, last, named: named(&chars, i) });
             }
             i = j.max(i + 1);
         }
@@ -137,8 +174,18 @@ mod tests {
             "a {} b ({}) {} {} {}\n{} {} x{} {}a {}\n|p| p.0 p.1x",
             p("373"), p("661"), pp(". 662-664"), p("371-372"), p("12\u{2013}14"), pp("9"), p(" 5"), p("7"), p("8"), p("4-")
         );
-        let got: Vec<(usize, u32, u32)> = scan(&text).iter().map(|c| (c.line, c.first, c.last)).collect();
-        assert_eq!(got, [(1, 373, 373), (1, 661, 661), (1, 662, 664), (1, 371, 372), (1, 12, 14), (2, 9, 9), (2, 5, 5), (2, 4, 4)]);
+        let got: Vec<(usize, usize, u32, u32)> = scan(&text).iter().map(|c| (c.line, c.ord, c.first, c.last)).collect();
+        assert_eq!(got, [(1, 0, 373, 373), (1, 1, 661, 661), (1, 2, 662, 664), (1, 3, 371, 372), (1, 4, 12, 14), (2, 0, 9, 9), (2, 1, 5, 5), (2, 2, 4, 4)]);
+    }
+
+    #[test]
+    fn a_name_binds_its_own_clause_only() {
+        let docs = |t: String| scan(&t).into_iter().map(|c| c.named).collect::<Vec<_>>();
+        let (rm, ds) = (Some("RM0433".to_string()), Some("DS12117".to_string()));
+        assert_eq!(docs(format!("DS12117 {}, {}): x ({})", p("167"), p("273"), p("1003"))), [ds.clone(), ds.clone(), None]);
+        assert_eq!(docs(format!("RM0433 Rev 9 \u{a7}8.5.10 {}; {} DS12117 Rev 10 Table 8 {}", p("373"), p("2"), p("64-88"))), [rm, None, ds.clone()]);
+        assert_eq!(docs(format!("CAN2 {}, xDS12117 {}, AN4899 {}. {}", p("1"), p("2"), p("3"), p("4"))), [None, None, Some("AN4899".into()), None]);
+        assert_eq!(docs(format!("DS12117: {}", p("9"))), [None]);
     }
 
     #[test]
