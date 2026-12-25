@@ -140,7 +140,7 @@ F02-ack1300	tools/tviburi-release/src/main.rs	("(TVI-WO-1300 A", "TVI-WO-1300.rm
 # TVI-WO-1300a: one mutant per guard it adds or changes
 C24-syncEnables	model/GuardedSTM32H7_RCC.cs	inner.WriteDoubleWord(off, Copy(off));	(empty)	rcc-tim2	rcc-tim2
 C25-syncAtReset	model/GuardedSTM32H7_RCC.cs	inner.Reset();\n            ResetCopies();\n            SyncEnables();	inner.Reset();\n            ResetCopies();	rcc-tim2	rcc-tim2
-C26-syncAtRegister	model/GuardedSTM32H7_RCC.cs	(1300b (2))\n            }\n            SyncEnables();	(1300b (2))\n            }	rcc-tim2 conditions	rcc-tim2
+C26-syncAtRegister	model/GuardedSTM32H7_RCC.cs	busClock[g] = c;\n                }\n            }\n            SyncEnables();	busClock[g] = c;\n                }\n            }	rcc-tim2 conditions	rcc-tim2
 C27-unlockGuarded	model/GuardedSTM32H7_RCC.cs	host.SystemBus.SetPeripheralEnabled(g, true);	(empty)	rcc-unenabled	rcc-unenabled
 C28-unlockAfterEnr	model/GuardedSTM32H7_RCC.cs	if(EnableOffsets.Contains(b))	if(false)	rcc-spi1off	rcc-spi1off
 C29-clockLost	model/GuardedSTM32H7_RCC.cs	if(!k.Running)\n                    {\n                        lost = p;	if(false)\n                    {\n                        lost = p;	rcc-lost-pll	rcc-lost-pll
@@ -223,7 +223,7 @@ TM16-resetUnlocks	model/GuardedSTM32_Timer.cs	ccmr3 = 0;\n            bdtrWritte
 TM17-dmar	model/GuardedSTM32_Timer.cs	if(b != DmarOffset)	if(true)	timer-dmar	timer-dmar
 TM18-width	model/GuardedSTM32_Timer.cs	if(width != 8 && (offset & (width / 8 - 1)) == 0)	if((offset & (width / 8 - 1)) == 0)	timer-byte	timer-byte
 TM19-field	model/GuardedSTM32_Timer.cs	if(f.Allowed != null && !f.Allowed.Contains(v) && !records.Unchanged(b, f.Class, f.Msb, f.Lsb, word))	if(false)	timer-ccne timer-aoe	timer-ccne
-TM20-read	model/GuardedSTM32_Timer.cs	if(b == DmarOffset || !Fields.Any(f => f.Offset == b))	if(false)	timer-read	timer-read
+TM20-read	model/GuardedSTM32_Timer.cs	if(b == DmarOffset || Hole(b))	if(false)	timer-read	timer-read
 TM21-config	model/GuardedSTM32_Timer.cs	if(limit != 0xFFFF)	if(false)	timer-config	timer-config
 TM22-recordedAll	model/GuardedSTM32_Timer.cs	                fired |= RefusedField(offset, b, word, width);\n                fired |= RefusedLoad	                fired |= RefusedLoad	timer-recorded	timer-recorded
 TM23-ccmrCopy	model/GuardedSTM32_Timer.cs	            case Ccmr1Offset: return ccmr1;\n	(empty)	timer-pwm	timer-pwm
@@ -419,7 +419,6 @@ I227-held	model/GuardedSTM32F7_I2C.cs	rcc.Holds(name, this)))\n            {\n  
 I228-watchedI2c	model/GuardedSTM32H7_RCC.cs	if(peripheral is IRccWatched w)	if(peripheral is GuardedSTM32F7_USART w)	i2c-clocklost	i2c-clocklost
 I229-peRunning	model/GuardedSTM32F7_I2C.cs	public bool IsRunning => (cr1 & PeBit) != 0;	public bool IsRunning => false;	i2c-clocklost	i2c-clocklost
 I230-runningName	model/GuardedSTM32F7_I2C.cs	public string RunningName => "PE";	public string RunningName => "SPE";	i2c-clocklost	i2c-clocklost
-I231-lockedWhileOff	model/GuardedSTM32H7_RCC.cs	            foreach(var g in guarded.Values)\n	            foreach(var g in guarded.Values.Cast<IPeripheral>().Concat(watched.Values))\n	i2c-clock	i2c-clock
 I232-accessNames	model/GuardedSTM32F7_I2C.cs	            Timing = 0x10,	            TimingX = 0x10,	i2c-registrations	i2c-registrations
 I233-classRow	tools/tviburi-release/pins.tsv	Tviburi.GuardedSTM32F7_I2C\ti2c1 i2c2 i2c3	Tviburi.GuardedSTM32F7_I2C\ti2c1 i2c2	i2c-ledger	i2c-ledger
 I234-restateSet	model/stm32h7-i2c-restate.awk	/^i2c[123]: I2C	/^i2c[12]: I2C	manifest	manifest:regen
@@ -825,7 +824,7 @@ S7-05-unrunDashes	tools/tviburi-release/src/main.rs	"unrun" => [board, date, sha
 S7-06-confirmsChecked	tools/tviburi-release/src/main.rs	"confirms" => board != "-" &&	"confirms" => true || board != "-" &&	adv-bench	adv-bench:bench-malformed
 S7-07-refutesStops	tools/tviburi-release/src/main.rs	"refutes" => return Err	"refutez" => return Err	adv-bench	adv-bench:bench-refutes
 S7-08-confirmsBuilds	tools/tviburi-release/src/main.rs	"confirms" => board != "-" &&	"confirms" => false && board != "-" &&	adv-bench	adv-bench:bench-confirms
-S7-09-timTable	model/GuardedSTM32_Timer.cs	PredictedFaults = { "TVI-TIM-LOCK" };	PredictedFaults = { };	timer-lock2	timer-lock2
+S7-09-timTable	model/GuardedSTM32_Timer.cs	PredictedFaults = { "TVI-TIM-LOCK", "TVI-TIM-ENABLE" };	PredictedFaults = { "TVI-TIM-ENABLE" };	timer-lock2	timer-lock2
 S7-10-rmvfReset	model/GuardedSTM32H7_RCC.cs	            divrUnkept = new bool[4];	            rmvfHeld = false;\n            divrUnkept = new bool[4];	rcc-rmvf	rcc-rmvf
 S7-11-parityNine	model/GuardedSTM32F7_USART.cs	var nine = (cr1 & M0Bit) != 0;	var nine = false;	usart-frame	usart-frame
 S7-12-pscOverflow	model/GuardedSTM32_Timer.cs	LimitReached += () => { if((base.ReadDoubleWord(Cr1Offset) & UdisBit) == 0) { pscActive = base.ReadDoubleWord(PscOffset); } };	(empty)	timer-pscovf	timer-pscovf
@@ -838,6 +837,52 @@ S7-18-benchReadBack	tools/tviburi-release/src/main.rs	&& read_back != "-" && run
 S7-19-tableDeclared	tools/tviburi-release/src/main.rs	    let [at] = at.as_slice() else { return Err(	    let [at] = at.as_slice() else { return Ok(Vec::new()); return Err(	adv-bench	adv-bench:bench-nodecl
 S7-20-tableQuoted	tools/tviburi-release/src/main.rs	let rule = x.strip_prefix('"').and_then(|r| r.strip_suffix('"'))	let rule = Some(x.trim_matches('"'))	adv-bench	adv-bench:bench-unquoted
 S7-21-pscOverflowUdisLeg	model/GuardedSTM32_Timer.cs	LimitReached += () => { if((base.ReadDoubleWord(Cr1Offset) & UdisBit) == 0)	LimitReached += () => { if(true)	timer-pscovf	timer-pscovf
+CK01-gpioRefuse	model/GuardedSTM32_GPIOPort.cs	records.BusClock("TVI-GPIO-ENABLE", write,	records.BusClock("TVI-GPIO-ENABLE", false,	enable-gpio	enable-gpio
+CK02-gpioHeld	model/GuardedSTM32_GPIOPort.cs	write && Unchanged(b, word), State(), known, name, page);	false, State(), known, name, page);	enable-gpio	enable-gpio
+CK03-gpioBsrr	model/GuardedSTM32_GPIOPort.cs	if(b == BsrrOffset)\n            {\n                var set	if(false)\n            {\n                var set	enable-gpio	enable-gpio
+CK04-gpioLckr	model/GuardedSTM32_GPIOPort.cs	return (word & 0x1FFFF) == 0;	return false;	enable-gpio	enable-gpio
+CK05-timRefuse	model/GuardedSTM32_Timer.cs	records.BusClock("TVI-TIM-ENABLE", write,	records.BusClock("TVI-TIM-ENABLE", false,	enable-tim	enable-tim
+CK06-timHeld	model/GuardedSTM32_Timer.cs	write && Unchanged(b, word), State(), known, name, page);	false, State(), known, name, page);	enable-tim	enable-tim
+CK07-timSr	model/GuardedSTM32_Timer.cs	if(b == SrOffset)\n            {\n                return (~word	if(false)\n            {\n                return (~word	enable-tim	enable-tim
+CK08-timEgr	model/GuardedSTM32_Timer.cs	return (word & mask) == 0;	return true;	enable-tim	enable-tim
+CK09-dmaRefuse	model/GuardedSTM32DMA.cs	records.BusClock("TVI-DMA-ENABLE", write,	records.BusClock("TVI-DMA-ENABLE", false,	enable-dma	enable-dma
+CK10-dmaHeld	model/GuardedSTM32DMA.cs	write && Unchanged(offset, r, word)	false	enable-dma	enable-dma
+CK11-dmaIfcr	model/GuardedSTM32DMA.cs	if(r == LifcrOffset || r == HifcrOffset)\n            {\n                return (word & mask & Served(	if(false)\n            {\n                return (word & mask & Served(	enable-dma	enable-dma
+CK12-dmamuxRefuse	model/GuardedSTM32H7_DMAMUX.cs	records.BusClock("TVI-DMAMUX-ENABLE", write,	records.BusClock("TVI-DMAMUX-ENABLE", false,	enable-dmamux	enable-dmamux
+CK13-dmamuxHeld	model/GuardedSTM32H7_DMAMUX.cs	write && Unchanged(b, word), State(),\n                true,	false, State(),\n                true,	enable-dmamux	enable-dmamux
+CK14-dmamuxCfr	model/GuardedSTM32H7_DMAMUX.cs	if(b == CfrOffset || b == RgcfrOffset)\n            {\n                return (word & mask & Served(b - 4)) == 0;	if(false)\n            {\n                return (word & mask & Served(b - 4)) == 0;	enable-dmamux	enable-dmamux
+CK15-dmamuxClocked	model/GuardedSTM32H7_DMAMUX.cs	if(Clocked() || (write && RowOffset(b) < 0))	if(true || (write && RowOffset(b) < 0))	enable-dmamux	enable-dmamux
+CK16-usartRefuse	model/GuardedSTM32F7_USART.cs	records.BusClock("TVI-USART-ENABLE", write,	records.BusClock("TVI-USART-ENABLE", false,	enable-usart	enable-usart
+CK17-usartHeld	model/GuardedSTM32F7_USART.cs	write && Unchanged(offset, value), State(), known, name, page);	false, State(), known, name, page);	enable-usart	enable-usart
+CK18-usartIcr	model/GuardedSTM32F7_USART.cs	if(offset == IcrOffset)\n            {\n                var clears	if(false)\n            {\n                var clears	enable-usart	enable-usart
+CK19-usartRqr	model/GuardedSTM32F7_USART.cs	return m == 0 || (m == RxfrqBit	return false || (m == RxfrqBit	enable-usart	enable-usart
+CK20-usartTdr	model/GuardedSTM32F7_USART.cs	if(offset == TdrOffset)\n            {\n                return false;	if(offset == TdrOffset)\n            {\n                return true;	enable-usart	enable-usart
+CK21-i2cRefuse	model/GuardedSTM32F7_I2C.cs	records.BusClock("TVI-I2C-ENABLE", write,	records.BusClock("TVI-I2C-ENABLE", false,	enable-i2c	enable-i2c
+CK22-i2cHeld	model/GuardedSTM32F7_I2C.cs	write && Unchanged(offset, value), State(), known, name, page);	false, State(), known, name, page);	enable-i2c	enable-i2c
+CK23-i2cIcr	model/GuardedSTM32F7_I2C.cs	if(offset == IcrOffset)\n            {\n                return (value & mask & Served(IsrOffset)) == 0;	if(false)\n            {\n                return (value & mask & Served(IsrOffset)) == 0;	enable-i2c	enable-i2c
+CK24-i2cIsr	model/GuardedSTM32F7_I2C.cs	if(offset == IsrOffset)\n            {\n                return (value & 3) == 0;	if(false)\n            {\n                return (value & 3) == 0;	enable-i2c	enable-i2c
+CK25-i2cTxdr	model/GuardedSTM32F7_I2C.cs	if(offset == TxdrOffset)\n            {\n                return false;	if(offset == TxdrOffset)\n            {\n                return true;	enable-i2c	enable-i2c
+CK26-i2cCr2	model/GuardedSTM32F7_I2C.cs	return (value & Cr2Actions) == 0 && ((value	return ((value	enable-i2c	enable-i2c
+CK27-i2cClearWrite	model/GuardedSTM32F7_I2C.cs	                    clearedLast = afterClear;   // as in Read: silicon ignores the write, refused (enforcing) or not\n	(empty)	enable-i2cclear	enable-i2cclear
+CK28-i2cClearRead	model/GuardedSTM32F7_I2C.cs	                    clearedLast = afterClear;   // an access silicon ignores is no access between the PE clear and the start\n	(empty)	enable-i2cclear	enable-i2cclear
+CK29-adcRefuse	model/GuardedSTM32H7_ADC.cs	records.BusClock("TVI-ADC-ENABLE", write,	records.BusClock("TVI-ADC-ENABLE", false,	enable-adc	enable-adc
+CK30-adcHeld	model/GuardedSTM32H7_ADC.cs	write && Unchanged(b, word), State(), known, name, page);	false, State(), known, name, page);	enable-adc	enable-adc
+CK31-adcIsr	model/GuardedSTM32H7_ADC.cs	if(b == IsrOffset)\n            {\n                return (word & mask & Served(IsrOffset)) == 0;	if(false)\n            {\n                return (word & mask & Served(IsrOffset)) == 0;	enable-adc	enable-adc
+CK32-adcCr	model/GuardedSTM32H7_ADC.cs	return Commands(word) == 0 && ((word ^ cr) & CrStored) == 0;	return ((word ^ cr) & CrStored) == 0;	enable-adc	enable-adc
+CK33-spiHeld	model/GuardedSTM32H7_SPI.cs	if(!records.LoadFailed && ClockOff() && Fields.Any	if(false && ClockOff() && Fields.Any	enable-spi	enable-spi
+CK34-spiHole	model/GuardedSTM32H7_SPI.cs	if(access == "write" && !Fields.Any(f => f.Offset == offset))	if(false)	enable-spi	enable-spi
+CK35-spiIfcr	model/GuardedSTM32H7_SPI.cs	return (value & mask & base.ReadDoubleWord(SrOffset)) == 0;	return false;	enable-spi	enable-spi
+CK36-spiCr1	model/GuardedSTM32H7_SPI.cs	if(ioLock || (value & Cr1Csusp) != 0 ||	if(true ||	enable-spi	enable-spi
+CK37-spiTxdr	model/GuardedSTM32H7_SPI.cs	case TxdrOffset:\n                return false;	case TxdrOffset:\n                return true;	enable-spi	enable-spi
+CK38-rccUnlock	model/GuardedSTM32H7_RCC.cs	foreach(var g in gated.Values)\n            {\n                host.SystemBus.SetPeripheralEnabled(g, true);	foreach(var g in guarded.Values)\n            {\n                host.SystemBus.SetPeripheralEnabled(g, true);	enable-gpio	enable-gpio
+CK39-rccBusClock	model/GuardedSTM32H7_RCC.cs	if(p != null && busClock.TryGetValue(p, out var c))	if(p != null && false && busClock.TryGetValue(p, out var c))	enable-dma	enable-dma
+CK40-heldDropped	model/Refusal.cs	if(!write || (known && unchanged))	if(!write)	enable-usart	enable-usart
+CK41-oscRule	model/GuardedSTM32H7_RCC.cs	            fired |= records.Evaluates(fired) && RefusedOscillator(b, value);\n	(empty)	enable-oscsys	enable-oscsys
+CK42-oscAgree	model/GuardedSTM32H7_RCC.cs	if(sw == sel || sw == 3)	if(sw == sel)	enable-oscpll	enable-oscpll
+CK43-oscFeeds	model/GuardedSTM32H7_RCC.cs	(sw != sel && feeds != sel)	(sw != sel)	enable-oscgap	enable-oscgap
+CK44-oscPll1On	model/GuardedSTM32H7_RCC.cs	(old & (1u << 24)) != 0 ? Copy(PllckselrOffset) & 0x3 : 0xFFu	Copy(PllckselrOffset) & 0x3	enable-oscfree	enable-oscfree
+CK45-oscKept	model/GuardedSTM32H7_RCC.cs	if((old & bit) == 0 || (value & bit) != 0 ||	if((old & bit) == 0 ||	enable-oscsys	enable-oscsys
+CK46-adcJdr	model/GuardedSTM32H7_ADC.cs	            case Jdr1Offset:\n            case Jdr1Offset + 4:\n            case Jdr1Offset + 8:\n            case Jdr1Offset + 12:\n	(empty)	enable-adcjdr	enable-adcjdr
 # TVI-WO-1312 Stage 1 (ruled 2026-12-24T14:48Z Q1, Q3): one mutant per guard it adds, each killed by the check it names.
 MV01-labelMatch	tests/mutants.sh	(!labelled || index(b[i], "FAIL " l ": ") == 1)	(1)	mutverdict	mutverdict:mutverdict
 MV02-brokenBuild	tests/mutants.sh	if [ -n "$why" ]; then	if false; then	mutverdict	mutverdict:mutverdict
@@ -856,15 +901,23 @@ T10-03-smallerNotLarger	tools/tviburi-budget/src/main.rs	self.peak_kib.max(self.
 T10-02-noVmhwmUnnamed	tools/tviburi-budget/src/main.rs	.filter(|b| b.vmhwm_kib.unwrap_or(0) == 0 && b.faults().is_empty())	.filter(|_| false)	unit	unit
 T10-04-vmhwmAlone	tools/tviburi-budget/src/main.rs	self.peak_kib.max(self.vmhwm_kib)	self.vmhwm_kib.filter(|&h| h > 0).or(self.peak_kib)	unit	unit
 T10-05-noVmhwmAnyBoot	tools/tviburi-budget/src/main.rs	 && b.faults().is_empty()).map(	).map(	unit	unit
-T10-06-medianOfAll	tools/tviburi-budget/src/main.rs	med[k] = median(floor.iter().map(|c| c.1).collect());	med[k] = median(counted.iter().map(|c| c.1).collect());	unit	unit
-T10-07-noMajority	tools/tviburi-budget/src/main.rs	if 2 * floor.len() <= counted.len() && !counted.is_empty()	if floor.is_empty() && !counted.is_empty()	unit	unit
+T10-06-medianOfAll	tools/tviburi-budget/src/main.rs	med[k] = median(window.iter().map(|c| c.1).collect());	med[k] = median(counted.iter().map(|c| c.1).collect());	unit	unit
+T10-07-noMajority	tools/tviburi-budget/src/main.rs	if 2 * window.len() <= counted.len() && !counted.is_empty()	if window.is_empty() && !counted.is_empty()	unit	unit
+T10-08-lowestWindow	tools/tviburi-budget/src/main.rs	let lo = starts.iter().fold((0, min), |best, &s| if size(s) > best.0 { (size(s), s) } else { best }).1;	let lo = min;	unit	unit
+T10-09-tieToHigher	tools/tviburi-budget/src/main.rs	if size(s) > best.0 {	if size(s) >= best.0 {	unit	unit
+T10-10-budgetUnderSpread	tools/tviburi-budget/src/main.rs	medians.filter(|_| !refusals.iter().any(|r| r.0 == "spread"))	medians	unit	unit
+IP01-pinDrift	tests/ci/image-pin.sh	[ "$ours" = "$theirs" ] ||	true ||	imagepin	imagepin:pin-drift
+IP02-pinOne	tests/ci/image-pin.sh	wc -l)" = 1 ]	wc -l)" != 0 ]	imagepin	imagepin:pin-two
+IP03-pinForm	tests/ci/image-pin.sh	pin='ghcr	pin='.*'; : 'ghcr	imagepin	imagepin:pin-tag
+IP04-pinUnread	tests/ci/image-pin.sh	theirs=$(cat "$1") || { echo "image-pin: cannot read $1"; exit 2; }	theirs=$(cat "$1")	imagepin	imagepin:pin-missing
+IP05-pinOurs	tests/ci/image-pin.sh	one "tests/spike.sh's IMAGE" "$ours"	true	imagepin	imagepin:pin-two
 # TVI-WO-1312 Stage 2 (ruled 2026-12-24T14:48Z Q5 (i)): one mutant per guard the one verifier and tviburi-check add.
 VF01-extraFile	tools/tviburi-release/src/main.rs	if extra.is_empty() {	if true {	verify	verify
 VF02-noTarball	tools/tviburi-release/src/main.rs	Err(e) => say(false, format!("{TARBALL}: {e}: a release directory holds its tarball")),	Err(_) => {}	verify	verify
 VF03-rootHash	tools/tviburi-release/src/main.rs	Ok(b) if sha256::hex(&b) == *h => say(true	Ok(b) if !b.is_empty() || sha256::hex(&b) == *h => say(true	verify	verify
 VF04-rootNamed	tools/tviburi-release/src/main.rs	if !pinned.iter().any(|(p, _)| p == asm) {	if false {	verify	verify
-CK01-endVersion	tools/tviburi-check/src/main.rs	problems.push(fail(&format!("end model_version is not the expected {expected_version}")));	();	unit	unit
-CK02-endGuard	tools/tviburi-check/src/main.rs	if ch.witness && !matches!(record.get("guard"), Some(Value::Str(g)) if Some(g) == ch.guard.as_ref()) {	if false {	unit	unit
-CK03-expectGuard	tools/tviburi-check/src/main.rs	if ch.witness && ch.guard.as_deref() != g.strip_prefix("guard=") {	if false {	unit	unit
-CK04-guardOnly	tools/tviburi-check/src/main.rs	if ch.end && !items.is_empty() {	if ch.end {	unit	unit
+TC01-endVersion	tools/tviburi-check/src/main.rs	problems.push(fail(&format!("end model_version is not the expected {expected_version}")));	();	unit	unit
+TC02-endGuard	tools/tviburi-check/src/main.rs	if ch.witness && !matches!(record.get("guard"), Some(Value::Str(g)) if Some(g) == ch.guard.as_ref()) {	if false {	unit	unit
+TC03-expectGuard	tools/tviburi-check/src/main.rs	if ch.witness && ch.guard.as_deref() != g.strip_prefix("guard=") {	if false {	unit	unit
+TC04-guardOnly	tools/tviburi-check/src/main.rs	if ch.end && !items.is_empty() {	if ch.end {	unit	unit
 VF05-regularFiles	tools/tviburi-release/src/main.rs	if !odd.is_empty() {	if false {	verify	verify

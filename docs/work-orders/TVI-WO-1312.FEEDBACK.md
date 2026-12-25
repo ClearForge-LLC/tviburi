@@ -124,7 +124,7 @@ Commits: F25 (the one verifier, and `tviburi-check`); F16 (a) `release.yml`; F16
 - `tests/1301/ci-enforcing.sh` on this stage's own tarball: ENFORCING PASS. `guards` and `wrong-guard` held (15:25–15:28Z, load at end 22.58).
 - `ci/release.sh dry HEAD`: two builds byte-identical, `verify` passed.
 - `ci/rebuild-tags.sh` with the live digests: v0.1.0, v0.2.0 and v0.3.0 rebuild to their asset digests. A planted wrong v0.2.0 digest fails, naming it.
-- Mutants VF01–05 and CK01–04 are each killed by the test their row names. Three guards outside the suite were mutated by hand, one mutant each, and all three were killed:
+- Mutants VF01–05 and TC01–04 (named CK01–04 until the merge of #112's `2c6d083`, when 1311's CK01–CK46 took that prefix) are each killed by the test their row names. Three guards outside the suite were mutated by hand, one mutant each, and all three were killed:
   - rebuild-tags' digest comparison, by its own plant;
   - the consumer's tarball copy, by `pass`;
   - the symlink defence (the verifier writable, no `rm`), by `symlink`.
@@ -161,3 +161,38 @@ Commits: F25 (the one verifier, and `tviburi-check`); F16 (a) `release.yml`; F16
     - the consumer's pin regex, made needless by passing the pin as an argument;
     - the upload's unreachable pull-request name.
   - **R3:** `t_verify` (a release directory) and `consumer-verify-test.sh` (the tarball path) both plant against one verifier. They exercise different paths (the extraction and the root mount), so both stay.
+
+### The merges of main, and the review of `dafbccb` (architect, 2026-12-25T03:05Z)
+
+- **The merges:** `ebd0fb4` (1310, #109, #111), `5596577` (1310b, #115) and `dafbccb` (1311 #110, F26 #118).
+  - `dafbccb` merged `tests/mutants.tsv` by row id, three-way against the last merged base `1c09144`. It takes main's text where main changed a row (1311's C26, TM20, S7-09) and this branch's where it did (H21, LV06). It drops I231, as 1311 did.
+  - **The expects merged in:** each of 1311's 46 CK rows expects its own one `enable-*` case. Every `enable` case makes one check, and in #118's CI each row was killed by that check, none by "no verdict".
+  - F26's IP rows expect `imagepin:pin-drift`, `:pin-two`, `:pin-tag`, `:pin-missing` and `:pin-two`.
+  - **F26's own record** is [TVI-WO-1312.FEEDBACK-F26.md](TVI-WO-1312.FEEDBACK-F26.md).
+- **The review** confirmed the conversion row for row, found nothing skipped or loosened, and named the limit and five open findings below. **(a) and (c) are ruled into Stage 2, ahead of its own scope; (b), (d) and (e) ride along with it.** None is built in Stage 1.
+
+- **F27 · F24's acceptance holds per check for only part of the table** · `tests/mutants.tsv` (896 rows at `dafbccb`, counted) · limit, stated · "A mutant killed by the wrong check is reported as the wrong kill" holds only where the expect names one check.
+  - **It holds for 93 rows with a label, other than `conditions:refuse`.**
+  - **It holds for the rows on a single-check test:** most of the 661 sub-suite rows (every `enable-*` row among them), and 26 rows on single-check `spike.sh` tests.
+  - **It does not hold for three groups:**
+    - **64 rows expect `unit`** (`tests/spike.sh:162-167`). That is one check over three `cargo test` runs, so any failing Rust test kills them, and so does any container failure that is not a compile error.
+    - **52 rows expect `conditions:refuse`.** That is one list-equality check over every refusal of the run.
+    - **8 sub-suite rows on six multi-check cases** (F9) are test-level.
+  - The 69 rows that name more than one test are held to the test their expect names.
+  - `spike/1312/RESULTS.md:43` said this for `unit`. F9 and the acceptance line did not. Decision: none; stated.
+- **F28 · A timeout or a non-build failure still reads "killed"** · `tests/mutants.sh:84-86` (`built()` matches only C# and rustc errors) · defect, open · These all fail the expected check and count as kills:
+  - a Renode hang (exit 124);
+  - a podman failure;
+  - a Python SyntaxError in a `fields.py` (5 rows);
+  - a platform-load error from a mutated `.repl` or `.awk` (15 rows).
+  - Recommendation: TIMEOUT and BROKEN patterns for these, each with a plant. **Ruled into Stage 2.**
+- **F29 · `needlabel` counts the checks on the mutant's own run** · `tests/mutants.sh:81` (`c > 1`) · defect, open · A multi-check case that stops at its first FAIL gives `c == 1`, so an unlabelled row on it is not reported.
+  - Recommendation: take the count from the clean tree's run. Stage 2, riding along.
+- **F30 · "At least one ok" is enforced only in `t_sub`** · `tests/spike.sh:1200`, the dispatch loop · defect, open · A top-level test that makes no check passes.
+  - Recommendation: fail a test whose `labels` is empty after `t_$u`, with a mutant. **Ruled into Stage 2.**
+- **F31 · `route.sh` inherits `GITHUB_OUTPUT` and `GITHUB_ENV`** · `.github/workflows/ci.yml:48` · defect, open · The change's own `route.sh` can write to the job's output and environment files itself. Whether that can get past the ROUTE-SELF forcing, which writes after it, is not measured here. Either way it lies within O1's ceiling (F10).
+  - Recommendation: `env -u GITHUB_OUTPUT -u GITHUB_ENV tests/ci/route.sh`. Stage 2, riding along.
+- **F32 · Nits** · open · Stage 2, riding along:
+  - `tests/ci/citations.tsv:145-146` exempts all of `tests/spike.sh` for `docs/` and `roadmap.md` (F12);
+  - MV01–06, RS01–06, `mutverdict` and `routeself` have no `tests/ci/times.tsv` weight, so the planner uses its default;
+  - the 46 CK expects were recorded only in `dafbccb`'s message, and are now in this section.

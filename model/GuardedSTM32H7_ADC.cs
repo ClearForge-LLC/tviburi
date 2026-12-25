@@ -30,7 +30,7 @@
 //                     (p1038).
 //   TVI-ADC-KERNEL    ADCAL, ADEN or ADSTART with CKMODE = 00 and no running kernel clock, by the RCC guard's query (adc12, adc3;
 //                     ADCSEL p419, granted Q3): predicted-fault, naming the ADC, the selector and p920; unmodeled where the query
-//                     has no rule. With CKMODE != 00 the bus clock runs, which the RCC guard's bus lock already guarantees.
+//                     has no rule. With CKMODE != 00 the bus clock runs, which TVI-ADC-ENABLE already guarantees.
 //   TVI-ADC-RATE      ADCAL, ADEN or ADSTART when f_ADC cannot be computed from declared values (the clock's source has no rule
 //                     here), RES a code the declared revision reserves (p1016), f_ADC above the revision's maximum (DS12117), or
 //                     BOOST not the one p1009 (rev V) / p1005 (rev Y) gives for f_ADC. unmodeled. Acknowledged by name (ruled
@@ -169,6 +169,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                     return 0;
                 }
                 var b = offset & ~3L;
+                if(BusClock(false, b, 0, offset, 0, width) == Records.Clock.Dropped)
+                {
+                    return 0;
+                }
                 if(!Readable(b))
                 {
                     records.Refuse("TVI-ADC-READ", Unmodeled, RegisterAt(b), "read of offset 0x" + b.ToString("X"),
@@ -209,7 +213,16 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                     }
                     else
                     {
-                        refused |= RefusedField(b, word, width);
+                        var clock = BusClock(true, b, word, offset, value, width);
+                        if(clock == Records.Clock.Dropped)
+                        {
+                            return;
+                        }
+                        refused |= clock == Records.Clock.Refused;
+                        if(!refused || records.Recorded)
+                        {
+                            refused |= RefusedField(b, word, width);
+                        }
                     }
                 }
                 if(!refused || records.Recorded)
@@ -258,10 +271,14 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 PassCr(word);
                 return;
             case DrOffset:
+            case Jdr1Offset:
+            case Jdr1Offset + 4:
+            case Jdr1Offset + 8:
+            case Jdr1Offset + 12:
             case CsrOffset:
             case CdrOffset:
             case Cdr2Offset:
-                return;   // read-only: a write is ignored and changes nothing (RUL-18 as amended)
+                return;   // read-only: a write is ignored and changes nothing (RUL-18 as amended); JDR1-4 too (TVI-WO-1311, ruled 15:37Z)
             default:
                 if(regs.ContainsKey(b))
                 {
@@ -339,6 +356,37 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 cr |= AdstartBit;
                 StartConversions();
             }
+        }
+
+        // TVI-ADC-ENABLE (TVI-WO-1311; RUL-18, amended 2026-12-24): an access with ADC12EN or ADC3EN = 0 (Records.BusClock), after the
+        // ADC's own holding check (Unloaded) and the width rule. A write that changes nothing by effect (ruled 2026-12-24T14:48Z (a))
+        // and every read are dropped, as silicon ignores them (p373).
+        private Records.Clock BusClock(bool write, long b, uint word, long offset, uint value, int width)
+        {
+            if(records.BusClockOn(out var known, out var name, out var page))
+            {
+                return Records.Clock.On;
+            }
+            return records.BusClock("TVI-ADC-ENABLE", write, RegisterAt(b), offset, value, width, write && Unchanged(b, word), State(), known, name, page);
+        }
+
+        // By effect: ISR's flags are cleared by a 1 (rc_w1, p998-1000), so a write changes nothing when every flag it would clear is
+        // already 0; CR's ADCAL, ADEN, ADDIS, ADSTART, ADSTP, JADSTART and JADSTP are set by software and cleared by hardware
+        // (p1003-1011), so a write changes nothing when it sets none that is not already set (Commands) and leaves the stored bits;
+        // any other register on the bits its rows can change (Records.Writable), as served (never DR, whose read clears EOC: it is
+        // read-only).
+        private bool Unchanged(long b, uint word)
+        {
+            var mask = Records.Writable(Fields.Where(f => f.Offset == b).Select(f => Tuple.Create(f.Msb, f.Lsb, f.Class)));
+            if(b == IsrOffset)
+            {
+                return (word & mask & Served(IsrOffset)) == 0;
+            }
+            if(b == CrOffset)
+            {
+                return Commands(word) == 0 && ((word ^ cr) & CrStored) == 0;
+            }
+            return mask == 0 || ((word ^ Served(b)) & mask) == 0;
         }
 
         // The command bits a CR write sets: a set-only bit written 1 while it is 0 (written 1 while 1, or 0, it is no command).
@@ -1090,7 +1138,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private const string Unmodeled = "unmodeled";
         private const string PredictedFault = "predicted-fault";
         // Every rule this guard refuses as predicted-fault, by name (TVI-WO-1309 S7; Records' predictedFaults says what reads it).
-        private static readonly string[] PredictedFaults = { "TVI-ADC-KERNEL" };
+        private static readonly string[] PredictedFaults = { "TVI-ADC-KERNEL", "TVI-ADC-ENABLE" };
         private const double CalCycles = 165010;     // t_CAL, offset and linearity (DS12117 p167, p273)
         private const double OffCalCycles = 1280;    // t_OFF_CAL, offset only (DS12117 p167, p273)
         private const int VregStartupMicros = 10;    // t_ADCVREG_STUP max (DS12117 p167, p273)
@@ -1110,6 +1158,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private const long Sqr3Offset = 0x38;
         private const long Sqr4Offset = 0x3C;
         private const long DrOffset = 0x40;
+        private const long Jdr1Offset = 0x80;   // JDR1-4 at 0x80-0x8C (§25.6.18 p1031)
         private const long Htr2Offset = 0xB4;
         private const long Htr3Offset = 0xBC;
         private const long DifselOffset = 0xC0;

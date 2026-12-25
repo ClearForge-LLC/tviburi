@@ -114,9 +114,9 @@ for b in hsi hse; do
   check "$b: the budget's pin, planted in this job's environment, does not reach Renode: concurrent GC, DOTNET_gcConcurrent unset" \
     "tr -d '\\r' <'$work/$b/2-accept.console.txt' | grep -a -qx 'TVIBURI-GC concurrent=True DOTNET_gcConcurrent=unset'"
 done
-# Each plant's bus clock first (the RCC guard locks an unclocked peripheral, and a locked write records nothing), each on an AHB
-# enable: an APB enable at reset is itself refused on this platform (TVI-RCC-VOS: its PWR guard holds VOS3, measured), and its
-# peripheral then stays locked. DMA1EN (p455), GPIOAEN (p461); then MCO1 = 101 (p391: reserved), DMA1 stream 0 FCR = 0x25,
+# Each plant's bus clock first (with it off, the plant's write refuses TVI-<class>-ENABLE before its own rule, TVI-WO-1311), each
+# on an AHB enable: an APB enable at reset is itself refused on this platform (TVI-RCC-VOS: its PWR guard holds VOS3, measured),
+# and its peripheral then stays unclocked. DMA1EN (p455), GPIOAEN (p461); then MCO1 = 101 (p391: reserved), DMA1 stream 0 FCR = 0x25,
 # DMDIS (p667), and PA5 on AF6 in AF mode (blank in DS12117 Table 9 p89), as the suite's adv-monitor case plants it.
 plant='sysbus WriteDoubleWord 0x580244D8 0x1; sysbus WriteDoubleWord 0x580244E0 0x1; sysbus WriteDoubleWord 0x58024410 0x01400000; sysbus WriteDoubleWord 0x40020024 0x25; sysbus WriteDoubleWord 0x58020020 0x00600000; sysbus WriteDoubleWord 0x58020000 0xABFFFBFF'
 boot plant aet-1c32c8ea-ardupilot sentinel-02 a799dfb6633537e74a8c3b7d8b6a464f185c255e377a612b7f9fcf8378dab1ef "${hsi[@]}" -e ACCEPT_PLANT="$plant"

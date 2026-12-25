@@ -11,8 +11,9 @@
 // lpuart1 stays stock. The nested `Registers` enum keeps the access log's register names (Renode's RegisterMapper reads the
 // registered peripheral's type; measure.md §2.3).
 //
-// The bus clock (WO (2)): with USARTxEN = 0 the RCC guard locks this peripheral on the bus, so an access is dropped there (a
-// read returns 0) with no record, which is silicon's ignored write (p373). It is covered, not refused (measure.md §2.5).
+// The bus clock (TVI-WO-1311, RUL-18 amended 2026-12-24; in place of WO (2)'s bus lock): with USARTxEN = 0 a write that
+// changes a register refuses TVI-USART-ENABLE, predicted-fault (p373); one that changes nothing by effect, and a read, are
+// dropped (a read returns 0) with no record.
 //
 // Rules, in the order they are evaluated. A refused access is not passed to the stock model.
 //   TVI-LOAD          (Records) the guard did not load: every access refuses.
@@ -231,6 +232,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 {
                     return 0;
                 }
+                if(BusClock(false, offset, 0, width) == Records.Clock.Dropped)
+                {
+                    return 0;
+                }
                 if(!Defined(offset))
                 {
                     records.Refuse("TVI-USART-READ", Unmodeled, "none", "read of offset 0x" + offset.ToString("X"),
@@ -269,7 +274,16 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 {
                     return;   // read-only: silicon ignores the write, and it changes nothing (RUL-18 as amended)
                 }
-                var refused = RefusedUe(offset, value, width);
+                var clock = BusClock(true, offset, value, width);
+                if(clock == Records.Clock.Dropped)
+                {
+                    return;
+                }
+                var refused = clock == Records.Clock.Refused;
+                if(!refused || records.Recorded)
+                {
+                    refused |= RefusedUe(offset, value, width);
+                }
                 if(!refused || records.Recorded)
                 {
                     refused |= RefusedField(offset, value, width);
@@ -305,6 +319,42 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             }
         }
 
+        // TVI-USART-ENABLE (TVI-WO-1311; RUL-18, amended 2026-12-24): an access with the port's USARTxEN/UARTxEN = 0 (Records.BusClock),
+        // after the port's own holding check (Unloaded). A write that changes nothing by effect (ruled 2026-12-24T14:48Z (a)) and
+        // every read are dropped, as silicon ignores them (p373).
+        private Records.Clock BusClock(bool write, long offset, uint value, int width)
+        {
+            if(records.BusClockOn(out var known, out var name, out var page))
+            {
+                return Records.Clock.On;
+            }
+            return records.BusClock("TVI-USART-ENABLE", write, RegisterAt(offset), offset, value, width, write && Unchanged(offset, value), State(), known, name, page);
+        }
+
+        // By effect: ICR clears the ISR flag at each bit written 1 (p2096-2097: TXFECF clears TXFE, bit 23, and TCBGTCF TCBGT, bit 25;
+        // the others their own bit), so a write changes nothing when every flag it would clear is already 0; RQR when it requests
+        // nothing, or only an RX flush with RXNE = 0 (p2084-2085); TDR never (a write queues a frame, p2098); any other register on
+        // the bits its rows can change (Records.Writable), as served (never RDR, whose stock read pops a byte: it is read-only).
+        private bool Unchanged(long offset, uint value)
+        {
+            var mask = Records.Writable(Fields.Where(f => f.Offset == offset).Select(f => Tuple.Create(f.Msb, f.Lsb, f.Class)));
+            var m = value & mask;
+            if(offset == IcrOffset)
+            {
+                var clears = (m & ~0xA0u) | ((m >> 5 & 1) << 23) | ((m >> 7 & 1) << 25);
+                return (clears & Served(IsrOffset)) == 0;
+            }
+            if(offset == RqrOffset)
+            {
+                return m == 0 || (m == RxfrqBit && (Served(IsrOffset) & RxneBit) == 0);
+            }
+            if(offset == TdrOffset)
+            {
+                return false;
+            }
+            return mask == 0 || ((value ^ Served(offset)) & mask) == 0;
+        }
+
         private bool Unloaded(long offset, ulong value, int width)
         {
             if(records.LoadFailed)
@@ -322,7 +372,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 return true;
             }
             // TVI-WO-1300b (2) (ruled 2026-11-25T03:03Z Q2; TVI-WO-1305 adversarial G6): only a guard the RCC guard holds is
-            // watched for a kernel clock lost under it (TVI-RCC-CLOCK), and locked by its enable. One it does not hold refuses.
+            // watched for a kernel clock lost under it (TVI-RCC-CLOCK), and asks it for its enable (TVI-WO-1311).
+            // One it does not hold refuses.
             if(!(host.TryGetLocalName(this, out var name) && (Records.Named<GuardedSTM32H7_RCC>(host, RccName) is GuardedSTM32H7_RCC rcc) && rcc.Holds(name, this)))
             {
                 records.Refuse("TVI-USART-CONFIG", Unmodeled, RegisterAt(offset), "none",
@@ -859,7 +910,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private const string Unmodeled = "unmodeled";
         private const string PredictedFault = "predicted-fault";
         // Every rule this guard refuses as predicted-fault, by name (TVI-WO-1309 S7; Records' predictedFaults says what reads it).
-        private static readonly string[] PredictedFaults = { "TVI-USART-KERNEL" };
+        private static readonly string[] PredictedFaults = { "TVI-USART-KERNEL", "TVI-USART-ENABLE" };
         private const long Cr1Offset = 0x00;
         private const long Cr2Offset = 0x04;
         private const long Cr3Offset = 0x08;
@@ -889,6 +940,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         // every FIFO-mode byte with RXFNEIE = 1 refuses (uncounted).
         private static readonly PropertyInfo QueueCount = typeof(UARTBase).GetProperty("Count", BindingFlags.NonPublic | BindingFlags.Instance);
         private const uint RxfrqBit = 1u << 3;
+        private const uint RxneBit = 1u << 5;    // ISR.RXNE, FIFO mode disabled (p2095)
 
         // The stock model's register names, so the access log names them as it did (measure.md §2.3).
         private enum Registers

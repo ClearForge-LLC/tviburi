@@ -24,8 +24,9 @@
 // after each registration and at reset. Its write callbacks lock every registered peripheral whose enable is 0 on the bus:
 // a write is dropped and a read returns 0, as p373 says for the write ("A write access will be ignored"). The stock model
 // starts every peripheral enabled, and the bus's lock survives a reset; neither stands (measured, TVI-WO-1300a.measure.md
-// §1.1). A guarded peripheral registered here (an SPI guard) stays unlocked on the bus: its own guard asks this guard for
-// its enable at every access and refuses by name (TVI-SPI-ENABLE).
+// §1.1). A gated guard registered here (IRccGated: SPI, GPIO, TIM1/8, DMA1/2, the USARTs, I2C, the ADCs) stays unlocked on the
+// bus: its own guard asks this guard for its enable at every access (TryGetBusClock) and judges it by name (TVI-WO-1311, RUL-18
+// amended 2026-12-24; Records.BusClock). Only unguarded registered peripherals are still locked.
 //
 // RTCEN (TVI-WO-1300b (5); ruled 2026-11-25T03:03Z Q4): served from the guard's copy, 0 at construction and kept across a
 // reset (p427); the stock model, which locks `rtc` while its RTCEN is 0, is always written RTCEN = 1, since the RTC's
@@ -41,6 +42,11 @@
 //                   cannot say what the HSE runs at (p384, HSEON; §8.5.2 p339, the HSE is an external crystal or clock).
 //                   unmodeled. Every HSE-derived clock needs HSEON: SW = HSE is TVI-RCC-SW's, a PLL from the HSE is
 //                   TVI-RCC-PLL-REF's, and per_ck on hse_ck does not run in the query.
+//   TVI-RCC-OSC     (TVI-WO-1311; RUL-18 amended 2026-12-24, 1309-F15; ruled 2026-12-24T15:37Z) a CR write that clears HSION,
+//                   CSION or HSEON while that oscillator is the system clock, or PLL1's reference with PLL1ON = 1. Where the
+//                   bit text (p384-386) and §8.5.2's prose (p340-342) agree, silicon keeps the bit: predicted-fault. In the gap
+//                   where they disagree (PLL1 on that oscillator but not the system clock: the bit text blocks the clear, the
+//                   prose does not, and the stock model clears it) unmodeled, naming the clash.
 //   TVI-RCC-PLL     a write silicon ignores because a PLL is on: PLLSRC with any PLL on (p399), DIVMx with PLLx on
 //                   (p398-399), DIVPx/DIVQx/DIVRxEN with PLLx on (p400-401), RCC_PLLxDIVR changed with PLLx on (p403-410;
 //                   TVI-WO-1300a). predicted-fault. Silicon blocks these writes, so no clock is lost by them.
@@ -103,14 +109,21 @@ using Antmicro.Renode.Time;
 
 namespace Antmicro.Renode.Peripherals.Tviburi
 {
-    // TVI-WO-1306 (ruled 2026-11-25T05:06Z Q4): a guard this RCC guard watches and never unlocks (TVI-WO-1300b (2)): the USART
-    // guards and the I2C guards. Registered on it, it is held (Holds) and watched for a kernel clock lost while it runs
-    // (TVI-RCC-CLOCK); not registered, it refuses every access by its own rule.
-    public interface IRccWatched : IPeripheral
+    // TVI-WO-1306 (ruled 2026-11-25T05:06Z Q4): a guard this RCC guard watches: the USART, I2C and ADC guards. Registered on it, it
+    // is held (Holds) and watched for a kernel clock lost while it runs (TVI-RCC-CLOCK); not registered, it refuses every access by
+    // its own rule. Kept unlocked as every gated guard is (TVI-WO-1311, in place of TVI-WO-1300b (2)'s "never unlocked").
+    public interface IRccWatched : IRccGated
     {
         bool IsRunning { get; }          // UE = 1 (a USART), PE = 1 (an I2C port)
         string RunningName { get; }      // "UE", "PE": named in TVI-RCC-CLOCK's record
         string KernelCitation { get; }   // its own chapter's kernel-clock page, appended to TVI-RCC-CLOCK's citation
+    }
+
+    // TVI-WO-1311 (RUL-18, amended 2026-12-24): a guard whose bus interface clock this RCC guard gates by its registration alias's
+    // enable bit (RM0433 Rev 9 §8.5.10 p373). Registered on it, it is kept unlocked on the bus, so the guard sees an access made with
+    // the clock off and judges it (BusClock); not registered, it has no enable rule, and its own guard refuses unmodeled.
+    public interface IRccGated : IPeripheral
+    {
     }
 
     public class GuardedSTM32H7_RCC : IDoubleWordPeripheral, IWordPeripheral, IBytePeripheral, IKnownSize, IDisposable,
@@ -179,7 +192,16 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             }
             if(peripheral is IRccWatched w)
             {
-                watched[registrationPoint.Name.ToString().ToLowerInvariant()] = w;   // watched, never unlocked (1300b (2))
+                watched[registrationPoint.Name.ToString().ToLowerInvariant()] = w;
+            }
+            if(peripheral is IRccGated g)
+            {
+                var alias = registrationPoint.Name.ToString().ToLowerInvariant();
+                gated[alias] = g;   // kept unlocked (TVI-WO-1311)
+                if(Clocked.TryGetValue(alias, out var c) || BusEnables.TryGetValue(alias, out c))
+                {
+                    busClock[g] = c;
+                }
             }
             SyncEnables();
         }
@@ -195,6 +217,11 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             foreach(var key in watched.Where(w => w.Value == peripheral).Select(w => w.Key).ToArray())
             {
                 watched.Remove(key);
+            }
+            busClock.Remove(peripheral);
+            foreach(var key in gated.Where(g => g.Value == peripheral).Select(g => g.Key).ToArray())
+            {
+                gated.Remove(key);
                 host.SystemBus.SetPeripheralEnabled(peripheral, true);   // reachable, so its own guard refuses it (not held)
             }
         }
@@ -206,20 +233,21 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             return name != null && ((guarded.TryGetValue(name, out var g) && g == p) || (watched.TryGetValue(name, out var u) && u == p));
         }
 
-        // Whether P's bus-clock enable is set in the guard's copy, for P's own guard (TVI-SPI-ENABLE). False when the
-        // query has no rule for P. Allocates nothing: it is asked at every access to a guarded peripheral.
-        public bool TryGetEnable(string peripheral, out bool enabled, out string enableName, out string enablePage)
+        // TVI-WO-1311 (RUL-18, amended 2026-12-24): whether `p`'s bus interface clock is on, by the enable bit of the alias it is
+        // registered under, in this guard's copy. False when `p` is not registered here, or its alias has no enable rule: its guard
+        // then refuses unmodeled. Allocates nothing on the common path: it is asked at every access to a gated guard.
+        public bool TryGetBusClock(IPeripheral p, out bool enabled, out string enableName, out string enablePage)
         {
-            if(peripheral == null || !Clocked.TryGetValue(peripheral, out var p))
+            if(p != null && busClock.TryGetValue(p, out var c))
             {
-                enabled = false;
-                enableName = enablePage = null;
-                return false;
+                enabled = Enabled(c);
+                enableName = c.EnableName;
+                enablePage = c.EnablePage;
+                return true;
             }
-            enabled = Enabled(p);
-            enableName = p.EnableName;
-            enablePage = p.EnablePage;
-            return true;
+            enabled = false;
+            enableName = enablePage = null;
+            return false;
         }
 
         // TVI-WO-1304: raised after every write this guard passes, with its offset and value, so that the flash guard judges
@@ -758,6 +786,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             }
             var b = Base(offset);
             var fired = RefusedHse(b, value);
+            fired |= records.Evaluates(fired) && RefusedOscillator(b, value);
             fired |= records.Evaluates(fired) && RefusedPll(b, value);
             fired |= records.Evaluates(fired) && RefusedPllReference(b, value);
             fired |= records.Evaluates(fired) && RefusedPllRange(b, value);
@@ -817,11 +846,11 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             UnlockGuarded();
         }
 
-        // A guarded peripheral stays unlocked on the bus: a lock would hide the access from its own guard, which refuses it by
-        // name instead (TVI-SPI-ENABLE; ruled 17:16Z).
+        // A gated guard stays unlocked on the bus: a lock would hide the access from its own guard, which judges it instead
+        // (TVI-SPI-ENABLE, ruled 17:16Z; every gated guard, TVI-WO-1311).
         private void UnlockGuarded()
         {
-            foreach(var g in guarded.Values)
+            foreach(var g in gated.Values)
             {
                 host.SystemBus.SetPeripheralEnabled(g, true);
             }
@@ -979,6 +1008,49 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             return true;
         }
 
+        // TVI-RCC-OSC (header). Judged on the stock model's RCC_CR and SW and the guard's PLLSRC, before the write.
+        private bool RefusedOscillator(long b, uint value)
+        {
+            if(b != CrOffset)
+            {
+                return false;
+            }
+            var old = inner.ReadDoubleWord(CrOffset);
+            var sw = inner.ReadDoubleWord(CfgrOffset) & 0x7;
+            var feeds = (old & (1u << 24)) != 0 ? Copy(PllckselrOffset) & 0x3 : 0xFFu;   // PLL1's reference, if PLL1 is on
+            foreach(var (bit, at, sel, name, osc, prose, page) in Oscillators)
+            {
+                if((old & bit) == 0 || (value & bit) != 0 || (sw != sel && feeds != sel))
+                {
+                    continue;
+                }
+                var field = name + " (bit " + at + ") = 0";
+                var where = "SW = " + Bin(sw, 3) + ", PLLSRC = " + Bin(Copy(PllckselrOffset) & 0x3, 2) + ", PLL1ON = " + (old >> 24 & 1);
+                if(sw == sel || sw == 3)
+                {
+                    records.Refuse("TVI-RCC-OSC", PredictedFault, "RCC_CR", field,
+                        name + " cleared while the " + osc + " is " + (sw == sel ? "the system clock" : "PLL1's reference with PLL1 the system clock") + " (" + where
+                            + "): \"the hardware does not allow programming the " + name + " bit to '0'\", so the " + osc + " keeps running where the firmware wrote it off",
+                        "RM0433 Rev 9 §8.5.2 p" + prose + "; §8.7.2 p" + page + " (" + name + ")", State(), b, value, 32);
+                }
+                else
+                {
+                    records.Refuse("TVI-RCC-OSC", Unmodeled, "RCC_CR", field,
+                        name + " cleared while the " + osc + " is PLL1's reference with PLL1ON = 1 and PLL1 not the system clock (" + where + "): RM0433 contradicts itself here. "
+                            + "The bit text (p" + page + ") says it \"cannot be cleared if the " + osc + " is selected as reference clock for PLL1 with PLL1 enabled\"; §8.5.2 (p" + prose
+                            + ") blocks the clear only with PLL1 also \"selected to provide the system clock\", and the stock model clears it. The twin cannot say which silicon does",
+                        "RM0433 Rev 9 §8.5.2 p" + prose + " against §8.7.2 p" + page + " (" + name + "); ruled 2026-12-24T15:37Z (name the clash)", State(), b, value, 32);
+                }
+                return true;
+            }
+            return false;
+        }
+
+        private static readonly (uint, int, uint, string, string, int, int)[] Oscillators =
+        {
+            (CrHsion, 0, 0u, "HSION", "HSI", 341, 386), (CrCsion, 7, 1u, "CSION", "CSI", 342, 385), (CrHseon, 16, 2u, "HSEON", "HSE", 340, 384),
+        };
+
         // The RCC_CR value the stock model keeps after a write: it reverts a clear of HSION, CSION or HSEON while that
         // oscillator is the system clock or PLL1's source with PLL1 the system clock, and of PLL1ON while PLL1 is the
         // system clock (STM32H7_RCC.cs, the RCC_CR write callbacks).
@@ -988,7 +1060,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             var sw = inner.ReadDoubleWord(CfgrOffset) & 0x7;
             var src = Copy(PllckselrOffset) & 0x3;
             var kept = value;
-            foreach(var (bit, sel) in new[] { (CrHsion, 0u), (CrCsion, 1u), (CrHseon, 2u) })
+            foreach(var (bit, _, sel, _, _, _, _) in Oscillators)
             {
                 if((old & bit) != 0 && (value & bit) == 0 && (sw == sel || (sw == 3 && src == sel)))
                 {
@@ -1492,6 +1564,20 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             ["adc3"] = new ClockedPeripheral(AdcMux, 0x0E0, 24, "RCC_AHB4ENR.ADC3EN", "§8.7.43 p458"),
         };
 
+        // TVI-WO-1311: the bus-clock enables of the gated guards with no kernel clock here, by registration alias: GPIOxEN
+        // RCC_AHB4ENR bits 0-10 (GPIOA-C p460, GPIOD-K p459); TIM1EN, TIM8EN RCC_APB2ENR bits 0, 1 (p470); DMA1EN, DMA2EN RCC_AHB1ENR
+        // bits 0, 1 (p455); I2C3EN RCC_APB1LENR bit 23 (p463; its kernel clock has no rule here). Mux null: never asked for a kernel clock.
+        private static readonly Dictionary<string, ClockedPeripheral> BusEnables = "ABCDEFGHIJK".Select((c, i) => new { Key = "gpio" + char.ToLowerInvariant(c),
+                P = new ClockedPeripheral(null, 0x0E0, i, "RCC_AHB4ENR.GPIO" + c + "EN", "§8.7.43 " + (i < 3 ? "p460" : "p459")) })
+            .Concat(new[]
+            {
+                new { Key = "tim1", P = new ClockedPeripheral(null, 0x0F0, 0, "RCC_APB2ENR.TIM1EN", "§8.7.47 p470") },
+                new { Key = "tim8", P = new ClockedPeripheral(null, 0x0F0, 1, "RCC_APB2ENR.TIM8EN", "§8.7.47 p470") },
+                new { Key = "dma1", P = new ClockedPeripheral(null, 0x0D8, 0, "RCC_AHB1ENR.DMA1EN", "§8.7.41 p455") },
+                new { Key = "dma2", P = new ClockedPeripheral(null, 0x0D8, 1, "RCC_AHB1ENR.DMA2EN", "§8.7.41 p455") },
+                new { Key = "i2c3", P = new ClockedPeripheral(null, 0x0E8, 23, "RCC_APB1LENR.I2C3EN", "§8.7.45 p463") },
+            }).ToDictionary(e => e.Key, e => e.P);
+
         private static readonly int[] DivmShift = { 0, 4, 12, 20 };
         private static readonly string[] PllSourceName = { "hsi_ck", "csi_ck", "hse_ck", "no clock" };
         private static readonly long[] EnableOffsets = { 0x0D4, 0x0D8, 0x0DC, 0x0E0, 0x0E4, 0x0E8, 0x0EC, 0x0F0, 0x0F4 };
@@ -1515,15 +1601,18 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private const string Unmodeled = "unmodeled";
         private const string PredictedFault = "predicted-fault";
         // Every rule this guard refuses as predicted-fault, by name (TVI-WO-1309 S7; Records' predictedFaults says what reads it).
-        private static readonly string[] PredictedFaults = { "TVI-RCC-KERNEL", "TVI-RCC-PLL", "TVI-RCC-CLOCK", "TVI-RCC-VOS" };
+        private static readonly string[] PredictedFaults = { "TVI-RCC-KERNEL", "TVI-RCC-PLL", "TVI-RCC-CLOCK", "TVI-RCC-VOS", "TVI-RCC-OSC" };
 
         private readonly STM32H7_RCC inner;
         private readonly IMachine host;
-        // The guarded peripherals registered here, by their alias's name (spi1): kept unlocked; asked whether they run.
+        // The guarded peripherals registered here, by their alias's name (spi1): asked whether they run.
         private readonly Dictionary<string, GuardedSTM32H7_SPI> guarded = new Dictionary<string, GuardedSTM32H7_SPI>();
-        // The USART guards registered here, by their alias's name (usart1): asked whether UE = 1, never unlocked (they rely on
-        // the bus lock for their enable; TVI-WO-1300b (2)).
+        // The USART, I2C and ADC guards registered here, by their alias's name (usart1): asked whether they run (TVI-RCC-CLOCK).
         private readonly Dictionary<string, IRccWatched> watched = new Dictionary<string, IRccWatched>();
+        // Every gated guard registered here, by its alias's name (gpioa, tim1, spi1): kept unlocked (TVI-WO-1311).
+        private readonly Dictionary<string, IRccGated> gated = new Dictionary<string, IRccGated>();
+        // Each gated guard's enable, by the alias it is registered under (Clocked, else BusEnables); none for an alias with no rule.
+        private readonly Dictionary<IPeripheral, ClockedPeripheral> busClock = new Dictionary<IPeripheral, ClockedPeripheral>();
         // RCC_BDCR.RTCEN as silicon holds it: 0 at construction (a backup domain reset), never reset by Reset() (p427).
         private uint rtcen;
         // RCC_PLLxDIVR as last written, at the reset value p403-410 give: TVI-RCC-PLL refuses a write that differs from it and

@@ -11,9 +11,10 @@
 // lines (model/stm32h7-i2c-restate.repl); a sensor is declared `@ tviburiI2cN` (an `@ i2cN` binds to the cancelled entry and
 // the load fails, E39). i2c4 (D3 domain) stays stock. The nested `Registers` enum keeps the access log's register names.
 //
-// The bus clock (Q7): with I2CxEN = 0 the RCC guard locks this peripheral on the bus (it watches it and never unlocks it,
-// TVI-WO-1300b), so an access is dropped there with no record: silicon's ignored write (p373). A read returns 0 where p373
-// says "invalid data"; no measured firmware uses the value (ArduPilot reads CR1, then writes 0, before I2C1EN).
+// The bus clock (TVI-WO-1311, RUL-18 amended 2026-12-24; in place of Q7's bus lock): with I2CxEN = 0 a write that changes a
+// register refuses TVI-I2C-ENABLE, predicted-fault (p373); one that changes nothing by effect, and a read, are dropped with no
+// record, and are no access between a PE clear and the start (TVI-I2C-RESET). A read returns 0 where p373 says "invalid data"
+// (ArduPilot reads CR1, then writes 0, before I2C1EN: measured, spike/1311 RESULTS §3).
 //
 // Rules, in the order they are evaluated. A refused access is not passed to the stock model.
 //   TVI-LOAD          (Records) the guard did not load: every access refuses.
@@ -200,9 +201,15 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             lock(sync)
             {
                 Open();   // a completion the stock model shows ends the open transfer before this access (an ICR write may clear it)
+                var afterClear = clearedLast;
                 clearedLast = false;
                 if(Unloaded(offset, 0, width) || Narrow(offset, 0, width, "read"))
                 {
+                    return 0;
+                }
+                if(BusClock(false, offset, 0, width) == Records.Clock.Dropped)
+                {
+                    clearedLast = afterClear;   // an access silicon ignores is no access between the PE clear and the start
                     return 0;
                 }
                 if(!Defined(offset))
@@ -234,7 +241,17 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                         "RM0433 Rev 9 §47.9.12 Table 401 p2015", State(), offset, value, width);
                     return;
                 }
-                var refused = RefusedPe(offset, value, width);
+                var clock = BusClock(true, offset, value, width);
+                if(clock == Records.Clock.Dropped)
+                {
+                    clearedLast = afterClear;   // as in Read: silicon ignores the write, refused (enforcing) or not
+                    return;
+                }
+                var refused = clock == Records.Clock.Refused;
+                if(!refused || records.Recorded)
+                {
+                    refused |= RefusedPe(offset, value, width);
+                }
                 if(!refused || records.Recorded)
                 {
                     refused |= RefusedField(offset, value, width);
@@ -506,7 +523,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 return true;
             }
             // TVI-WO-1300b (2), ruled for this guard 2026-11-25T05:06Z Q4: only a guard the RCC guard holds is watched for a
-            // kernel clock lost under it (TVI-RCC-CLOCK), and locked by its enable. One it does not hold refuses.
+            // kernel clock lost under it (TVI-RCC-CLOCK), and asks it for its enable (TVI-WO-1311).
+            // One it does not hold refuses.
             if(!(host.TryGetLocalName(this, out var name) && (Records.Named<GuardedSTM32H7_RCC>(host, RccName) is GuardedSTM32H7_RCC rcc) && rcc.Holds(name, this)))
             {
                 records.Refuse("TVI-I2C-CONFIG", Unmodeled, RegisterAt(offset), "none",
@@ -789,6 +807,44 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             return offset >= 0 && offset <= TxdrOffset;   // aligned: Narrow ran first
         }
 
+        // TVI-I2C-ENABLE (TVI-WO-1311; RUL-18, amended 2026-12-24): an access with the port's I2CxEN = 0 (Records.BusClock), after
+        // the port's own holding check (Unloaded). A write that changes nothing by effect (ruled 2026-12-24T14:48Z (a)) and every read
+        // are dropped, as silicon ignores them (p373).
+        private Records.Clock BusClock(bool write, long offset, uint value, int width)
+        {
+            if(records.BusClockOn(out var known, out var name, out var page))
+            {
+                return Records.Clock.On;
+            }
+            return records.BusClock("TVI-I2C-ENABLE", write, RegisterAt(offset), offset, value, width, write && Unchanged(offset, value), State(), known, name, page);
+        }
+
+        // By effect: ICR clears the ISR flag at each bit written 1, at the same bit (p2012); CR2's START and STOP are set by software
+        // and cleared by hardware (p2004-2005), so a 0 there changes nothing and a 1 always starts something; ISR's TXE and TXIS are
+        // the only bits software writes (p2011), where a 1 is an action; TXDR never (a write queues a byte, p2014); any other register
+        // on the bits its rows can change (Records.Writable), as served (never RXDR, whose stock read pops: it is read-only).
+        private bool Unchanged(long offset, uint value)
+        {
+            var mask = Records.Writable(Fields.Where(f => f.Offset == offset).Select(f => Tuple.Create(f.Msb, f.Lsb, f.Class)));
+            if(offset == IcrOffset)
+            {
+                return (value & mask & Served(IsrOffset)) == 0;
+            }
+            if(offset == IsrOffset)
+            {
+                return (value & 3) == 0;
+            }
+            if(offset == TxdrOffset)
+            {
+                return false;
+            }
+            if(offset == Cr2Offset)
+            {
+                return (value & Cr2Actions) == 0 && ((value ^ Served(Cr2Offset)) & mask & ~Cr2Actions) == 0;
+            }
+            return mask == 0 || ((value ^ Served(offset)) & mask) == 0;
+        }
+
         private static string RegisterAt(long offset)
         {
             var f = Fields.FirstOrDefault(x => x.Offset == offset);
@@ -816,7 +872,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private const string Unmodeled = "unmodeled";
         private const string PredictedFault = "predicted-fault";
         // Every rule this guard refuses as predicted-fault, by name (TVI-WO-1309 S7; Records' predictedFaults says what reads it).
-        private static readonly string[] PredictedFaults = { "TVI-I2C-KERNEL" };
+        private static readonly string[] PredictedFaults = { "TVI-I2C-KERNEL", "TVI-I2C-ENABLE" };
+        private const uint Cr2Actions = (1u << 13) | (1u << 14) | (1u << 15);   // CR2 START, STOP, NACK (p2004-2005)
         private const long Cr1Offset = 0x00;
         private const long Cr2Offset = 0x04;
         private const long Oar1Offset = 0x08;
