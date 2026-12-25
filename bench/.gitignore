@@ -1,0 +1,3 @@
+# The kit's ELFs are built, never committed (bench/rows.tsv carries their sha256); results go in by a docs change.
+elf/
+results-*.tsv
