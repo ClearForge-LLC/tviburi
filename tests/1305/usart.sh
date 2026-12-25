@@ -346,7 +346,7 @@ sys.exit(0 if ok else 1)
     check "config2: a USART guard given lowPowerMode (LPUART1's) refuses every access, TVI-USART-CONFIG, unmodeled" \
       "[ \$rc = 3 ] && first config2 'r[\"rule\"] == \"TVI-USART-CONFIG\" and r[\"kind\"] == \"unmodeled\" and \"lowPowerMode\" in r[\"condition\"]'" ;;
   regen)
-    rc=0; python3 -I "$src/tests/1305/fields.py" "$src/tests/1305/data/rm0433-rev9-usart-fields.tsv" > "$work/fields.cs" || rc=$?
+    rc=0; container -v "$src:/repo:ro,Z" "$IMAGE" python3 -I /repo/tests/1305/fields.py /repo/tests/1305/data/rm0433-rev9-usart-fields.tsv > "$work/fields.cs" || rc=$?   # in the pinned image (TVI-WO-1316, RUL-14 as amended (a))
     check "regen: the guard's Fields table regenerates from tests/1305/data by tests/1305/fields.py, byte for byte (RUL-16); its restatement is tests/spike.sh manifest's (TVI-WO-1204 (6))" \
       "[ \$rc = 0 ] && sed -n '/^        private static readonly Row\[\] Fields =$/,/^        };$/p' '$src/model/GuardedSTM32F7_USART.cs' | sed '1,2d;\$d' | cmp -s - '$work/fields.cs'" ;;
   brr0) check "brr0: ArduPilot's measured start (usart_init with BRR = 0, sdStop, usart_init with BRR = 0, then BRR 0x271 with UE = 1; TVI-WO-1305a.measure.md §1) passes, enforcing, acknowledged by name; the byte written after the rewrite is sent (TC); BRR reads 0x271" \

@@ -328,7 +328,7 @@ ok = ok and [x[:2] for x in b] == [(\"I1\", \"TVI-I2C-RESET\"), (\"I2\", \"TVI-I
 sys.exit(0 if ok else 1)
 ' '$work/ledger/release/LEDGER.jsonl' '$work/ledger/release/MANIFEST' '$src/model/GuardedSTM32F7_I2C.cs'" ;;
   regen)
-    rc=0; python3 -I "$src/tests/1306/fields.py" "$src/tests/1306/data/rm0433-rev9-i2c-fields.tsv" > "$work/fields.cs" || rc=$?
+    rc=0; container -v "$src:/repo:ro,Z" "$IMAGE" python3 -I /repo/tests/1306/fields.py /repo/tests/1306/data/rm0433-rev9-i2c-fields.tsv > "$work/fields.cs" || rc=$?   # in the pinned image (TVI-WO-1316, RUL-14 as amended (a))
     check "regen: the guard's Fields table regenerates from tests/1306/data by tests/1306/fields.py, byte for byte (RUL-16); its restatement is tests/spike.sh manifest's (TVI-WO-1204 (6))" \
       "[ \$rc = 0 ] && sed -n '/^        private static readonly Row\[\] Fields =$/,/^        };$/p' '$src/model/GuardedSTM32F7_I2C.cs' | sed '1,2d;\$d' | cmp -s - '$work/fields.cs'" ;;
   nack) check "nack (TVI-WO-1306a acceptance, the planted firmware): a write START with AUTOEND = 1 to 0x31, no device: ISR 0x1 at the START, polled to NACKF (0x11: STOPF not yet), to STOPF (0x31), and ICR = 0x30 clears both (0x1), the guard's NACKCF not handed to the stock tag (no 'Unhandled write ... NACKCF'); no record (p1975, p2011, p2012). Its timing: nacktime" \

@@ -19,42 +19,33 @@ ACCEPTANCE="unit modf modeled ardupilot generated field stable cfg2first iolock 
 ADVERSARIAL="adv-removed adv-extra-arg adv-bad-variant adv-hook adv-loglevel adv-spray adv-noend adv-version adv-recorded adv-noname adv-release adv-cache adv-bench"
 ACCEPTANCE="$ACCEPTANCE imagepin"   # TVI-WO-1312 F26: the one image pin, held to Aethelgard's
 ACCEPTANCE="$ACCEPTANCE budgetlisted"   # TVI-WO-1310c: budget-tests' runner class and its verdicts on a listed one
-# TVI-WO-1300: the RCC guard's cases live in tests/1300/rcc.sh; each is a test here, rcc-<case>, run as part of the
-# acceptance group, so CI and tests/mutants.sh reach them.
-RCC_CASES=$(sed -n 's/^CASES="\(.*\)"$/\1/p' "$(dirname "$0")/1300/rcc.sh")
-ACCEPTANCE="$ACCEPTANCE $(for c in $RCC_CASES; do printf 'rcc-%s ' "$c"; done)"
 # TVI-WO-1301: DS12117 Rev 10's AF table against ST's open pin data, every disagreement ruled (tools/tviburi-afcheck).
 ACCEPTANCE="$ACCEPTANCE afcheck"
-# TVI-WO-1301: the GPIO guard's cases live in tests/1301/gpio.sh; each is a test here, gpio-<case>, in the acceptance group.
-GPIO_CASES=$(sed -n 's/^CASES="\(.*\)"$/\1/p' "$(dirname "$0")/1301/gpio.sh")
-ACCEPTANCE="$ACCEPTANCE $(for c in $GPIO_CASES; do printf 'gpio-%s ' "$c"; done)"
-# TVI-WO-1302: the timer guard's cases live in tests/1302/timer.sh; each is a test here, timer-<case>, in the acceptance group.
-TIMER_CASES=$(sed -n 's/^CASES="\(.*\)"$/\1/p' "$(dirname "$0")/1302/timer.sh")
-ACCEPTANCE="$ACCEPTANCE $(for c in $TIMER_CASES; do printf 'timer-%s ' "$c"; done)"
-# TVI-WO-1303: the DMA guard's cases live in tests/1303/dma.sh; each is a test here, dma-<case>, in the acceptance group.
-DMA_CASES=$(sed -n 's/^CASES="\(.*\)"$/\1/p' "$(dirname "$0")/1303/dma.sh")
-ACCEPTANCE="$ACCEPTANCE $(for c in $DMA_CASES; do printf 'dma-%s ' "$c"; done)"
-# TVI-WO-1304: the flash guard's cases live in tests/1304/flash.sh; each is a test here, flash-<case>, in the acceptance group.
-FLASH_CASES=$(sed -n 's/^CASES="\(.*\)"$/\1/p' "$(dirname "$0")/1304/flash.sh")
-ACCEPTANCE="$ACCEPTANCE $(for c in $FLASH_CASES; do printf 'flash-%s ' "$c"; done)"
-# TVI-WO-1305: the USART guard's cases live in tests/1305/usart.sh; each is a test here, usart-<case>, in the acceptance group.
-USART_CASES=$(sed -n 's/^CASES="\(.*\)"$/\1/p' "$(dirname "$0")/1305/usart.sh")
-ACCEPTANCE="$ACCEPTANCE $(for c in $USART_CASES; do printf 'usart-%s ' "$c"; done)"
-# TVI-WO-1306: the I2C guard's cases live in tests/1306/i2c.sh; each is a test here, i2c-<case>, in the acceptance group.
-I2C_CASES=$(sed -n 's/^CASES="\(.*\)"$/\1/p' "$(dirname "$0")/1306/i2c.sh")
-ACCEPTANCE="$ACCEPTANCE $(for c in $I2C_CASES; do printf 'i2c-%s ' "$c"; done)"
-# TVI-WO-1307: the ADC guard's cases live in tests/1307/adc.sh; each is a test here, adc-<case>, in the acceptance group.
-ADC_CASES=$(sed -n 's/^CASES="\(.*\)"$/\1/p' "$(dirname "$0")/1307/adc.sh")
-ACCEPTANCE="$ACCEPTANCE $(for c in $ADC_CASES; do printf 'adc-%s ' "$c"; done)"
-# TVI-WO-1308: the DMAMUX1 guard's cases live in tests/1308/dmamux.sh; each is a test here, dmamux-<case>, in the acceptance group.
-DMAMUX_CASES=$(sed -n 's/^CASES="\(.*\)"$/\1/p' "$(dirname "$0")/1308/dmamux.sh")
-ACCEPTANCE="$ACCEPTANCE $(for c in $DMAMUX_CASES; do printf 'dmamux-%s ' "$c"; done)"
-# TVI-WO-1308: the PWR guard's cases live in tests/1308/pwr.sh; each is a test here, pwr-<case>, in the acceptance group.
-PWR_CASES=$(sed -n 's/^CASES="\(.*\)"$/\1/p' "$(dirname "$0")/1308/pwr.sh")
-ACCEPTANCE="$ACCEPTANCE $(for c in $PWR_CASES; do printf 'pwr-%s ' "$c"; done)"
-# TVI-WO-1311: the clock-off rule's cases live in tests/1311/enable.sh; each is a test here, enable-<case>, in the acceptance group.
-ENABLE_CASES=$(sed -n 's/^CASES="\(.*\)"$/\1/p' "$(dirname "$0")/1311/enable.sh")
-ACCEPTANCE="$ACCEPTANCE $(for c in $ENABLE_CASES; do printf 'enable-%s ' "$c"; done)"
+# The guards' suites (TVI-WO-1316 R1: the one map from suite to file). Each row's cases are its file's CASES line; each case is
+# a test here, <suite>-<case>, in the acceptance group, run by t_sub. A new suite is one row (no apostrophe: the table is quoted).
+SUITES='
+rcc     1300/rcc.sh      TVI-WO-1300: the RCC guard
+gpio    1301/gpio.sh     TVI-WO-1301: the GPIO guard
+timer   1302/timer.sh    TVI-WO-1302: the timer guard
+dma     1303/dma.sh      TVI-WO-1303: the DMA guard
+flash   1304/flash.sh    TVI-WO-1304: the flash guard
+usart   1305/usart.sh    TVI-WO-1305: the USART guard
+i2c     1306/i2c.sh      TVI-WO-1306: the I2C guard
+adc     1307/adc.sh      TVI-WO-1307: the ADC guard
+dmamux  1308/dmamux.sh   TVI-WO-1308: the DMAMUX1 guard
+pwr     1308/pwr.sh      TVI-WO-1308: the PWR guard
+enable  1311/enable.sh   TVI-WO-1311: the clock-off rule
+harness 1316/harness.sh  TVI-WO-1316: the mutation harness and the suite table
+'
+while read -r suite file _; do
+  [ -n "$suite" ] || continue
+  cases=$(sed -n 's/^CASES="\(.*\)"$/\1/p' "$(dirname "$0")/$file") && [ -n "$cases" ] \
+    || { echo "SUITES: $suite's $file holds no CASES line" >&2; exit 2; }   # never a suite dropped unseen (1316 adversarial pass, 2)
+  for c in $cases; do
+    ACCEPTANCE="$ACCEPTANCE $suite-$c"
+    eval "t_$suite-$c() { t_sub tests/$file $suite-$c $c; }"
+  done
+done <<<"$SUITES"
 ALL="$ACCEPTANCE $ADVERSARIAL"
 if [ "${TVIBURI_TESTS:-}" = list ]; then printf '%s\n' $ALL; exit 0; fi
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -513,7 +504,8 @@ EOF
 }
 
 t_allowlist() { # TVI-WO-1300a (6): the RCC allow-list and its field sweep regenerate from the committed tables, byte for byte
-  local out; rc=0; out=$(python3 -I "$src/tests/1300/allowlist.py" check 2>&1) || rc=$?
+  local out; rc=0; out=$(container -v "$src:/repo:ro,Z" "$IMAGE" python3 -I /repo/tests/1300/allowlist.py check 2>&1) || rc=$?   # in the pinned image (TVI-WO-1316)
+  printf '%s\n' "$out" >"$work/allowlist.stdout"   # all of it, for tests/mutants.sh's container sign
   echo "$out" | tail -n 3
   check "the RCC allow-list (the guard's Fields) and tests/1300/fields.resc regenerate from tests/1300/data, byte for byte" '[ $rc -eq 0 ]'
 }
@@ -852,13 +844,31 @@ t_mutstale() { # TVI-WO-1309 S7 (1309-F21, ruled 2026-12-21): a mutant row whose
   # that row (STALE), before any run, and the run goes on with the next row; it never aborts. On the host: the planted live
   # row's only test is splitline, which reads the file the row changes (its plant) but not the words it changes, so it runs and
   # stays alive; a mutant applied as anything but that one edit (the file emptied, say) fails splitline and reads as killed.
-  local t=$work/mutstale.tree rc=0
+  # TVI-WO-1316 S1: the scan is tools/tviburi-route's, and it holds a row's new text to the same four escapes as its old.
+  local t=$work/mutstale.tree rc=0 arc=0 o=$work/mutstale.out
   mkdir "$t"
   tar -C "$src" --exclude=.git -cf - . | tar -C "$t" -xf -
   printf 'stale-row\ttests/1309/split-line.out\tthree\tfour\tsplitline\tsplitline:raw\ngone-row\tno/such.file\tone\ttwo\tsplitline\tsplitline:raw\nlive-row\ttests/1309/split-line.out\tQ adc12: running\tQ adc12: stopped\tsplitline\tsplitline:raw\n' >"$t/tests/mutants.tsv"
-  env -u TVIBURI_MUTANTS TVIBURI_SCRATCH="$work" "$src/tests/mutants.sh" "$t" >"$work/mutstale.out" 2>&1 || rc=$?
-  check "mutstale: a stale row, its anchor absent or its file gone, is reported as that row (STALE, its count or the error) and not run; the next row still runs; exit 1" \
-    "[ $rc = 1 ] && grep -nE '^(STALE|ALIVE|killed)' '$work/mutstale.out' | cut -d' ' -f1-3 | tr '\n' ' ' | grep -qx '1:STALE  stale-row 2:STALE  gone-row 3:ALIVE  live-row ' && grep -qF 'stale-row (its old text is in tests/1309/split-line.out 0 times, not once: not run)' '$work/mutstale.out' && grep -qF 'gone-row (its old text cannot be read (FileNotFoundError): not run)' '$work/mutstale.out'"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\n' bad-row tests/1309/split-line.out 'Q\qx' Y splitline splitline:raw \
+    trail-row tests/1309/split-line.out 'Q\' Y splitline splitline:raw badnew-row tests/1309/split-line.out Q 'Y\' splitline splitline:raw \
+    >>"$t/tests/mutants.tsv"
+  # #123 review, 2: a doubled tab, which bash's read collapses into a row of six and the router reads by position as seven
+  printf 'shift-row\ttests/1309/split-line.out\t\tQ\tY\tsplitline\tsplitline:raw\n' >>"$t/tests/mutants.tsv"
+  env -u TVIBURI_MUTANTS TVIBURI_SCRATCH="$work" "$src/tests/mutants.sh" "$t" >"$o" 2>&1 || rc=$?
+  check "scan: a stale row, its anchor absent or its file gone, is reported as that row (STALE, its count or the error) and not run; the next row still runs; exit 1" \
+    "[ $rc = 1 ] && grep -nE '^(STALE|ALIVE|killed)' '$o' | cut -d' ' -f1-3 | tr '\n' ' ' \
+       | grep -qx '1:STALE  stale-row 2:STALE  gone-row 3:ALIVE  live-row 4:STALE  bad-row 5:STALE  trail-row 6:STALE  badnew-row 7:STALE  shift-row ' \
+       && grep -qF 'stale-row (its old text is in tests/1309/split-line.out 0 times, not once: not run)' '$o' \
+       && grep -qF 'gone-row (its old text cannot be read (FileNotFoundError): not run)' '$o' \
+       && grep -qF 'shift-row (its row is malformed: 7 fields, not six, or an empty one: not run)' '$o'"
+  check "escapes: a row whose old or new text holds an escape other than \\n \\t \\\\ \\\" or ends in a backslash is STALE, by name" \
+    "grep -qF 'bad-row (its old text cannot be read (a bad escape \\q): not run)' '$o' \
+       && grep -qF 'trail-row (its old text cannot be read (a trailing \\): not run)' '$o' \
+       && grep -qF 'badnew-row (its new text cannot be read (a trailing \\): not run)' '$o'"
+  printf 'accent\ttests/1309/split-line.out\tQ\t\xc3\xa9\tsplitline\tsplitline:raw\n' >"$t/tests/mutants.tsv"
+  env -u TVIBURI_MUTANTS TVIBURI_SCRATCH="$work" "$src/tests/mutants.sh" "$t" >"$work/mutstale-ascii.out" 2>&1 || arc=$?
+  check "ascii: a table that is not ASCII stops the run before any row, exit 2" \
+    "[ $arc = 2 ] && grep -q 'tests/mutants.tsv is not ASCII' '$work/mutstale-ascii.out' && ! grep -qE '^(killed|ALIVE|STALE) ' '$work/mutstale-ascii.out'"
 }
 
 t_mutverdict() { # TVI-WO-1312 F24 (ruled 2026-12-24T14:48Z Q3): a mutant is killed only by the check its row expects. On a planted
@@ -885,11 +895,22 @@ t_mutverdict() { # TVI-WO-1312 F24 (ruled 2026-12-24T14:48Z Q3): a mutant is kil
     printf 'nocontainer\ttests/1308/pwr.sh\t"$IMAGE" bash -c\t"$IMAGE-none" bash -c\tpwr-second\tpwr-second\n'
     printf 'pysyntax\ttests/1303/fields.py\timport sys\\n\timport sys\\ndef (\\n\tdma-regen\tdma-regen\n'
     printf "platform\tmodel/tviburi-nucleo-h753zi.repl\t// Tviburi overlay of Renode 1.17.0's\tgarbage: [\\\\n//\tpwr-second\tpwr-second\n"
+    printf 'parsecond\ttests/1308/pwr.sh\t%s\t%s\tpwr-second\tpwr-second\n' '      "refuses second TVI-PWR-SUPPLY' '      "( refuses second TVI-PWR-SUPPLY'
+    printf 'awkparse\tmodel/stm32h7-pwr-restate.awk\t%s\t%s\tmanifest\tmanifest:regen\n' 'BEGIN {\n    print "// GENERATED' 'BEGIN { x = (\n    print "// GENERATED'
+    # 1316 adversarial pass, 3: a regen's bare container that does not start (its error in the sub-suite's output)
+    # #123 review, 3: a run-time arithmetic error (not a sign) found before a parse error (a sign) in the same output
+    printf 'parselate\ttests/1308/pwr.sh\t%s\t%s\tpwr-second\tpwr-second\n' '      "refuses second TVI-PWR-SUPPLY' "      \"bash -c '(( 1 + ))'; eval '(' && refuses second TVI-PWR-SUPPLY"
+    # and the arithmetic error alone, before a check that fails on its own: a kill, since that error is no sign
+    printf 'arithonly\ttests/1308/pwr.sh\t%s\t%s\tpwr-second\tpwr-second\n' '      "refuses second TVI-PWR-SUPPLY' "      \"bash -c '(( 1 + ))'; false && refuses second TVI-PWR-SUPPLY"
+    printf 'regenbox\ttests/1303/dma.sh\t%s\t%s\tdma-regen\tdma-regen\n' '"$IMAGE" python3 -I /repo/tests/1303/fields.py' '"$IMAGE-none" python3 -I /repo/tests/1303/fields.py'
+    # F33: pwr.sh's container held to 200M on both branches, CI's podman and Furnace's capped-run, so the kernel kills Renode
+    local cr='; }\nelse\n  [ -x "$HOME/bin/capped-run" ] || { echo "no ~/bin/capped-run; TVIBURI_CI=1 is for CI runners only" >&2; exit 2; }\n  container() { nice -n 10 "$HOME/bin/capped-run" --mem'
+    printf 'oom\ttests/1308/pwr.sh\t%s\t%s\tpwr-second\tpwr-second\n' "--network none \"\$@\"$cr 8G" "--network none --memory 200m --memory-swap 200m \"\$@\"$cr 200M"
   } >"$t/tests/mutants.tsv"
   env -u TVIBURI_MUTANTS TVIBURI_SCRATCH="$work" "$t/tests/mutants.sh" "$t" >"$work/mutverdict.out" 2>&1 || rc=$?
   check "mutverdict: each row by its expected check: right killed, wrong, unnamed and cross WRONG, broken BROKEN (it does not build), silent BROKEN (no verdict); exit 1" \
     "[ $rc = 1 ] && grep -E '^(killed|ALIVE|STALE|WRONG|BROKEN) ' '$work/mutverdict.out' | tr -s ' ' | cut -d' ' -f1-4 | tr '\n' '|' \
-       | grep -qx 'killed right by: splitline:raw|WRONG wrong (expects splitline:through;|WRONG unnamed (expects splitline,|WRONG cross (expects verify;|BROKEN broken (it does|BROKEN silent (pwr-zero gave|BROKEN hang (Renode reached|BROKEN nocontainer (its container|BROKEN pysyntax (a Python|BROKEN platform (its platform|' \
+       | grep -qx 'killed right by: splitline:raw|WRONG wrong (expects splitline:through;|WRONG unnamed (expects splitline,|WRONG cross (expects verify;|BROKEN broken (it does|BROKEN silent (pwr-zero gave|BROKEN hang (Renode reached|BROKEN nocontainer (its container|BROKEN pysyntax (a Python|BROKEN platform (its platform|BROKEN parsecond (a script|BROKEN awkparse (a script|BROKEN parselate (a script|killed arithonly by: pwr-second|BROKEN regenbox (its container|BROKEN oom (the kernel|' \
        && grep -q '^BROKEN broken (it does not build: error CS1061' '$work/mutverdict.out'"
   sed -i 's/check "through: splitline:/check "plant: splitline:/' "$t/tests/spike.sh"
   rc=0; TVIBURI_TESTS=splitline TVIBURI_SCRATCH="$work" "$t/tests/spike.sh" "$t" >"$work/mutverdict-labels.out" 2>&1 || rc=$?
@@ -1344,17 +1365,6 @@ t_sub() { # t_sub <suite> <test> <case>: one case of a guard's suite (tests/13xx
   fi
   fails=$((fails + f))
 }
-for c in $RCC_CASES; do eval "t_rcc-$c() { t_sub tests/1300/rcc.sh rcc-$c $c; }"; done
-for c in $GPIO_CASES; do eval "t_gpio-$c() { t_sub tests/1301/gpio.sh gpio-$c $c; }"; done
-for c in $TIMER_CASES; do eval "t_timer-$c() { t_sub tests/1302/timer.sh timer-$c $c; }"; done
-for c in $DMA_CASES; do eval "t_dma-$c() { t_sub tests/1303/dma.sh dma-$c $c; }"; done
-for c in $FLASH_CASES; do eval "t_flash-$c() { t_sub tests/1304/flash.sh flash-$c $c; }"; done
-for c in $USART_CASES; do eval "t_usart-$c() { t_sub tests/1305/usart.sh usart-$c $c; }"; done
-for c in $I2C_CASES; do eval "t_i2c-$c() { t_sub tests/1306/i2c.sh i2c-$c $c; }"; done
-for c in $ADC_CASES; do eval "t_adc-$c() { t_sub tests/1307/adc.sh adc-$c $c; }"; done
-for c in $DMAMUX_CASES; do eval "t_dmamux-$c() { t_sub tests/1308/dmamux.sh dmamux-$c $c; }"; done
-for c in $PWR_CASES; do eval "t_pwr-$c() { t_sub tests/1308/pwr.sh pwr-$c $c; }"; done
-for c in $ENABLE_CASES; do eval "t_enable-$c() { t_sub tests/1311/enable.sh enable-$c $c; }"; done
 
 for t in ${TVIBURI_TESTS:-acceptance}; do
   case "$t" in

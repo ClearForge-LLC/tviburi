@@ -817,7 +817,6 @@ S6b-56-spiEotcTwice	model/GuardedSTM32H7_SPI.cs	eotcRewound |= tsize != 0	eotcRe
 S6b-57-timSrHalfRead	model/GuardedSTM32_Timer.cs	else if(offset == SrOffset && RefusedFlags	else if(b == SrOffset && RefusedFlags	timer-paths	timer-paths
 S6b-58-timSrHalfWrite	model/GuardedSTM32_Timer.cs	if(offset == SrOffset)   // a write at 0x12	if(b == SrOffset)   // a write at 0x12	timer-paths	timer-paths
 S6b-59-vosCfgTrial	model/GuardedSTM32H7_RCC.cs	                cfgUnknown = CfgUnknownAfter(b, value);\n	(empty)	pwr-pllrge	pwr-pllrge
-S7-01-staleSkip	tests/mutants.sh	    if n != 1:\n        print(f[0],	    if False:\n        print(f[0],	mutstale	mutstale
 S7-02-undeclaredKind	model/Refusal.cs	var undeclared = kind == "predicted-fault" && Array.IndexOf(predictedFaults, rule) < 0;	var undeclared = false;	adv-bench	adv-bench:bench-undeclared
 S7-03-benchNoRow	tools/tviburi-release/src/main.rs	    if !unbenched.is_empty() {	    if false {	adv-bench	adv-bench:bench-norow
 S7-05-unrunDashes	tools/tviburi-release/src/main.rs	"unrun" => [board, date, sha, read_back] == ["-"; 4],	"unrun" => true,	adv-bench	adv-bench:bench-unrun
@@ -829,8 +828,6 @@ S7-10-rmvfReset	model/GuardedSTM32H7_RCC.cs	            divrUnkept = new bool[4]
 S7-11-parityNine	model/GuardedSTM32F7_USART.cs	var nine = (cr1 & M0Bit) != 0;	var nine = false;	usart-frame	usart-frame
 S7-12-pscOverflow	model/GuardedSTM32_Timer.cs	LimitReached += () => { if((base.ReadDoubleWord(Cr1Offset) & UdisBit) == 0) { pscActive = base.ReadDoubleWord(PscOffset); } };	(empty)	timer-pscovf	timer-pscovf
 S7-13-pscOverflowUdis	model/GuardedSTM32_Timer.cs	LimitReached += () => { if((base.ReadDoubleWord(Cr1Offset) & UdisBit) == 0)	LimitReached += () => { if((base.ReadDoubleWord(Cr1Offset) & UdisBit) != 0)	timer-pscovf	timer-pscovf
-S7-14-mutantWriteOrder	tests/mutants.sh	s = open(p).read()   # read before the write opens it: open(p, \"w\") empties the file\nopen(p, \"w\").write(s.replace(o, n))	open(p, \"w\").write(open(p).read().replace(o, n))	mutstale	mutstale
-S7-15-staleUnreadable	tests/mutants.sh	    except (OSError, UnicodeError, IndexError) as e:	    except ZeroDivisionError as e:	mutstale	mutstale
 S7-16-benchDate	tools/tviburi-release/src/main.rs	&& read_back != "-" && run(date) &&	&& read_back != "-" && true &&	adv-bench	adv-bench:bench-date
 S7-17-benchBoard	tools/tviburi-release/src/main.rs	"confirms" => board != "-" && read_back	"confirms" => true && read_back	adv-bench	adv-bench:bench-noboard
 S7-18-benchReadBack	tools/tviburi-release/src/main.rs	&& read_back != "-" && run(date)	&& run(date)	adv-bench	adv-bench:bench-noread
@@ -987,3 +984,23 @@ OM08-dispatchShowRef	.github/workflows/release.yml	main=$(git show-ref --verify 
 OM09-extractChain	ci/release.sh	--no-same-permissions) &&	--no-same-permissions);	onmain	onmain:extract-tar
 OM10-extractNamed	ci/release.sh	extract "$commit" "$ci/a.tree" 022 200001010000 || fail "the extraction of $commit into a.tree (umask 022, mtimes 2000) failed"	extract "$commit" "$ci/a.tree" 022 200001010000	onmain	onmain:extract-touch
 OM11-prBase	.github/workflows/release.yml	COMMIT=$(git merge-base HEAD refs/remotes/origin/main)	COMMIT=$(git rev-parse HEAD)	onmain	onmain:prbase
+1316-01-staleOnce	tools/tviburi-route/src/main.rs	1 => continue,	_ => continue,	mutstale	mutstale:scan
+1316-02-staleUnreadable	tools/tviburi-route/src/main.rs	(Err(e), ..) => format!("its old text cannot be read ({})", io_name(&e)),	(Err(_), ..) => continue,	mutstale	mutstale:scan
+1316-03-badEscape	tools/tviburi-route/src/main.rs	Some(x) => return Err(format!("a bad escape \\\\{x}")),	Some(x) => out.push(x),	mutstale	mutstale:escapes
+1316-04-trailing	tools/tviburi-route/src/main.rs	None => return Err("a trailing \\\\".into()),	None => {}	mutstale	mutstale:escapes
+1316-05-ascii	tools/tviburi-route/src/main.rs	if !text.is_ascii() {	if false {	mutstale	mutstale:ascii
+1316-06-applyReplace	tools/tviburi-route/src/main.rs	Ok(text.replace(unescape(old)?.as_str(), &unescape(new)?))	Ok(text.to_string())	mutverdict	mutverdict:mutverdict
+1316-07-applyWrite	tools/tviburi-route/src/main.rs	std::fs::write(f[1], new)	std::fs::write(f[1], "")	mutstale	mutstale:scan
+1316-08-staleNew	tools/tviburi-route/src/main.rs	(_, _, Err(e)) => format!("its new text cannot be read ({e})"),	(_, _, Err(_)) => continue,	mutstale	mutstale:escapes
+1316-09-parseSign	tests/mutants.sh	[ -z "$x" ] || { echo "a script does not parse: $x"; return; }	[ -z "$x" ] || true	mutverdict	mutverdict:mutverdict
+1316-10-oomSign	tests/mutants.sh	[ $((${oom#* } - ${oom% *} - nested)) -le 0 ] \\\n      || { echo "the kernel OOM-killed	true \\\n      || { echo "the kernel OOM-killed	mutverdict	mutverdict:mutverdict
+1316-11-suiteStop	tests/spike.sh	|| { echo "SUITES: $suite's $file holds no CASES line" >&2; exit 2; }	|| true	harness-suites	harness-suites
+1316-12-parseEOF	tests/mutants.sh	|unexpected EOF while looking for matching)	)	harness-parse	harness-parse:bash
+1316-13-notParse	tests/mutants.sh	local notparse='error token is'	local notparse='@@'	harness-parse	harness-parse:runtime
+1316-14-gawkSign	tests/mutants.sh	|^g?awk: .+:[0-9]+: +\\^ '	'	harness-parse	harness-parse:gawk
+1316-15-mawkSign	tests/mutants.sh	|^awk: ([^ ]+: )?line [0-9]+: |	|	harness-parse	harness-parse:mawk
+1316-16-dashSign	tests/mutants.sh	[Ss]yntax error|unexpected EOF	syntax error|unexpected EOF	harness-parse	harness-parse:dash
+1316-17-subTxt	tests/mutants.sh	--include='*.sub.txt' '^Error: .*'	'^Error: .*'	mutverdict	mutverdict:mutverdict
+1316-18-malformed	tools/tviburi-route/src/main.rs	if f.len() != 6 || f.iter().any(|x| x.is_empty()) {	if false {	mutstale	mutstale:scan
+1316-19-filterFirst	tests/mutants.sh	| { grep -v "${not:-^\\$}" || true; } | head -1 || true; }	| head -1 | { grep -v "${not:-^\\$}" || true; } || true; }	mutverdict	mutverdict:mutverdict
+1316-20-filterUsed	tests/mutants.sh	| { grep -v "${not:-^\\$}" || true; } | head -1 || true; }	| head -1 || true; }	mutverdict	mutverdict:mutverdict
