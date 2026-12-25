@@ -118,3 +118,25 @@ On `d19f824` with the probes: `ENFORCING PASS`, `enforcing-exit=0`, and the plan
 - **The cases §5 found failing,** rewritten (FEEDBACK F10), on the stage-1 tree (`fix2`, `fix3`, `fix4`; 16:2x-16:38Z):
   - the 15, the 7 ledger cases, `adv-bench`, `adv-release` and `conditions` all pass.
   - `dma.sh` whole (57 cases, with the USARTs clocked): all pass but `ledger` and `clock`, both since rewritten and passing.
+
+## 7. The read side (stage 2: RUL-18's read clause, amended 2026-12-24; form (i), ruled 2026-12-24T21:30Z)
+
+The predictions are `PREDICTIONS-reads.md`, committed before any of this ran.
+
+- **CI's enforcing boots on bc39c40** (`enf-reads.sh reads1`, 21:37-21:39Z, load 7.73 → 14.08, 45 GiB available):
+  - **hsi** gains exactly one clock-off read record: i2c1 `I2C_CR1 (read, bus clock off)`.
+  - **hse** gains exactly 11:
+    - i2c1 and i2c2 `I2C_CR1`;
+    - usart2, usart3 and usart6 `USART_CR1`, `CR2` and `CR3`.
+  - The only problems in either boot are those counts against the old `tests/1301/acknowledged.tsv` (hsi 1, hse 5). Neither boot has a refusal, and the plant refuses as before.
+  - `acknowledged.tsv` now holds the measured counts.
+- **The affected cases on cbdcbf9** (`reads-cases`, 21:40-21:42Z, load 9.82 → 10.11): all 21 checks of 17 tests pass:
+  - `enable-reads`, `enable-i2cclear`, `enable-spi`, `conditions`;
+  - `rcc-unenabled`, `rcc-spi1off`, `rcc-dma`, `rcc-unheld`;
+  - six ledger cases;
+  - `i2c-clock`, `usart-clock`, `dmamux-clock`.
+  - `rcc-unenabled` now has three TVI-SPI-ENABLE refusals, all writes, where it had four. Its SPI1 CR1 read is an acknowledged record.
+- **`enable-reads`:** with every bus clock off, one read per class serves 0 and passes:
+  - GPIOA_MODER, TIM1_ARR, DMA1_S0FCR, DMA1 offset 0xD0, DMAMUX1_C0CR, USART2_ISR (read twice), I2C1_ISR, ADC1_CR and SPI1_CFG1;
+  - nine records in all, one per register, the hole named `offset 0xD0`.
+- **After the review fixes, on c502a09** (21:47-21:48Z, load 7.16 → 10.66, 45 GiB available): `enable-reads` (now also SPI1_CFG2 by a 16-bit read and SPI1_CR2 by an 8-bit one, each pinned to its class's rule), `enable-spi` and `conditions` pass. CK47, CK54-CK59 are killed. On 58ba56d, CK40, S5-03 and CK47-CK57 were all killed, and `i2c-clock` and `dmamux-stockspi` passed.

@@ -12,9 +12,10 @@
 // the load fails, E39). i2c4 (D3 domain) stays stock. The nested `Registers` enum keeps the access log's register names.
 //
 // The bus clock (TVI-WO-1311, RUL-18 amended 2026-12-24; in place of Q7's bus lock): with I2CxEN = 0 a write that changes a
-// register refuses TVI-I2C-ENABLE, predicted-fault (p373); one that changes nothing by effect, and a read, are dropped with no
-// record, and are no access between a PE clear and the start (TVI-I2C-RESET). A read returns 0 where p373 says "invalid data"
-// (ArduPilot reads CR1, then writes 0, before I2C1EN: measured, spike/1311 RESULTS §3).
+// register refuses TVI-I2C-ENABLE, predicted-fault (p373); one that changes nothing by effect is dropped with no record, and a
+// read is recorded once per register, acknowledged, not refused (TVI-WO-1311 stage 2, Records.ClockOffRead); neither is an access
+// between a PE clear and the start (TVI-I2C-RESET). A read returns 0 where p373 says "invalid data" (ArduPilot reads CR1, then
+// writes 0, before I2C1EN: measured, spike/1311 RESULTS §3).
 //
 // Rules, in the order they are evaluated. A refused access is not passed to the stock model.
 //   TVI-LOAD          (Records) the guard did not load: every access refuses.
@@ -808,8 +809,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         }
 
         // TVI-I2C-ENABLE (TVI-WO-1311; RUL-18, amended 2026-12-24): an access with the port's I2CxEN = 0 (Records.BusClock), after
-        // the port's own holding check (Unloaded). A write that changes nothing by effect (ruled 2026-12-24T14:48Z (a)) and every read
-        // are dropped, as silicon ignores them (p373).
+        // the port's own holding check (Unloaded). A write that changes nothing by effect (ruled 2026-12-24T14:48Z (a)) is dropped, as
+        // silicon ignores it (p373); a read serves 0 and is recorded (Records.ClockOffRead).
         private Records.Clock BusClock(bool write, long offset, uint value, int width)
         {
             if(records.BusClockOn(out var known, out var name, out var page))
