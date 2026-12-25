@@ -201,14 +201,15 @@ sys.exit(0 if [r[\"rule\"] for r in recs] == [\"TVI-SPI-ORDER\"] else 1)
     # (DSIZE 7, CRCSIZE 7: the twin's copy) records nothing; TXDMAEN set records SPI_CFG1.TXDMAEN once, against the twin's reset 0,
     # and its second write nothing; SPI1RST resets the guard (and re-takes the baseline), and TXDMAEN set again records nothing: a
     # reset does not re-arm it. Then SPE (SPI_CR1.SPE), a TXDR byte (stock-wrong; TXDR is write-only, its value at reset taken as
-    # 0, unread) and IFCR.SUSPC (write-only too). The end record counts four.
+    # 0, unread) and IFCR.SUSPC (write-only too). The end record counts four. TVI-WO-1314 (ruled 10:00Z): the plant's VOSRDY
+    # wait (tests/1309/scale1.resc) starts the machine, as a board's firmware does, so each end record names its live links.
     run_case ackonce - 'sysbus WriteDoubleWord 0x58024400 0x01000001' 'sysbus WriteDoubleWord 0x580244F0 0x00001000' \
       'sysbus WriteDoubleWord 0x40013008 0x00070007' 'sysbus WriteDoubleWord 0x40013008 0x00078007' 'sysbus WriteDoubleWord 0x40013008 0x00078007' \
       'sysbus WriteDoubleWord 0x58024498 0x00001000' 'sysbus WriteDoubleWord 0x58024498 0x00000000' 'sysbus WriteDoubleWord 0x40013008 0x00078007' \
       'sysbus WriteDoubleWord 0x40013000 0x00001000' 'sysbus WriteDoubleWord 0x4001300C 0x04400000' 'sysbus WriteDoubleWord 0x40013000 0x00001001' \
       'sysbus WriteByte 0x40013020 0xA5' 'sysbus WriteDoubleWord 0x40013018 0x00000800'
     check "ackonce (TVI-WO-1309 S5): a field written with the twin's reset value records nothing; a field set records once (SPI_CFG1.TXDMAEN, reset twin 0), never again, not after SPI1RST; SPE, a TXDR byte and IFCR.SUSPC (write-only: 0, unread) record once each; spi1's end counts acknowledged=4" \
-      "[ \$rc = 0 ] && grep -qx 'CHECK PASS' '$work/ackonce.stdout' && acks ackonce 'f(\"spi1\") == [\"SPI_CFG1.TXDMAEN\", \"SPI_CR1.SPE\", \"SPI_TXDR.TXDR\", \"SPI_IFCR.SUSPC\"] and [(r[\"value\"], r[\"reset\"], r[\"reset_value\"]) for r in a if r[\"field\"] == \"SPI_CFG1.TXDMAEN\"] == [(\"1\", \"twin\", \"0\")] and [(r[\"value\"], r[\"reset\"][:12]) for r in a if r[\"field\"] == \"SPI_TXDR.TXDR\"] == [(\"0xA5\", \"0, not read:\")] and live[\"spi1\"] == \"not started acknowledged=4\" and \"RCC_APB2RSTR.SPI1RST\" in f(\"rcc\") and live[\"rcc\"] == \"not started acknowledged=%d\" % len(f(\"rcc\"))'" ;;
+      "[ \$rc = 0 ] && grep -qx 'CHECK PASS' '$work/ackonce.stdout' && acks ackonce 'f(\"spi1\") == [\"SPI_CFG1.TXDMAEN\", \"SPI_CR1.SPE\", \"SPI_TXDR.TXDR\", \"SPI_IFCR.SUSPC\"] and [(r[\"value\"], r[\"reset\"], r[\"reset_value\"]) for r in a if r[\"field\"] == \"SPI_CFG1.TXDMAEN\"] == [(\"1\", \"twin\", \"0\")] and [(r[\"value\"], r[\"reset\"][:12]) for r in a if r[\"field\"] == \"SPI_TXDR.TXDR\"] == [(\"0xA5\", \"0, not read:\")] and live[\"spi1\"] == \"rcc=held acknowledged=4\" and \"RCC_APB2RSTR.SPI1RST\" in f(\"rcc\") and len(f(\"rcc\")) == 2 and live[\"rcc\"] == \"pwr=guard acknowledged=2\"'" ;;
   rmvf)
     # TVI-WO-1309 S6b (ruled 2026-12-20T18:46Z item 2): RSR read while software left RMVF at 1 refuses TVI-RCC-RMVF, unmodeled (the
     # stock model reads it 0, silicon 1, p451). Recorded, so each refusal is recorded and the run goes on. Controls: RMVF written 0
@@ -616,11 +617,17 @@ sys.exit(0 if [(x[\"rule\"], x[\"access\"][\"value\"]) for x in r] == [(\"TVI-RC
     # the recorded run threw at the forwarded SW = HSE write ("Frequency must be greater than 0").
     hse=('cpu IsHalted true' 'sysbus WriteDoubleWord 0x58024400 0x00010001' 'sysbus WriteDoubleWord 0x58024410 0x2' 'emulation RunFor "0.00001"'
       'echo "TVIBURI-MARK-AFTER"' 'sysbus ReadDoubleWord 0x58024410')
-    PLATFORM_SED='/^    hseFrequency: 8000000$/d; /^tviburiRcc:/,/mode:/ s/mode: "enforcing"/mode: "recorded"/' run_case hsesw - "${hse[@]}"
+    # TVI-WO-1314 (ruled 10:00Z): the plant's VOSRDY wait starts the machine, so the flash guard, which takes the RCC's clock
+    # events from the start (GuardedSTM32H7_Flash's FindRccAtStart), judges SW = HSE too: recorded here as well, a would-refuse.
+    PLATFORM_SED='/^    hseFrequency: 8000000$/d; /^tviburiRcc:/,/mode:/ s/mode: "enforcing"/mode: "recorded"/; /^tviburiFlash:$/{n;s/enforcing/recorded/}' run_case hsesw - "${hse[@]}"
     r=$rc; mv "$work/hsesw" "$work/hsesw-rec"; mv "$work/hsesw.stdout" "$work/hsesw-rec.stdout"
     PLATFORM_SED='/^    hseFrequency: 8000000$/d' run_case hsesw - "${hse[@]}"
-    check "hsesw: no crystal, HSEON then SW = HSE: recorded, TVI-RCC-HSE is recorded, the stock RCC runs on (CFGR reads SWS = HSE, 0x12), the marker and rcc's end follow, never a pass, nothing throws; enforcing, TVI-RCC-HSE refuses first and nothing throws (TVI-WO-1204 (3) P2)" \
-      "[ \$r = 1 ] && grep -q ' rcc: {\"tviburi\":\"would-refuse\",\"seq\":1,\"rule\":\"TVI-RCC-HSE\"' '$work/hsesw-rec/renode-log.txt' \
+    check "hsesw: no crystal, HSEON then SW = HSE: recorded (RCC and flash), the RCC records TVI-RCC-HSE then TVI-RCC-VOS and nothing else, the flash guard TVI-FLASH-WAIT as a would-refuse and refuses nothing, the stock RCC runs on (CFGR reads SWS = HSE, 0x12), the marker and rcc's end follow, never a pass, nothing throws; enforcing, TVI-RCC-HSE refuses first and nothing throws (TVI-WO-1204 (3) P2; TVI-WO-1314)" \
+      "[ \$r = 1 ] && python3 -I -c 'import json, re, sys
+w = [(m.group(1), json.loads(m.group(2))) for m in (re.search(r\" (rcc|flashController): (\\{\\\"tviburi\\\":.*\\})\$\", l) for l in open(sys.argv[1])) if m]
+rcc = [j[\"rule\"] for p, j in w if p == \"rcc\" and j[\"tviburi\"] == \"would-refuse\"]
+fl = [(j[\"tviburi\"], j[\"rule\"]) for p, j in w if p == \"flashController\" and j[\"tviburi\"] in (\"would-refuse\", \"refusal\")]
+sys.exit(0 if rcc == [\"TVI-RCC-HSE\", \"TVI-RCC-VOS\"] and fl and all(t == \"would-refuse\" for t, r in fl) and (\"would-refuse\", \"TVI-FLASH-WAIT\") in fl else 1)' '$work/hsesw-rec/renode-log.txt' \
        && [ \"\$(console hsesw-rec | grep -A1 -x TVIBURI-MARK-AFTER | tail -n1)\" = 0x00000012 ] && grep -q ' rcc: {\"tviburi\":\"end\"' '$work/hsesw-rec/renode-log.txt' \
        && ! grep -q 'Frequency must be greater than 0' '$work/hsesw-rec/renode.out' \
        && [ \$rc = 3 ] && records hsesw 'recs[0][\"rule\"] == \"TVI-RCC-HSE\" and recs[0][\"kind\"] == \"unmodeled\"' && ! grep -q 'Frequency must be greater than 0' '$work/hsesw/renode.out'" ;;
