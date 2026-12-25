@@ -5,14 +5,15 @@
 #   (1) each ELF's sha256 is the one rows.tsv carries (the kit's ELFs are reproducible from this tree);
 #   (2) each step's twin run: every guard witnessed, the monitor's reads all made, the done-marker written, and the first
 #       would-refuse the row's rule as model/bench-checks.tsv names it (rows.tsv's twin column: "refuses"), or none ("passes");
-#       a row whose twin column names another rule, or ",unfinished", is printed as a FLAG, never passed silently;
+#       a row whose twin column names another rule (refuses:RULE), or ",unfinished", is printed as a FLAG, never passed silently;
+#       ruled:RULE is another rule the architect ruled to be the row's twin expectation (TVI-WO-1314 RULING 1): checked, no FLAG;
 #   (3) bench/run.sh itself, through a probe-rs stand-in that serves the twin's read-back by address (its output in probe-rs
-#       0.32's hex-table form): every group 1 row unattended with --allow-erase, then P2 and P5 with their power-cycle and
+#       0.32's hex-table form): every group 1 row unattended with --allow-erase, then P2, P5 and P6 with their power-cycle and
 #       RESET questions answered, then an ELF whose sha256 differs (refused), then a question left unanswered (unclear). The
 #       stand-in keeps what run.sh writes until a reset: a power cycle confirmed that did not happen leaves the marker 0 (unclear).
 #       Then the gates (F1 asked and a power cycle after it; F2 needs --allow-erase in every mode), the verdict rule's terms from
 #       run.sh itself, and every row's verdict on the twin's read-back against the pinned list below.
-# pinned (LC_ALL=C order): A1=confirms B1=refutes B2=refutes B3=unclear B4=refutes B5=refutes B6=refutes D1=refutes D2=unclear D3=unclear F1=refutes F2=refutes F3=confirms F4=refutes F5=refutes G1=confirms P1=confirms P2=unclear P3=confirms P5=confirms R10=refutes R13=refutes R1=unclear R3=refutes R9=confirms T1=refutes T2=confirms X1=unclear
+# pinned (LC_ALL=C order): A1=confirms B1=refutes B2=refutes B3=unclear B4=refutes B5=refutes B6=refutes D1=refutes D2=unclear D3=unclear F1=refutes F2=refutes F3=confirms F4=refutes F5=refutes G1=confirms P1=unclear P2=unclear P3=confirms P5=confirms P6=confirms R10=refutes R13=refutes R1=unclear R3=refutes R9=confirms T1=refutes T2=confirms X1=unclear
 # The twin's read-back is recorded, not judged: in recorded mode a would-refuse write passes on, so the twin may well read as
 # a refute. SRC defaults to a `git archive HEAD` export. TVIBURI_CI=1: plain `podman run`, for a disposable CI runner only.
 set -euo pipefail
@@ -32,6 +33,55 @@ fi
 fails=0
 ok() { echo "ok   $*"; }
 fail() { echo "FAIL $*"; fails=$((fails + 1)); }
+
+# (0) the results pin (TVI-WO-1314 item 5), on the host: every file under bench/results is pinned by its sha256 (this file's
+# "# results pinned: <sha256> <path>" lines) and matches its pin, every pin's file is there, and every run row of
+# model/bench-checks.tsv (not unrun) is a line of a pinned file: board, date, firmware sha256 and verdict as written ("refuted,
+# ruled" for the file's "refutes"), the read-back the line's, or the line's then "; " and the ledger's note (a probe point).
+pincheck() { # pincheck <tree>: prints what fails, exit 1; nothing, exit 0
+  python3 -I - "$1" <<'PY'
+import hashlib, os, sys
+t = sys.argv[1]
+pins = dict(reversed(l[18:].split()) for l in open(os.path.join(t, 'bench/selftest.sh')) if l.startswith('# results pinned: '))
+d = os.path.join(t, 'bench/results')
+bad = ['bench/results/' + f + ': not pinned' for f in sorted(os.listdir(d)) if 'bench/results/' + f not in pins] if os.path.isdir(d) else []
+lines = set()
+for f, sha in sorted(pins.items()):
+    p = os.path.join(t, f)
+    got = hashlib.sha256(open(p, 'rb').read()).hexdigest() if os.path.isfile(p) else 'missing'
+    if got != sha:
+        bad.append(f + ': sha256 ' + got + ', pinned ' + sha)
+        continue
+    lines |= {tuple(x.split('\t')) for x in open(p).read().splitlines() if x and not x.startswith('#')}
+for f in (l.split('\t') for l in open(os.path.join(t, 'model/bench-checks.tsv')).read().splitlines() if not l.startswith('#')):
+    if len(f) != 13 or f[12] == 'unrun':
+        continue
+    v = 'refutes' if f[12] == 'refuted, ruled' else f[12]
+    if not any(len(x) == 6 and x[0] == f[1] and list(x[1:4]) == f[8:11] and x[5] == v and (f[11] == x[4] or f[11].startswith(x[4] + '; ')) for x in lines):
+        bad.append(f[1] + ': its result is no line of a pinned results file')
+print('; '.join(bad))
+sys.exit(1 if bad else 0)
+PY
+}
+out=$(pincheck "$src") && ok "results pin: every results file pinned and matching, every run row a pinned line" || fail "results pin: $out"
+# Its plants: a tree with one results file pinned and R14's result recorded from it, then one byte changed in each place.
+pt=$work/pin; mkdir -p "$pt/bench/results" "$pt/model"
+printf 'R14\tNUCLEO-H753ZI\t2026-12-25\t%s\tDIVM2 reads 32\tconfirms\n' "$(printf 'a%.0s' $(seq 64))" >"$pt/bench/results/2026-12-25.tsv"
+python3 -I -c 'import sys
+L = open(sys.argv[1]).read().split("\n"); r = open(sys.argv[2]).read().split("\t")
+for k, l in enumerate(L):
+    f = l.split("\t")
+    if len(f) == 13 and f[1] == "R14": f[8:13] = r[1:5] + ["confirms"]; f[11] = f[11] + "; MCO2 on PC9"; L[k] = "\t".join(f)
+open(sys.argv[3], "w").write("\n".join(L))' "$src/model/bench-checks.tsv" "$pt/bench/results/2026-12-25.tsv" "$pt/model/bench-checks.tsv"
+echo "# results pinned: $(sha256sum <"$pt/bench/results/2026-12-25.tsv" | cut -d' ' -f1) bench/results/2026-12-25.tsv" >"$pt/bench/selftest.sh"
+out=$(pincheck "$pt") && ok "results pin plant: R14 recorded from its pinned line (a probe note after it) passes" || fail "results pin plant, clean: $out"
+sed -i 's/DIVM2 reads 32; MCO2/DIVM2 reads 33; MCO2/' "$pt/model/bench-checks.tsv"
+planted() { ! out=$(pincheck "$pt") && grep -q "$1" <<<"$out"; }   # planted <what the failure says>
+planted '^R14: its result is no line of a pinned results file$' && ok "results pin plant: one byte changed in R14's recorded read-back fails" || fail "results pin plant: a changed read-back: '$out'"
+sed -i 's/DIVM2 reads 33; MCO2/DIVM2 reads 32; MCO2/' "$pt/model/bench-checks.tsv"; sed -i 's/reads 32/reads 33/' "$pt/bench/results/2026-12-25.tsv"
+planted '^bench/results/2026-12-25.tsv: sha256 [0-9a-f]*, pinned ' && ok "results pin plant: one byte changed in the results file fails its pin" || fail "results pin plant: a changed results file: '$out'"
+: >"$pt/bench/results/2026-12-26.tsv"
+planted 'bench/results/2026-12-26.tsv: not pinned' && ok "results pin plant: an unpinned results file fails" || fail "results pin plant: an unpinned file: '$out'"
 
 mkdir -p "$work/out"
 echo "selftest: the twin, in $IMAGE (loadavg $(cut -d' ' -f1-3 /proc/loadavg))"
@@ -58,7 +108,7 @@ while IFS=$'\t' read -r id step group elf sha before settle clear reads req conf
   IFS=$'\t' read -r _ _ _ got wit vals <<<"$line"
   rule=$(awk -F'\t' -v i="$id" '!/^#/ && $2 == i { print $3 }' "$src/model/bench-checks.tsv")
   want=${twin%%,*}; unfinished=0; [ "${twin#*,}" = unfinished ] && unfinished=1
-  case $want in refuses) exp=$rule ;; refuses:*) exp=${want#refuses:} ;; passes) exp=- ;; *) fail "$id: rows.tsv twin '$twin'"; continue ;; esac
+  case $want in refuses) exp=$rule ;; refuses:*|ruled:*) exp=${want#*:} ;; passes) exp=- ;; *) fail "$id: rows.tsv twin '$twin'"; continue ;; esac
   [ "$wit" = "$nguards" ] || fail "$id step $step: $wit guard witnesses, not $nguards"
   case ",$vals," in *=none,*|*,END=missing,*) fail "$id step $step: a monitor read missing: $vals" ;; esac
   if [ $unfinished = 0 ]; then
@@ -70,7 +120,7 @@ while IFS=$'\t' read -r id step group elf sha before settle clear reads req conf
   else
     fail "$id step $step: the twin's would-refuses are '$got', the first wanted '$exp'"
   fi
-  [ "$want" = refuses ] || [ "$want" = passes ] || echo "FLAG $id: the twin refuses $exp, not the row's $rule (rows.tsv twin column)"
+  [ "$want" = refuses ] || [ "$want" = passes ] || [ "${want%%:*}" = ruled ] || echo "FLAG $id: the twin refuses $exp, not the row's $rule (rows.tsv twin column)"
   [ $unfinished = 0 ] || echo "FLAG $id: the twin's run does not reach the done-marker (rows.tsv twin column)"
 done <"$rows"
 
@@ -127,9 +177,9 @@ cat "$work/group1.out"
 res=$(ls "$kit"/results-*.tsv 2>/dev/null | head -n 1)
 [ -n "$res" ] && ok "run.sh wrote $(basename "$res")" || fail "run.sh wrote no results file"
 lines=$(grep -cE $'^[A-Z][0-9]+\tNUCLEO-H753ZI, DBGMCU_IDC 0x20036450, probe-rs 0.32.0 \\(selftest stand-in\\)\t[0-9]{4}-[0-9]{2}-[0-9]{2}\t[0-9a-f]{64}\t[^\t]+\t(confirms|refutes|unclear)$' "$res" || true)
-[ "$lines" = $((nrows - 2)) ] && ok "unattended group 1: $lines result lines, each in bench-checks.tsv's result format" \
-  || fail "unattended group 1: $lines well-formed result lines, want $((nrows - 2)) (every group 1 row but P2 and P5)"
-grep -q 'skipped:.*P2(needs a hand.*P5(needs a hand' "$work/group1.out" && ok "unattended: P2 and P5 skipped and listed" || fail "unattended: P2 and P5 not listed as skipped"
+[ "$lines" = $((nrows - 3)) ] && ok "unattended group 1: $lines result lines, each in bench-checks.tsv's result format" \
+  || fail "unattended group 1: $lines well-formed result lines, want $((nrows - 3)) (every group 1 row but P2, P5 and P6)"
+grep -q 'skipped:.*P2(needs a hand.*P5(needs a hand.*P6(needs a hand' "$work/group1.out" && ok "unattended: P2, P5 and P6 skipped and listed" || fail "unattended: P2, P5 and P6 not listed as skipped"
 [ $rc = 1 ] && ok "unattended: exit 1, for a row that did not confirm on the twin's read-back" || fail "unattended: exit $rc, not 1 (rows that do not confirm on the twin; 2 is run.sh's die)"
 grep -qE '^D2 unclear: .*requirement not met' "$work/group1.out" && ok "unattended: D2's unfinished twin run read as unclear (its own line: requirement not met)" || fail "unattended: D2's missing marker not reported on D2's line"
 seq=$(grep -E '^(download|write|reset)' "$kit/calls.log" | head -n 3 | cut -d' ' -f1 | paste -sd' ' -)
@@ -137,8 +187,8 @@ seq=$(grep -E '^(download|write|reset)' "$kit/calls.log" | head -n 3 | cut -d' '
 grep -q '^write --chip [^ ]* b32 0x20000400 0$' "$kit/calls.log" && ok "D1's DTCM word zeroed before its run" || fail "D1's 0x20000400 not zeroed"
 grep -q '^download --chip [^ ]* --verify .*bench-f2.elf' "$kit/calls.log" && ok "--allow-erase: F2 ran" || fail "--allow-erase: F2 did not run"
 
-for id in P2 P5; do
-  # These two take the read's word bare, as a probe-rs that prints it without the address would (run.sh takes either).
+for id in P2 P5 P6; do
+  # These take the read's word bare, as a probe-rs that prints it without the address would (run.sh takes either).
   : >"$kit/calls.log"
   rc=0; (cd "$kit" && printf '\n\n\n\n' | STUB_BARE=1 STUB_POWER=1 ./run.sh "$id") >"$work/$id.out" 2>&1 || rc=$?
   cp "$kit/calls.log" "$work/$id.calls"
@@ -234,7 +284,7 @@ r=; for c in "A&F0=F0" "A&0F=0" "A=F0" "A!=F0" "A!=0" "A=1|A=F0" "A=F0,B=0" "B!=
 # Every row's verdict on the twin's read-back, pinned (Renode's SetSeed 1: the read-backs repeat). A judge with confirms and
 # refutes swapped, or a term read wrongly, moves one of these.
 pinned="$(sed -n 's/^# pinned (LC_ALL=C order): //p' "$src/bench/selftest.sh")"
-got_v=$(cat "$work/group1.out" "$work/P2.out" "$work/P5.out" "$work/g2.out" "$work/g3.out" "$work/f1.out" "$work/p1.out" \
+got_v=$(cat "$work/group1.out" "$work/P2.out" "$work/P5.out" "$work/P6.out" "$work/g2.out" "$work/g3.out" "$work/f1.out" "$work/p1.out" \
   | awk -F'\t' '/^[A-Z][0-9]+\t/ && NF == 6 { print $1 "=" $6 }' | LC_ALL=C sort -u | paste -sd' ' -)
 [ "$got_v" = "$pinned" ] && ok "every row's verdict on the twin as pinned ($(wc -w <<<"$pinned") rows)" || fail "verdicts on the twin: '$got_v', pinned '$pinned'"
 
