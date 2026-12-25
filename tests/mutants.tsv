@@ -183,7 +183,7 @@ G23-registrationCount	model/GuardedSTM32_GPIOPort.cs	if(points.Length != 1)	if(f
 G24-latchRecorded	model/GuardedSTM32_GPIOPort.cs	afFaulted |= entering;	;	gpio-recorded	gpio-recorded
 # TVI-WO-1301a: one mutant per guard it adds (diff-sized), each with the case that must kill it.
 H01-driveByMode	model/GuardedSTM32_GPIOPort.cs	var level = m == 1 ? ((odr >> pin) & 1) == 1                       //	var level = true ? ((odr >> pin) & 1) == 1                       //	gpio-analogled	gpio-analogled
-H02-switchDrives	model/GuardedSTM32_GPIOPort.cs	            Drive(changed);	            ;	gpio-analogout	gpio-analogout
+H02-switchDrives	model/GuardedSTM32_GPIOPort.cs	            Drive(changed);	            ;	gpio-analogout	gpio-analogout:analogout
 H03-afEntry	model/GuardedSTM32_GPIOPort.cs	return sources.Any(g => g.IsSet) ^ inverted.Contains(pin * 16 + af);	return null;	gpio-afenter	gpio-afenter
 H04-afInverted	model/GuardedSTM32_GPIOPort.cs	return sources.Any(g => g.IsSet) ^ inverted.Contains(pin * 16 + af);	return sources.Any(g => g.IsSet);	gpio-afentern	gpio-afentern
 H05-odrLatched	model/GuardedSTM32_GPIOPort.cs	: b == OdrOffset ? odr :	: b == OdrOffset ? Idr() :	gpio-afodr	gpio-afodr
@@ -804,11 +804,11 @@ S6b-43-i2cTimingThree	model/GuardedSTM32F7_I2C.cs	            if(low > 2)	      
 S6b-44-i2cTimingPresc	model/GuardedSTM32F7_I2C.cs	var low = ((timingr & 0xFF) + 1) * (((timingr >> 28) & 0xF) + 1);	var low = ((timingr & 0xFF) + 1);	i2c-timing	i2c-timing
 S6b-45-i2cTimingScll	model/GuardedSTM32F7_I2C.cs	var low = ((timingr & 0xFF) + 1) *	var low = (timingr & 0xFF) *	i2c-timing	i2c-timing
 S6b-46-i2cTimingOff	model/GuardedSTM32F7_I2C.cs	refused |= RefusedTiming(value);	refused |= false;	i2c-timing	i2c-timing
-S6b-47-gpioOdOff	model/GuardedSTM32_GPIOPort.cs	|| RefusedPackage(offset, b, word, width) || RefusedOpenDrain(offset, b, word, width))	|| RefusedPackage(offset, b, word, width))	gpio-opendrain	gpio-opendrain
-S6b-48-gpioOdOtyper	model/GuardedSTM32_GPIOPort.cs	if(b != ModerOffset && b != OtyperOffset)	if(b != ModerOffset)	gpio-opendrain	gpio-opendrain
-S6b-49-gpioOdAdded	model/GuardedSTM32_GPIOPort.cs	 & ~OpenDrainOutputs(moder, otyper);	;	gpio-opendrain	gpio-opendrain
-S6b-50-gpioOdMode	model/GuardedSTM32_GPIOPort.cs	v |= ((moder >> (2 * pin)) & 3) == 1 && 	v |= ((moder >> (2 * pin)) & 1) == 1 && 	gpio-opendrain	gpio-opendrain
-S6b-51-gpioOdRecorded	model/GuardedSTM32_GPIOPort.cs	                fired |= RefusedOpenDrain(offset, b, word, width);\n	(empty)	gpio-opendrain	gpio-opendrain
+S6b-47-gpioOdOff	model/GuardedSTM32_GPIOPort.cs	|| RefusedPackage(offset, b, word, width) || RefusedOpenDrain(offset, b, word, width))	|| RefusedPackage(offset, b, word, width))	gpio-opendrain	gpio-opendrain:opendrain-enforcing
+S6b-48-gpioOdOtyper	model/GuardedSTM32_GPIOPort.cs	if(b != ModerOffset && b != OtyperOffset)	if(b != ModerOffset)	gpio-opendrain	gpio-opendrain:opendrain-recorded
+S6b-49-gpioOdAdded	model/GuardedSTM32_GPIOPort.cs	 & ~OpenDrainOutputs(moder, otyper);	;	gpio-opendrain	gpio-opendrain:opendrain-recorded
+S6b-50-gpioOdMode	model/GuardedSTM32_GPIOPort.cs	v |= ((moder >> (2 * pin)) & 3) == 1 && 	v |= ((moder >> (2 * pin)) & 1) == 1 && 	gpio-opendrain	gpio-opendrain:opendrain-recorded
+S6b-51-gpioOdRecorded	model/GuardedSTM32_GPIOPort.cs	                fired |= RefusedOpenDrain(offset, b, word, width);\n	(empty)	gpio-opendrain	gpio-opendrain:opendrain-recorded
 S6b-52-flashSpace	model/GuardedSTM32H7_Flash.cs	State(), Local(offset), value, width, Space(offset));\n            }	State(), Local(offset), value, width);\n            }	flash-clockfirst	flash-clockfirst
 S6b-53-flashLocal	model/GuardedSTM32H7_Flash.cs	return offset == (long)PwrD3cr ? offset - (long)PwrBase : offset >= RccBase ? offset - RccBase : offset;	return offset;	flash-clockfirst pwr-flashlow	flash-clockfirst
 S6b-54-pairSpace	model/GuardedSTM32H7_DMAMUX.cs	State(), crOffset, crValue, 32, space);	State(), crOffset, crValue, 32);	dmamux-pair	dmamux-pair

@@ -1,0 +1,153 @@
+//! TVI-WO-1316 (1), invariant 2: the page citations in a release's sources, and the pages of a held text.
+//!
+//! A citation is `p` or `pp`, then an optional `.` followed by a space, an optional space, and a page number, then an
+//! optional range: `-` or an en dash, and the last page. It stands alone: no letter, digit or `_` touches it on either side.
+//! So `p.0` (a Rust closure's field) and `p2a` are not citations. This is step 0's counter (`spike/1316/measure/citations.sh`)
+//! with the `.` made to need its space, which removes exactly its two `p.N` matches, both in `props.rs`.
+//!
+//! A held text's pages are bounded by its footers, the lines that hold `<page>/<total>` as a word. Page p runs from the line
+//! after page p-1's footer to its own footer. A page with no footer shares its range with the pages beside it that also have
+//! none, up to the next footer (step 0's Q3). Hashes are over the lines' raw bytes, each with its line ending
+//! (the held RM0433 text is CRLF; DS12117's is LF).
+
+/// One page citation: its 1-based line, and its first and last page (equal for a single page).
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub struct Cite {
+    pub line: usize,
+    pub first: u32,
+    pub last: u32,
+}
+
+fn word_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_'
+}
+
+/// Every page citation in TEXT, in order.
+pub fn scan(text: &str) -> Vec<Cite> {
+    let mut out = Vec::new();
+    for (n, line) in text.lines().enumerate() {
+        let chars: Vec<char> = line.chars().collect();
+        let mut i = 0;
+        while i < chars.len() {
+            if chars[i] != 'p' || (i > 0 && word_char(chars[i - 1])) {
+                i += 1;
+                continue;
+            }
+            let mut j = i + 1;
+            if chars.get(j) == Some(&'p') {
+                j += 1;
+            }
+            if chars.get(j) == Some(&'.') {
+                if chars.get(j + 1) != Some(&' ') {
+                    i += 1;
+                    continue;
+                }
+                j += 1;
+            }
+            if chars.get(j) == Some(&' ') {
+                j += 1;
+            }
+            let number = |at: &mut usize| {
+                let s = *at;
+                while chars.get(*at).is_some_and(char::is_ascii_digit) {
+                    *at += 1;
+                }
+                (*at > s).then(|| chars[s..*at].iter().collect::<String>().parse::<u32>().ok()).flatten()
+            };
+            let Some(first) = number(&mut j) else {
+                i += 1;
+                continue;
+            };
+            let mut last = first;
+            if matches!(chars.get(j), Some('-') | Some('\u{2013}')) {
+                let mut k = j + 1;
+                if let Some(l) = number(&mut k) {
+                    last = l.max(first);
+                    j = k;
+                }
+            }
+            if !chars.get(j).copied().is_some_and(word_char) {
+                out.push(Cite { line: n + 1, first, last });
+            }
+            i = j.max(i + 1);
+        }
+    }
+    out
+}
+
+/// The held text's lines, each with its line ending.
+pub fn lines(held: &[u8]) -> Vec<&[u8]> {
+    held.split_inclusive(|&b| b == b'\n').collect()
+}
+
+/// The 0-based line range `[from, to]` of each page 1..=TOTAL, by the footers. Refused: a footer out of order, a page
+/// past TOTAL, or a last page with no footer (nothing would bound it).
+pub fn pages(lines: &[&[u8]], total: u32) -> Result<Vec<(usize, usize)>, String> {
+    let suffix = format!("/{total}");
+    let mut footer: Vec<Option<usize>> = vec![None; total as usize + 1];
+    let mut last = 0u32;
+    for (i, l) in lines.iter().enumerate() {
+        let text = String::from_utf8_lossy(l);
+        let Some(page) = text.split_whitespace().find_map(|w| w.strip_suffix(suffix.as_str()).and_then(|p| p.parse::<u32>().ok())) else {
+            continue;
+        };
+        if page == 0 || page > total || page <= last {
+            return Err(format!("line {}: a footer for page {page} after page {last}'s, or past {total}", i + 1));
+        }
+        footer[page as usize] = Some(i);
+        last = page;
+    }
+    let end = footer[total as usize].ok_or(format!("page {total}, the last, has no footer"))?;
+    let mut out = vec![(0, 0); total as usize];
+    let mut from = 0;
+    let mut p = 1usize;
+    while p <= total as usize {
+        let mut q = p;
+        while footer[q].is_none() {
+            q += 1;
+        }
+        let to = footer[q].unwrap_or(end);
+        for r in p..=q {
+            out[r - 1] = (from, to);
+        }
+        from = to + 1;
+        p = q + 1;
+    }
+    Ok(out)
+}
+
+/// The sha256 of lines `[from, to]`, their raw bytes with their line endings.
+pub fn hash(lines: &[&[u8]], from: usize, to: usize) -> String {
+    crate::sha256::hex(&lines[from..=to].concat())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Sample citations are built at run time: written out here, they would be citations in a release source.
+    fn p(n: &str) -> String {
+        ["p", n].concat()
+    }
+
+    #[test]
+    fn scan_takes_each_form_and_refuses_lookalikes() {
+        let pp = |n: &str| ["pp", n].concat();
+        let text = format!(
+            "a {} b ({}) {} {} {}\n{} {} x{} {}a {}\n|p| p.0 p.1x",
+            p("373"), p("661"), pp(". 662-664"), p("371-372"), p("12\u{2013}14"), pp("9"), p(" 5"), p("7"), p("8"), p("4-")
+        );
+        let got: Vec<(usize, u32, u32)> = scan(&text).iter().map(|c| (c.line, c.first, c.last)).collect();
+        assert_eq!(got, [(1, 373, 373), (1, 661, 661), (1, 662, 664), (1, 371, 372), (1, 12, 14), (2, 9, 9), (2, 5, 5), (2, 4, 4)]);
+    }
+
+    #[test]
+    fn pages_run_between_footers_and_footerless_pages_share() {
+        let held = b"a\r\n1/4 X\r\nb\r\nc\r\nX 2/4\r\nd\r\n4/4 X\r\n";
+        let l = lines(held);
+        assert_eq!(pages(&l, 4), Ok(vec![(0, 1), (2, 4), (5, 6), (5, 6)]));
+        assert_eq!(hash(&l, 2, 4), crate::sha256::hex(b"b\r\nc\r\nX 2/4\r\n"));
+        assert!(pages(&lines(b"2/3\n1/3\n3/3\n"), 3).is_err());
+        assert!(pages(&lines(b"1/3\n2/3\n"), 3).is_err());
+    }
+}
