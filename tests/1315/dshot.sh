@@ -146,15 +146,18 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
       check "hole-width: a 16-bit DMA access to DMAR (PSIZE = MSIZE = half-word) refuses TVI-TIM-DMAR, unmodeled (p1616: DMAR is 32 bits)" \
         '[ $rc = 3 ] && records hole "len(bad) == 2 and bad[1][\"rule\"] == \"TVI-TIM-DMAR\" and bad[1][\"kind\"] == \"unmodeled\" and \"16-bit\" in bad[1][\"bit\"]"' ;;
     inflight)
-      # With TIM1's request held (UG) and no stream, a CPU write to DMAR refuses TVI-TIM-DMAR, unmodeled: whether a non-burst access
-      # moves the DMA index RM0433 does not say, so it moves nothing and CCR1 keeps 0. Then UDE cleared with the request held refuses
-      # the same.
-      run_case inflight - "${clocks[@]}" "$(w $((TIM1 + 0x48)) 0x30D)" "$(w $((TIM1 + 0x0C)) 0x100)" "$(w $((TIM1 + 0x14)) 0x1)" \
-        "$(w $((TIM1 + 0x4C)) 0x55)" "$(r C1 $((TIM1 + 0x34)))" "$(w $((TIM1 + 0x0C)) 0)"
-      check "inflight-ccr1: a CPU write to DMAR with the request held refuses TVI-TIM-DMAR, unmodeled, and moves nothing: CCR1 keeps 0 (p1616)" \
-        '[ $rc = 3 ] && is inflight C1 0 && records inflight "bad and bad[0][\"rule\"] == \"TVI-TIM-DMAR\" and bad[0][\"bit\"].endswith(\"by the CPU with UDE = 1\")"'
-      check "inflight-refusals: the CPU's DMAR write and UDE cleared with the request held refuse TVI-TIM-DMAR, unmodeled, in order" \
-        '[ $rc = 3 ] && records inflight "[(r[\"rule\"], r[\"kind\"], r[\"register\"]) for r in bad] == [(\"TVI-TIM-DMAR\", \"unmodeled\", x) for x in (\"TIMx_DMAR\", \"TIMx_DIER\")]"' ;;
+      # Writes to DMAR that are not a paced stream's access refuse TVI-TIM-DMAR, unmodeled, each named by its state: with UDE = 0;
+      # with UDE = 1 before any update event; and with TIM1's request held (UG) and no stream, where whether a non-burst access
+      # moves the DMA index RM0433 does not say, so it moves nothing and CCR1 keeps 0. Then UDE cleared with the request held
+      # refuses the same.
+      run_case inflight - "${clocks[@]}" "$(w $((TIM1 + 0x48)) 0x30D)" "$(w $((TIM1 + 0x4C)) 0x44)" "$(w $((TIM1 + 0x0C)) 0x100)" \
+        "$(w $((TIM1 + 0x4C)) 0x45)" "$(w $((TIM1 + 0x14)) 0x1)" "$(w $((TIM1 + 0x4C)) 0x55)" "$(r C1 $((TIM1 + 0x34)))" "$(w $((TIM1 + 0x0C)) 0)"
+      check "inflight-ccr1: a write to DMAR with the request held, not a paced stream's access, refuses TVI-TIM-DMAR, unmodeled, and moves nothing: CCR1 keeps 0 (p1616)" \
+        '[ $rc = 3 ] && is inflight C1 0 && records inflight "len(bad) == 4 and bad[2][\"rule\"] == \"TVI-TIM-DMAR\" and bad[2][\"bit\"] == \"DMAB[31:0] = 0x55 with the update DMA request held, not a paced stream\x27s access\""'
+      check "inflight-text: the DMAR writes with UDE = 0 and with UDE = 1 before any update event are named by those states (p1594, p1616)" \
+        '[ $rc = 3 ] && records inflight "[r[\"bit\"] for r in bad[:2]] == [\"DMAB[31:0] = 0x44 with UDE = 0\", \"DMAB[31:0] = 0x45 with UDE = 1 and no update DMA request held\"]"'
+      check "inflight-refusals: the three DMAR writes and UDE cleared with the request held refuse TVI-TIM-DMAR, unmodeled, in order" \
+        '[ $rc = 3 ] && records inflight "[(r[\"rule\"], r[\"kind\"], r[\"register\"]) for r in bad] == [(\"TVI-TIM-DMAR\", \"unmodeled\", x) for x in (\"TIMx_DMAR\", \"TIMx_DMAR\", \"TIMx_DMAR\", \"TIMx_DIER\")]"' ;;
     partial)
       # TVI-WO-1318 (1315-F21): one item on bursts of 1 (DBL = 0), enabled before any request; DBL then set to 3 between bursts,
       # with that one item left, not a whole burst of 4, refuses TVI-TIM-DMAR, unmodeled, at the DCR write, which DCR does not

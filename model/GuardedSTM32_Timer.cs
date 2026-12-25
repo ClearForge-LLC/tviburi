@@ -555,9 +555,13 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 return false;
             }
-            records.Refuse("TVI-TIM-DMAR", Unmodeled, "TIMx_DMAR", "DMAB[31:0] = 0x" + word.ToString("X") + (ude ? " by the CPU with UDE = 1" : " with no update DMA request held"),
-                ude ? "a CPU write to DMAR with UDE = 1 (transfer " + burstIndex + " of " + BurstTransfers + " next): whether a non-burst access moves the DMA index, RM0433 does not say"
-                    : "write to DMAR with no burst in flight (UDE = 0, or no update event since the last burst ended): which register it reaches, and whether it moves the DMA index, RM0433 does not say",
+            // TVI-WO-1318: never a paced stream's own access (that one is a burst transfer, Burst): the CPU's, or a stream no timer
+            // paces, which the timer cannot tell apart.
+            var held = UpdateDmaRequest.IsSet;
+            records.Refuse("TVI-TIM-DMAR", Unmodeled, "TIMx_DMAR", "DMAB[31:0] = 0x" + word.ToString("X")
+                    + (held ? " with the update DMA request held, not a paced stream's access" : ude ? " with UDE = 1 and no update DMA request held" : " with UDE = 0"),
+                held ? "a write to DMAR while the update DMA request is held (transfer " + burstIndex + " of " + BurstTransfers + " next) that is not a paced stream's DMA access (the CPU's, or a stream no timer paces): whether a non-burst access moves the DMA index, RM0433 does not say"
+                    : "a write to DMAR with no burst in flight (" + (ude ? "UDE = 1, no update event since the last burst ended" : "UDE = 0") + "), from the CPU or a stream no timer paces: which register it reaches, and whether it moves the DMA index, RM0433 does not say",
                 "RM0433 Rev 9 §38.3.28 p1585-1586; §38.4.22 p1616", State(), offset, word, width);
             return true;
         }
