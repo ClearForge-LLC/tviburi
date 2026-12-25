@@ -60,6 +60,12 @@ S6A_NARROW = {
 }
 
 
+# TVI-WO-1315 (ruled 2026-12-25T13:55Z item 2): PSC = 0x29, Sentinel-03's DShot prescaler, allowed by the RM's formula and marked as
+# not probed, with bench row 1315-1, so the value set still says which values silicon confirmed.
+ALLOW_1315 = {('TIMx_PSC', 'PSC[15:0]'): 'new uint[] { 0, 0x29, 0x3f, 0xc7 }'}
+NOTE_1315 = {('TIMx_PSC', 'PSC[15:0]'): '; 0x29: RM formula, not probed (CK_CNT = f / (PSC + 1), p1609; TVI-WO-1315, bench row 1315-1)'}
+
+
 def sw(detail):
     return 'stock, wrong (' + detail + ')'
 
@@ -104,6 +110,8 @@ def cls(reg, f, msb, lsb, reset):
             return ('Any', I, 'the stock model: interrupt enables (STM32_Timer.cs L215-233); with CCxE = 0 a running channel no longer reaches the pin (the guard gates it)')
         if base in ('COMIE', 'BIE', 'COMDE'):
             return ('Zero', U, '0 only: the stock model reserves the bit; COM and break are not modeled')
+        if base == 'UDE':   # TVI-WO-1315
+            return ('Any', G, 'kept by the guard (a stock tag): raises the update DMA request (TIM1_UP, TIM8_UP; Table 124 p697) at each update event, an overflow with UDIS = 0 or a UG with URS = 0 (p1588), held until the DMA has served DBL + 1 transfers through DMAR (p641, p1585-1586); cleared while the request is held refuses (TVI-TIM-DMAR, unmodeled)')
         return ('Zero', T, '0 only: a DMA request enable, a stock tag; DMA is the next 13NN')
     if reg == 'TIMx_SR':
         # TVI-WO-1205, ruled 2026-11-26T17:02Z: each SR field read against ArduPilot's armed run (Aethelgard 4400h's Sentinel-03:
@@ -168,8 +176,12 @@ def cls(reg, f, msb, lsb, reset):
         if base == 'LOCK':
             return ('Any', G, 'kept by the guard: frozen by the first BDTR write after reset (p1615); level 1 locks DTG, BKE, BKP, AOE and OISx/OISxN, level 2 also CCxP, CCxNP, OSSR and OSSI, level 3 also OCxM and OCxPE (p1615); a write that would change a locked bit is a predicted-fault (silicon keeps the old value)')
         return ('Zero', T if base in ('DTG', 'BKE', 'BKP', 'AOE') else U, '0 only: ' + {'DTG': 'no dead time is modeled', 'AOE': 'MOE is never set by the update event', 'BKE': 'no break input is modeled', 'BKP': 'no break input is modeled'}.get(base, 'the break inputs and their filters are not modeled (the stock model reserves bits 16-31)'))
-    if reg == 'TIMx_DCR':
-        return ('Zero', U, '0 only: DMA bursts are not modeled (DMA is the next 13NN)')
+    if reg == 'TIMx_DCR':   # TVI-WO-1315
+        if base == 'DBL':
+            return ('{' + ', '.join(str(i) for i in range(18)) + '}', G, 'kept by the guard (the stock model has no DCR): a burst is DBL + 1 transfers through DMAR, 1 to 18 (p1615); 10010-11111 are not defined; changed with part of a burst served refuses (TVI-TIM-DMAR, unmodeled)')
+        if base == 'DBA':
+            return ('Any', G, 'kept by the guard: transfer k of a burst reaches the register at (DBA + k) x 4 from TIMx_CR1 (p1615-1616), judged as that register; one that reaches DCR, DMAR or an offset with no register refuses at the access (TVI-TIM-DMAR, unmodeled)')
+        return ('Zero', RES, 'reserved: dropped, reads 0')
     if reg == 'TIMx_CCMR3':
         return ('Any', sw('the stock model has no CCMR3 and drops a write; OC5REF and OC6REF reach no pin and nothing modeled while CC5E = CC6E = 0 and GC5Cx = 0, so the value is kept by the guard and served on read (' + RULED + ' Q7; ArduPilot writes 0x1016868)'), 'kept by the guard and served on read; drives nothing')
     if reg in ('TIMx_CCR5', 'TIMx_CCR6'):
@@ -194,7 +206,7 @@ for line in open(tsv):
         tim1.append((off, f, msb, lsb, reset))
     reg = re.sub(r'^TIM1_', 'TIMx_', reg)
     if off == 0x4C:
-        continue   # DMAR: every access refuses (TVI-TIM-DMAR); the table cannot say "no value"
+        continue   # DMAR: a burst's access is judged as the register it reaches, any other refuses (TVI-TIM-DMAR); no value of its own
     rv = int(reset.replace(' ', ''), 16)
     fv = (rv >> lsb) & ((1 << (msb - lsb + 1)) - 1)
     rows.append((reg, off, f, msb, lsb, acc, fv, page))
@@ -234,6 +246,8 @@ for reg, off, f, msb, lsb, acc, fv, page in rows:
     name = f if f != 'Reserved' else f'Res{msb}_{lsb}'
     allowed = S6A_NARROW.get((reg, name), allowed)  # TVI-WO-1309 S6a
     k, behaves = READ_1206.get((reg, name), (k, behaves))  # TVI-WO-1206
+    allowed = ALLOW_1315.get((reg, name), allowed)  # TVI-WO-1315
+    behaves += NOTE_1315.get((reg, name), '')
     esc = lambda s: s.replace('\\', '\\\\').replace('"', '\\"')
     path = S6B_PATH.get((reg, name))  # TVI-WO-1309 S6b
     if path:

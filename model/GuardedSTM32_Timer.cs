@@ -68,6 +68,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             // TVI-WO-1309 S7 (1309-F16): an overflow's update event loads PSC into the active prescaler too (p1609), as a UG does
             // (Track), unless UDIS = 1 (p1589), so a PSC loaded by an overflow is not judged again.
             LimitReached += () => { if((base.ReadDoubleWord(Cr1Offset) & UdisBit) == 0) { pscActive = base.ReadDoubleWord(PscOffset); } };
+            LimitReached += () => { if((base.ReadDoubleWord(Cr1Offset) & UdisBit) == 0) { RaiseUpdateDma(); } };   // TVI-WO-1315: an overflow's update event
             // TVI-WO-1309 S5: the registers holding a stock-wrong or acknowledged row, each with its value at reset: the twin's read
             // (Served: the guard's copy, else the stock model), or 0 for EGR, which is write-only.
             foreach(var g in Fields.Where(f => Records.AckClass(f.Class) != null).GroupBy(f => f.Offset))
@@ -110,6 +111,14 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             Collections++;
         }
 
+        // TVI-WO-1315: TIM1_UP or TIM8_UP (DMAREQ_ID 15, 51; RM0433 Rev 9 Table 124 p697), for the platform's
+        // `UpdateDmaRequest -> dmamux1@N` (the consumer's line, as each USART's ReceiveDmaRequest is). Raised at an update event
+        // with UDE = 1 (p1594): an overflow with UDIS = 0, or a UG with UDIS = 0 and URS = 0 (p1588); held until the DMA serves it,
+        // since a peripheral releases its request only at the DMA's acknowledge, an access to it (§15.3.4 p641), so an update
+        // event while it is held raises nothing more. Then DBL + 1 accesses to DMAR each reach the register DBA + index names, and
+        // the request drops after the last (§38.3.28 p1585-1586; DCR p1615; DMAR p1616).
+        public GPIO UpdateDmaRequest { get; } = new GPIO();
+
         // The platform's routes bind here (measured: the probe of TVI-WO-1302.measure.md §2.3), not to the stock lines.
         public new IReadOnlyDictionary<int, IGPIO> Connections => connections;
         IReadOnlyDictionary<int, IGPIO> INumberedGPIOOutput.Connections => connections;
@@ -124,6 +133,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             uifMissed = false;
             ccMissed = 0;
             pscActive = 0;
+            dcr = 0;
+            ude = false;
+            burstIndex = 0;
+            UpdateDmaRequest.Unset();
             base.Reset();
             for(var i = 0; i < Channels; i++)
             {
@@ -245,6 +258,11 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 return;
             }
+            else if(b == DmarOffset && UpdateDmaRequest.IsSet)
+            {
+                Burst(offset, word, width);   // TVI-WO-1315: the burst's access, judged as the register it reaches
+                return;
+            }
             else if(records.Recorded)
             {
                 // Recorded mode (RUL-19) measures every path: each rule is evaluated and records what it finds.
@@ -253,9 +271,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 fired |= RefusedLock(offset, b, word, width);
                 fired |= RefusedField(offset, b, word, width);
                 fired |= RefusedLoad(offset, b, word, width);
+                fired |= RefusedBurst(offset, b, word, width);
             }
             else if(RefusedDmar(offset, b, word, width) || RefusedLock(offset, b, word, width) || RefusedField(offset, b, word, width)
-                || RefusedLoad(offset, b, word, width))
+                || RefusedLoad(offset, b, word, width) || RefusedBurst(offset, b, word, width))
             {
                 return;
             }
@@ -314,6 +333,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 pscActive = base.ReadDoubleWord(PscOffset);
                 uifMissed |= (cr1 & UrsBit) == 0 && (dier & UifBit) == 0;
+            }
+            if(b == EgrOffset && (word & UgBit) != 0 && (cr1 & (UdisBit | UrsBit)) == 0)
+            {
+                RaiseUpdateDma();   // TVI-WO-1315: UG's update event, with URS = 0 (p1588, p1599)
             }
             if(offset == SrOffset)   // a write at 0x12 leaves UIF and CCxIF as they were (rc_w0, p1597)
             {
@@ -406,6 +429,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             case CcerOffset: return ccer;
             case BdtrOffset: return bdtr;
             case Ccmr3Offset: return ccmr3;
+            case DcrOffset: return dcr;
+            case DierOffset: return base.ReadDoubleWord(DierOffset) | (ude ? UdeBit : 0);   // UDE is a stock tag, dropped
             case Af1Offset: case Af2Offset: return 1;   // BKINE, BK2INE reset 1 (p1619, p1621)
             }
             return b <= BdtrOffset ? base.ReadDoubleWord(b) : 0;
@@ -428,6 +453,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 bdtr = word;
                 break;
             case Ccmr3Offset: ccmr3 = word; break;
+            case DcrOffset: dcr = word & DcrBits; break;
+            case DierOffset: ude = (word & UdeBit) != 0; break;
             }
             if(b <= BdtrOffset)
             {
@@ -499,9 +526,71 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 return false;
             }
-            records.Refuse("TVI-TIM-DMAR", Unmodeled, "TIMx_DMAR", "DMAB[31:0] = 0x" + word.ToString("X"),
-                "write to DMAR: a DMA burst access to the register DCR.DBA names, which the twin does not model (DMA is the next 13NN)",
-                "RM0433 Rev 9 §38.4.22 p1616", State(), offset, word, width);
+            records.Refuse("TVI-TIM-DMAR", Unmodeled, "TIMx_DMAR", "DMAB[31:0] = 0x" + word.ToString("X") + " with no update DMA request held",
+                "write to DMAR with no burst in flight (UDE = 0, or no update event since the last burst ended): which register it reaches, and whether it moves the DMA index, RM0433 does not say",
+                "RM0433 Rev 9 §38.3.28 p1585-1586; §38.4.22 p1616", State(), offset, word, width);
+            return true;
+        }
+
+        // TVI-WO-1315: an update event with UDE = 1 raises the update DMA request; one already held is not raised again (p641).
+        private void RaiseUpdateDma()
+        {
+            if(ude && !UpdateDmaRequest.IsSet)
+            {
+                burstIndex = 0;
+                UpdateDmaRequest.Set();
+            }
+        }
+
+        // TVI-WO-1315: one access of the burst the held request asks for: transfer burstIndex reaches the register at
+        // (DBA + burstIndex) x 4 from TIMx_CR1 (p1616), written through this guard's own path, so that register's rules judge it.
+        // After DBL + 1 transfers the request drops (p1585-1586, DBL p1615). A transfer RM0433 gives no register for (DCR, DMAR
+        // itself, an offset with none, past the map) or not a word refuses, and in recorded mode moves nothing; the index moves on
+        // either way, as the DMA's access was made.
+        private void Burst(long offset, uint word, int width)
+        {
+            var target = (long)((dcr & 0x1F) + burstIndex) * 4;
+            var dbl = (int)(dcr >> 8 & 0x1F);
+            if(width != 32 || target == DcrOffset || target == DmarOffset || Hole(target))
+            {
+                records.Refuse("TVI-TIM-DMAR", Unmodeled, "TIMx_DMAR", "DMAB[31:0] = 0x" + word.ToString("X") + ", transfer " + burstIndex + " of DBL + 1 = " + (dbl + 1)
+                        + (width != 32 ? ", a " + width + "-bit access" : ", to offset 0x" + target.ToString("X")),
+                    width != 32 ? "a " + width + "-bit DMA access to DMAR: which bits of the register DBA + index names it reaches, RM0433 does not say for TIM1/TIM8, whose DMAR is 32 bits"
+                        : "a burst transfer that reaches offset 0x" + target.ToString("X") + " (DBA 0x" + (dcr & 0x1F).ToString("X") + " + index " + burstIndex
+                            + "), where RM0433 gives no register a burst may write (DCR, DMAR itself, or none): the twin cannot say what silicon does",
+                    "RM0433 Rev 9 §38.3.28 p1585-1586; §38.4.21 p1615 (DBA, DBL); §38.4.22 p1616; §38.4.32 Table 338 p1628", State(), offset, word, width);
+            }
+            else
+            {
+                Write(target, word, 32);
+            }
+            if(++burstIndex > dbl)
+            {
+                burstIndex = 0;
+                UpdateDmaRequest.Unset();
+            }
+        }
+
+        // TVI-WO-1315: what RM0433 does not say of a burst in flight: UDE cleared while the request is held, or DCR written with
+        // part of the burst served. Unmodeled.
+        private bool RefusedBurst(long offset, long b, uint word, int width)
+        {
+            string bit = null, condition = null;
+            if(b == DierOffset && (word & UdeBit) == 0 && UpdateDmaRequest.IsSet)
+            {
+                bit = "TIMx_DIER.UDE = 0 with the update DMA request held (transfer " + burstIndex + " of " + ((dcr >> 8 & 0x1F) + 1) + " next)";
+                condition = "UDE cleared while the update DMA request waits for the DMA: whether the request drops, and where a later burst starts, RM0433 does not say";
+            }
+            else if(b == DcrOffset && burstIndex != 0 && (word & DcrBits) != dcr)
+            {
+                bit = "TIMx_DCR = 0x" + (word & DcrBits).ToString("X") + " with " + burstIndex + " of " + ((dcr >> 8 & 0x1F) + 1) + " transfers served";
+                condition = "DCR changed in the middle of a burst: which register the next transfer reaches, RM0433 does not say";
+            }
+            if(bit == null)
+            {
+                return false;
+            }
+            records.Refuse("TVI-TIM-DMAR", Unmodeled, Register(b), bit, condition, "RM0433 Rev 9 §38.3.28 p1585-1586; §38.4.4 p1594 (UDE); §38.4.21 p1615", State(), offset, word, width);
             return true;
         }
 
@@ -635,6 +724,9 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private bool uifMissed;
         private uint ccMissed;
         private uint pscActive;
+        private uint dcr;          // TVI-WO-1315: DCR, which the stock model lacks
+        private bool ude;          // TIMx_DIER.UDE, a stock tag the stock model drops
+        private int burstIndex;    // the DMA index of the burst being served (p1616)
 
         private const int Channels = 4;
         private const uint PwmMode1 = 6;
@@ -664,6 +756,9 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private const long Ccr1Offset = 0x34;
         private const long BdtrOffset = 0x44;
         private const long DmarOffset = 0x4C;
+        private const long DcrOffset = 0x48;
+        private const uint DcrBits = 0x1F1F;   // DBL 12:8, DBA 4:0 (p1615)
+        private const uint UdeBit = 1u << 8;
         private const long Ccmr3Offset = 0x54;
         private const long Af1Offset = 0x60;
         private const long Af2Offset = 0x64;
@@ -794,7 +889,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             R("TIMx_DIER", 0x0C, "§38.4.4", "CC3DE", 11, 11, Zero, "tag", "0 only: a DMA request enable, a stock tag; DMA is the next 13NN", 1594),
             R("TIMx_DIER", 0x0C, "§38.4.4", "CC2DE", 10, 10, Zero, "tag", "0 only: a DMA request enable, a stock tag; DMA is the next 13NN", 1594),
             R("TIMx_DIER", 0x0C, "§38.4.4", "CC1DE", 9, 9, Zero, "tag", "0 only: a DMA request enable, a stock tag; DMA is the next 13NN", 1594),
-            R("TIMx_DIER", 0x0C, "§38.4.4", "UDE", 8, 8, Zero, "tag", "0 only: a DMA request enable, a stock tag; DMA is the next 13NN", 1594),
+            R("TIMx_DIER", 0x0C, "§38.4.4", "UDE", 8, 8, Any, "modeled by the guard", "kept by the guard (a stock tag): raises the update DMA request (TIM1_UP, TIM8_UP; Table 124 p697) at each update event, an overflow with UDIS = 0 or a UG with URS = 0 (p1588), held until the DMA has served DBL + 1 transfers through DMAR (p641, p1585-1586); cleared while the request is held refuses (TVI-TIM-DMAR, unmodeled)", 1594),
             R("TIMx_DIER", 0x0C, "§38.4.4", "BIE", 7, 7, Zero, "undefined in the stock model", "0 only: the stock model reserves the bit; COM and break are not modeled", 1594),
             R("TIMx_DIER", 0x0C, "§38.4.4", "TIE", 6, 6, new uint[] { 0 }, "acknowledged by name", "the stock model: interrupt enables (STM32_Timer.cs L215-233); with CCxE = 0 a running channel no longer reaches the pin (the guard gates it); read for 0x0: written 0 only, the mode the timer runs in on both sides: outputs (CCxS = 00), edge-aligned upcounting, updates enabled, no input XOR, no trigger interrupt (the guard holds SMCR.SMS at 0 and refuses EGR.TG) (TVI-WO-1206 A7; p1595, p1597; STM32_Timer.cs L222; STM32_Timer.cs L656)", 1594),
             R("TIMx_DIER", 0x0C, "§38.4.4", "COMIE", 5, 5, Zero, "undefined in the stock model", "0 only: the stock model reserves the bit; COM and break are not modeled", 1594),
@@ -886,7 +981,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             R("TIMx_CNT", 0x24, "§38.4.12", "Res30_16", 30, 16, Zero, "reserved", "reserved: dropped, reads 0", 1609),
             R("TIMx_CNT", 0x24, "§38.4.12", "CNT[15:0]", 15, 0, Any, "inherited, unaudited (acknowledged by name)", "the stock model: the counter value; not written by either firmware", 1609),
             R("TIMx_PSC", 0x28, "§38.4.13", "Res31_16", 31, 16, Zero, "reserved", "reserved: dropped, reads 0", 1609),
-            R("TIMx_PSC", 0x28, "§38.4.13", "PSC[15:0]", 15, 0, new uint[] { 0, 0x3f, 0xc7 }, "stock, wrong (the stock model applies a new PSC at the write, where silicon loads it at the next update event (p1531, p1609); refused where it is taken (TVI-TIM-PSC, unmodeled; TVI-WO-1309 S6b), never recorded for a value; no firmware here takes it: every PSC write is made with the counter stopped and followed by UG, which loads it on silicon: ArduPilot's two configurations and every generated boot's and the fixture's (spike/1206/data/main-8e15435/gen-writes.tsv))", "the stock model: CK_CNT = f / (PSC + 1) (p1609); probed (T1, the control); read for 0x0,0x3f,0xc7 (TVI-WO-1206; p1531, p1533, p1609; STM32_Timer.cs L349; STM32_Timer.cs L351-356)", 1609, null, "TVI-TIM-PSC"),
+            R("TIMx_PSC", 0x28, "§38.4.13", "PSC[15:0]", 15, 0, new uint[] { 0, 0x29, 0x3f, 0xc7 }, "stock, wrong (the stock model applies a new PSC at the write, where silicon loads it at the next update event (p1531, p1609); refused where it is taken (TVI-TIM-PSC, unmodeled; TVI-WO-1309 S6b), never recorded for a value; no firmware here takes it: every PSC write is made with the counter stopped and followed by UG, which loads it on silicon: ArduPilot's two configurations and every generated boot's and the fixture's (spike/1206/data/main-8e15435/gen-writes.tsv))", "the stock model: CK_CNT = f / (PSC + 1) (p1609); probed (T1, the control); read for 0x0,0x3f,0xc7 (TVI-WO-1206; p1531, p1533, p1609; STM32_Timer.cs L349; STM32_Timer.cs L351-356); 0x29: RM formula, not probed (CK_CNT = f / (PSC + 1), p1609; TVI-WO-1315, bench row 1315-1)", 1609, null, "TVI-TIM-PSC"),
             R("TIMx_ARR", 0x2C, "§38.4.14", "Res31_16", 31, 16, Zero, "reserved", "reserved: dropped, reads 0", 1609),
             R("TIMx_ARR", 0x2C, "§38.4.14", "ARR[15:0]", 15, 0, Any, "stock, wrong (the period is ARR ticks where silicon counts ARR + 1 (Figure 379 p1558); kept as the stock model's, coordinated with Aethelgard's motor witness (aethelgard-twin/src/timer.rs L6-24; ruled 2026-11-24T06:10Z Q1))", "the stock model: the auto-reload value; probed (T1)", 1609),
             R("TIMx_RCR", 0x30, "§38.4.15", "Res31_16", 31, 16, Zero, "reserved", "reserved: dropped, reads 0", 1610),
@@ -914,9 +1009,9 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             R("TIMx_BDTR", 0x44, "§38.4.20", "DTG[7:0]", 7, 0, Zero, "tag", "0 only: no dead time is modeled", 1612),
             R("TIMx_DCR", 0x48, "§38.4.21", "Res31_16", 31, 16, Zero, "reserved", "reserved: dropped, reads 0", 1615),
             R("TIMx_DCR", 0x48, "§38.4.21", "Res15_13", 15, 13, Zero, "reserved", "reserved: dropped, reads 0", 1615),
-            R("TIMx_DCR", 0x48, "§38.4.21", "DBL[4:0]", 12, 8, Zero, "undefined in the stock model", "0 only: DMA bursts are not modeled (DMA is the next 13NN)", 1615),
+            R("TIMx_DCR", 0x48, "§38.4.21", "DBL[4:0]", 12, 8, new uint[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17 }, "modeled by the guard", "kept by the guard (the stock model has no DCR): a burst is DBL + 1 transfers through DMAR, 1 to 18 (p1615); 10010-11111 are not defined; changed with part of a burst served refuses (TVI-TIM-DMAR, unmodeled)", 1615),
             R("TIMx_DCR", 0x48, "§38.4.21", "Res7_5", 7, 5, Zero, "reserved", "reserved: dropped, reads 0", 1615),
-            R("TIMx_DCR", 0x48, "§38.4.21", "DBA[4:0]", 4, 0, Zero, "undefined in the stock model", "0 only: DMA bursts are not modeled (DMA is the next 13NN)", 1615),
+            R("TIMx_DCR", 0x48, "§38.4.21", "DBA[4:0]", 4, 0, Any, "modeled by the guard", "kept by the guard: transfer k of a burst reaches the register at (DBA + k) x 4 from TIMx_CR1 (p1615-1616), judged as that register; one that reaches DCR, DMAR or an offset with no register refuses at the access (TVI-TIM-DMAR, unmodeled)", 1615),
             R("TIMx_CCMR3", 0x54, "§38.4.23", "Res31_25", 31, 25, Zero, "reserved", "reserved: dropped, reads 0", 1617),
             R("TIMx_CCMR3", 0x54, "§38.4.23", "OC6M[3]", 24, 24, Any, "stock, wrong (the stock model has no CCMR3 and drops a write; OC5REF and OC6REF reach no pin and nothing modeled while CC5E = CC6E = 0 and GC5Cx = 0, so the value is kept by the guard and served on read (ruled 2026-11-24T06:10Z Q7; ArduPilot writes 0x1016868))", "kept by the guard and served on read; drives nothing", 1617),
             R("TIMx_CCMR3", 0x54, "§38.4.23", "Res23_17", 23, 17, Zero, "reserved", "reserved: dropped, reads 0", 1617),
