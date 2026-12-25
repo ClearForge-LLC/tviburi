@@ -146,28 +146,38 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
       check "hole-width: a 16-bit DMA access to DMAR (PSIZE = MSIZE = half-word) refuses TVI-TIM-DMAR, unmodeled (p1616: DMAR is 32 bits)" \
         '[ $rc = 3 ] && records hole "len(bad) == 2 and bad[1][\"rule\"] == \"TVI-TIM-DMAR\" and bad[1][\"kind\"] == \"unmodeled\" and \"16-bit\" in bad[1][\"bit\"]"' ;;
     inflight)
-      # With TIM1's request held (UG) and no stream, a CPU write to DMAR refuses TVI-TIM-DMAR, unmodeled: whether a non-burst access
-      # moves the DMA index RM0433 does not say, so it moves nothing and CCR1 keeps 0. Then UDE cleared with the request held refuses
-      # the same.
-      run_case inflight - "${clocks[@]}" "$(w $((TIM1 + 0x48)) 0x30D)" "$(w $((TIM1 + 0x0C)) 0x100)" "$(w $((TIM1 + 0x14)) 0x1)" \
-        "$(w $((TIM1 + 0x4C)) 0x55)" "$(r C1 $((TIM1 + 0x34)))" "$(w $((TIM1 + 0x0C)) 0)"
-      check "inflight-ccr1: a CPU write to DMAR with the request held refuses TVI-TIM-DMAR, unmodeled, and moves nothing: CCR1 keeps 0 (p1616)" \
-        '[ $rc = 3 ] && is inflight C1 0 && records inflight "bad and bad[0][\"rule\"] == \"TVI-TIM-DMAR\" and bad[0][\"bit\"].endswith(\"by the CPU with UDE = 1\")"'
-      check "inflight-refusals: the CPU's DMAR write and UDE cleared with the request held refuse TVI-TIM-DMAR, unmodeled, in order" \
-        '[ $rc = 3 ] && records inflight "[(r[\"rule\"], r[\"kind\"], r[\"register\"]) for r in bad] == [(\"TVI-TIM-DMAR\", \"unmodeled\", x) for x in (\"TIMx_DMAR\", \"TIMx_DIER\")]"' ;;
+      # Writes to DMAR that are not a paced stream's access refuse TVI-TIM-DMAR, unmodeled, each named by its state: with UDE = 0;
+      # with UDE = 1 before any update event; and with TIM1's request held (UG) and no stream, where whether a non-burst access
+      # moves the DMA index RM0433 does not say, so it moves nothing and CCR1 keeps 0. Then UDE cleared with the request held
+      # refuses the same.
+      run_case inflight - "${clocks[@]}" "$(w $((TIM1 + 0x48)) 0x30D)" "$(w $((TIM1 + 0x4C)) 0x44)" "$(w $((TIM1 + 0x0C)) 0x100)" \
+        "$(w $((TIM1 + 0x4C)) 0x45)" "$(w $((TIM1 + 0x14)) 0x1)" "$(w $((TIM1 + 0x4C)) 0x55)" "$(r C1 $((TIM1 + 0x34)))" "$(w $((TIM1 + 0x0C)) 0)"
+      check "inflight-ccr1: a write to DMAR with the request held, not a paced stream's access, refuses TVI-TIM-DMAR, unmodeled, and moves nothing: CCR1 keeps 0 (p1616)" \
+        '[ $rc = 3 ] && is inflight C1 0 && records inflight "len(bad) == 4 and bad[2][\"rule\"] == \"TVI-TIM-DMAR\" and bad[2][\"bit\"] == \"DMAB[31:0] = 0x55 with the update DMA request held, not a paced stream\x27s access\""'
+      check "inflight-text: the DMAR writes with UDE = 0 and with UDE = 1 before any update event are named by those states (p1594, p1616)" \
+        '[ $rc = 3 ] && records inflight "[r[\"bit\"] for r in bad[:2]] == [\"DMAB[31:0] = 0x44 with UDE = 0\", \"DMAB[31:0] = 0x45 with UDE = 1 and no update DMA request held\"]"'
+      check "inflight-refusals: the three DMAR writes and UDE cleared with the request held refuse TVI-TIM-DMAR, unmodeled, in order" \
+        '[ $rc = 3 ] && records inflight "[(r[\"rule\"], r[\"kind\"], r[\"register\"]) for r in bad] == [(\"TVI-TIM-DMAR\", \"unmodeled\", x) for x in (\"TIMx_DMAR\", \"TIMx_DMAR\", \"TIMx_DMAR\", \"TIMx_DIER\")]"' ;;
     partial)
-      # A transfer that ends mid-burst: one item on bursts of 1 (DBL = 0), enabled before any request; DBL then set to 3 between
-      # bursts; UG raises the request and the DMA moves its one item to CCR1, NDT 0 and EN cleared, the burst at transfer 1 of 4.
-      # Then DCR changed with the burst part-served refuses TVI-TIM-DMAR, and the stream enabled again (NDT 4, a whole burst)
-      # refuses TVI-DMA-REQUEST at EN: it would end mid-burst. Both unmodeled.
-      run_case partial - "${clocks[@]}" "${buffer[@]}" "$(w $((TIM1 + 0x48)) 0xD)" "$(w $((TIM1 + 0x0C)) 0x100)" \
+      # TVI-WO-1318 (1315-F21): one item on bursts of 1 (DBL = 0), enabled before any request; DBL then set to 3 between bursts,
+      # with that one item left, not a whole burst of 4, refuses TVI-TIM-DMAR, unmodeled, at the DCR write, which DCR does not
+      # take: so UG's request moves the item as a whole burst of 1, NDT 0 and EN cleared, and no transfer ends part-served.
+      p=("${clocks[@]}" "${buffer[@]}" "$(w $((TIM1 + 0x48)) 0xD)" "$(w $((TIM1 + 0x0C)) 0x100)" \
         "$(w $C11CR 15)" "$(w $S3PAR 0x4001004C)" "$(w $S3M0AR 0x24000000)" "$(w $S3NDTR 1)" "$(w $S3FCR 0x7)" "$(w $S3CR 0x5441)" \
-        "$(w $((TIM1 + 0x48)) 0x30D)" "$(w $((TIM1 + 0x14)) 0x1)" "$(r C1 $((TIM1 + 0x34)))" "$(r NDTR $S3NDTR)" \
-        "$(w $((TIM1 + 0x48)) 0x30E)" "$(w $S3NDTR 4)" "$(w $S3CR 0x5441)"
-      check "partial-dcr: the DMA's one item reaches CCR1 and ends the transfer at transfer 1 of 4; DCR changed then refuses TVI-TIM-DMAR, unmodeled (p1615)" \
-        '[ $rc = 3 ] && is partial C1 0x11 && is partial NDTR 0 && records partial "bad and (bad[0][\"rule\"], bad[0][\"register\"]) == (\"TVI-TIM-DMAR\", \"TIMx_DCR\")"'
-      check "partial-en: the stream enabled with the burst part-served refuses TVI-DMA-REQUEST, unmodeled, at EN, though NDT 4 is a whole burst (p1585-1586)" \
-        '[ $rc = 3 ] && records partial "len(bad) == 2 and bad[1][\"rule\"] == \"TVI-DMA-REQUEST\" and bad[1][\"kind\"] == \"unmodeled\" and bad[1][\"bit\"].endswith(\"with transfer 1 of 4 next\")"' ;;
+        "$(w $((TIM1 + 0x48)) 0x30D)" "$(w $((TIM1 + 0x14)) 0x1)" "$(r C1 $((TIM1 + 0x34)))" "$(r NDTR $S3NDTR)" "$(r DCR $((TIM1 + 0x48)))")
+      run_case partial - "${p[@]}"
+      check "partial-dbl: DBL set to 3 with one item left on the running paced stream refuses TVI-TIM-DMAR, unmodeled, naming the stream; DCR keeps 0xD and UG moves the item as a burst of 1 (p1585-1586, p1615)" \
+        '[ $rc = 3 ] && is partial C1 0x11 && is partial NDTR 0 && is partial DCR 0xD && records partial "len(bad) == 1 and (bad[0][\"rule\"], bad[0][\"kind\"], bad[0][\"register\"]) == (\"TVI-TIM-DMAR\", \"unmodeled\", \"TIMx_DCR\") and bad[0][\"bit\"].startswith(\"TIMx_DCR.DBL = 3 (bursts of 4) with \") and bad[0][\"bit\"].endswith(\" stream 3 (NDT 1) left\")"'
+      # Recorded (timer1 and dma2), where that write is recorded and passes, the transfer ends part-served at transfer 1 of 4, the
+      # one route left to that state: then DCR changed (DBL 2) records TVI-TIM-DMAR, and the stream enabled again (NDT 3, a whole
+      # burst of 3) records TVI-DMA-REQUEST at EN.
+      WIRES="/^tviburiTimer1:\$/{n;s/enforcing/recorded/}
+/^tviburiDma2:\$/{n;s/enforcing/recorded/}
+$wires" run_case partialrec - "${p[@]}" "$(w $((TIM1 + 0x48)) 0x20D)" "$(w $S3NDTR 3)" "$(w $S3CR 0x5441)"
+      check "partial-dcr: recorded, the one item ends the transfer at transfer 1 of 4; DCR changed then records TVI-TIM-DMAR, unmodeled (p1615)" \
+        '[ $rc = 1 ] && is partialrec C1 0x11 && is partialrec NDTR 0 && records partialrec "len(bad) == 3 and [(r[\"rule\"], r[\"register\"]) for r in bad[:2]] == [(\"TVI-TIM-DMAR\", \"TIMx_DCR\")] * 2 and bad[1][\"bit\"].endswith(\"with 1 of 4 transfers served\")"'
+      check "partial-en: recorded, the stream enabled with the burst part-served records TVI-DMA-REQUEST, unmodeled, at EN, though NDT 3 is a whole burst (p1585-1586)" \
+        '[ $rc = 1 ] && records partialrec "len(bad) == 3 and bad[2][\"rule\"] == \"TVI-DMA-REQUEST\" and bad[2][\"kind\"] == \"unmodeled\" and bad[2][\"bit\"].endswith(\"with transfer 1 of 3 next\")"' ;;
     ndt)
       # NDT = 6 on bursts of 4: the transfer would end mid-burst; TVI-DMA-REQUEST, unmodeled, at EN.
       run_case ndt - "${clocks[@]}" "${timer[@]}" "$(w $C11CR 15)" "$(w $S3PAR 0x4001004C)" "$(w $S3M0AR 0x24000000)" "$(w $S3NDTR 6)" "$(w $S3FCR 0x7)" "$(w $S3CR 0x5441)"
@@ -176,17 +186,19 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
     fifo)
       # FIFO mode (DMDIS = 1) passes on a memory-to-memory stream (silicon sets DMDIS there itself, p667), which moves its 4 words,
       # and refuses TVI-DMA-FIELD, unmodeled, at EN on a peripheral-to-memory stream on 41, which no timer paces (p650-653), and on a
-      # memory-to-peripheral stream on 42 (usart1_tx_dma, unpaced), which passes in direct mode first (DMDIS = 0, FCR = 0x21). (On
+      # memory-to-peripheral stream on 42 (usart1_tx_dma, unpaced), which in direct mode first (DMDIS = 0, FCR = 0x21) passes and
+      # moves its 4 words to its fixed PAR, which reads 0 before EN and the last word, 0x14, after. (On
       # the paced stream it passes: burst, FCR = 0x7.)
       run_case fifo - "${clocks[@]}" "${buffer[@]}" "$(w 0x40020024 0x7)" "$(w 0x40020018 0x24000000)" "$(w 0x4002001C 0x24001000)" "$(w 0x40020014 4)" \
         "$(w 0x40020010 0x5681)" "$(r D3 0x2400100C)" "$(w 0x40020804 41)" "$(w 0x40020030 0x40011024)" "$(w 0x40020034 0x38001900)" "$(w 0x4002002C 4)" \
         "$(w 0x4002003C 0x7)" "$(w 0x40020028 0x401)" "$(w 0x40020808 42)" "$(w 0x40020048 0x38001000)" "$(w 0x4002004C 0x24000000)" \
-        "$(w 0x40020044 4)" "$(w 0x40020054 0x21)" "$(w 0x40020040 0x441)" "$(w 0x40020040 0x440)" "$(w 0x40020044 4)" "$(w 0x40020054 0x25)" "$(w 0x40020040 0x441)"
+        "$(w 0x40020044 4)" "$(w 0x40020054 0x21)" "$(r M2P0 0x38001000)" "$(w 0x40020040 0x5441)" "$(r M2P 0x38001000)" "$(w 0x40020040 0x5440)" "$(w 0x40020044 4)" \
+        "$(w 0x40020054 0x25)" "$(w 0x40020040 0x5441)"
       check "fifo-m2m: DMDIS = 1 on a memory-to-memory stream passes and moves its 4 words (p667)" 'is fifo D3 0x14'
       check "fifo-refuse: DMDIS = 1 on a peripheral-to-memory stream on 41 refuses TVI-DMA-FIELD, unmodeled, at EN, and nothing else (p650-653)" \
         '[ $rc = 3 ] && records fifo "len(bad) == 2 and bad[0][\"rule\"] == \"TVI-DMA-FIELD\" and bad[0][\"kind\"] == \"unmodeled\" and bad[0][\"bit\"].startswith(\"DMA_SxFCR.DMDIS\")"'
-      check "fifo-m2p: on 42, memory to peripheral, DMDIS = 0 passes and DMDIS = 1 refuses TVI-DMA-FIELD, unmodeled, at EN, the run's only other record (p650-653)" \
-        '[ $rc = 3 ] && records fifo "len(bad) == 2 and bad[1][\"rule\"] == \"TVI-DMA-FIELD\" and bad[1][\"kind\"] == \"unmodeled\" and bad[1][\"bit\"].startswith(\"DMA_SxFCR.DMDIS\") and \"request 42\" in bad[1][\"bit\"]"' ;;
+      check "fifo-m2p: on 42, memory to peripheral, DMDIS = 0 passes and moves its words (PAR reads 0 before EN, the last word 0x14 after), and DMDIS = 1 refuses TVI-DMA-FIELD, unmodeled, at EN, the run's only other record (p650-653)" \
+        '[ $rc = 3 ] && is fifo M2P0 0 && is fifo M2P 0x14 && records fifo "len(bad) == 2 and bad[1][\"rule\"] == \"TVI-DMA-FIELD\" and bad[1][\"kind\"] == \"unmodeled\" and bad[1][\"bit\"].startswith(\"DMA_SxFCR.DMDIS\") and \"request 42\" in bad[1][\"bit\"]"' ;;
     notimer)
       # Request 15 with PAR = TIM8_DMAR refuses TVI-DMAMUX-PAIR (15 is TIM1_UP, whose register is TIM1_DMAR); request 51 with PAR in
       # memory passes the pair check but no guarded timer paces it: TVI-DMA-REQUEST, unmodeled, at EN.

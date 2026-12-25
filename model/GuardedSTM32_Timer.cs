@@ -35,9 +35,11 @@
 //                    more than one registration, or an initialLimit other than 0xFFFF (16 bits). unmodeled.
 //   TVI-TIM-WIDTH    a byte access, or a misaligned half-word (p1588: half-words or words). unmodeled.
 //   TVI-TIM-READ     a read of an offset with no register (0x50; past 0x68), or of DMAR. unmodeled.
-//   TVI-TIM-DMAR     a write to DMAR (0x4C) other than the DMA's own access while the update DMA request is held (a CPU
-//                    write, or none held), a DMA access that is not 32 bits or reaches no register, and, with a burst in
-//                    flight, UDE cleared or DCR changed (p1585-1586, p1616). unmodeled.
+//   TVI-TIM-DMAR     a write to DMAR (0x4C) other than a paced stream's own access while the update DMA request is held
+//                    (the CPU's, or a stream no timer paces), or with none held; a DMA access that is not 32 bits or
+//                    reaches no register; with a burst in flight, UDE cleared or DCR changed; and DBL changed while a paced
+//                    stream runs with items left that are not a whole number of the new bursts (TVI-WO-1318)
+//                    (p1585-1586, p1615-1616). unmodeled.
 //   TVI-TIM-LOCK     a write that would change a bit its LOCK level protects (p1615, the fields' own pages):
 //                    silicon keeps the old value. predicted-fault. The same value passes (RUL-18, amended).
 //   TVI-TIM-FIELD    the allow-list (`Fields`): a field given a value the model does not implement, or a write to an
@@ -130,7 +132,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         public int BurstTransfers => (int)(dcr >> 8 & 0x1F) + 1;
 
         // TVI-WO-1315: the burst's next transfer, for the DMA guard's check at EN; and set by the DMA guard around its own
-        // access to this timer, so that only a DMA access is served as a burst transfer (a CPU one refuses TVI-TIM-DMAR).
+        // access to this timer, so that only a DMA access is served as a burst transfer (any other refuses TVI-TIM-DMAR).
         public int BurstIndex => burstIndex;
         public bool DmaAccess { get; set; }
 
@@ -554,9 +556,13 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 return false;
             }
-            records.Refuse("TVI-TIM-DMAR", Unmodeled, "TIMx_DMAR", "DMAB[31:0] = 0x" + word.ToString("X") + (ude ? " by the CPU with UDE = 1" : " with no update DMA request held"),
-                ude ? "a CPU write to DMAR with UDE = 1 (transfer " + burstIndex + " of " + BurstTransfers + " next): whether a non-burst access moves the DMA index, RM0433 does not say"
-                    : "write to DMAR with no burst in flight (UDE = 0, or no update event since the last burst ended): which register it reaches, and whether it moves the DMA index, RM0433 does not say",
+            // TVI-WO-1318: never a paced stream's own access (that one is a burst transfer, Burst): the CPU's, or a stream no timer
+            // paces, which the timer cannot tell apart.
+            var held = UpdateDmaRequest.IsSet;
+            records.Refuse("TVI-TIM-DMAR", Unmodeled, "TIMx_DMAR", "DMAB[31:0] = 0x" + word.ToString("X")
+                    + (held ? " with the update DMA request held, not a paced stream's access" : ude ? " with UDE = 1 and no update DMA request held" : " with UDE = 0"),
+                held ? "a write to DMAR while the update DMA request is held (transfer " + burstIndex + " of " + BurstTransfers + " next) that is not a paced stream's DMA access (the CPU's, or a stream no timer paces): whether a non-burst access moves the DMA index, RM0433 does not say"
+                    : "a write to DMAR with no burst in flight (" + (ude ? "UDE = 1, no update event since UDE was set or the last burst ended" : "UDE = 0") + "), from the CPU or a stream no timer paces: which register it reaches, and whether it moves the DMA index, RM0433 does not say",
                 "RM0433 Rev 9 §38.3.28 p1585-1586; §38.4.22 p1616", State(), offset, word, width);
             return true;
         }
@@ -604,6 +610,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private bool RefusedBurst(long offset, long b, uint word, int width)
         {
             string bit = null, condition = null;
+            var burst = (int)(word >> 8 & 0x1F) + 1;   // the bursts a DCR write sets
             if(b == DierOffset && (word & UdeBit) == 0 && UpdateDmaRequest.IsSet)
             {
                 bit = "TIMx_DIER.UDE = 0 with the update DMA request held (transfer " + burstIndex + " of " + BurstTransfers + " next)";
@@ -613,6 +620,17 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 bit = "TIMx_DCR = 0x" + (word & DcrBits).ToString("X") + " with " + burstIndex + " of " + BurstTransfers + " transfers served";
                 condition = "DCR changed in the middle of a burst: which register the next transfer reaches, RM0433 does not say";
+            }
+            else if(b == DcrOffset && burst != BurstTransfers)
+            {
+                // TVI-WO-1318 (1315-F21): DBL changed between bursts while a paced stream runs, whose items left are not a whole
+                // number of the new bursts: its transfer would end with a burst part-served.
+                var left = machine.GetPeripheralsOfType<GuardedSTM32DMA>().SelectMany(d => d.PacedLeft(this, burst)).ToArray();
+                if(left.Length != 0)
+                {
+                    bit = "TIMx_DCR.DBL = " + (burst - 1) + " (bursts of " + burst + ") with " + string.Join(", ", left) + " left";
+                    condition = "DBL changed while a paced stream runs with items left that are not a whole number of the new bursts: the transfer would end with a burst part-served, and RM0433 does not say what the timer's request does then";
+                }
             }
             if(bit == null)
             {
