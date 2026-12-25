@@ -121,6 +121,69 @@ namespace Antmicro.Renode.Peripherals.Tviburi
 
         public const string LoadCitation = "Tviburi records contract (RUL-12); northstar invariant 5";
 
+        // TVI-WO-1311 (RUL-18, amended 2026-12-24): an access to a gated guard (IRccGated) with its bus interface clock off, ruled once
+        // for every guard. Silicon ignores the write and returns invalid data for the read (RM0433 Rev 9 §8.5.10 p373). The guard's
+        // Read and Write ask BusClockOn first, after their load and width checks: it allocates nothing, so a clocked access costs one
+        // lookup. Only when it answers false does the guard build what BusClock needs and take its answer:
+        //   On       (a read) the twin cannot say: the access goes on.
+        //   Dropped  a read, or a write that changes nothing by effect (`unchanged`; ruled 2026-12-24T14:48Z (a)): the read serves 0
+        //            and the write reaches nothing, with no record, as the RCC guard's bus lock did. The read's kind waits for the
+        //            owner's ruling (2026-12-24T14:48Z (b)).
+        //   Refused  (recorded mode) any other write: `rule`, predicted-fault, naming the enable bit; unmodeled when no RCC guard at
+        //            sysbus.rcc holds this guard under an alias with an enable rule (`known` false). The caller goes on. In enforcing
+        //            mode the same record, and the answer is Dropped: the write reaches nothing.
+        public enum Clock { On, Dropped, Refused }
+
+        public bool BusClockOn(out bool known, out string enableName, out string enablePage)
+        {
+            var rcc = Named<GuardedSTM32H7_RCC>(machine, "sysbus.rcc");
+            var on = false;
+            enableName = enablePage = null;
+            known = rcc != null && rcc.TryGetBusClock(owner, out on, out enableName, out enablePage);
+            return on;
+        }
+
+        public Clock BusClock(string rule, bool write, string register, long offset, uint value, int width, bool unchanged, string state,
+            bool known, string enableName, string enablePage)
+        {
+            if(!write && !known)
+            {
+                return Clock.On;
+            }
+            if(!write || (known && unchanged))
+            {
+                return Clock.Dropped;
+            }
+            if(known)
+            {
+                Refuse(rule, "predicted-fault", register, enableName + " = 0",
+                    width + "-bit write of " + register + " that changes it while " + OwnerName + "'s bus clock is not enabled: silicon ignores the write (\"When the bus interface clock is not active, read or write accesses to the peripheral registers are not supported\"), so the firmware does not get what it wrote",
+                    "RM0433 Rev 9 §8.5.10 p373 (an access with the bus interface clock off); " + enablePage + " (" + enableName + ")", state, offset, value, width);
+            }
+            else
+            {
+                Refuse(rule, "unmodeled", register, "none",
+                    width + "-bit write of " + register + " while no RCC guard at sysbus.rcc holds " + OwnerName + " under an alias with a bus-clock enable rule: the twin cannot say whether silicon takes the write",
+                    "TVI-WO-1311 (RUL-18, amended 2026-12-24: a guard with no enable rule for its instance refuses unmodeled)", state, offset, value, width);
+            }
+            return Recorded ? Clock.Refused : Clock.Dropped;
+        }
+
+        // The bits of a register a write can change, from its ledger rows (msb, lsb, class): every row but a reserved or read-only
+        // one. Zero for an offset with no row (a hole holds nothing a write could change). For a guard's `unchanged`, given to BusClock.
+        public static uint Writable(IEnumerable<Tuple<int, int, string>> rows)
+        {
+            var mask = 0u;
+            foreach(var r in rows)
+            {
+                if(!r.Item3.StartsWith("reserved", StringComparison.Ordinal) && !r.Item3.StartsWith("read-only", StringComparison.Ordinal))
+                {
+                    mask |= (r.Item1 == 31 && r.Item2 == 0 ? 0xFFFFFFFFu : ((1u << (r.Item1 - r.Item2 + 1)) - 1) << r.Item2);
+                }
+            }
+            return mask;
+        }
+
         public const string Enforcing = "enforcing";
         public const string RecordedMode = "recorded";
 

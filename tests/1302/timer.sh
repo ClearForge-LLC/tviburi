@@ -208,7 +208,7 @@ EOF" ;;
   ledger)
     mkdir -p "$work/ledger"
     rc=0; container -v "$src:/repo:ro,Z" -v "$work/ledger:/out:Z" "$IMAGE" sh -c '/repo/scripts/build-release /repo /out/release >/dev/null' </dev/null >"$work/ledger.stdout" 2>&1 || rc=$?
-    check "ledger: the release carries the timer guard's 225 field rows over its 25 registers (DMAR has none: TVI-TIM-DMAR), with the period and the first edge as stock-wrong rows citing p1558, Hi-Z shown low stated (ruled Q1, Q4), and bench rows T1 and T2 with the (rule, bit) lock2 and lockfrozen emit (RUL-18)" \
+    check "ledger: the release carries the timer guard's 225 field rows over its 25 registers (DMAR has none: TVI-TIM-DMAR), with the period and the first edge as stock-wrong rows citing p1558, Hi-Z shown low stated (ruled Q1, Q4), and bench rows T1-T3 with the (rule, bit) lock2, lockfrozen and enable-tim emit (RUL-18; T3 TVI-WO-1311)" \
       "[ \$rc = 0 ] && python3 -I -c '
 import json, sys
 rows = [json.loads(l) for l in open(sys.argv[1]).read().splitlines()[1:]]
@@ -219,7 +219,7 @@ ok = ok and by[(\"TIMx_ARR\", \"ARR[15:0]\")][\"state\"] == \"stock-wrong\" and 
 ok = ok and by[(\"TIMx_CR1\", \"CEN\")][\"state\"] == \"stock-wrong\" and \"p1558\" in by[(\"TIMx_CR1\", \"CEN\")][\"detail\"]
 ok = ok and \"driven low\" in by[(\"TIMx_CCER\", \"CC1E\")][\"behaves_as\"] and by[(\"TIMx_CCER\", \"CC1NE\")][\"allowed\"] == [0]
 bench = sorted((r[\"field\"], r[\"rule\"], r[\"bit\"]) for r in rows if r.get(\"peripheral\") == \"Tviburi.GuardedSTM32_Timer\" and r[\"row\"] == \"bench\")
-ok = ok and bench == [(\"T1\", \"TVI-TIM-LOCK\", \"TIMx_CCER bits 0x00000002 under LOCK level 2\"), (\"T2\", \"TVI-TIM-LOCK\", \"TIMx_BDTR bits 0x00000100 under LOCK level 0\")]
+ok = ok and bench == [(\"T1\", \"TVI-TIM-LOCK\", \"TIMx_CCER bits 0x00000002 under LOCK level 2\"), (\"T2\", \"TVI-TIM-LOCK\", \"TIMx_BDTR bits 0x00000100 under LOCK level 0\"), (\"T3\", \"TVI-TIM-ENABLE\", \"RCC_APB2ENR.TIM1EN = 0\")]
 sys.exit(0 if ok else 1)
 ' '$work/ledger/release/LEDGER.jsonl'" ;;
   registrations)

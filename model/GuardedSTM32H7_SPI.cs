@@ -70,7 +70,7 @@ using Antmicro.Renode.Peripherals.SPI;
 
 namespace Antmicro.Renode.Peripherals.Tviburi
 {
-    public class GuardedSTM32H7_SPI : STM32H7_SPI, IDoubleWordPeripheral, IWordPeripheral, IBytePeripheral, IDisposable
+    public class GuardedSTM32H7_SPI : STM32H7_SPI, IDoubleWordPeripheral, IWordPeripheral, IBytePeripheral, IDisposable, IRccGated
     {
         // `mode` comes from the platform description (RUL-19): "enforcing" or "recorded".
         public GuardedSTM32H7_SPI(IMachine machine, string mode = Records.Enforcing) : base(machine)
@@ -120,6 +120,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
 
         public new void WriteDoubleWord(long offset, uint value)
         {
+            if(!records.LoadFailed && ClockOff() && Fields.Any(f => f.Offset == offset) && Unchanged(offset, value))
+            {
+                return;   // TVI-SPI-ENABLE's exception: silicon ignores the write, and it changes nothing (ruled 2026-12-24T14:48Z (a))
+            }
             var fired = RefusedAccess(offset, value, 32, "write");
             fired |= records.Evaluates(fired) && RefusedOrder(offset, value, 32);
             fired |= records.Evaluates(fired) && RefusedWrite(offset, value);
@@ -498,6 +502,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         // peripherals unlocked on the bus, so this guard sees the access and refuses it by name.
         private bool RefusedEnable(long offset, ulong value, int width, string access)
         {
+            if(access == "write" && !Fields.Any(f => f.Offset == offset))
+            {
+                return false;   // TVI-SPI-FIELD's, unmodeled whether clocked or not (TVI-WO-1311)
+            }
             var rcc = Rcc(out var name);
             string kind, bit, condition, citation;
             if(rcc == null)
@@ -507,7 +515,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 condition = access + " of " + (name ?? "an SPI") + " with " + NoRcc + ": the twin cannot say whether its bus clock is enabled, nor watch its kernel clock";
                 citation = "TVI-WO-1300a (1), (2): the SPI guard asks the RCC guard, found by name (RUL-09 (b))";
             }
-            else if(!rcc.TryGetEnable(name, out var enabled, out var enableName, out var enablePage))
+            else if(!rcc.TryGetBusClock(this, out var enabled, out var enableName, out var enablePage))
             {
                 kind = Unmodeled;
                 bit = "none";
@@ -528,6 +536,49 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             }
             records.Refuse("TVI-SPI-ENABLE", kind, RegisterAt(offset), bit, condition, citation, State(), offset, value, width);
             return true;
+        }
+
+        // Whether the RCC guard holds this SPI with its bus clock off (TVI-SPI-ENABLE's predicted-fault branch).
+        private bool ClockOff()
+        {
+            return !records.BusClockOn(out var known, out _, out _) && known;
+        }
+
+        // TVI-WO-1311: whether a write with the bus clock off changes nothing, by effect (ruled 2026-12-24T14:48Z (a)). IFCR clears the
+        // SR flag at each bit written 1 (p2226-2227), so it changes nothing when every flag it would clear is already 0, except where
+        // the twin's flag is not silicon's (TXTF with TSIZE != 0, EOT after a suspend, MODF after a mode fault); CR1's CSTART is set
+        // by software and cleared by hardware, and CSUSP is write-only (p2216), so a 1 in either starts something unless CSTART is
+        // already 1, and IOLOCK's latch hides what CR1 holds; CFG2 is not known after a mode fault; TXDR never (a write queues a
+        // frame, p2227); any other register on the bits its rows can change (Records.Writable), as served.
+        private bool Unchanged(long offset, uint value)
+        {
+            var mask = Records.Writable(Fields.Where(f => f.Offset == offset).Select(f => Tuple.Create(f.Msb, f.Lsb, f.Class)));
+            switch(offset)
+            {
+            case TxdrOffset:
+                return false;
+            case IfcrOffset:
+                if(((value & IfcrTxtfc) != 0 && (base.ReadDoubleWord(Cr2Offset) & Cr2Tsize) != 0) || ((value & IfcrEotc) != 0 && eotBySuspend)
+                    || ((value & IfcrModfc) != 0 && (history != null || masterUnknown)))
+                {
+                    return false;
+                }
+                return (value & mask & base.ReadDoubleWord(SrOffset)) == 0;
+            case Cr1Offset:
+                if(ioLock || (value & Cr1Csusp) != 0 || ((value & Cr1Cstart) != 0 && (base.ReadDoubleWord(Cr1Offset) & Cr1Cstart) == 0))
+                {
+                    return false;
+                }
+                mask &= ~(Cr1Cstart | Cr1Csusp);
+                break;
+            case Cfg2Offset:
+                if(history != null || masterUnknown)
+                {
+                    return false;
+                }
+                break;
+            }
+            return mask == 0 || ((value ^ Served(offset, base.ReadDoubleWord(offset))) & mask) == 0;
         }
 
         // TVI-SPI-KERNEL (TVI-WO-1300a (2); RUL-18): a start with no kernel clock, by the RCC guard's query, recorded here, at
@@ -951,6 +1002,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private const uint Cfg2Ssoe = 1u << 29;
         private const uint IfcrModfc = 1u << 9;
         private const uint IfcrEotc = 1u << 3;
+        private const uint IfcrTxtfc = 1u << 4;
         private const uint Cr2Tsize = 0xFFFF;
         private const uint SrRxp = 1u << 0;
         private const uint SrEot = 1u << 3;

@@ -14,9 +14,10 @@
 # Exit 0 only if every selected test passed.
 set -euo pipefail
 
-IMAGE=ghcr.io/clearforge-llc/aethelgard-tools@sha256:1e0ab105ec42bdba66b773464f0b6679d622e4afdafef30ec4931e4326f49c63
+IMAGE=ghcr.io/clearforge-llc/aethelgard-tools@sha256:5072d92ffbb36a08554d6ea6cd97f66f71cfe1bd262f2dabd5ccb91d8994ea38
 ACCEPTANCE="unit modf modeled ardupilot generated field stable cfg2first iolock rmw forge stock-forge stock-modf modf-page removed-console crash-console crash-runner nomark conditions fields load crash identity verify reproducible manifest lognames guards teardown witnessed recorded allowlist held splitline mutstale mutverdict routeself"
 ADVERSARIAL="adv-removed adv-extra-arg adv-bad-variant adv-hook adv-loglevel adv-spray adv-noend adv-version adv-recorded adv-noname adv-release adv-cache adv-bench"
+ACCEPTANCE="$ACCEPTANCE imagepin"   # TVI-WO-1312 F26: the one image pin, held to Aethelgard's
 # TVI-WO-1300: the RCC guard's cases live in tests/1300/rcc.sh; each is a test here, rcc-<case>, run as part of the
 # acceptance group, so CI and tests/mutants.sh reach them.
 RCC_CASES=$(sed -n 's/^CASES="\(.*\)"$/\1/p' "$(dirname "$0")/1300/rcc.sh")
@@ -50,6 +51,9 @@ ACCEPTANCE="$ACCEPTANCE $(for c in $DMAMUX_CASES; do printf 'dmamux-%s ' "$c"; d
 # TVI-WO-1308: the PWR guard's cases live in tests/1308/pwr.sh; each is a test here, pwr-<case>, in the acceptance group.
 PWR_CASES=$(sed -n 's/^CASES="\(.*\)"$/\1/p' "$(dirname "$0")/1308/pwr.sh")
 ACCEPTANCE="$ACCEPTANCE $(for c in $PWR_CASES; do printf 'pwr-%s ' "$c"; done)"
+# TVI-WO-1311: the clock-off rule's cases live in tests/1311/enable.sh; each is a test here, enable-<case>, in the acceptance group.
+ENABLE_CASES=$(sed -n 's/^CASES="\(.*\)"$/\1/p' "$(dirname "$0")/1311/enable.sh")
+ACCEPTANCE="$ACCEPTANCE $(for c in $ENABLE_CASES; do printf 'enable-%s ' "$c"; done)"
 ALL="$ACCEPTANCE $ADVERSARIAL"
 if [ "${TVIBURI_TESTS:-}" = list ]; then printf '%s\n' $ALL; exit 0; fi
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -161,6 +165,35 @@ t_unit() {
     cargo test --offline --locked --manifest-path /repo/tools/tviburi-release/Cargo.toml --target-dir /out/target &&
     cargo test --offline --locked --manifest-path /repo/tools/tviburi-budget/Cargo.toml --target-dir /out/target'
   check "reference check, release program and budget judge: unit tests pass" '[ $rc -eq 0 ]'
+}
+
+t_imagepin() { # TVI-WO-1312 F26: tests/ci/image-pin.sh holds this tree's one pin to a copy of Aethelgard's, and anything
+  # but one pin on each side is no comparison (exit 2). .github/workflows/image-pin.yml runs it on the live file.
+  local d=$work/imagepin img same drift tag empty missing two other none junk
+  mkdir -p "$d/two/tests" "$d/other/tests" "$d/none/tests"
+  img=$(sed -n 's/^IMAGE=//p' "$src/tests/spike.sh")
+  printf '%s\n' "$img" >"$d/same"
+  printf '%s%s\n' "${img%?}" "$([ "${img: -1}" = 0 ] && echo 1 || echo 0)" >"$d/drift"
+  printf '%s\n' "${img%@*}:latest" >"$d/tag"
+  : >"$d/empty"
+  printf 'IMAGE=%s\nIMAGE=%s\n' "$img" "$img" >"$d/two/tests/spike.sh"
+  printf 'IMAGE=%s\nIMAGE=latest\n' "$img" >"$d/other/tests/spike.sh"
+  printf 'ACCEPTANCE=unit\n' >"$d/none/tests/spike.sh"
+  printf '%s\n# a comment\n' "$img" >"$d/junk"
+  imagepin_run() { local o r=0; o=$(sh "$src/tests/ci/image-pin.sh" "$@" 2>&1) || r=$?; printf '%s %s' "$r" "$o"; }
+  same=$(imagepin_run "$d/same"); drift=$(imagepin_run "$d/drift"); tag=$(imagepin_run "$d/tag")
+  empty=$(imagepin_run "$d/empty"); missing=$(imagepin_run "$d/absent"); two=$(imagepin_run "$d/same" "$d/two")
+  other=$(imagepin_run "$d/same" "$d/other"); none=$(imagepin_run "$d/same" "$d/none"); junk=$(imagepin_run "$d/junk")
+  check "pin-same: the tree's own pin, one line as Aethelgard's file holds it, passes" '[ "${same%% *}" = 0 ]'
+  check "pin-drift: one digest digit changed is IMAGE DRIFT (exit 1), naming both pins" \
+    '[ "${drift%% *}" = 1 ] && grep -qF "Tviburi pins $img; Aethelgard main pins $(cat "$d/drift")" <<<"$drift"'
+  check "pin-tag: a tag in place of a digest is no comparison (exit 2)" '[ "${tag%% *}" = 2 ]'
+  check "pin-empty: an empty fetch is no comparison (exit 2)" '[ "${empty%% *}" = 2 ]'
+  check "pin-missing: no fetched file is no comparison (exit 2)" '[ "${missing%% *}" = 2 ]'
+  check "pin-two: a tree that pins twice is no comparison (exit 2)" '[ "${two%% *}" = 2 ]'
+  check "pin-other: a tree with its pin and a second IMAGE= is no comparison (exit 2)" '[ "${other%% *}" = 2 ]'
+  check "pin-none: a tree with no IMAGE= is no comparison (exit 2)" '[ "${none%% *}" = 2 ]'
+  check "pin-junk: Aethelgard's pin with a second line is no comparison (exit 2)" '[ "${junk%% *}" = 2 ]'
 }
 
 t_afcheck() { # TVI-WO-1301 (1): its unit tests (each a planted change it must catch), then the committed data
@@ -1155,6 +1188,7 @@ for c in $I2C_CASES; do eval "t_i2c-$c() { t_sub tests/1306/i2c.sh i2c-$c $c; }"
 for c in $ADC_CASES; do eval "t_adc-$c() { t_sub tests/1307/adc.sh adc-$c $c; }"; done
 for c in $DMAMUX_CASES; do eval "t_dmamux-$c() { t_sub tests/1308/dmamux.sh dmamux-$c $c; }"; done
 for c in $PWR_CASES; do eval "t_pwr-$c() { t_sub tests/1308/pwr.sh pwr-$c $c; }"; done
+for c in $ENABLE_CASES; do eval "t_enable-$c() { t_sub tests/1311/enable.sh enable-$c $c; }"; done
 
 for t in ${TVIBURI_TESTS:-acceptance}; do
   case "$t" in
