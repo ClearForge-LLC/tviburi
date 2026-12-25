@@ -115,6 +115,34 @@ Predictions: spike/1310d/PREDICTIONS.md, committed (c86b928) before any instrume
 - The merge to ca25a28 changed nothing under tests/1302 or model/. The cause is unknown, and it is not called a flake.
 - Fix: when the check fails, print the console's timer1 and timer8 `peripherals` lines and its `OUT0 … STOCK0 …` line (or say that line is missing), so the next failure arrives with its cause.
 
+**F10. #122's `budget` on dbb0c5a refused a false `budget`, +44.6 MiB: the two-level step split 3/2 against 2/3, not growth.** Type: limit of the old judge (TVI-WO-1310b's window, its documented false `budget`), seen on a null draw. Owner: the architect's ruling (18:50Z: a spread fix goes in this PR).
+- Draw: ci run 51827781432, job `budget` 160229932816, an `AMD EPYC 9V74 80-Core Processor; nproc 4`.
+  - `REFUSE budget: the branch's median is 45676 KiB over main's`
+  - `MEDIANS main 668728 KiB, branch 714404 KiB`
+- **What gave 714404:** it is branch boot 3's judged number, max(`peak_kib` 714404, `vmhwm_kib` 714140). It is the median of the branch's fullest 32 MiB window (699856-732624 KiB: boots 2, 3 and 5).
+  - Main's window is 650940-683708 KiB (boots 3, 4 and 5), and its median is 668728.
+  - The per-second series is a 1 s print. `peak_kib` is the 0.1 s sampler's, and VmHWM is the kernel's. Stage 1 judges no mark.
+- **Spread, not growth.** Each boot's judged number sits on one of two groups about 48 MiB apart, on both sides:
+  - low: main 650940, 668728, 669656; branch 651248, 667184;
+  - high: main 700340, 716008; branch 699856, 714404, 715724.
+  - At the high level, the boots match pairwise within 0.5 MiB (700340 against 699856; 716008 against 715724). Main drew 3 low and 2 high, and the branch 2 low and 3 high, so each side's window took its own majority's level.
+  - This is the limit the judge's header names, "when the two sides' majorities sit on different levels of the step, it claims a false `budget`", and the unit test `a_split_two_levels_is_judged_by_each_sides_majority` pins it (CI job 159299291520, 1310-F3).
+  - **Nothing either side's boot loads differs but its release's sources list.**
+    - Against main, the branch changes no file under `model/`, `tools/tviburi-release` or `tools/tviburi-check`, so the two overlays come from the same sources.
+    - The two release hashes differ (main `sha256:99f4abc8…`, branch `sha256:50ba2ff1…`) because the release hashes `tests/1301/replay-1301.sh` among its sources (`tools/tviburi-release/src/main.rs:64`, `:746`), and this PR adds the marks there.
+    - Both sides boot with the same harness: main's boots print the marks too.
+    - dbb0c5a adds to 247773a (green) only #125's pin (the same image on both sides), #126's docs and F9's.
+  - **What the rows show of the groups:** four rungs, about 651, 668, 700 and 715 MiB. The top three track `committed` at P:
+    - 668 MiB at 326508-327020;
+    - 700 MiB at 341996;
+    - 715 MiB at 357420-357484, steps of 15,488 each.
+    - The 651 MiB rung reads 329644. The level is set before P. This is a reading, not a mechanism.
+- **More boots: a calculation, not a measurement.** Here 5 of 10 boots are high, estimated from this one draw on one class. If p is about 0.5, the window takes opposite groups on the two sides in about a quarter of draws at any boot count. Where p is small, as on the 9V45 (7 of 70, the judge's header), more boots would help.
+- **The late candidates on the same rows (spike/1310d/judge-as.sh):**
+  - a-P and a-R: +6.8 MiB, PASS. b-P and b-R: +7.1 MiB, PASS.
+  - a-E: -11.6 MiB, PASS. b-E: -11.4 MiB, PASS.
+  - After R the step leaves an echo of about 17-27 MiB (high boots 672900-675300, low 648256-658772), under the budget.
+
 ## Measured draws
 
 Each row is one draw, judged by the old judge as recorded and by every candidate on the same rows (spike/1310d/judge-as.sh).
@@ -130,6 +158,11 @@ Each row is one draw, judged by the old judge as recorded and by every candidate
 | the same run, `budget-tests` job 159980807485 | EPYC 9V45 | plant | `budget` +217.1 MiB | `budget` +256.4 | `budget` +256.4 | `budget` +256.7 | `budget` +257.1 | `budget` +257.1 | `budget` +256.3 |
 | tvi1312's gate on main, 67c8d4d (no marks; `/scratch/forge/tvi1312-work/gate2/*-67c8d4d.txt`) | Core Ultra 7 265K, load 18-20 (the architect, 07:55Z) | plant | `spread` (+69.5), test FAIL | - | - | - | - | - | - |
 | the same gate | the same | null | PASS +10.3 MiB | - | - | - | - | - | - |
+| CI run 51779657523 (ca25a28), `budget-tests` job 160078027879 (NOT JUDGED in CI: the class is listed; judged here as unlisted) | Xeon 6975P-C | plant | `budget` +78.7 MiB (the masking, 1310c-F1) | `budget` +257.1 | `budget` +257.1 | `budget` +256.4 | `budget` +257.4 | `budget` +257.4 | `budget` +256.7 |
+| the same run, `budget` job 160078027872 | Xeon Platinum 8370C | null | PASS +1.4 MiB | PASS +1.2 | PASS +1.2 | PASS +0.8 | PASS +1.4 | PASS +1.4 | PASS +1.1 |
+| the same run, attempt 2, `budget-tests` job 160102621339 | EPYC 7763 | plant | `budget` +222.1 MiB | `budget` +255.2 | `budget` +255.5 | `budget` +255.7 | `budget` +255.0 | `budget` +255.0 | `budget` +255.9 |
+| CI run 51827781432 (dbb0c5a), `budget` job 160229932816 | EPYC 9V74 | null | false `budget` +44.6 MiB (F10) | PASS +6.8 | PASS +6.8 | PASS -11.6 | PASS +7.1 | PASS +7.1 | PASS -11.4 |
+| the same run, `budget-tests` job 160229932875 | Xeon 6973P-C | plant | `budget` +157.2 MiB | `budget` +245.9 | `budget` +245.9 | `budget` +245.8 | `budget` +245.8 | `budget` +245.8 | `budget` +246.0 |
 
 **On tvi1312's plant draw:** main's boots peak early (4.3-4.9 s, 787-833 MiB) and settle to 485-555 MiB. The branch's peak at 8-9 s with the plant resident. That is 1310c-F1's mechanism on a class not-judged.txt doesn't list. So whether the spike masks the plant depends on load as well as CPU class, and a class list can't hold it. This is the case 1310d exists for.
 
