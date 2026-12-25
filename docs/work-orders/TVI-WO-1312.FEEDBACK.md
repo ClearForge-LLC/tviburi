@@ -250,3 +250,81 @@ no load error, timeout or container error (03:08-03:11Z; the two load errors fir
 
 Reduction pass (diff): −3 lines (`citations.tsv`) · 2 duplicates removed (the label rule's second copy; the runner-only
 `renode exit 124` alternative) · 1 dead path removed (an untested `capped-run` branch) · 0 protected kept · findings F31, F33
+
+### The review of `91eaba2` (architect, 2026-12-25T05:35Z): fixes in one push, after #116 merges
+
+What `91eaba2`'s CI run (51727460959) measured, and what it did not:
+- **All 11 shards passed.** From the shard logs: 917 of 917 rows were killed, each once, and no row read BROKEN, WRONG, ALIVE or STALE. This is F28's first measurement over the whole table: no row's kill was a hang, a container that did not run, or a file that does not parse.
+- **`budget-tests` drew a Xeon 6975P-C** (+58,570 KiB on `planted-256-MiB`). That is the 1310c-F1 class, which #116 fixes.
+- **`ci` stopped at its budget-tests line, so the aggregate step never ran, and F29's refusal was not measured on CI.**
+  - I rebuilt the eleven records from the shard logs (timestamps stripped): 583 cases ran, none twice. `--labelled` found 30 tests, #112's 29 plus `labelrecord`. `--unlabelled` exits 0.
+  - The aggregate run end to end on those records is below. The first real run of the aggregate on CI is this push's.
+
+- **F35 · SECURITY · the on-main check is bypassed by a shadowing tag · fixed** · `.github/workflows/release.yml` (ON-MAIN), `ci/release.sh all`
+  - `git merge-base --is-ancestor "$COMMIT" origin/main` resolves `refs/tags/origin/main` before the remote branch.
+  - Reproduced on `91eaba2`'s line in a planted repo. With HEAD at an off-main X, both of these exit 0:
+    - `COMMIT=X` with a tag `origin/main` at X;
+    - `COMMIT=rel`, where `rel` is a branch at X and a tag on main.
+  - **The dispatch check is now three lines, between ON-MAIN markers:**
+    - `COMMIT` must be a full sha;
+    - the checkout's HEAD must be `COMMIT`;
+    - `git merge-base --is-ancestor HEAD refs/remotes/origin/main`.
+  - **`ci/release.sh all`** takes a full sha and a full refname (default `refs/remotes/origin/main`). It refuses a short one, since a tag named like it would stand for it.
+  - **A tag and a branch literally named `refs/remotes/origin/main` at X do not shadow it either:** the full refname resolves first, and git only warns. `onmain` plants both.
+  - **`onmain` (new, host-only)** runs the ON-MAIN lines and `all` in that repo, eight checks: tag, name, checkout, pass, all-tag, all-ref, all-name, all-main. The checkout is dirty, so an `all` that passes its on-main check stops at the clean-checkout refusal, never at a build.
+  - **Mutants:**
+    - OM01: the dispatch's bare `origin/main`;
+    - OM02: `all`'s bare default;
+    - OM03: `all`'s refname check;
+    - OM04: `all`'s sha check;
+    - OM05: the dispatch's sha line;
+    - OM06: the dispatch's HEAD line.
+    - Each is killed by its own check.
+  - The tag ruleset is out of the repository and the owner's call; this fix does not depend on it.
+- **F36 · the PR's release job no longer reads the event's `base.sha` · fixed** · `release.yml`
+  - On a pull request the job builds `git merge-base HEAD refs/remotes/origin/main` as `all`.
+  - So an edited base cannot leave it building a stale commit, as run 51727460630 did (it refused `2c6d083`). The PR steps behind it, `dry`, `planted.sh`, `consumer-verify-test.sh` and enforcing, now run.
+  - **The workflow step itself is exercised only by CI's release job, on this push.** Locally I ran the commands it runs: `all` on the merge base, `dry`, `planted.sh` and `consumer-verify-test.sh` (evidence below).
+- **F37 · F29 dropped a shard silently · fixed** · `tests/mutants.sh --labelled`/`--unlabelled`, `tests/ci/shard.sh`, `tests/ci/aggregate.sh`
+  - `--labelled` ends with `labelled-record`, and only once it read every log; otherwise it exits 1 and writes none.
+  - `shard.sh` sets `crc=1` when the count fails.
+  - `--unlabelled` refuses with exit 2 a record whose shard ran cases without exactly one `labelled-record`.
+  - `aggregate.sh` drops the sentinel before `route aggregate`.
+  - **The record's path is verbatim:** `shard.yml` writes `ran.txt` whole into a `<<END_OF_RAN` output, and `ci.yml` prints each back to `ran-N.txt`.
+  - **New checks:** `labelrecord:sentinel` and `labelrecord:dropped`. `unrecorded` now plants a record that has its sentinel but no `labelled` line, so LR03 stays killed by its own check.
+  - **Mutants:** LR04 and LR05.
+  - **`shard.sh`'s `|| crc=1` has no check of its own.** It is labelled `belt-and-suspenders:`, backing the aggregate's refusal, so the shard that failed to count goes red too.
+- **F38 · the verifier read a member before checking it is a regular file · fixed** · `tools/tviburi-release/src/main.rs` `verify`
+  - **Every file `verify` reads goes through one helper, `read_regular`:** `symlink_metadata(..).is_file()`, then the read. That covers each member in the release directory and each file the MANIFEST pins under a Renode root.
+    - A FIFO, a device or a symlink is refused at once ("not a regular file"), never read.
+    - "no MANIFEST" now names its cause.
+    - The five files pinned in the image (the two assemblies and three stock files) are all regular, measured in the image. So the root's reads follow the ruling as written, with no exception for symlinks.
+  - **New plants:**
+    - in `t_verify`, M (`MANIFEST` a FIFO), N (`LEDGER.jsonl` a FIFO) and O (the root's `Renode.dll` a FIFO), each under `timeout 60` so that a regression fails and does not hang;
+    - in `consumer-verify-test.sh`, `fifo`: a tarball whose `MANIFEST` member is a FIFO, which the consumer's tar extracts. It now has 18 plants.
+  - **Case L's check changed.** It asserted that the verifier read the symlinked `Tviburi.cs` through to its right bytes. The verifier now must not read through a symlink, so L asserts `FAIL Tviburi.cs: not a regular file` beside `FAIL not regular files: Tviburi.cs`. L still fails, now by two lines.
+  - **Mutant:** VF06 (the helper's check). The reduction pass merged the two copies of the check, so one mutant covers both.
+- **F40 · `planted.sh`'s P5 had not failed as planted since F25 · fixed** · `ci/release.sh verify`
+  - **Found** by running the release job's PR steps locally for F36.
+  - **The cause:** on a failed verify, `verify` printed only the last five lines. F25's "the directory holds…" line pushed P5's restatement line out of them. Checked on `91eaba2`'s own `ci/release.sh verify`, on the same planted directory: the pwr line is not printed.
+  - **Why CI never saw it:** on every earlier #113 push, the PR release job failed at `all` on the stacked base, before `planted.sh` ran. F36 ends that.
+  - **The fix:** `verify` prints every FAIL line, then the rest of the last five (a build's error). P5 now fails as planted. `planted.sh` runs only in the release job, so this row has no mutant.
+- **F39 · my slip: I pushed `91eaba2` before asking for the retarget** · process
+  - **What it cost:** #113's base was still #112's branch, whose head `2c6d083` the squash left off main. So the `release` run on that push (51727460630) refused `2c6d083` and judged nothing of this change.
+  - **I compounded it:** I recommended closing and reopening the PR to get a fresh run, which is forbidden.
+  - **The rule:** ask for the retarget BEFORE the push that needs it, and never kick CI with a close-and-reopen, an empty commit, or a base edited and edited back. F36 removes the release job's dependence on the payload's base.
+
+**Evidence (Furnace, from `git archive` snapshots and shared clones, under my container lock, 05:33Z–05:55Z, load 4–7):**
+- **Cases:** `unit`, `verify` (M, N and O included), `mutverdict`, `onmain` and `labelrecord` pass.
+- **Mutants, each killed by its expected check:** OM01–06, LR01–05, VF01–06 and MV01–13. VF01–06 were rerun on the final head.
+- **The release job's PR steps, on `8588af1`:**
+  - `all` on the merge base `2a1b1d9` (= `origin/main`): two builds byte-identical, `verify` passed;
+  - `dry` on the head passed.
+- **On the final head:**
+  - `planted.sh`: P1–P5 each fail as planted;
+  - `consumer-verify-test.sh`: all 18 plants hold, `fifo` included.
+- **The aggregate end to end on `91eaba2`'s eleven records,** rebuilt from the shard logs with this head's `mutants.sh` and `aggregate.sh` on `91eaba2`'s tree: 1500 expected (583 cases, 917 mutants), 1500 ran, rc 0. With shard 5's `labelled-record` removed it fails and names `ran-5.txt`.
+- **The table:** 926 rows, 0 stale, ids unique, six columns, ASCII.
+
+Reduction pass (diff): −3 lines net (the helper: main.rs −1, its rows −2) · 1 duplicate removed (the regular-file check, written twice in `verify`, is one helper with one mutant) · 0 dead paths removed · 1 protected kept (`shard.sh`'s `|| crc=1`, labelled) · 1 finding below
+- **The finding:** the full-sha check is written twice, in the dispatch's ON-MAIN lines and in `ci/release.sh all`. Both copies are deliberate. The workflow's must run before any script of the checked-out tree, while `all` guards every other caller. Each has its own mutant (OM05, OM04). They are reported, not labelled, since the review specified both.

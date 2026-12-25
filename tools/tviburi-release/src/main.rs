@@ -898,16 +898,29 @@ fn build(repo: &Path, renode: &Path, out: &Path) -> Result<(String, String), Str
     Ok((hash, sha256::hex(ledger.as_bytes())))
 }
 
+/// A file the verifier reads, only if it is a regular file, never through a symlink: a FIFO named like one would block the read
+/// (TVI-WO-1312 #113 review, 4).
+fn read_regular(p: &Path) -> std::io::Result<Vec<u8>> {
+    if fs::symlink_metadata(p)?.is_file() {
+        fs::read(p)
+    } else {
+        Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "not a regular file"))
+    }
+}
+
 /// The consumer's check, line by line: (ok, line) pairs.
 /// TVI-WO-1312 F25 (ruled 2026-12-24T14:48Z Q5 (i)), the one verifier: DIR holds the tarball and its members and nothing else, each
 /// member the MANIFEST's, and with a Renode root, the assemblies and stock files the MANIFEST's `build` and `stock` lines name.
 fn verify(dir: &Path, pin: &str, renode: Option<&Path>) -> Vec<(bool, String)> {
     let mut out = Vec::new();
     let mut say = |ok: bool, line: String| out.push((ok, line));
-    let read = |name: &str| fs::read(dir.join(name));
-    let Ok(manifest) = read(MANIFEST) else {
-        say(false, format!("no {MANIFEST}"));
-        return out;
+    let read = |name: &str| read_regular(&dir.join(name));   // the directory's listing below names every member that is not regular
+    let manifest = match read(MANIFEST) {
+        Ok(m) => m,
+        Err(e) => {
+            say(false, format!("no {MANIFEST}: {e}"));
+            return out;
+        }
     };
     let got = sha256::hex(&manifest);
     if got != pin {
@@ -999,7 +1012,7 @@ fn verify(dir: &Path, pin: &str, renode: Option<&Path>) -> Vec<(bool, String)> {
     }
     if let Some(root) = renode {
         for (path, h) in &pinned {
-            match fs::read(root.join(path)) {
+            match read_regular(&root.join(path)) {   // every pinned file in the image is regular (measured 2026-12-25)
                 Ok(b) if sha256::hex(&b) == *h => say(true, format!("{path} under the Renode root is the MANIFEST's")),
                 Ok(b) => say(false, format!("{path} under the Renode root is sha256 {}, not the MANIFEST's {h}", sha256::hex(&b))),
                 Err(e) => say(false, format!("{path} under the Renode root: {e}")),

@@ -6,7 +6,8 @@
 # member (`.payload.cs`); a second `Tviburi.cs` member before the real one (TVI-WO-2100 adversarial pass, finding 6); the
 # template's placeholder twice; and, against a fake Renode root, each kind the MANIFEST pins there: Renode.dll,
 # Infrastructure.dll, a stock file edited and a stock file missing; and (TVI-WO-1312 Stage 2 adversarial pass) a symlink member
-# named like the tarball, pointing at the verifier, which must neither reach it nor pass. Exit 0 only if every plant held.
+# named like the tarball, pointing at the verifier, which must neither reach it nor pass; and (#113 review, 4) a FIFO member named
+# MANIFEST, which the verifier must refuse without reading. Exit 0 only if every plant held.
 set -eu
 here=$(cd "$(dirname "$0")/../.." && pwd)
 tar=$(cd "$(dirname "$1")" && pwd)/$(basename "$1") pin=$2
@@ -45,6 +46,8 @@ expect placeholder "FAIL TviburiRelease.cs.template does not match the manifest"
 out=$(v "$w/symlink.tar" "$pin")
 expect symlink "FAIL tviburi-release.tar does not hold exactly these files" "$out"
 expect symlink-fails "VERIFY FAIL" "$out"
+rm -rf "$w/f" && cp -r "$w/x" "$w/f" && rm "$w/f/MANIFEST" && mkfifo "$w/f/MANIFEST" && (cd "$w/f" && tar -cf "$w/fifo.tar" $order)
+expect fifo "FAIL no MANIFEST: not a regular file" "$(v "$w/fifo.tar" "$pin")"
 mkdir -p "$w/fake/platforms/cpus" && echo a >"$w/fake/Renode.dll" && echo b >"$w/fake/Infrastructure.dll" && echo c >"$w/fake/platforms/cpus/stm32h7.repl"
 out=$(v "$tar" "$pin" "$w/fake")
 expect renode-dll "FAIL Renode.dll under the Renode root is sha256" "$out"

@@ -3,7 +3,7 @@
 # tools/tviburi-route plan gives it, measured times from tests/ci/times.tsv, one case at a time in the suite's order
 # (two at once changed verdicts, 1202 measure §1.5). The cases run, then the mutants, whatever the cases gave.
 # Writes its record, `case <id>` and `mutant <id>` for each it ran, and `labelled <id>` for each case that makes several
-# labelled checks (TVI-WO-1312 F29), to TVIBURI_RAN (default: its scratch), for the
+# labelled checks (TVI-WO-1312 F29), then `labelled-record` once they were counted, to TVIBURI_RAN (default: its scratch), for the
 # aggregate. Exit 0 only if every case passed and every mutant was killed.
 set -uo pipefail
 [ $# -eq 2 ] || { echo "usage: tests/ci/shard.sh K N" >&2; exit 2; }
@@ -24,7 +24,9 @@ crc=0 mrc=0
 if [ -n "$cases" ]; then
   TVIBURI_TESTS="$cases" "$here/tests/spike.sh" | tee "$ci/cases.log"; crc=${PIPESTATUS[0]}
   sed -n 's/^RAN \([^ ]*\)$/case \1/p' "$ci/cases.log" >>"$ran"
-  "$here/tests/mutants.sh" --labelled "$ci/cases.log" >>"$ran"   # which clean cases make several labelled checks (F29)
+  # Which clean cases make several labelled checks (F29). belt-and-suspenders: `|| crc=1` backs the aggregate's refusal of a
+  # record with no labelled-record (#113 review, 3), so the shard that failed to count is the one that goes red.
+  "$here/tests/mutants.sh" --labelled "$ci/cases.log" >>"$ran" || crc=1
 fi
 if [ -n "$mutants" ]; then
   TVIBURI_MUTANTS="$mutants" "$here/tests/mutants.sh" | tee "$ci/mutants.log"; mrc=${PIPESTATUS[0]}

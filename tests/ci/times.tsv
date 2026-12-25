@@ -1198,3 +1198,15 @@ mutant	LR01-labelledCount	0.3
 mutant	LR02-unlabelledRow	0.3
 mutant	LR03-noRecord	0.3
 mutant	RH01-heldTimeout	26.0
+# TVI-WO-1312 #113 review: onmain and its rows, host-only like routeself (estimated); VF06 from verify's time plus the
+# 60 s timeouts its three FIFO plants reach under the mutant (estimated).
+case	onmain	0.5
+mutant	OM01-dispatchBareMain	0.5
+mutant	OM02-allBareMain	0.5
+mutant	OM03-allShortRef	0.5
+mutant	OM04-allFullSha	0.5
+mutant	VF06-regularRead	190.0
+mutant	LR04-sentinel	0.3
+mutant	LR05-dropped	0.3
+mutant	OM05-dispatchFullSha	0.5
+mutant	OM06-dispatchHead	0.5

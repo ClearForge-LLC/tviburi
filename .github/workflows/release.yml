@@ -5,8 +5,8 @@
 # creates a tag or a GitHub Release: its token can only read (`contents: read`), and no step writes to the repository.
 # The tag is the architect's, after TVI-WO-1205's verdict and Scotty's go (TVI-WO-2100).
 # On a pull request that touches the release's own files (ruled 2026-11-26T18:38Z Q24 (a)) it runs the same steps on the
-# pull request's base commit, a commit on main, so the off-main refusal stays as built and the workflow is proven before
-# it merges; a dispatch on the release commit follows the merge. On a pull request it also builds the pull request's own
+# merge base of the pull request's head and main, a commit on main, so the off-main refusal stays as built and the workflow
+# is proven before it merges (never the event's base.sha, which goes stale when a base is edited: TVI-WO-1312 #113 review, 2); a dispatch on the release commit follows the merge. On a pull request it also builds the pull request's own
 # tree twice (`ci/release.sh dry`, never a release), runs the planted failures (spike/2100/planted.sh) and the consumer's
 # binding check with its plants (spike/2100/consumer-verify-test.sh: `ci/release.sh consumer`, the one verifier, TVI-WO-1312
 # F25), against the image's Renode assemblies and stock files, so a change to the release's tools is exercised before it
@@ -58,14 +58,24 @@ jobs:
         env:
           COMMIT: ${{ inputs.commit }}
         run: |
-          git merge-base --is-ancestor "$COMMIT" origin/main || { echo "RELEASE FAIL: $COMMIT is not on main"; exit 1; }
+          # ON-MAIN (TVI-WO-1312 #113 review, 1): main is named by its full refname, so a tag named origin/main cannot stand
+          # for it, and the commit checked is the checkout's HEAD, so a name that is both a branch and a tag cannot be
+          # checked out as one and checked as the other. tests/spike.sh's onmain runs these lines.
+          # The sha and HEAD lines also bind the commit built and named ("$COMMIT") to the one checked.
+          [[ $COMMIT =~ ^[0-9a-f]{40}$ ]] || { echo "RELEASE FAIL: '$COMMIT' is not a full commit sha"; exit 1; }
+          [ "$(git rev-parse HEAD)" = "$COMMIT" ] || { echo "RELEASE FAIL: the checkout is $(git rev-parse HEAD), not $COMMIT"; exit 1; }
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main || { echo "RELEASE FAIL: $COMMIT is not on main"; exit 1; }
+          # ON-MAIN-END
       - name: Pull the pinned tools image, by digest
         run: podman pull "$(sed -n 's/^IMAGE=//p' tests/spike.sh)"
       - name: Build twice, compare byte for byte, verify, keep (ci/release.sh all)
         env:
-          COMMIT: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || inputs.commit }}
+          EVENT: ${{ github.event_name }}
+          DISPATCHED: ${{ inputs.commit }}
         run: |
-          TVIBURI_CI=1 TVIBURI_SCRATCH="$RUNNER_TEMP/tviburi" RELEASE_OUT="$RUNNER_TEMP/release" ci/release.sh all "$COMMIT" origin/main
+          COMMIT=$DISPATCHED
+          [ "$EVENT" != pull_request ] || COMMIT=$(git merge-base HEAD refs/remotes/origin/main)
+          TVIBURI_CI=1 TVIBURI_SCRATCH="$RUNNER_TEMP/tviburi" RELEASE_OUT="$RUNNER_TEMP/release" ci/release.sh all "$COMMIT" refs/remotes/origin/main
           cat "$RUNNER_TEMP/release/summary.md" >>"$GITHUB_STEP_SUMMARY"
       - name: "Pull request: its own tree built twice, compared and verified (ci/release.sh dry; not a release)"
         if: github.event_name == 'pull_request'

@@ -15,7 +15,7 @@
 set -euo pipefail
 
 IMAGE=ghcr.io/clearforge-llc/aethelgard-tools@sha256:5072d92ffbb36a08554d6ea6cd97f66f71cfe1bd262f2dabd5ccb91d8994ea38
-ACCEPTANCE="unit modf modeled ardupilot generated field stable cfg2first iolock rmw forge stock-forge stock-modf modf-page removed-console crash-console crash-runner nomark conditions fields load crash identity verify reproducible manifest lognames guards teardown witnessed recorded allowlist held splitline mutstale mutverdict routeself labelrecord"
+ACCEPTANCE="unit modf modeled ardupilot generated field stable cfg2first iolock rmw forge stock-forge stock-modf modf-page removed-console crash-console crash-runner nomark conditions fields load crash identity verify reproducible manifest lognames guards teardown witnessed recorded allowlist held splitline mutstale mutverdict routeself labelrecord onmain"
 ADVERSARIAL="adv-removed adv-extra-arg adv-bad-variant adv-hook adv-loglevel adv-spray adv-noend adv-version adv-recorded adv-noname adv-release adv-cache adv-bench"
 ACCEPTANCE="$ACCEPTANCE imagepin"   # TVI-WO-1312 F26: the one image pin, held to Aethelgard's
 # TVI-WO-1300: the RCC guard's cases live in tests/1300/rcc.sh; each is a test here, rcc-<case>, run as part of the
@@ -611,9 +611,12 @@ t_verify() {
     mkdir -p /out/J/platforms/cpus; echo a >/out/J/Renode.dll; echo b >/out/J/Infrastructure.dll; echo c >/out/J/platforms/cpus/stm32h7.repl
     $r verify /out/A $a /out/J >/out/J.txt; echo J=$?
     cp -r /out/release /out/L; mv /out/L/Tviburi.cs /out/L.cs; ln -s /out/L.cs /out/L/Tviburi.cs; $r verify /out/L $a >/out/L.txt; echo L=$?
+    cp -r /out/release /out/M; rm /out/M/MANIFEST; mkfifo /out/M/MANIFEST; timeout 60 $r verify /out/M $a >/out/M.txt; echo M=$?
+    cp -r /out/release /out/N; rm /out/N/LEDGER.jsonl; mkfifo /out/N/LEDGER.jsonl; timeout 60 $r verify /out/N $a >/out/N.txt; echo N=$?
+    mkdir -p /out/O; mkfifo /out/O/Renode.dll; timeout 60 $r verify /out/A $a /out/O >/out/O.txt; echo O=$?
     cp -r /out/release /out/K; sed -i "/^build renode /d" /out/K/MANIFEST; $r verify /out/K sha256:$(sha256sum </out/K/MANIFEST | cut -c1-64) /opt/renode >/out/K.txt; echo K=$?
     grep -c "sha256:$hb\";" /out/C/Tviburi.cs /out/E/Tviburi.cs; grep -c "records runtimE" /out/B/Tviburi.cs'
-  check "verify passes A and fails B (an edited model byte), C (a swapped constant), E (a stale manifest, either pin), D (no overlay), F (a ledger row edited, no tarball), G (a shipped restatement's byte edited, TVI-WO-1300d Q4), F and H (no tarball; an extra Evil.cs: TVI-WO-1312 F25); with a Renode root, the image's passes (I) and a fake one fails (J), each assembly and stock file by name, and so does a MANIFEST naming no Renode.dll (K); L, Tviburi.cs a symlink to its own right bytes, fails" \
+  check "verify passes A and fails B (an edited model byte), C (a swapped constant), E (a stale manifest, either pin), D (no overlay), F (a ledger row edited, no tarball), G (a shipped restatement's byte edited, TVI-WO-1300d Q4), F and H (no tarball; an extra Evil.cs: TVI-WO-1312 F25); with a Renode root, the image's passes (I) and a fake one fails (J), each assembly and stock file by name, and so does a MANIFEST naming no Renode.dll (K); L, Tviburi.cs a symlink to its own right bytes, fails, never read through; M, N and O, a FIFO named MANIFEST, LEDGER.jsonl or the root's Renode.dll, fail at once, never read (#113 review, 4)" \
     "grep -qx A=0 '$work/verify.stdout' && grep -qx B=1 '$work/verify.stdout' && grep -qx C=1 '$work/verify.stdout' \
      && grep -qx E=1 '$work/verify.stdout' && grep -qx E2=1 '$work/verify.stdout' && grep -qx D=1 '$work/verify.stdout' \
      && grep -qx '/out/C/Tviburi.cs:1' '$work/verify.stdout' && grep -qx '/out/E/Tviburi.cs:0' '$work/verify.stdout' && grep -qx 1 '$work/verify.stdout' \
@@ -630,7 +633,10 @@ t_verify() {
      && grep -q '^FAIL platforms/cpus/stm32h7.repl under the Renode root is sha256' '$work/verify/J.txt' \
      && grep -q '^FAIL platforms/cpus/stm32h753.repl under the Renode root: ' '$work/verify/J.txt' \
      && grep -qx K=1 '$work/verify.stdout' && grep -qx 'FAIL the MANIFEST names no sha256 for Renode.dll, so the Renode root cannot be checked' '$work/verify/K.txt' \
-     && grep -qx L=1 '$work/verify.stdout' && grep -qx 'FAIL not regular files: Tviburi.cs' '$work/verify/L.txt' && grep -qx 'ok   Tviburi.cs is the manifest.s body, then TviburiRelease.cs.template filled with the pinned hash' '$work/verify/L.txt'"
+     && grep -qx L=1 '$work/verify.stdout' && grep -qx 'FAIL not regular files: Tviburi.cs' '$work/verify/L.txt' && grep -qx 'FAIL Tviburi.cs: not a regular file' '$work/verify/L.txt' \
+     && grep -qx M=1 '$work/verify.stdout' && grep -qx 'FAIL no MANIFEST: not a regular file' '$work/verify/M.txt' \
+     && grep -qx N=1 '$work/verify.stdout' && grep -qx 'FAIL LEDGER.jsonl: missing or not UTF-8' '$work/verify/N.txt' && grep -qx 'FAIL not regular files: LEDGER.jsonl' '$work/verify/N.txt' \
+     && grep -qx O=1 '$work/verify.stdout' && grep -qx 'FAIL Renode.dll under the Renode root: not a regular file' '$work/verify/O.txt'"
 }
 
 t_manifest() { # TVI-WO-1203 (1): the MANIFEST restates or retypes onto a guard only an instance a committed replay runs under it
@@ -873,8 +879,14 @@ t_labelrecord() { # TVI-WO-1312 F29 (ruled 2026-12-25T03:35Z Q-B (i)): a row's e
   "$d/tests/mutants.sh" --unlabelled "$d/ran.txt" >"$d/out" 2>&1 || rc=$?
   check "refuse: the aggregate refuses the unlabelled row on that test (exit 1), not its labelled row, nor a row on the other" \
     "[ $rc = 1 ] && [ \"\$(cut -d' ' -f1-3 '$d/out' | paste -sd'|')\" = 'r1 expects two,' ]"
-  rc=0; echo 'case two' >"$d/bare.txt"; "$d/tests/mutants.sh" --unlabelled "$d/bare.txt" >/dev/null 2>&1 || rc=$?
+  rc=0; printf 'case two\nlabelled-record\n' >"$d/bare.txt"; "$d/tests/mutants.sh" --unlabelled "$d/bare.txt" >/dev/null 2>&1 || rc=$?
   check "unrecorded: records with no labelled line (a shard that recorded no checks) are refused (exit 2)" "[ $rc = 2 ]"
+  rc=0; "$d/tests/mutants.sh" --labelled "$d/none.log" >"$d/none.txt" 2>/dev/null || rc=$?
+  check "sentinel: a count ends its record with one labelled-record; a count that cannot read its log fails (exit 1) and records none (#113 review, 3)" \
+    "[ \"\$(tail -n 1 '$d/ran.txt')\" = labelled-record ] && [ \"\$(grep -cx labelled-record '$d/ran.txt')\" = 1 ] && [ $rc = 1 ] && ! grep -q labelled-record '$d/none.txt'"
+  rc=0; echo 'case plain' >"$d/dropped.txt"; "$d/tests/mutants.sh" --unlabelled "$d/ran.txt" "$d/dropped.txt" >"$d/dropped.out" 2>&1 || rc=$?
+  check "dropped: a shard that ran cases but recorded no labelled-record is refused (exit 2), though another shard's record names a labelled test" \
+    "[ $rc = 2 ] && grep -q '^$d/dropped.txt: its shard ran cases' '$d/dropped.out'"
 }
 
 t_routeself() { # TVI-WO-1312 F15 (ruled 2026-12-24T14:48Z Q1 (a)): ci.yml's route step classes a change to the router, the CI
@@ -910,6 +922,40 @@ t_routeself() { # TVI-WO-1312 F15 (ruled 2026-12-24T14:48Z Q1 (a)): ci.yml's rou
     "[ \"\$(rs notes/plan.txt | paste -sd' ')\" = 'class=docs budget=no' ]"
   check "jobfiles: route.sh is not handed the job's GITHUB_OUTPUT, GITHUB_ENV or GITHUB_PATH: a stub that writes class=docs to each it is given writes none (F31)" \
     "rs tools/tviburi-route/src/main.rs | grep -qx class=code && [ ! -e \"\$d/t/job\" ]"
+}
+
+t_onmain() { # TVI-WO-1312 #113 review, 1: no tag that shadows main gets an off-main commit through the release's on-main check.
+  # Its dispatch lines, taken from release.yml between its ON-MAIN markers, and ci/release.sh all, run on the host in a repository
+  # whose main (refs/remotes/origin/main) is M, with X a commit off it: a tag origin/main at X, a tag and a branch named
+  # refs/remotes/origin/main at X, and a name rel that is a branch at X and a tag at M (a checkout takes the branch; a bare name
+  # resolves the tag). The checkout is dirty, so an all that passes its on-main check stops at once on the clean-checkout refusal,
+  # never a build. (git's ambiguous-refname warning is off in that repository: it is stderr, not a verdict.)
+  local d=$work/onmain step m x
+  step=$(sed -n '/# ON-MAIN (/,/# ON-MAIN-END/s/^          //p' "$src/.github/workflows/release.yml")
+  rm -rf "$d"; mkdir -p "$d/r/ci" "$d/r/tests/ci"
+  cp "$src/ci/release.sh" "$d/r/ci/"; cp "$src/tests/ci/common.sh" "$d/r/tests/ci/"; echo IMAGE=none >"$d/r/tests/spike.sh"
+  g() { git -C "$d/r" -c user.name=t -c user.email=t@t "$@"; }
+  g init -q && g add -A && g commit -qm M && m=$(g rev-parse HEAD) && g commit -q --allow-empty -m X && x=$(g rev-parse HEAD)
+  g update-ref refs/remotes/origin/main "$m" && g tag origin/main "$x" && g branch rel "$x" && g tag rel "$m"
+  g tag refs/remotes/origin/main "$x" && g branch refs/remotes/origin/main "$x" && g config core.warnAmbiguousRefs false
+  echo dirty >"$d/r/planted.txt"
+  om() { g checkout -q --detach "$1" && (cd "$d/r" && COMMIT=$2 bash -eo pipefail -c "$step" 2>&1; echo "rc=$?"); }   # om HEAD COMMIT
+  ra() { (cd "$d/r" && TVIBURI_CI=1 TVIBURI_SCRATCH="$d/s" ci/release.sh all "$@" 2>&1; echo "rc=$?"); }
+  check "tag: a tag named origin/main, or a tag or branch named refs/remotes/origin/main, at an off-main commit does not stand for main: the dispatch's check refuses that commit" \
+    "[ \"\$(om $x $x | paste -sd'|')\" = 'RELEASE FAIL: $x is not on main|rc=1' ]"
+  check "name: a name that is a branch off main and a tag on it is refused: not a full commit sha" \
+    "[ \"\$(om $x rel | paste -sd'|')\" = \"RELEASE FAIL: 'rel' is not a full commit sha|rc=1\" ]"
+  check "checkout: a commit on main that is not the checkout's HEAD is refused" \
+    "[ \"\$(om $x $m | paste -sd'|')\" = 'RELEASE FAIL: the checkout is $x, not $m|rc=1' ]"
+  check "pass: main's own commit, checked out, passes the dispatch's check" "[ \"\$(om $m $m)\" = rc=0 ]"
+  check "all-tag: ci/release.sh all refuses the off-main commit, though a tag origin/main is at it" \
+    "[ \"\$(ra $x | paste -sd'|')\" = 'RELEASE FAIL: $x is not on refs/remotes/origin/main|rc=1' ]"
+  check "all-ref: ci/release.sh all refuses main named by a short name" \
+    "[ \"\$(ra $x origin/main | paste -sd'|')\" = 'RELEASE FAIL: origin/main is not a full refname: a tag named like it would stand for it|rc=1' ]"
+  check "all-name: ci/release.sh all refuses a name for the commit (rel, whose tag is on main)" \
+    "[ \"\$(ra rel | paste -sd'|')\" = 'RELEASE FAIL: rel is not a full commit sha|rc=1' ]"
+  check "all-main: main's own commit passes all's on-main check (and stops at the planted dirty checkout)" \
+    "[ \"\$(ra $m | grep -c '^RELEASE FAIL: the checkout is not clean')\" = 1 ]"
 }
 
 t_held() { # TVI-WO-1300d F14: every line in scripts/ and tests/ that starts Renode gives it the held pipe, never /dev/null

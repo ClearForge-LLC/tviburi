@@ -2,14 +2,17 @@
 # ci/release.sh — TVI-WO-2100 (1): the release job's steps, the same on a CI runner (TVIBURI_CI=1, run by
 # .github/workflows/release.yml) and on a workstation (under ~/bin/capped-run). It never tags and never publishes.
 #
-#   ci/release.sh all COMMIT [MAIN]   COMMIT must be on MAIN (default origin/main) and the checkout clean. Two builds of
+#   ci/release.sh all COMMIT [MAIN]   COMMIT, a full sha, must be on MAIN, a full refname (default refs/remotes/origin/main,
+#                                     so no tag named origin/main can stand for it: TVI-WO-1312 #113 review, 1), and the
+#                                     checkout clean. Two builds of
 #                                     COMMIT, each from its own `git archive` extraction (umask 022 and 077, mtimes 2000
 #                                     and 2030, as tests/spike.sh's `reproducible` makes them), compared byte for byte;
 #                                     `verify` on the first against the hash it printed; then the
 #                                     tarball, MANIFEST and LEDGER.jsonl kept in RELEASE_OUT with summary.md.
 #   ci/release.sh dry COMMIT          `all` without the on-main check and without keeping: the pull request's own tree built
 #                                     twice, compared and verified, so a change to the release's tools is exercised before it
-#                                     merges (the release job's pull_request trigger; Q24 (a) builds the base commit as `all`);
+#                                     merges (the release job's pull_request trigger; Q24 (a) builds, as `all`, the merge base
+#                                     of the pull request's head and main: TVI-WO-1312 #113 review, 2);
 #                                     the first build's tarball and its hash are left in RELEASE_OUT/dry for the job's checks
 #   ci/release.sh tree TREE OUT       one build of the source tree TREE into OUT/release (the hash on stdout)
 #   ci/release.sh compare A B         byte-compare two builds' files; on a difference, the file and its first differing byte
@@ -52,7 +55,10 @@ verify() { # verify DIR PIN [TREE]: the verifier built from TREE (the released c
   local dir=$1 pin=$2 tree=${3:-$here} v
   v=$(build_verifier "$tree" 2>&1 && container -v "$dir:/rel:ro,Z" -v "$ci/target/debug:/v:ro,Z" "$IMAGE" \
     /v/tviburi-release verify /rel/release "$pin" 2>&1) && { echo "$v" | tail -n 1; return 0; }
-  echo "$v" | tail -n 5
+  # Every FAIL line, wherever it falls, then the rest of the last five (a build's error): a check added before the end cannot push
+  # a failure out of what is printed (#113: P5's restatement line had fallen out of the last five since F25's directory line).
+  echo "$v" | grep '^FAIL ' || true
+  echo "$v" | tail -n 5 | grep -v '^FAIL ' || true
   fail "verify against $pin"
 }
 
@@ -96,9 +102,11 @@ dry() { # dry COMMIT
 }
 
 all() { # all COMMIT [MAIN]
-  local commit main h1 out=${RELEASE_OUT:-$ci/out}
-  commit=$(git -C "$here" rev-parse --verify -q "$1^{commit}") || fail "$1 is not a commit"
-  main=${2:-origin/main}
+  local commit=$1 main h1 out=${RELEASE_OUT:-$ci/out}
+  main=${2:-refs/remotes/origin/main}
+  [[ $main == refs/* ]] || fail "$main is not a full refname: a tag named like it would stand for it"
+  [[ $commit =~ ^[0-9a-f]{40}$ ]] || fail "$commit is not a full commit sha"
+  git -C "$here" rev-parse --verify -q "$commit^{commit}" >/dev/null || fail "$commit is not a commit"
   git -C "$here" merge-base --is-ancestor "$commit" "$main" || fail "$commit is not on $main"
   h1=$(twice "$commit" | tee /dev/stderr | tail -n 1)
   mkdir -p "$out"

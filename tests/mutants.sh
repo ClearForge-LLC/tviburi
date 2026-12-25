@@ -15,9 +15,11 @@
 # Before any run, every selected row's old text must occur exactly once in its file (TVI-WO-1309 S7, 1309-F21): a row that
 # does not is printed `STALE` and counts as not killed, and the run goes on with the rest. It never aborts the run.
 #   tests/mutants.sh --labelled LOG...   each test in a tests/spike.sh output that makes several checks, each with its own
-#                                        label: `labelled <test>` (TVI-WO-1312 F29; a CI shard's record of its clean cases).
+#                                        label: `labelled <test>` (TVI-WO-1312 F29; a CI shard's record of its clean cases),
+#                                        then `labelled-record` once every log was read (exit 1 and none otherwise).
 #   tests/mutants.sh --unlabelled RAN... from the records' `labelled` lines: each row of this tree's tests/mutants.tsv whose
-#                                        expect names such a test without a label (exit 1), or no such line at all (exit 2).
+#                                        expect names such a test without a label (exit 1); a record whose shard ran cases
+#                                        without its one `labelled-record`, or no `labelled` line at all (exit 2).
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -25,11 +27,16 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 # with c > 1 and not plain makes several labelled checks, so a row must name one (F24); the one home of that rule.
 count='if (b[i] ~ /^(ok  |FAIL) /) { c++; x = substr(b[i], 6); sub(/: .*/, "", x); if (x !~ /^[a-z0-9][a-z0-9.-]*$/ || seen[x]++) plain = 1 }'
 case "${1:-}" in
-  --labelled) shift
-    exec awk '/^RAN / { c = 0; plain = 0; split("", seen); for (i = 0; i < n; i++) '"$count"'
+  --labelled) shift   # then `labelled-record`, only once every log was read: a shard whose count failed records none (#113 review, 3)
+    awk '/^RAN / { c = 0; plain = 0; split("", seen); for (i = 0; i < n; i++) '"$count"'
                         if (c > 1 && !plain) print "labelled " substr($0, 5); n = 0; next }
-              { b[n++] = $0 }' "$@" ;;
+              { b[n++] = $0 }' "$@" || exit 1
+    echo labelled-record; exit 0 ;;
   --unlabelled) shift
+    for r in "$@"; do   # every record whose shard ran cases holds its count's one labelled-record (#113 review, 3)
+      grep -q '^case ' "$r" || continue
+      [ "$(grep -cx labelled-record "$r")" = 1 ] || { echo "$r: its shard ran cases, but its record does not hold exactly one labelled-record: its labelled checks were not counted"; exit 2; }
+    done
     L=$(sed -n 's/^labelled //p' "$@" | sort -u)
     [ -n "$L" ] || { echo "no record names a labelled test: no clean case recorded its checks"; exit 2; }
     bad=$(L=$L awk -F'\t' 'BEGIN { n = split(ENVIRON["L"], a, "\n"); for (i = 1; i <= n; i++) s[a[i]] = 1 }
