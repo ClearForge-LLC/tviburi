@@ -28,6 +28,22 @@ PR. Everything else in item 5 goes to TVI-WO-1314b (the section at the end).
   - the `rows.tsv` sha refresh (only `bench-p6` and `bench-s001` are new; every other ELF's sha is unchanged);
   - the results pin check and its plants;
   - the twin verdicts re-pinned.
+- **The twin's log race (ruled 21:30Z, the fence widened to `bench/twin.sh` and the self-test plant).** A defect in my
+  TVI-WO-1313 kit (#114). The twin's script switched `logFile` from `run-log.txt` to `read-log.txt` right after `RunFor`.
+  Renode logs asynchronously, so records still queued at the switch went to the second file, and the judge reads rules only
+  from the first. The self-test on 5ded88e (20:44Z, load 12) failed F2 step 1, `the twin's would-refuses are '-'`.
+  - F2-1's two TVI-FLASH-PROG would-refuses were in `read-log.txt` and `renode.out`. Its `run-log.txt` stopped at
+    "Machine started": 39 lines, against 58 in every earlier run.
+  - The same run lost a last line from three more rows: D2 its TVI-DMA-DONE would-refuse (D2 is unclear either way), F5
+    "Machine paused", R2 "Including script".
+  - Timing-dependent. The self-test passed on the same head at 21:22Z and on main's CI, so CI's self-test could flake the
+    same way.
+  - The fix (b350098): one `logFile` for the whole run. The monitor logs `R-<name>` before each read and `TVIBURI-END` after
+    them. The log is split at the first such marker, and the end marker must be in it. The logger keeps the order of its
+    records, and `RunFor` returns before the next command, so a record made while the firmware ran comes before the marker.
+  - The plant (`bench/selftest.sh`): a copy of `twin.sh` logs a would-refuse after `RunFor`, before the reads, and F3, a
+    passes row, must name it. On the host, the old `twin.sh` reads F3 as `-` (the plant fails) and the new one as
+    `TVI-LATE` (it passes).
 
 ## The predictions, scored (spike/1314/PREDICTIONS.md, committed 549a589 before any measurement)
 
