@@ -356,3 +356,49 @@ Before the diagnostic, run 51692285435 (job 159794260774, 2ae5d8c) drew a 6975P-
 - That fits (a), but it doesn't prove it: (a)'s prediction is about the 6975P-C, and that runner was never measured.
 - No fix is proposed. The bound the plant is held to, per runner class, is the architect's to rule on, as this test's known limit (ruled 2026-12-25T00:45Z).
 
+
+### The 02:15Z ruling: on the 6975P-C the budget says NOT JUDGED
+
+There is no per-runner bound on the plant. A loosened bound would turn the test green while the budget stays blind there, so it was refused, as option 2 was. The rule is that a gate that judged nothing counts for nothing. The real fix is TVI-WO-1310d (a judge that sees growth after the start-up spike), and the list empties when it lands.
+
+**Built (107e00e, then the trim below):**
+- **The list:** `tools/tviburi-budget/not-judged.txt` is its only home. It holds one CPU model per line, now `Intel(R) Xeon(R) 6975P-C`, citing 1310c-F1 and the six draws. The judge takes it in by `include_str!`, and test-budget.sh reads the file.
+- **The judge:** usage is now `tviburi-budget RUNS.tsv MODEL`. A missing or empty MODEL is exit 2. `verdict(boots, model)` decides:
+  - on a listed model it gives only `NOT JUDGED: runner class MODEL, where main's early spike masks about 200 MiB of later growth (1310c-F1)` and exit 3, never PASS, REFUSE or MEDIANS;
+  - on any other model it gives today's report, with exit 0 or 1.
+  - So 3 is distinct from 1 (refused) and 2 (unreadable).
+- **ci-memory.sh:** it reads the model once, from the host's `/proc/cpuinfo`, and passes it to the judge.
+  - The boots still run on a listed runner. The table stays printed, and a 6975P-C draw still records the probe and GCINFO numbers 1310d needs.
+  - A failed `pinned` or `witnessed` check still overrides the exit to 1, which is still red.
+- **test-budget.sh**, the planted case, has two exclusive paths:
+  - Listed host: it wants exit 3, exactly that line for this host's own model, and no other verdict line, with every boot planted.
+  - Any other host: the unchanged 128 MiB check, which wants exit 1, so a NOT JUDGED there fails.
+- **Unit tests (33):**
+  - `the_list_is_the_measured_one` pins the list;
+  - `a_listed_runner_is_not_judged` covers a passing table, the plant's, and one with a failed boot;
+  - `an_unlisted_runner_is_judged_as_today` covers the EPYC 9V74, 9V45 and 7763, the Xeon 6973P-C, the 265K, a longer name, a shorter name, the empty model and a comment line.
+- **Mutants:**
+  - T10-11-judgesListed is killed by `a_listed_runner_is_not_judged`;
+  - T10-12-notJudgedEverywhere is killed by `an_unlisted_runner_is_judged_as_today`;
+  - T10-13-notJudgedExitsZero is killed by `a_listed_runner_is_not_judged`.
+  - Each was killed by hand in its own target dir, by test failures, not build errors. Through `tests/mutants.sh` (TVIBURI_MUTANTS, 02:15Z, load 18.5) the result was ALL MUTANTS KILLED.
+
+**Proved on Furnace, one container at a time, outside the lock** (02:15–02:25Z, load 13.9–18.5, MemAvailable 42–44 GiB):
+- **The real tree** (Furnace is not listed): judged; the plant refused at +282.0 MiB (by `spread`, advisory medians, the 20:07Z clause); ALL PASS.
+- **Spike A**, a copy listing Furnace's model with its unit tests made to follow: `NOT JUDGED: runner class Intel(R) Core(TM) Ultra 7 265K, …`, exit 3; test-budget's case says "not judged … (exit 3)"; ALL PASS.
+- **Spike B**, a copy whose judge takes in the Xeon-only list while the file test-budget reads lists Furnace: the judge judged (`budget`, exit 1), and test-budget FAILED the listed path, as it must.
+- The spike copies were made from `git archive` in /scratch/forge/tvi-1310c/nj; nothing in the tree has a hook for them.
+
+**Adversarial pass** (a fresh reviewer, read-only, on 107e00e): no serious defect in the gate. No path turns a 3 into a 0 or a PASS, and there is no environment override.
+- **Findings and what was done:**
+  - The model was trimmed by the judge but not by the two scripts. Both scripts now trim trailing whitespace. Real cpuinfo has none, and the failure would have been red, not a false pass.
+  - `spike/1310/judge.sh`, the 1310 rejudge tool, calls the judge with one argument. Its trees predate the new argument, and passing one would break them, so it is left as is and retired for trees from 107e00e on.
+  - A listed runner can never go green. That is what the ruling asks for: CI is red with the NOT JUDGED reason, and then one rerun-failed-jobs is legitimate.
+- **Mutation gaps it named:**
+  - test-budget.sh's listed-path conditions have no mutant. They are exercised only on a listed host, and spike B shows that path fails a judged run.
+  - The judge's `trim`/`is_empty` guard has none either.
+
+**Reduction pass (diff):** nothing to remove; 2 kept and stated.
+- The model read (`sed` on /proc/cpuinfo) appears in ci-memory.sh and test-budget.sh. test-budget reads the host itself, so its check doesn't rest on the step's own report.
+- The NOT JUDGED text is in the judge, its unit test and test-budget's `want`. The two tests pin what the gate prints.
+- The probe (the sampler and the fixture's address, GC and GCINFO lines) stays until 1310d. The 6975P-C's GCINFO is still unmeasured, and the boots run on a listed runner, so the next draw there records it.

@@ -90,7 +90,7 @@ cp "$work/elf/sentinel-02/arducopter.elf" "$tool/firmware.elf"
 
 # The runner, for the spread between runs (WO (4)): recorded. Its CPU model also goes to the judge, which judges nothing on a
 # runner class tools/tviburi-budget/not-judged.txt lists (TVI-WO-1310c, ruled 2026-12-25T02:15Z: NOT JUDGED, exit 3).
-cpu=$(sed -n 's/^model name[[:space:]]*: //p' /proc/cpuinfo | head -1)
+cpu=$(sed -n 's/^model name[[:space:]]*: //p' /proc/cpuinfo | head -1 | sed 's/[[:space:]]*$//')
 {
   echo "cpu $cpu; nproc $(nproc); $(lscpu 2>/dev/null | grep -m1 '^L3' | tr -s ' ')"
   echo "memory $(awk '/^MemTotal:|^MemAvailable:|^SwapTotal:/ {printf "%s %s kB; ", $1, $2}' /proc/meminfo)"

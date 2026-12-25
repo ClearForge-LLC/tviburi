@@ -124,7 +124,7 @@ if [ "${1:-}" = --no-boots ]; then shift; else
   boots=$(ls -d "$outs"/out-branch-* 2>/dev/null | wc -l)
   echo "     the plant ran in $ran of $boots branch boots"
   advisory=$(grep -c '^MEDIANS .* (advisory: `spread` refused, so no budget is claimed)$' <<<"$out")
-  cpu=$(sed -n 's/^model name[[:space:]]*: //p' /proc/cpuinfo | head -1)
+  cpu=$(sed -n 's/^model name[[:space:]]*: //p' /proc/cpuinfo | head -1 | sed 's/[[:space:]]*$//')
   if [ -n "$cpu" ] && grep -v -e '^#' -e '^[[:space:]]*$' "$here/tools/tviburi-budget/not-judged.txt" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | grep -qxF "$cpu"; then
     # A listed runner class (TVI-WO-1310c, ruled 2026-12-25T02:15Z): the step judges nothing, and says so for this runner.
     want="NOT JUDGED: runner class $cpu, where main's early spike masks about 200 MiB of later growth (1310c-F1)"
