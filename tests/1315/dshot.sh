@@ -156,18 +156,25 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
       check "inflight-refusals: the CPU's DMAR write and UDE cleared with the request held refuse TVI-TIM-DMAR, unmodeled, in order" \
         '[ $rc = 3 ] && records inflight "[(r[\"rule\"], r[\"kind\"], r[\"register\"]) for r in bad] == [(\"TVI-TIM-DMAR\", \"unmodeled\", x) for x in (\"TIMx_DMAR\", \"TIMx_DIER\")]"' ;;
     partial)
-      # A transfer that ends mid-burst: one item on bursts of 1 (DBL = 0), enabled before any request; DBL then set to 3 between
-      # bursts; UG raises the request and the DMA moves its one item to CCR1, NDT 0 and EN cleared, the burst at transfer 1 of 4.
-      # Then DCR changed with the burst part-served refuses TVI-TIM-DMAR, and the stream enabled again (NDT 4, a whole burst)
-      # refuses TVI-DMA-REQUEST at EN: it would end mid-burst. Both unmodeled.
-      run_case partial - "${clocks[@]}" "${buffer[@]}" "$(w $((TIM1 + 0x48)) 0xD)" "$(w $((TIM1 + 0x0C)) 0x100)" \
+      # TVI-WO-1318 (1315-F21): one item on bursts of 1 (DBL = 0), enabled before any request; DBL then set to 3 between bursts,
+      # with that one item left, not a whole burst of 4, refuses TVI-TIM-DMAR, unmodeled, at the DCR write, which DCR does not
+      # take: so UG's request moves the item as a whole burst of 1, NDT 0 and EN cleared, and no transfer ends part-served.
+      p=("${clocks[@]}" "${buffer[@]}" "$(w $((TIM1 + 0x48)) 0xD)" "$(w $((TIM1 + 0x0C)) 0x100)" \
         "$(w $C11CR 15)" "$(w $S3PAR 0x4001004C)" "$(w $S3M0AR 0x24000000)" "$(w $S3NDTR 1)" "$(w $S3FCR 0x7)" "$(w $S3CR 0x5441)" \
-        "$(w $((TIM1 + 0x48)) 0x30D)" "$(w $((TIM1 + 0x14)) 0x1)" "$(r C1 $((TIM1 + 0x34)))" "$(r NDTR $S3NDTR)" \
-        "$(w $((TIM1 + 0x48)) 0x30E)" "$(w $S3NDTR 4)" "$(w $S3CR 0x5441)"
-      check "partial-dcr: the DMA's one item reaches CCR1 and ends the transfer at transfer 1 of 4; DCR changed then refuses TVI-TIM-DMAR, unmodeled (p1615)" \
-        '[ $rc = 3 ] && is partial C1 0x11 && is partial NDTR 0 && records partial "bad and (bad[0][\"rule\"], bad[0][\"register\"]) == (\"TVI-TIM-DMAR\", \"TIMx_DCR\")"'
-      check "partial-en: the stream enabled with the burst part-served refuses TVI-DMA-REQUEST, unmodeled, at EN, though NDT 4 is a whole burst (p1585-1586)" \
-        '[ $rc = 3 ] && records partial "len(bad) == 2 and bad[1][\"rule\"] == \"TVI-DMA-REQUEST\" and bad[1][\"kind\"] == \"unmodeled\" and bad[1][\"bit\"].endswith(\"with transfer 1 of 4 next\")"' ;;
+        "$(w $((TIM1 + 0x48)) 0x30D)" "$(w $((TIM1 + 0x14)) 0x1)" "$(r C1 $((TIM1 + 0x34)))" "$(r NDTR $S3NDTR)" "$(r DCR $((TIM1 + 0x48)))")
+      run_case partial - "${p[@]}"
+      check "partial-dbl: DBL set to 3 with one item left on the running paced stream refuses TVI-TIM-DMAR, unmodeled, naming the stream; DCR keeps 0xD and UG moves the item as a burst of 1 (p1585-1586, p1615)" \
+        '[ $rc = 3 ] && is partial C1 0x11 && is partial NDTR 0 && is partial DCR 0xD && records partial "len(bad) == 1 and (bad[0][\"rule\"], bad[0][\"kind\"], bad[0][\"register\"]) == (\"TVI-TIM-DMAR\", \"unmodeled\", \"TIMx_DCR\") and bad[0][\"bit\"].startswith(\"TIMx_DCR.DBL = 3 (bursts of 4) with \") and bad[0][\"bit\"].endswith(\" stream 3 (NDT 1) left\")"'
+      # Recorded (timer1 and dma2), where that write is recorded and passes, the transfer ends part-served at transfer 1 of 4, the
+      # one route left to that state: then DCR changed (DBL 2) records TVI-TIM-DMAR, and the stream enabled again (NDT 3, a whole
+      # burst of 3) records TVI-DMA-REQUEST at EN.
+      WIRES="/^tviburiTimer1:\$/{n;s/enforcing/recorded/}
+/^tviburiDma2:\$/{n;s/enforcing/recorded/}
+$wires" run_case partialrec - "${p[@]}" "$(w $((TIM1 + 0x48)) 0x20D)" "$(w $S3NDTR 3)" "$(w $S3CR 0x5441)"
+      check "partial-dcr: recorded, the one item ends the transfer at transfer 1 of 4; DCR changed then records TVI-TIM-DMAR, unmodeled (p1615)" \
+        '[ $rc = 1 ] && is partialrec C1 0x11 && is partialrec NDTR 0 && records partialrec "len(bad) == 3 and [(r[\"rule\"], r[\"register\"]) for r in bad[:2]] == [(\"TVI-TIM-DMAR\", \"TIMx_DCR\")] * 2 and bad[1][\"bit\"].endswith(\"with 1 of 4 transfers served\")"'
+      check "partial-en: recorded, the stream enabled with the burst part-served records TVI-DMA-REQUEST, unmodeled, at EN, though NDT 3 is a whole burst (p1585-1586)" \
+        '[ $rc = 1 ] && records partialrec "len(bad) == 3 and bad[2][\"rule\"] == \"TVI-DMA-REQUEST\" and bad[2][\"kind\"] == \"unmodeled\" and bad[2][\"bit\"].endswith(\"with transfer 1 of 3 next\")"' ;;
     ndt)
       # NDT = 6 on bursts of 4: the transfer would end mid-burst; TVI-DMA-REQUEST, unmodeled, at EN.
       run_case ndt - "${clocks[@]}" "${timer[@]}" "$(w $C11CR 15)" "$(w $S3PAR 0x4001004C)" "$(w $S3M0AR 0x24000000)" "$(w $S3NDTR 6)" "$(w $S3FCR 0x7)" "$(w $S3CR 0x5441)"

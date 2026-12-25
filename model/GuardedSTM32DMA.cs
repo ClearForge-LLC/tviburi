@@ -686,6 +686,15 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             return (inner.ReadDoubleWord(StreamBase(s) + CrOffset) & EnBit) != 0;
         }
 
+        // TVI-WO-1318 (1315-F21): for the timer guard's DCR rule, each paced stream this timer paces that is running, with its
+        // items left, where they are not a whole number of bursts of `burst` transfers.
+        public IEnumerable<string> PacedLeft(GuardedSTM32_Timer timer, int burst)
+        {
+            var dma = machine.TryGetLocalName(this, out var name) ? name : "dma";
+            return Enumerable.Range(0, Streams).Where(s => pacedStart[s] != 0 && ReferenceEquals(source[s], timer) && Items(s) % burst != 0)
+                .Select(s => dma + " stream " + s + " (NDT " + Items(s) + ")").ToArray();
+        }
+
         private uint Items(int s)
         {
             return inner.ReadDoubleWord(StreamBase(s) + NdtrOffset) & 0xFFFF;

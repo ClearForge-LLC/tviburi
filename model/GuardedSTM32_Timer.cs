@@ -37,7 +37,8 @@
 //   TVI-TIM-READ     a read of an offset with no register (0x50; past 0x68), or of DMAR. unmodeled.
 //   TVI-TIM-DMAR     a write to DMAR (0x4C) other than the DMA's own access while the update DMA request is held (a CPU
 //                    write, or none held), a DMA access that is not 32 bits or reaches no register, and, with a burst in
-//                    flight, UDE cleared or DCR changed (p1585-1586, p1616). unmodeled.
+//                    flight, UDE cleared or DCR changed; and DBL changed while a paced stream runs with items left that are
+//                    not a whole number of the new bursts (TVI-WO-1318) (p1585-1586, p1615-1616). unmodeled.
 //   TVI-TIM-LOCK     a write that would change a bit its LOCK level protects (p1615, the fields' own pages):
 //                    silicon keeps the old value. predicted-fault. The same value passes (RUL-18, amended).
 //   TVI-TIM-FIELD    the allow-list (`Fields`): a field given a value the model does not implement, or a write to an
@@ -613,6 +614,18 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 bit = "TIMx_DCR = 0x" + (word & DcrBits).ToString("X") + " with " + burstIndex + " of " + BurstTransfers + " transfers served";
                 condition = "DCR changed in the middle of a burst: which register the next transfer reaches, RM0433 does not say";
+            }
+            else if(b == DcrOffset && (word >> 8 & 0x1F) != (dcr >> 8 & 0x1F))
+            {
+                // TVI-WO-1318 (1315-F21): DBL changed between bursts while a paced stream runs, whose items left are not a whole
+                // number of the new bursts: its transfer would end with a burst part-served.
+                var burst = (int)(word >> 8 & 0x1F) + 1;
+                var left = machine.GetPeripheralsOfType<GuardedSTM32DMA>().SelectMany(d => d.PacedLeft(this, burst)).ToArray();
+                if(left.Length != 0)
+                {
+                    bit = "TIMx_DCR.DBL = " + (burst - 1) + " (bursts of " + burst + ") with " + string.Join(", ", left) + " left";
+                    condition = "DBL changed while a paced stream runs with items left that are not a whole number of the new bursts: the transfer would end with a burst part-served, and RM0433 does not say what the timer's request does then";
+                }
             }
             if(bit == null)
             {
