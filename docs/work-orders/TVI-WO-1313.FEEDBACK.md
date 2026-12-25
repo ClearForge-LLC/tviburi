@@ -307,6 +307,48 @@ Group 4 (I1, D4, G2) was not built, as the work order says.
 - An advisor review found SR2 not read after F2/F3's read-back, ADEN set too soon after ADCAL, and `--chip` after positional arguments. All three fixed in 242c7b3.
 - My own pass found P5's PORRSTF possibly stale (it now captures RSR at boot and clears it) and P2 step 1 with no proof of power-on (p2a).
 
+## Independent review (architect, 2026-12-25 07:45Z) and its fixes
+
+Six findings, all fixed in one push. The self-test checks each (124 checks, 0 failures, against the twin's run of f344cac).
+
+1. **HIGH: a power cycle that never happened could pass its own proof.**
+   - Before: a `flash,power` step reset the board after the download, so the firmware ran, wrote its words and the marker, and only then was the power cycle asked for. Enter without a power cycle left that reset run's read-back, PORRSTF included if it was still set.
+   - Now there is no reset before a power cycle. With the core halted (probe-rs `write` leaves it so), run.sh zeroes the row's words and clears RCC_RSR's flags (RMVF set, then reset: RM0433 Rev 9 p450-451), in both the `flash,power` and the power-only steps. The marker and PORRSTF it reads can only come from that power-on.
+   - The self-test's stand-in now keeps what run.sh writes until a reset. With `STUB_POWER=1` a power-on happened; without it, nothing ran. Checked:
+     - P5's call order: download, the words zeroed, RCC_RSR cleared, no reset, then the reads.
+     - P5 answered Enter with no power cycle: MARK 0, unclear.
+2. **P3 confirmed on a bit that never dropped.** Its requirement is now `MARK=AF7E0002,STILL_READY=0`. On the twin, STILL_READY is 0 and P3 still confirms.
+3. **D1 confirmed on a zero the kit wrote itself.**
+   - Its requirement is now `MARK=AF7E0002,LISR&28!=0`: TEIF0 (bit 3) or TCIF0 (bit 5), so the stream reached an end, an error or a transfer's end (§15.5.5 p665). EN cleared is not required. Hardware clears EN on both kinds of end, so it adds nothing to TEIF0 or TCIF0, and it would also read 0 for a stream that never started (from memory: S0CR.EN's description in §15.5.5).
+   - The bit positions are from memory, as the row's text says. A stream that never ran leaves both 0, and the row is unclear.
+   - On the twin, D1 still refutes: the twin's DMA reaches DTCM and writes 0x11111111, with its end flag set.
+4. **Attended runs had no gate on the risky rows.**
+   - F2 and F3 now need `--allow-erase` in every mode, named or in a group. The self-test runs F2 attended without the flag: skipped, nothing flashed.
+   - F1, P4 and R12 (`ENVELOPE` in run.sh) are each asked y/n first. After one runs, the next row runs only once a power cycle is confirmed; otherwise the run stops, with exit 1.
+   - Checked: F1 answered y, F1 answered n (never flashed, B1 runs), and F1 with no power cycle after it (B1 never flashed, exit 1).
+5. **The self-test did not test the verdict rule.** Now:
+   - Every row's verdict on the twin is pinned in selftest.sh (28 rows; Renode's SetSeed 1 makes the read-backs repeat). The review fixes moved none of the 28 from de12431's run.
+   - `term`/`holds` are tested from run.sh's own text: a mask, `!=`, `|` (naming the alternative that held), `unread` (holds neither way), and `-`.
+   - D2's check reads D2's own line.
+   - The unattended exit code is pinned to 1 (2 is `die`).
+   - The `write` and `reset` calls are logged, and the zero writes are asserted for a `flash,power` row (P5).
+   - **The judge mutant** (confirms and refutes swapped in `judge`): tests/mutants.tsv mutates no bench file, so it was run once. Result: **killed**, by the pinned verdicts alone. 23 of the 28 rows flip (each confirm and refute swap; the five unclears stay), and the self-test exits 1. The other 124 checks pass under the mutant, so before this review nothing in the self-test caught it. Run at about 07:58Z against the twin output of f344cac, with the scratch copy of selftest.sh.
+6. **rows.tsv column 13** now says what the check does: the row's rule first, with later would-refuses printed and not judged.
+
+**Exposure of the rows already run (finding 1).**
+- Every P firmware (p2a, p2r, p1, p4, p5) reads RCC_RSR at boot and then clears it. So a skipped power cycle could pass only if PORRSTF was still set from an earlier real power-on when the reset run booted, with no P firmware booting in between.
+- **2026-12-24:** no P1, P2 or P5 step ran (all needed a hand), so nothing is exposed.
+- **2026-12-25,** in the owner's order (P2, P5, P1, ...):
+  - **P5 and P1 step 1** each followed boots of a P firmware (P2's steps; then P5's), which had cleared PORRSTF. Their reset runs could not meet `PORRSTF set`; they met it, so a real power-on happened. Not exposed.
+  - **P1 steps 2-10** are power-only, and the old kit already zeroed the marker before them. Not exposed. Their counts also differ step to step (1039-1050 cycles), so they were ten distinct runs.
+  - **P2 step 1** was the sitting's first P boot. If the board's last real power-on came after the last boot of a P firmware, its reset run would have found PORRSTF set. **P2 step 1 is suspect.** P2's verdict is unclear, so no verdict changes.
+- I have not seen results-2026-12-25.tsv. This rests on the run order SITTING.md gives and the architect's report. To confirm, check the file's order, and that P5's and P1 step 1's `RSR_AT_BOOT` show PORRSTF (they must, since each met its requirement).
+
+**CI time.**
+- The self-test boots the twin 40 times: 267 s of Renode on Furnace (loadavg 25-28), plus rebuilding the ELFs.
+- On de12431 the step took 6 min 31 s on the runner (07:31:59-07:38:30Z). The whole `enforcing` job took 18 min 2 s, against its 60-minute timeout.
+- The review's checks add no boot. They are host-only: a few more run.sh invocations against the stand-in, each paced by the rows' settle times.
+
 ## Reduction pass
 
 Reduction pass (diff), done by me rather than a fresh subagent, given the time: +8 net lines in bench.rs, 1 duplicate removed, 4 dead paths removed, 1 protected kept, 1 finding below.

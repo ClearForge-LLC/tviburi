@@ -12,7 +12,7 @@
 #       stand-in keeps what run.sh writes until a reset: a power cycle confirmed that did not happen leaves the marker 0 (unclear).
 #       Then the gates (F1 asked and a power cycle after it; F2 needs --allow-erase in every mode), the verdict rule's terms from
 #       run.sh itself, and every row's verdict on the twin's read-back against the pinned list below.
-# pinned: (set from the first run)
+# pinned: A1=confirms B1=refutes B2=refutes B3=unclear B4=refutes B5=refutes B6=refutes D1=refutes D2=unclear D3=unclear F1=refutes F2=refutes F3=confirms F4=refutes F5=refutes G1=confirms P1=confirms P2=unclear P3=confirms P5=confirms R1=unclear R10=refutes R13=refutes R3=refutes R9=confirms T1=refutes T2=confirms X1=unclear
 # The twin's read-back is recorded, not judged: in recorded mode a would-refuse write passes on, so the twin may well read as
 # a refute. SRC defaults to a `git archive HEAD` export. TVIBURI_CI=1: plain `podman run`, for a disposable CI runner only.
 set -euo pipefail
@@ -99,7 +99,7 @@ case $1 in
     [ "$4" = b32 ] || { echo "error: write grammar: $*" >&2; exit 2; }
     a=$(($5)); shift 5
     for w in "$@"; do printf '0x%08x 0x%08x\n' "$a" "$((w))" >>"$k/mem"; a=$((a + 4)); done
-    [ "$(printf '0x%08x' $(($a - 4)))" = 0x580244d0 ] && [ "$((w))" = 65536 ] && [ -n "${STUB_POWER:-}" ] && : >"$k/power-on"
+    if [ "$(printf '0x%08x' $(($a - 4)))" = 0x580244d0 ] && [ "$((w))" = 65536 ] && [ -n "${STUB_POWER:-}" ]; then : >"$k/power-on"; fi
     ;;
   reset) rm -f "$k/mem" "$k/power-on" ;;
   read)
