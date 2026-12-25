@@ -939,3 +939,5 @@ IP02-pinOne	tests/ci/image-pin.sh	wc -l)" = 1 ]	wc -l)" != 0 ]	imagepin	imagepin
 IP03-pinForm	tests/ci/image-pin.sh	pin='ghcr	pin='.*'; : 'ghcr	imagepin	imagepin:pin-tag
 IP04-pinUnread	tests/ci/image-pin.sh	theirs=$(cat "$1") || { echo "image-pin: cannot read $1"; exit 2; }	theirs=$(cat "$1")	imagepin	imagepin:pin-missing
 IP05-pinOurs	tests/ci/image-pin.sh	one "tests/spike.sh's IMAGE" "$ours"	true	imagepin	imagepin:pin-two
+T10-39-noConsoleRow	tests/1301/ci-memory.sh	marks=$({ [ ! -s "$con" ] || tr -d '\\r' <"$con"; } | awk	marks=$(tr -d '\\r' <"$con" 2>/dev/null | awk	budgetrow	budgetrow:budgetrow-whole
+T10-40-loadGuard	tests/1201/test-budget.sh	. "$here/tests/1201/runner-class.sh" || { echo "FAIL runner-class.sh did not load"; exit 1; }	. "$here/tests/1201/runner-class.sh"	budgetlisted	budgetlisted:budgetlisted-load-missing

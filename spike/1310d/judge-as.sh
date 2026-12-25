@@ -5,6 +5,7 @@
 #   a-P a-R a-E   the kernel's VmHWM after mark P, R or E: the largest of the windows after it
 #   b-P b-R b-E   the sampled tree VmRSS's highest after P, R or E
 # The model passed is `unlisted`, so the judge judges every draw. Prints, per candidate, the judge's MEDIANS and verdict lines.
+# A candidate's own `ceiling` is on its late number; the last line gives the whole-boot ceiling, which the WO keeps.
 set -euo pipefail
 judge=$1 log=$2
 t=$(mktemp -d)
@@ -29,3 +30,6 @@ for c in old a-P a-R a-E b-P b-R b-E; do
     { printf "%s%s %s", (NR > 2 ? "; " : ""), substr($at["side"], 1, 1) $at["run"], $at["peak_kib"] }' "$t/$c.tsv")"
   "$judge" "$t/$c.tsv" unlisted | grep -E '^(MEDIANS|PASS|REFUSE|NOTE)' | sed 's/^/   /' || true
 done
+# The ceiling stays on the whole-boot VmHWM (TVI-WO-1310d). Each candidate above is judged to it on its late number, never more
+# than the whole boot's, so the old judge's ceiling, on max(peak, VmHWM) as recorded, is the one that holds for every candidate.
+echo "== ceiling, whole-boot (the old judge): $("$judge" "$t/old.tsv" unlisted | grep '^REFUSE ceiling' || echo 'every branch boot at or under it')"

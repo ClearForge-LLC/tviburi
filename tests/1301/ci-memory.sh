@@ -19,6 +19,61 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
+
+# The table: its header, then one row per boot, of what boot_row reads from the boot's outputs (/out of replay-1301.sh). The
+# judge reads the columns it needs by name and holds every row to the header's field count.
+header() {
+  printf '%s\t' side run peak_kib vmhwm_kib wall_s boot_end witnesses_own witnesses_other would_refuse rss_anon_kib rss_file_kib \
+    rss_shmem_kib anon_huge_kib threads processes
+  printf 'snapshot_sum_kib\t'
+  # TVI-WO-1310d (1), measurement: each mark's time (s from the boot's start), the kernel's VmHWM of each window (start to P, P to R,
+  # R to E, E to Z; tests/1301/replay-1301.sh), and the sampled tree VmRSS's highest after each of P, R and E. The judge ignores them.
+  printf '%s\t' t_p t_r t_e t_z hwm_0p hwm_pr hwm_re hwm_ez peak_after_p peak_after_r
+  printf 'peak_after_e\n'
+}
+# boot_row SIDE RUN OUT HASH: the row of the boot whose outputs are in OUT, HASH its release. A boot that left no console or
+# no cost (it exited before Renode, e.g. "release build failed") still gives a whole row, with boot_end 0, so the judge
+# refuses it by name (failed-boot). It sets con, cost, peak, hwm, wall, end, mine, other, would, parts and marks for the caller.
+boot_row() {
+  local s=$1 r=$2 out=$3 h=$4 st
+  con=$out/2-accept.console.txt cost=$(cat "$out/2-accept.cost.txt" 2>/dev/null || true)
+  peak=$(sed -n 's/.*peak_tree_vmrss_kib=\([0-9]*\).*/\1/p' <<<"$cost")
+  wall=$(sed -n 's/.*wall_s=\([0-9.]*\).*/\1/p' <<<"$cost")
+  # The kernel's own high-water mark beside the sampled peak, and judged: the judge weighs each boot at the larger of the two
+  # (TVI-WO-1310, reversing the 2026-12-07T02:41Z ruling that it was a column, not judged). A peak well under VmHWM is a sample
+  # the 0.1 s sampler missed: by up to 31 MiB on a 4-core CI runner, where `spread` refused the miss (#104; spike/1310).
+  hwm=$(sed -n 's/.*vmhwm_kib=\([0-9]*\).*/\1/p' <<<"$cost")
+  end=$(grep -a -c '^AETHELGARD-BOOT-END' "$con" 2>/dev/null || true)
+  mine=$(grep -a -c "\"tviburi\":\"witness\".*\"model_version\":\"$h\"" "$con" 2>/dev/null || true)
+  other=$(grep -a '"tviburi":"witness"' "$con" 2>/dev/null | grep -a -c -v "\"model_version\":\"$h\"" || true)
+  would=$(grep -a -c 'gpioPort[A-K]: {"tviburi":"would-refuse"' "$con" 2>/dev/null || true)
+  # What the peak is made of (WO (4)): the Renode process's own breakdown at its peak sample, in KiB.
+  # The snapshot is the last whole one, at or before the peak; its own sample's sum is the last column.
+  parts=$'\t\t\t\t\t\t'   # no whole snapshot: empty fields, so the row stays whole and the judge names the boot
+  [ -s "$out/2-accept.peak-proc.txt" ] && parts=$(awk '/^(RssAnon|RssFile|RssShmem|AnonHugePages|Threads):/ {v[$1] = $2} /^pid / {v["n"] = $4; v["s"] = $7}
+    END {printf "%s\t%s\t%s\t%s\t%s\t%s\t%s", v["RssAnon:"], v["RssFile:"], v["RssShmem:"], v["AnonHugePages:"], v["Threads:"], v["n"], v["s"]}' \
+    "$out/2-accept.peak-proc.txt")
+  st=$(sed -n 's/.*start_epoch=\([0-9.]*\).*/\1/p' <<<"$cost")
+  marks=$({ [ ! -s "$con" ] || tr -d '\r' <"$con"; } | awk -v st="${st:-0}" -v series="$out/2-accept.series.txt" '
+    /^TVIBURI-MARK [PREZ] t=/ { k = $2; for (i = 3; i <= NF; i++) { split($i, f, "="); v[k, f[1]] = f[2] }; seen[k] = 1 }
+    END {
+      while ((getline l < series) > 0) { split(l, x, " "); n++; ms[n] = x[1]; kib[n] = x[2] }
+      split("P R E", after, " ")
+      for (j = 1; j <= 3; j++) { a = after[j]; best[a] = ""; if (!seen[a]) continue
+        for (i = 1; i <= n; i++) if (ms[i] / 1000 >= v[a, "t"] && (best[a] == "" || kib[i] > best[a])) best[a] = kib[i] }
+      split("P R E Z", m, " ")
+      for (j = 1; j <= 4; j++) printf "%s\t", seen[m[j]] ? sprintf("%.2f", v[m[j], "t"] - st) : ""
+      for (j = 1; j <= 4; j++) printf "%s\t", v[m[j], "hwm"]
+      printf "%s\t%s\t%s", best["P"], best["R"], best["E"]
+      for (j = 1; j <= 4; j++) if (seen[m[j]]) g = g sprintf(" %s %.1fs rss %s gc %s heap %s committed %s", m[j], v[m[j], "t"] - st, v[m[j], "rss"], v[m[j], "gc"], v[m[j], "heap"], v[m[j], "committed"])
+      print "\n" g }')
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' $s $r "$peak" "${hwm:-}" "${wall:-none}" "${end:-0}" "${mine:-0}" "${other:-0}" "${would:-0}" \
+    "$parts" "$(head -1 <<<"$marks")"
+}
+# ci-memory.sh --row SIDE RUN OUT HASH: the header and that one boot's row, and nothing else: no container, no judge
+# (tests/spike.sh `budgetrow`).
+if [ "${1:-}" = --row ]; then header; boot_row "$2" "$3" "$4" "$5"; exit 0; fi
+
 IMAGE=$(sed -n 's/^IMAGE=//p' "$here/tests/spike.sh")
 AP_IMAGE=ghcr.io/clearforge-llc/aethelgard-ardupilot@sha256:e1809b909b02c7fd01b593a65f32d191169a5027ef61ceeae8e74cc08117c2b6
 ELF_SHA=a799dfb6633537e74a8c3b7d8b6a464f185c255e377a612b7f9fcf8378dab1ef
@@ -99,15 +154,9 @@ cpu=$(runner_cpu)
   echo "kernel $(uname -r); runner image ${ImageOS:-none} ${ImageVersion:-none}"
 } | tee "$work/runner.txt"
 
+header >"$work/runs.tsv"
 # Interleaved, and the order alternates each round (main first, then branch first), so a drift over the job or a
 # first boot's extra cost falls on both sides alike.
-printf '%s\t' side run peak_kib vmhwm_kib wall_s boot_end witnesses_own witnesses_other would_refuse rss_anon_kib rss_file_kib \
-  rss_shmem_kib anon_huge_kib threads processes >"$work/runs.tsv"
-printf 'snapshot_sum_kib\t' >>"$work/runs.tsv"
-# TVI-WO-1310d (1), measurement: each mark's time (s from the boot's start), the kernel's VmHWM of each window (start to P, P to R,
-# R to E, E to Z; tests/1301/replay-1301.sh), and the sampled tree VmRSS's highest after each of P, R and E. The judge ignores them.
-printf '%s\t' t_p t_r t_e t_z hwm_0p hwm_pr hwm_re hwm_ez peak_after_p peak_after_r >>"$work/runs.tsv"
-printf 'peak_after_e\n' >>"$work/runs.tsv"
 for r in $(seq 1 "$runs"); do
   order="main branch"; [ $((r % 2)) = 0 ] && order="branch main"
   for s in $order; do
@@ -120,23 +169,7 @@ for r in $(seq 1 "$runs"); do
     # Background GC off, both sides alike (TVI-WO-1309, ruled 2026-12-07T01:07Z; tests/1301/replay-1301.sh says why).
     container -e DOTNET_gcConcurrent=0 -e ACCEPT_MODE=recorded -e ACCEPT_EXTERNAL="PB6:up PB7:up" -v "$work/cap:/cap:ro" -v "${tree[$s]}:/repo:ro" -v "$here/tests/1301:/h:ro" \
       -v "$work/rel-$s/release:/tmp/release:ro" -v "$out:/out" "$IMAGE" bash /h/replay-1301.sh 2 accept >"$out/replay.txt" 2>&1 || true
-    con=$out/2-accept.console.txt cost=$(cat "$out/2-accept.cost.txt" 2>/dev/null || true)
-    peak=$(sed -n 's/.*peak_tree_vmrss_kib=\([0-9]*\).*/\1/p' <<<"$cost")
-    wall=$(sed -n 's/.*wall_s=\([0-9.]*\).*/\1/p' <<<"$cost")
-    # The kernel's own high-water mark beside the sampled peak, and judged: the judge weighs each boot at the larger of the two
-    # (TVI-WO-1310, reversing the 2026-12-07T02:41Z ruling that it was a column, not judged). A peak well under VmHWM is a sample
-    # the 0.1 s sampler missed: by up to 31 MiB on a 4-core CI runner, where `spread` refused the miss (#104; spike/1310).
-    hwm=$(sed -n 's/.*vmhwm_kib=\([0-9]*\).*/\1/p' <<<"$cost")
-    end=$(grep -a -c '^AETHELGARD-BOOT-END' "$con" 2>/dev/null || true)
-    mine=$(grep -a -c "\"tviburi\":\"witness\".*\"model_version\":\"${hash[$s]}\"" "$con" 2>/dev/null || true)
-    other=$(grep -a '"tviburi":"witness"' "$con" 2>/dev/null | grep -a -c -v "\"model_version\":\"${hash[$s]}\"" || true)
-    would=$(grep -a -c 'gpioPort[A-K]: {"tviburi":"would-refuse"' "$con" 2>/dev/null || true)
-    # What the peak is made of (WO (4)): the Renode process's own breakdown at its peak sample, in KiB.
-    # The snapshot is the last whole one, at or before the peak; its own sample's sum is the last column.
-    parts=$'\t\t\t\t\t\t'   # no whole snapshot: empty fields, so the row stays whole and the judge names the boot
-    [ -s "$out/2-accept.peak-proc.txt" ] && parts=$(awk '/^(RssAnon|RssFile|RssShmem|AnonHugePages|Threads):/ {v[$1] = $2} /^pid / {v["n"] = $4; v["s"] = $7}
-      END {printf "%s\t%s\t%s\t%s\t%s\t%s\t%s", v["RssAnon:"], v["RssFile:"], v["RssShmem:"], v["AnonHugePages:"], v["Threads:"], v["n"], v["s"]}' \
-      "$out/2-accept.peak-proc.txt")
+    boot_row $s $r "$out" "${hash[$s]}" >>"$work/runs.tsv"
     # The pin, shown from inside Renode: a boot that ended must report blocking GC and the variable it was given. The console's
     # lines carry carriage returns on either side (Renode's terminal), dropped before the whole-line match.
     [ "${end:-0}" -ge 1 ] && ! tr -d '\r' <"$con" | grep -a -qx 'TVIBURI-GC concurrent=False DOTNET_gcConcurrent=0' && unpinned="${unpinned:-} $s-$r"
@@ -145,22 +178,6 @@ for r in $(seq 1 "$runs"); do
       bash "$here/tests/1301/witnessed.sh" "$con" "$work/rel-$s/release/MANIFEST" >"$out/witnessed.txt" 2>&1 || unwitnessed="${unwitnessed:-} $r"
       cat "$out/witnessed.txt"
     fi
-    st=$(sed -n 's/.*start_epoch=\([0-9.]*\).*/\1/p' <<<"$cost")
-    marks=$(tr -d '\r' <"$con" 2>/dev/null | awk -v st="${st:-0}" -v series="$out/2-accept.series.txt" '
-      /^TVIBURI-MARK [PREZ] t=/ { k = $2; for (i = 3; i <= NF; i++) { split($i, f, "="); v[k, f[1]] = f[2] }; seen[k] = 1 }
-      END {
-        while ((getline l < series) > 0) { split(l, x, " "); n++; ms[n] = x[1]; kib[n] = x[2] }
-        split("P R E", after, " ")
-        for (j = 1; j <= 3; j++) { a = after[j]; best[a] = ""; if (!seen[a]) continue
-          for (i = 1; i <= n; i++) if (ms[i] / 1000 >= v[a, "t"] && (best[a] == "" || kib[i] > best[a])) best[a] = kib[i] }
-        split("P R E Z", m, " ")
-        for (j = 1; j <= 4; j++) printf "%s\t", seen[m[j]] ? sprintf("%.2f", v[m[j], "t"] - st) : ""
-        for (j = 1; j <= 4; j++) printf "%s\t", v[m[j], "hwm"]
-        printf "%s\t%s\t%s", best["P"], best["R"], best["E"]
-        for (j = 1; j <= 4; j++) if (seen[m[j]]) g = g sprintf(" %s %.1fs rss %s gc %s heap %s committed %s", m[j], v[m[j], "t"] - st, v[m[j], "rss"], v[m[j], "gc"], v[m[j], "heap"], v[m[j], "committed"])
-        print "\n" g }')
-    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' $s $r "$peak" "${hwm:-}" "${wall:-none}" "${end:-0}" "${mine:-0}" "${other:-0}" "${would:-0}" \
-      "$parts" "$(head -1 <<<"$marks")" >> "$work/runs.tsv"
     # The boot's tree VmRSS each second (MiB), for where its start-up spike falls against the marks.
     persec=$(awk 'NR == 1 { t0 = $1 } { s = int(($1 - t0) / 1000); if (!(s in m) || $2 > m[s]) m[s] = $2; if (s > last) last = s }
       END { for (i = 0; i <= last; i++) printf " %s", (i in m) ? int(m[i] / 1024) : "-" }' "$out/2-accept.series.txt" 2>/dev/null || true)
