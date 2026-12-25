@@ -1,6 +1,106 @@
-# TVI-WO-1310d FEEDBACK (in progress)
+# TVI-WO-1310d FEEDBACK
 
-Predictions: spike/1310d/PREDICTIONS.md (committed before any instrumented boot). Each is scored here once the draws are in.
+Predictions: spike/1310d/PREDICTIONS.md, committed (c86b928) before any instrumented boot. They are scored at the stop after (1), once the 6975P-C and a second EPYC class are drawn. Stage 1 scores none of them.
+
+## Stage 1: the instrument (#122)
+
+**The ruling it merges on** (the architect, 2026-12-25T11:15Z, #122's independent review): "**Ruled: stage 1 may merge before the stop.** The harness is the instrument. On main, every code PR's CI draw (8573C, 9V45, and in time a 6975P-C) prints the marks, so the stop's table can draw on CI as well as Furnace."
+
+**What it is:**
+- `tests/1301/replay-1301.sh`: four marks in Renode's monitor sequence. P comes before `sysbus LoadELF`, R before `emulation RunFor`, E before the boot-begin echo, and Z at the end.
+  - Each mark reads `/proc/self/status` (VmHWM, VmRSS) and the GC's counts. P, R and E then reset VmHWM (`clear_refs` 5), so each window's VmHWM is that window's own.
+  - The whole-boot VmHWM, which the judge still weighs, is the largest of the marks' reads and the final one.
+  - The sampler also writes its series, one line per 0.1 s sample.
+- `tests/1301/ci-memory.sh`: 11 columns the judge ignores (each mark's time, each window's VmHWM, the sampled highest after P, R and E), one line of marks per boot, and the table printed as `RUNS` rows.
+  - Since the review, the row is `boot_row`, its header is `header`, and `--row` prints one boot's row with no container.
+- `spike/1310d/judge-as.sh JUDGE LOG` judges a log's `RUNS` rows as recorded and under each candidate.
+- Unchanged: the judge's numbers (32 MiB budget, 1,572,864 KiB ceiling, 5 boots a side, the GC pin) and `not-judged.txt`.
+- The three items held from #116 (TVI-WO-1316.md:23-30) are in 2a382c8: the load guard, `verdict_shipped` with its test, and the 1310 FEEDBACK line.
+
+**Checks** (2026-12-25, after the review's fixes, f8e6af3):
+- `TVIBURI_TESTS="budgetlisted budgetrow" tests/spike.sh`: every check ok (budgetlisted 17, budgetrow 2).
+- `TVIBURI_MUTANTS="T10-39-noConsoleRow T10-40-loadGuard" tests/mutants.sh`: both killed, each by its expected check.
+- Load 16.86 at the start and at the end (11:10Z), under the suite lock. Log: `/scratch/forge/tvi-1310d/review/short.log`.
+- CI run 51749632734 (734473e): 17 of 17 jobs green on the first attempt, 16,428 job-seconds. The `budget` job took 433 s and `budget-tests` 380 s.
+
+**Mutants:** three added, three killed.
+- T10-38 (`verdict_shipped`'s list) is killed by `unit`.
+- T10-39 (the console guard) is killed by `budgetrow:budgetrow-whole`.
+- T10-40 (test-budget.sh's load guard) is killed by `budgetlisted:budgetlisted-load-missing`.
+
+**Adversarial pass:** a fresh reviewer (Opus) on `git diff 9f18fee f8e6af3`, read-only. It found no blocking defect.
+- **Checked against a real instrumented boot** (`/scratch/forge/tvi-1310d/runs/f1/scr/memory.ayYZyU/out-main-2`):
+  - each mark lands once, where intended, and no substitution double-matches;
+  - the console's echoed monitor line is not taken for a mark;
+  - `--row` gives 27 fields on that boot and on an empty directory;
+  - the judge's numbers are unchanged and its 36 unit tests pass;
+  - T10-38 to T10-40 are each killed by the check they name.
+- **The clear_refs resets:** the whole-boot VmHWM is the truth except for the microseconds between a mark's status read and its reset. The emulation is stopped or paused there.
+- Its three minor points are F7.
+
+**Reduction pass:** a fresh reviewer, by the reduction-pass skill, on the same diff. Reduction pass (diff): −3 net · 2 duplicates removed · 1 dead path removed · 0 protected kept · 2 findings in F8.
+- **Duplicates removed:**
+  - the per-boot marks line no longer reprints the windows' VmHWM and the highest after each mark, which its `RUNS` row carries;
+  - the awk names the marks once, not twice.
+- **Dead path removed:** `budgetrow`'s unread stderr file.
+- **Checked:** a boot's row is byte-identical before and after (`ci-memory.sh --row` on a planted boot with a P mark).
+- **Declined:** dropping Z's no-reset flag. Z leaves VmHWM untouched on purpose, so the final read still holds the E-Z window.
+
+**Cost:**
+- About 260 lines across 10 files.
+- Two new spike cases' worth of checks (`budgetrow` builds the judge once in the tools image).
+- Disk: `/scratch/forge/tvi-1310d`, 730M.
+
+### Stage 1 findings
+
+**F1. The early spike masks the plant on the 265K (Furnace), a class not-judged.txt doesn't list.** Type: limit. Owner: stage 2, whose late judge is meant to remove the class. No decision needed now.
+- tvi1312's gate on main, 67c8d4d, Core Ultra 7 265K, load 18-20 (relayed by the architect, 07:55Z).
+- `budget-tests`' planted-256-MiB failed with `spread` only:
+  - "MEDIANS main 796184 KiB, branch 867310 KiB, difference 71126 KiB (+69.5 MiB) (advisory: `spread` refused, so no budget is claimed)".
+  - "FAIL planted-256-MiB: exit 1, refusals 'spread', difference '71126' KiB, the plant in 5 of 5 boots".
+- Main's boots peak early (4.3-4.9 s, 787-833 MiB) and settle to 485-555 MiB.
+- This is 1310c-F1's mechanism off the list, so whether the spike masks the plant depends on load as well as class.
+- Record: `/scratch/forge/tvi1312-work/gate2/budget-tests-67c8d4d.txt`. That tree is tvi1312's and may be pruned, so the lines are quoted here.
+
+**F2. ci-memory.sh aborted the step on a boot with no console.** Type: defect, mine (c86b928), found by #122's review. Fixed in f8e6af3.
+- Where: tests/1301/ci-memory.sh, the marks' read.
+- Cause: `marks=$(tr -d '\r' <"$con" 2>/dev/null | ...)` ran under `set -euo pipefail`. The redirect fails before `2>/dev/null` applies, so a boot that exited before Renode (e.g. "release build failed", exit 3) ended the step with exit 1, no table and no named refusal.
+- Reproduced: `ci-memory.sh --row` on an empty boot directory gave exit 1 in the old form.
+- Fix: the console is read only if it exists. The row is whole (27 fields, `boot_end` 0), and the judge refuses it as `failed-boot`.
+- Planted: spike `budgetrow`. Its mutant is T10-39.
+
+**F3. test-budget.sh's load guard had no test.** Type: defect (untested guard), found by #122's review. Fixed in f8e6af3.
+- `budgetlisted-load-missing` and `budgetlisted-load-syntax` run a copy of test-budget.sh beside a missing runner-class.sh and beside one that does not parse.
+- Each must end at once with exit 1 and only `FAIL runner-class.sh did not load`. Its mutant is T10-40.
+
+**F4. main()'s call is pinned only while the list holds a model.** Type: backlog. Owner: stage 2. Decision: the architect, at stage 2's review.
+- Where: tools/tviburi-budget/src/main.rs, main's `verdict_shipped(&boots, model)`.
+- T10-38 mutates `verdict_shipped`'s body, and `main_judges_on_the_shipped_list` kills it. But writing main's call back as `verdict(&boots, "", model)` passes every unit test, because no test runs `main`.
+- Once stage 2 empties `not-judged.txt`, both mutations are equivalent: an empty list judges every class either way.
+- **Recommendation for stage 2:**
+  - Move main's body into `run(args) -> (Vec<String>, u8)`: the usage check, the read, `parse` and `verdict_shipped`. `main` only prints and exits.
+  - Unit-test `run` on a table in a temp file with the model `Intel(R) Xeon(R) 6975P-C`. It must judge (a `REFUSE` or `PASS` line, never `NOT JUDGED`), which pins "the shipped path judges the class just removed".
+  - Retire T10-38 as equivalent in the same PR, with a mutant on `run`'s call in its place. `a_listed_runner_is_not_judged` and `a_list_is_read_trimmed_then_filtered` stay as the tests of the list mechanism, on their own `LIST`.
+
+**F5. judge-as.sh judged each candidate's late number against the ceiling.** Type: defect (measurement tool), found by #122's review. Fixed here, in spike/1310d/judge-as.sh.
+- It writes the late number into both `peak_kib` and `vmhwm_kib`, so a candidate's own `ceiling` ran on the late number. The WO keeps the ceiling on the whole-boot VmHWM.
+- The script now ends with `== ceiling, whole-boot (the old judge): …`, the old judge's ceiling lines on the table as recorded. A late number is never more than the whole boot's, so that line holds for every candidate.
+- On the 9V45 plant draw (job 159980807485): "every branch boot at or under it".
+- Stage 2's judge takes both numbers, so this goes away there.
+
+**F6. tests/ci/times.tsv has no weight for #116's T10-11 to T10-37, `budgetlisted`, or this PR's T10-38 to T10-40 and `budgetrow`.** Type: backlog, outside this WO's fence. Owner: the next times.tsv change (the architect, 07:55Z).
+- Those tests run at their kind's median weight.
+- `budgetrow` builds the judge in a container, so it weighs more than a host-only case.
+
+
+**F7. The adversarial pass's three minor points.** Type: limit. Owner: stage 2, if it keeps the marks. No decision needed.
+- (a) `mark()` resets VmHWM before it prints. If the print ever raised, that window's VmHWM would be lost unseen. It hasn't on Furnace or CI. Resetting after the print, or reading the status after the GC call, closes it.
+- (b) `main_judges_on_the_shipped_list` loops over the shipped list, so it empties with it. This is F4.
+- (c) A log line from another Renode thread could land inside a mark's line. That could only spoil the unjudged mark columns. Not seen.
+
+**F8. The two derivations of "after mark X".** Type: backlog. Owner: stage 2.
+- ci-memory.sh's per-boot awk derives the highest sample after each mark, and judge-as.sh re-derives each candidate from the table.
+- They are not the same logic. Stage 2's judge takes the ruled number from one column, and judge-as.sh retires with the stop.
 
 ## Measured draws
 
@@ -29,7 +129,3 @@ At E the GC state is the same in all ten boots: committed about 240 MB, heap abo
 - **EPYC 9V45:** main's spike top (about 717 MiB) also comes before P (5.6 s). The RSS is still high at P (652 MiB) and falls at about 9 s, mid-RunFor, to about 550.
 - On the 9V45 the old judge's +217.1 against every late candidate's +256-257 is the masking (about 40 MiB) the spike's top caused.
 - gen0 collections by E: 64 on the 8573C, 278 on the 9V45. At E, committed is about 315 MB on the 8573C and about 245 MB on the 9V45.
-
-## Findings for elsewhere
-
-- **tests/ci/times.tsv** (outside this WO's fence) has no weights for #116's T10-11 to T10-37 or for `budgetlisted`. Those run at their kind's median weight. Re-weighing is for the next times.tsv change (the architect, 07:55Z).

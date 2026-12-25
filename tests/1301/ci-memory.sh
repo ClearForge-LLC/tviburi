@@ -58,10 +58,9 @@ boot_row() {
     /^TVIBURI-MARK [PREZ] t=/ { k = $2; for (i = 3; i <= NF; i++) { split($i, f, "="); v[k, f[1]] = f[2] }; seen[k] = 1 }
     END {
       while ((getline l < series) > 0) { split(l, x, " "); n++; ms[n] = x[1]; kib[n] = x[2] }
-      split("P R E", after, " ")
-      for (j = 1; j <= 3; j++) { a = after[j]; best[a] = ""; if (!seen[a]) continue
-        for (i = 1; i <= n; i++) if (ms[i] / 1000 >= v[a, "t"] && (best[a] == "" || kib[i] > best[a])) best[a] = kib[i] }
       split("P R E Z", m, " ")
+      for (j = 1; j <= 3; j++) { a = m[j]; best[a] = ""; if (!seen[a]) continue
+        for (i = 1; i <= n; i++) if (ms[i] / 1000 >= v[a, "t"] && (best[a] == "" || kib[i] > best[a])) best[a] = kib[i] }
       for (j = 1; j <= 4; j++) printf "%s\t", seen[m[j]] ? sprintf("%.2f", v[m[j], "t"] - st) : ""
       for (j = 1; j <= 4; j++) printf "%s\t", v[m[j], "hwm"]
       printf "%s\t%s\t%s", best["P"], best["R"], best["E"]
@@ -181,7 +180,7 @@ for r in $(seq 1 "$runs"); do
     # The boot's tree VmRSS each second (MiB), for where its start-up spike falls against the marks.
     persec=$(awk 'NR == 1 { t0 = $1 } { s = int(($1 - t0) / 1000); if (!(s in m) || $2 > m[s]) m[s] = $2; if (s > last) last = s }
       END { for (i = 0; i <= last; i++) printf " %s", (i in m) ? int(m[i] / 1024) : "-" }' "$out/2-accept.series.txt" 2>/dev/null || true)
-    echo "$s boot $r marks: windows' VmHWM 0-P/P-R/R-E/E-Z $(cut -f5-8 <<<"$(head -1 <<<"$marks")" | tr '\t' /) KiB; sampled highest after P/R/E $(cut -f9-11 <<<"$(head -1 <<<"$marks")" | tr '\t' /) KiB;$(tail -1 <<<"$marks")"
+    echo "$s boot $r marks (their VmHWM and the highest after each are this boot's RUNS row):$(tail -1 <<<"$marks")"
     echo "$s boot $r VmRSS by s (MiB):$persec"
     echo "$s boot $r: peak ${peak:-none} KiB (VmHWM ${hwm:-none}), wall ${wall:-none} s, boot end ${end:-0}, witnesses of its release ${mine:-0}" \
       "and of another ${other:-0}, GPIO would-refuse ${would:-0}, host MemAvailable before $avail kB; at the peak" \

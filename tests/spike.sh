@@ -256,7 +256,7 @@ t_budgetrow() { # #122's review (11:15Z): tests/1301/ci-memory.sh's row of a boo
     echo "peak_tree_vmrss_kib=70000$r vmhwm_kib=70000$r wall_s=20.0 start_epoch=1" >"$d/$s-$r/2-accept.cost.txt"
     bash "$src/tests/1301/ci-memory.sh" --row $s $r "$d/$s-$r" "$h" >"$d/$s-$r.tsv"
   done; done
-  rc=0; bash "$src/tests/1301/ci-memory.sh" --row branch 6 "$d/none" "$h" >"$d/none.tsv" 2>"$d/none.err" || rc=$?
+  rc=0; bash "$src/tests/1301/ci-memory.sh" --row branch 6 "$d/none" "$h" >"$d/none.tsv" 2>/dev/null || rc=$?
   none=$(tail -n +2 "$d/none.tsv")
   { head -1 "$d/main-1.tsv"; for f in "$d"/main-?.tsv "$d"/branch-?.tsv "$d/none.tsv"; do tail -n +2 "$f"; done; } >"$d/runs.tsv"
   check "budgetrow-whole: a boot with no console or cost gives exit 0 and a whole row, boot_end 0" \
