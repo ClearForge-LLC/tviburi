@@ -29,4 +29,4 @@ One standalone Renode check came before this, and it measured no boot: in the pi
 | P10 | On the 6975P-C at P, the GC holds committed within 40 MB of its heap: it has already returned the start-up heap. That is 1310c's reading (a). On the others the gap is 120-240 MB. | the mark line's heap and committed |
 | P11 | The start-up growth a late number lets through, the ceiling minus main's judged spike, is about 740 MiB on the 6975P-C and 700-790 MiB elsewhere. | main's whole-boot VmHWM |
 
-Each is scored in docs/work-orders/TVI-WO-1310d.FEEDBACK.md.
+Each is scored in this work order's FEEDBACK.
