@@ -422,7 +422,7 @@ sys.exit(0 if [r[\"rule\"] for r in recs] == [$want] and all(r[\"access\"][\"val
   ledger)
     mkdir -p "$work/ledger"
     rc=0; container -v "$src:/repo:ro,Z" -v "$work/ledger:/out:Z" "$IMAGE" sh -c '/repo/scripts/build-release /repo /out/release >/dev/null' </dev/null >"$work/ledger.stdout" 2>&1 || rc=$?
-    check "ledger: the release carries the RCC guard's 677 field rows; each acknowledged row cites TVI-WO-1300.rm0433.md §8 or TVI-WO-1206.rm0433.md §3, never 0100b's; the RCC bench rows R1-R15 are in it, with the (rule, bit) the cases emit (RUL-18; R13, R14 pllsrcon and divmon, TVI-WO-1309 S7; R15 oscsys, TVI-WO-1311; R10 pll1src, re-pointed to TVI-RCC-OSC, ruled 2026-12-24T18:10Z), R11 the VCOL acknowledgement's (TVI-WO-1300c Q1)" \
+    check "ledger: the release carries the RCC guard's 677 field rows; each acknowledged row cites TVI-WO-1300.rm0433.md §8 or TVI-WO-1206.rm0433.md §3, never 0100b's; the RCC bench rows R1-R15 are in it, with the (rule, bit) the cases emit (RUL-18; R13, R14 pllsrcon and divmon, TVI-WO-1309 S7; R15 oscsys, TVI-WO-1311; R10 pll1src, re-pointed to TVI-RCC-OSC, ruled 2026-12-24T18:10Z; R2 re-pointed to SPI123SEL = 001, TVI-WO-1314 item 1), R11 the VCOL acknowledgement's (TVI-WO-1300c Q1)" \
       "[ \$rc = 0 ] && python3 -I -c '
 import json, sys
 rows = [json.loads(l) for l in open(sys.argv[1]).read().splitlines()[1:]]
@@ -431,7 +431,7 @@ f = [r for r in rcc if r[\"row\"] == \"field\"]
 a = [r for r in f if r[\"state\"] == \"acknowledged\"]
 b = sorted(r[\"field\"] for r in rcc if r[\"row\"] == \"bench\")
 pairs = sorted((r[\"rule\"], r[\"bit\"]) for r in rcc if r[\"row\"] == \"bench\")
-want = sorted([(\"TVI-RCC-KERNEL\", \"RCC_D2CCIP1R.SPI123SEL = 000\"), (\"TVI-RCC-KERNEL\", \"RCC_D2CCIP1R.SPI123SEL = 100\"), (\"TVI-RCC-PLL\", \"DIVP1EN/DIVQ1EN/DIVR1EN\"),
+want = sorted([(\"TVI-RCC-KERNEL\", \"RCC_D2CCIP1R.SPI123SEL = 000\"), (\"TVI-RCC-KERNEL\", \"RCC_D2CCIP1R.SPI123SEL = 001\"), (\"TVI-RCC-PLL\", \"DIVP1EN/DIVQ1EN/DIVR1EN\"),
   (\"TVI-RCC-CLOCK\", \"RCC_CR.PLL1ON (bit 24) = 0\"), (\"TVI-RCC-CLOCK\", \"RCC_D2CCIP1R.SPI123SEL (14:12) = 001\"), (\"TVI-RCC-CLOCK\", \"RCC_APB2ENR.SPI1EN (bit 12) = 0\"),
   (\"TVI-RCC-CLOCK\", \"RCC_CR.HSEON (bit 16) = 0\"), (\"TVI-RCC-CLOCK\", \"RCC_D1CCIPR.CKPERSEL (29:28) = 01\"), (\"TVI-RCC-PLL\", \"DIVN1/DIVP1/DIVQ1/DIVR1\"),
   (\"KernelHz (VCOL above 2 MHz, acknowledged by name)\", \"RCC_PLLCFGR.PLL2VCOSEL (bit 5) = 1\"), (\"TVI-RCC-VOS\", \"APB1 (rcc_pclk1) above VOS3\"), (\"TVI-RCC-PLL\", \"PLLSRC\"), (\"TVI-RCC-PLL\", \"DIVM2\"),
