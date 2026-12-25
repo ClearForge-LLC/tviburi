@@ -1,0 +1,209 @@
+# TVI-WO-1314 FEEDBACK: the 2026-12-25 sitting into the twin
+
+Branch `wo/tvi-1314-sitting`, base `main` 3cb8a1f8. Items 1-4 in full, and item 5's part that the 11:10Z ruling kept in this
+PR. Everything else in item 5 goes to TVI-WO-1314b (the section at the end).
+
+## What this PR carries
+
+- **Item 1 (R-c), SPI123SEL's never-ran switch.** On revision V, with the PWR guard present, the mux leaves a `pll1_q_ck` that
+  has never run since power-on for `per_ck` on `hsi_ker_ck` once `per_ck` runs. `pll1qRan` is kept across `machine Reset`, and
+  the what-if never sets it. Every other mux, input and target keeps p371-372's rule. The adversarial pass narrowed it to
+  `hsi_ker_ck`, the measured source (below).
+- **Item 2 (P5/P2), the rev V CR3 read-back.** Bit 6 reads 1; SCUEN reads 0 once the lower byte is written; ACTVOSRDY reads 1
+  after the illegal pair. The guard judges the bytes as written. The 10:22Z ruling adds `Shown`: on rev V, a write whose bits
+  equal the read-back's counts as unchanged, in both the once-only test and the locked test.
+- **Item 3 (P1), the VOSRDY band.** After a Scale 3 to Scale 1 write, with the LDO on and sys_ck on the 64 MHz HSI, VOSRDY
+  reads 0 and the old scale stays in force for 20.5 µs of virtual time (RULING 6). The 08:40Z fence widening: the VOSRDY poll
+  in `firmware/flash.rs` `vos1()`, the 21 µs wait in `tests/1309/supply.resc` and `scale1.resc`, and case 34 re-pointed.
+- **Item 4, `refuted, ruled`.** The release reader takes the verdict when `model/bench-rulings.tsv` holds exactly one ruling
+  for the row, with a date and the closed disposition set (`kind-stays`). A ruling for a row that is not `refuted, ruled` is
+  refused. `bench-rulings.tsv` is a release source (MANIFEST `source` line).
+- **Item 5, this PR's part (11:10Z):**
+  - R1 and R2 as `ruled:TVI-SPI-KERNEL@2` (RULING 1's form: checked, not flagged);
+  - R2 and B7 re-pointed to `bench-s001` (SPI123SEL = 001, `pll2_p_ck`, PLL2 never started), with case 34 and the conditions
+    tuple;
+  - P1, P2 and P5 re-pointed, and P2 restated: it cannot confirm;
+  - **P6, the lock row (ruled 11:45Z to stay here, as R-g's P5 lock row):** CR3 = 0x01000002 after 0x03, `bench-p6`. It sets
+    USB33DEN, a safe bit, and reads it back. Listed beside P2's restatement;
+  - the `rows.tsv` sha refresh (only `bench-p6` and `bench-s001` are new; every other ELF's sha is unchanged);
+  - the results pin check and its plants;
+  - the twin verdicts re-pinned.
+
+## The predictions, scored (spike/1314/PREDICTIONS.md, committed 549a589 before any measurement)
+
+Measured on the branch, one container at a time. Main's baseline first, all green: rcc 10, pwr 43, flash 39, usart 4, spike
+conditions 5.
+
+**§1, item 1. Every "changes" hit:**
+- `stuck` became a pass (SPI1 runs on per_ck, the marker follows).
+- `gen-s03`, both checks: a pass, with SPI1 and SPI2 running on per_ck. My doubt, whether `pll1_q_ck` ran earlier and stopped,
+  did not arise.
+- `kernelq` was re-pointed to 001 and keeps two records.
+- R2/B7's twin entries became passes on `bench-sstuck`, and refuse again on `bench-s001`.
+
+**§1, item 1. "Unchanged":** all held in the 9fdbb3b run (rcc 15/15, flash 39, usart 4, spike 5), and again in the full suites
+below.
+- Case 34 still refuses SPI123SEL = 100, since PLL1 ran first, and `spike.sh`'s `bench` check would have failed as predicted.
+  Ruled 08:40Z: case 34 re-pointed to 001, with its conditions tuple.
+- `tests/1300/boots.tsv`'s per_ck boards were not run: that suite is not in CI and has no PWR guard. The prediction is
+  unscored.
+- `I2S_CKIN`'s `refuses:TVI-RCC-FIELD`: confirmed by the ruling. It is not built here (1314b).
+
+**§2, item 3. "Changes" hit, broader than I listed:**
+- On 603021c, before the repairs:
+  - flash had 13 FAILs: the `vos1()` paths, as predicted;
+  - usart had 2 (lines 482 and 484 of the three I named; 506 raises no clock past Scale 3);
+  - spike conditions had 4 and rcc 4 or more. These were the plants' other clock raises, which I had said "the branch run
+    lists".
+  - All of them were TVI-RCC-VOS at a clock raised before VOSRDY.
+- After the 08:40Z repairs, every suite is green.
+
+**§2, item 3. Misses:**
+- **rcc `ackonce` and `hsesw`** (not predicted). The plant's 21 µs wait runs the emulation, so it starts the machine in
+  plant-only cases. ackonce's end records then name their live links, and the flash guard (which subscribes to the RCC only at
+  start) judged hsesw's SW = HSE. Restated as the started state (ruled 10:00Z). The backlog row is below.
+- **"Kit P1 twin entry: unchanged; its read-backs are not judged on the twin."** The twin column (`passes`) is unchanged, but
+  the self-test's pinned verdicts do judge the twin's read-backs. P1's pinned verdict moved from confirms to unclear: the twin
+  reads VOS = 0x522 (1314 cycles, the band plus bench-p1's poll), two cycles past the 1312-cycle confirm. That is correct for a
+  twin that models the band. The thresholds are now tested on fed values (below).
+- The rest of §2's "Unchanged" held: `vos()` paths, `supply_vos1()` (no verdict moved by the 20.5 µs shift), `gen`, `byte`,
+  `norcc`, `locked`, `vosearly`, `reset`, the `ledger` phrase and the 69 rows.
+- ArduPilot is unchanged in rcc `ardupilot`. `ci-enforcing.sh`'s HSI and HSE boots are in the gate below.
+
+**§3, item 2:**
+- All nine predicted read-backs, as predicted (c629f9a, pwr 45/45). Every "unchanged" case held.
+- PW01, PW09 and PW16 kept their anchors.
+- **Miss: P3's twin entry** (`passes` became a TVI-PWR-SUPPLY would-refuse). bench-p3 sets USB33DEN by read-modify-write, and
+  the rev V read-back gave the write a lower byte of 0x42. Flagged at 10:08Z and fixed by the 10:22Z ruling (`Shown`).
+- **Miss: P5's verdict**, which went from confirms to refutes. That is the correction itself: the twin now reads what silicon
+  read. P5 is re-pointed, and confirms again.
+- **The predictions' ArduPilot claim** ("plain stores"): verified in the pinned image. ChibiOS
+  `os/hal/ports/STM32/STM32H7xx/hal_lld.c:106` and `:112` store the lower byte 0x02 both times, with no `|=`. So the RMW
+  refusal never reached ArduPilot (condition 4 of item 2's flag is not met).
+
+**§4, item 4:** no case changed, since no row is `refutes`; the release hash changes (a new source). Both hit.
+
+**§5, the ledger and the kit.** Most of the new rows went to 1314b (11:10Z). The bench check's B9 change went with B9, and
+`usart.sh:302` with U6. P6 is §5's "lock after the pair", built rather than `unrun`. Miss: the conditions tuple in
+`tests/spike.sh` had to follow case 34. Your 11:10Z list carries it.
+
+**The questions that need the results file:** none can be scored. Neither results file has arrived (below).
+
+## The evidence, as it stands
+
+- **Item 2 (10:22Z):** the twin refuses the read-modify-write without `Shown`. The 12-24 P3 line, with its USB33RDY read, was
+  never relayed. So the fix rests on RM0433 (Rev 9 §6.8.4 p308: a write that leaves the supply configuration as it reads is not
+  a second configuration), not on a silicon measurement. Still refused: a lower byte that is neither the first-written nor the
+  read-back one, which is P2.
+- **`vos1()`:** the committed firmware raised the clock before VOSRDY. No silicon ELF took that path: of the kit's ELFs, only
+  `flash-lockedcr` is built from `firmware/flash.rs`, and it never calls `vos1()`.
+- **The results files.** `bench/results/2026-12-25.tsv` (sha256 `d38c3a358224a272eb97d870fa539c9ac5daa48d5724d45919a10aa1764c1166`)
+  and the 12-24 file are relayed as verdicts only, never as files.
+  - So the ledger's result columns, P4's and R12's `refuted, ruled`, and their `bench-rulings.tsv` rows are not filled.
+    `bench-rulings.tsv` is a header only.
+  - The pin check passes on nothing in today's tree: no `bench/results/`, no pins. Its plants prove it on a synthetic tree.
+  - The guards' comments cite the file by that sha.
+  - WO line 274 gives `…1164`; line 24 and the bus give `…1166`, which is what I use.
+
+## Consumer effects
+
+- **Relaxed:** a board whose SPI123SEL leaves a never-run `pll1_q_ck` for `per_ck` on `hsi_ker_ck` (rev V, PWR guard) now
+  passes. That covers sentinel-03 and the generated per_ck boards (Aethelgard `gen-s03`). With no PWR guard, on rev Y, or with
+  per_ck on CSI or HSE, the old refusal stands.
+- **Stricter:** firmware that raises the clock within 20.5 µs of a Scale 3 to Scale 1 write, without polling VOSRDY, now
+  refuses TVI-RCC-VOS (predicted-fault). ArduPilot polls, and is unaffected.
+- **Read-backs:** on rev V, CR3 reads bit 6 as 1 and SCUEN as 0, and CSR1 reads ACTVOSRDY 1 after the illegal pair. Firmware
+  that compares CR3 with what it wrote will see that, as on silicon.
+- **Release note, RUL-09 (e):**
+  - a consumer must change: firmware without the VOSRDY poll now refuses. So the next release bumps the minor, v0.3.0 to
+    v0.4.0.
+  - The ledger gains the verdict `refuted, ruled` and the source `model/bench-rulings.tsv`. The MANIFEST gains one `source` line.
+
+## Gates
+
+GATES-PLACEHOLDER
+
+## Adversarial pass (a fresh Opus, read-only, on origin/main..222a3c4)
+
+Each finding taken has a test or a mutant:
+1. **Item 1 relaxed an unmeasured path.** The switch fired for per_ck on any running source; R-c measured per_ck on
+   hsi_ker_ck. Narrowed, with the new rcc case `percsi` (CSI, CKPERSEL = 01) and mutant BS21. Sent to the architect to confirm,
+   because item 1's fix bullet does not name CKPERSEL.
+2. **P1 could not refute "no band".** A first read of VOSRDY 1 was unclear. It now refutes (rows.tsv steps 1-10, and
+   bench-checks.tsv). The thresholds are judged on fed values at no boots (`bench/selftest.sh`): 0x520 confirms, 0x521 meets
+   neither, and 0x600, VOSRDY 1 at once and ACTVOSRDY at 1024 refute. The check fails with the new term removed (run on the
+   host).
+3. **The band's reach and epoch had no mutant.** New case `pwr bandreach`: Scale 3 to 2 and Scale 2 to 1 give no band, and a
+   band cut short by a Reset and restarted is not ended by the first band's end. Mutants BS22-BS24.
+4. **The refusal texts said `ACTVOSRDY = 0` where rev V reads 1** (TVI-PWR-VOS, TVI-RCC-VOS, the LDOEN Fields text). They now
+   say the guard's ACTVOSRDY is 0 and that CSR1 reads 1 on rev V. No check matched those texts.
+5. **`exit 1` inside rcc `othermux`'s eval'd check** would have ended rcc.sh with no verdict. It now reports a miss.
+6. **My regression, found while checking the passes' edits:** item 4's rewrite of the release reader's verdict match had left
+   S7-06, 08, 16, 17 and 18 with no anchor, which would have been STALE in CI. The match keeps main's text now (`let run =
+   is_date;` keeps `run(date)`). BS14 and BS18, rows this PR added, are re-anchored. The all-rows anchor check (995 rows, each
+   anchor exactly once, six columns) is clean, and those ten mutants are rerun in the gate.
+7. **Not taken:**
+   - case 34's conditions tuple (finding 7) is in the 11:10Z list;
+   - a mutant on `m.Def == SpiMux` would be equivalent: no other modelled mux has both `pll1_q_ck` and `per_ck`;
+   - `ruled:` tied to a ruling record is a backlog item (below).
+
+Reduction pass (diff): −5 net · 0 duplicates removed · 1 dead path removed (`Advance`, a one-caller helper, inlined with BS02's
+anchor kept; its stale comment fixed) · 3 protected kept (PW01's anchor line, which folding `Shown` into the else-if would
+rewrite; the rule headers' citations, which the WO requires; both R1/R12 directions of the whole-field plants) · 1 finding below
+(a shared `container()` helper for the `tests/13xx` suites). Redone over the adversarial hunks: `let run = is_date` exists for
+S7-16's anchor, and the `ruled:` whitelist I drafted was dropped rather than added (a second home for RULING 1's rows).
+
+## Backlog (not built)
+
+- **`Flash.cs` FindRccAtStart should subscribe at construction** (ruled 10:00Z). Evidence: rcc `hsesw`, whose flash guard
+  judged SW = HSE only once a plant started the machine.
+- **`ruled:RULE` in rows.tsv names no ruling record.** Any row can use it to silence its FLAG. Tying it to
+  `bench-rulings.tsv` (or to a RULING id) would close that.
+- **The pin check takes anything after `"; "` in a ledger read-back** as matching. It should state what may follow.
+- **A shared `container()` helper** for the `tests/13xx` suites' per-case recipe (reduction finding, out of this diff).
+
+## Deferred
+
+- The ledger's results, P4's and R12's `refuted, ruled`, and their `bench-rulings.tsv` rows: they need the results files.
+- The 12-24 file: a follow-up when it arrives.
+- Everything in the TVI-WO-1314b section below.
+
+## TVI-WO-1314b: the kit for the next sitting (ruled 2026-12-25T11:10Z)
+
+These rows were split out at 11:10Z: none of them is judged before a sitting, and none is scheduled. Each line gives the row's
+source and what is known about building it. Nothing below is built in this PR.
+
+- **R17, `TVI-RCC-CLOCK`'s USART branch** (WO (R-h); roadmap line 146's id R11 was taken by 1300c's VCOL row, R16 was dropped in
+  #110). `firmware/rcc.rs` `usart-lost` exists but ends at its own access: no marker, no continuous traffic. The kit needs a
+  `bench/fw/bench.rs` path in R5's pattern (`bench-ssel`): USART1 on `rcc_pclk2` with TX on PB6 (not pins.rs's PA9, USB VBUS on
+  this board: 1313 FEEDBACK line 241), TDR fed on TXE for 12 SysTick wraps, then `USART16SEL = 100` (`csi_ker_ck`, CSI off),
+  8 more wraps; BEFORE and AFTER count the bytes, and the scope on PB6 backs them.
+- **RNGSEL, the never-ran switch** (11:10Z). `RngMux` resets to `hsi48_ck`, off at reset (`GuardedSTM32H7_RCC.cs:1560`, `RngMux`), so the
+  switch is reachable: from reset, LSION, `RNGSEL = 11` (`lsi_ck`), RNGEN, then RNG_SR.DRDY. RNG has no guard, so the twin's
+  run passes with no would-refuse; the rule is reached only from the monitor's query, and the row must say so. To check
+  before building: RNG's clock-error detection against `lsi_ck` (from memory, the RNG clock must exceed AHB/32; CED = 1 may be
+  needed, or DRDY stays 0 whatever the mux does).
+- **ADCSEL, the never-ran switch** (11:10Z). `AdcMux` resets to `pll2_p_ck`, off at reset (`:1564`, `AdcMux`): from reset, PLL2 never
+  started, `ADCSEL = 10` (`per_ck` on HSI), CKMODE = 00; A1's firmware (`bench-a1`) adapted. ADCAL completing refutes (the mux
+  left `pll2_p_ck`); ADCAL stuck at 1 confirms.
+- **USART234578SEL, the reachable sibling** (11:10Z): `USART234578SEL = 010` (`pll3_q_ck`, PLL3 never started), USART3 (the
+  VCP), as U3 does for USART16SEL; the host listens.
+- **No row for CKPERSEL, I2C123SEL or USART16SEL** (11:10Z): their reset inputs (`hsi_ker_ck`, `rcc_pclk1`, `rcc_pclk2`) run from
+  reset, and a mux leaves its reset input only by a switch that needs both inputs running (RM0433 Rev 9 §8.5.10 p371), so a
+  never-ran switch can't be reached (`GuardedSTM32H7_RCC.cs:1549-1564`, the `MuxDef`s, at the PR head). R8, I2 and U3 already are their reachable siblings.
+- **SPI123SEL's switch from a never-run `pll1_q_ck` to `pll2_p_ck` and to `pll3_p_ck`** (WO item 1, rows): PLL1 never started,
+  PLL2 (or PLL3) started with DIVP enabled, then `SPI123SEL = 001` (`010`) and SPI1's start, as `bench-s001`. The twin keeps
+  the old refusal. **`I2S_CKIN`:** restated `unrun`, group 4: the bench has no external clock on its pin. Its twin entry would
+  be `refuses:TVI-RCC-FIELD` (011 is outside the allow-list, unmodeled; PREDICTIONS §1).
+- **B9, the MASTER drop** (WO (R-h); 1313 FEEDBACK lines 130-135): the four sequences as steps, and a fifth that separates
+  them. Proposed: SSM = 0 with PA4 pulled high, then MASTER. If MASTER stays, the drop follows the effective SS level at the
+  write; if it goes, MASTER needs SSM = 1 and SSI = 1. Its rule column names the twin's behaviour (MASTER kept). It needs the
+  fenced change to `tests/spike.sh`'s `bench` check: compare only SPI rows whose rule is in the guard's `PredictedFaults`.
+- **G1, F1 and B5's re-run** (WO (R-g)).
+- **U1 (a)-(c) over the VCP** (1313 FEEDBACK line 282): a group 3 row; `bench/run.sh` needs the host's baud and parity changed
+  mid-row (`stty`), and its stand-in in `bench/selftest.sh`.
+- **U6** (RULING 3): `RXINV` by a loopback between two of the board's USARTs, one jumper, `TXINV = 1` on the sender, the
+  sender's inversion proven first by the scope. With it, `tests/1305/usart.sh:302` gains U6.
+- **Not placed by the ruling, raised here:** the PWR `unrun` rows for the other VOS transitions (the band's reach is Scale 3
+  to Scale 1 only, item 2). ACTVOSRDY's count and its power-on value wait on the results file's decode (WO item 2, item 3).
+
