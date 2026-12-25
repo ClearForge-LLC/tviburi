@@ -103,7 +103,8 @@ below.
     `bench-rulings.tsv` is a header only.
   - The pin check passes on nothing in today's tree: no `bench/results/`, no pins. Its plants prove it on a synthetic tree.
   - The guards' comments cite the file by that sha.
-  - WO line 274 gives `…1164`; line 24 and the bus give `…1166`, which is what I use.
+  - WO line 274 gives `…1164`; line 24 and the bus give `…1166`. Ruled 12:20Z: …1166. The architect corrects line 274 in
+    the next docs PR.
 
 ## Consumer effects
 
@@ -121,14 +122,42 @@ below.
 
 ## Gates
 
-GATES-PLACEHOLDER
+The full gate ran on c15f7c6, one container at a time under Tviburi's suite lock, 12:00-15:41Z, load 13-26 (CI's jobs as
+written):
+- `tests/ci/route.sh origin/main`: `inventory: 699 tracked files, 130 documentation, 0 failures`, class=code, budget=yes.
+- `tests/ci/shard.sh 1 1`: 1599 of 1599 recorded. 994 mutants killed, 1 ALIVE; 2 case FAILs (fixes below).
+- `tests/1201/test-budget.sh origin/main`: ALL PASS.
+- `tests/1301/ci-memory.sh origin/main HEAD`: medians −0.8 MiB, but `pinned` FAILed. **Main's** boot 4 ended without its
+  background-GC-off line, and main's boots 3 and 5 fell outside their window. That is main-side load noise (1310-F7), not this
+  change: the rerun below passed.
+- Enforcing: build-release `sha256:4e168afbe54fb6b5e9169eaea98a689cc029e556574c15d3cf4ed6173d7f9d44`, then
+  `ci-enforcing.sh`: ENFORCING PASS (HSI, HSE, the planted refusal in three guards).
+- `bench/selftest.sh`: 136 ok, 0 failures, including the 29 pinned twin verdicts.
+
+The gate found three regressions of mine, fixed in efe029e:
+1. **rcc `ledger`** pins each RCC bench row's (rule, bit). R2's bit is now `SPI123SEL = 001`. My full rcc run had been on the
+   band head, before the kit re-point.
+2. **spike `mutverdict`'s `silent` plant** inserts its case before `CASES="second `, and pwr.sh's new cases had gone in front
+   of `second`. `second` is first again.
+3. **PW21-vos00 (VOS 00 read as Scale 1) went ALIVE: the band masked it.** Under the mutant, VOS 00 from Scale 3 starts a
+   band, which holds Scale 3 through flashvos3's clock raise, so the refusal is unchanged. `flashvos3` now also reads D3CR at
+   once after VOS 00 from Scale 3 (0x2000, no band). That check kills PW21 (its log's first FAIL). As in 1311's C23/C30, a new
+   behaviour stranded an old mutant, and the case changed, not the row.
+
+Rerun on efe029e, 15:46-15:51Z, load 14-18: rcc-ledger, pwr-flashvos3, pwr-second and mutverdict: ALL PASS. PW21 killed by
+pwr-flashvos3. ci-memory: PASS, medians +0.8 MiB.
+
+Before the gate, on 0e1d2f8-ec98582:
+- the adversarial pass's cases (21 checks) pass;
+- these 17 mutants are killed, each by its named check: BS01-03, BS14-18, BS21-24, and S7-06/08/16/17/18.
+Earlier, the pin check's three hand mutants were each killed by its plant on the host (sha, read-back, unpinned).
 
 ## Adversarial pass (a fresh Opus, read-only, on origin/main..222a3c4)
 
 Each finding taken has a test or a mutant:
 1. **Item 1 relaxed an unmeasured path.** The switch fired for per_ck on any running source; R-c measured per_ck on
-   hsi_ker_ck. Narrowed, with the new rcc case `percsi` (CSI, CKPERSEL = 01) and mutant BS21. Sent to the architect to confirm,
-   because item 1's fix bullet does not name CKPERSEL.
+   hsi_ker_ck. Narrowed, with the new rcc case `percsi` (CSI, CKPERSEL = 01) and mutant BS21. Item 1's fix bullet does not name
+   CKPERSEL; the architect confirmed the narrowing at 12:20Z.
 2. **P1 could not refute "no band".** A first read of VOSRDY 1 was unclear. It now refutes (rows.tsv steps 1-10, and
    bench-checks.tsv). The thresholds are judged on fed values at no boots (`bench/selftest.sh`): 0x520 confirms, 0x521 meets
    neither, and 0x600, VOSRDY 1 at once and ACTVOSRDY at 1024 refute. The check fails with the new term removed (run on the
