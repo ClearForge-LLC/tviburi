@@ -24,11 +24,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
-/// The held texts: document, pages, and the sha256 of the text on Furnace (RM0433 Rev 9 as tests/1203/rm0433-p2184.sh pins it;
-/// DS12117 Rev 10, `~/.cache/aet-held/ds12117-rev10.txt`).
-pub const HELD: [(&str, u32, &str); 2] = [
-    ("RM0433", 3329, "8e02c0c01d35d22a69e41325a382170d03ad17ff3c36a756f5e1c77fb659cfb4"),
-    ("DS12117", 357, "e6909c5217aa93f78ebe00b7bdfb6635e1c0583411d5ef478471885dd0d5e3e6"),
+/// The held texts: document, pages, the sha256 of the text on Furnace (RM0433 Rev 9 as tests/1203/rm0433-p2184.sh pins it;
+/// DS12117 Rev 10, `~/.cache/aet-held/ds12117-rev10.txt`), and whether page markers bound its pages (cites::pages).
+pub const HELD: [(&str, u32, &str, bool); 2] = [
+    ("RM0433", 3329, "8e02c0c01d35d22a69e41325a382170d03ad17ff3c36a756f5e1c77fb659cfb4", false),
+    ("DS12117", 357, "e6909c5217aa93f78ebe00b7bdfb6635e1c0583411d5ef478471885dd0d5e3e6", true),
 ];
 pub const INDEX: &str = "tests/ci/pages.tsv";
 pub const HAND: &str = "tests/ci/pages-hand.tsv";
@@ -321,15 +321,15 @@ pub struct Held<'a> {
 
 impl<'a> Held<'a> {
     pub fn new(doc: &str, bytes: &'a [u8]) -> Result<Self, String> {
-        let (_, total, sha) = HELD.iter().find(|h| h.0 == doc).ok_or(format!("{doc} is not a held document"))?;
+        let (_, total, sha, marked) = HELD.iter().find(|h| h.0 == doc).ok_or(format!("{doc} is not a held document"))?;
         if sha256::hex(bytes) != *sha {
             return Err(format!("the {doc} text given is not the held one (sha256 {sha})"));
         }
-        Self::paged(doc, bytes, *total)
+        Self::paged(doc, bytes, *total, *marked)
     }
-    fn paged(doc: &str, bytes: &'a [u8], total: u32) -> Result<Self, String> {
+    fn paged(doc: &str, bytes: &'a [u8], total: u32, marked: bool) -> Result<Self, String> {
         let lines = cites::lines(bytes);
-        let pages = cites::pages(&lines, total).map_err(|e| format!("{doc}: {e}"))?;
+        let pages = cites::pages(&lines, total, marked).map_err(|e| format!("{doc}: {e}"))?;
         let shared = (1..=total).filter(|&p| {
             let r = pages[p as usize - 1];
             (p > 1 && pages[p as usize - 2] == r) || (p < total && pages[p as usize] == r)
@@ -675,7 +675,7 @@ mod tests {
     }
 
     fn built(rows: &[LedgerRow], hand: &Hand) -> Result<String, Vec<String>> {
-        let h = Held::paged("RM0433", HELD_TEXT.as_bytes(), 3).map_err(|e| vec![e])?;
+        let h = Held::paged("RM0433", HELD_TEXT.as_bytes(), 3, false).map_err(|e| vec![e])?;
         let cited = vec![Resolved { path: "a.cs".into(), line: 1, doc: "RM0433".into(), first: 2, last: 2 }];
         index(&cited, rows, hand, &[h])
     }
@@ -712,8 +712,8 @@ mod tests {
     }
 
     fn checked(index: &str, hand: &Hand, hand_text: &str, edit_log: impl Fn(String) -> String) -> Vec<String> {
-        let h = Held::paged("RM0433", HELD_TEXT.as_bytes(), 3).unwrap();
-        let ds = Held::paged("DS12117", b"1/1\n", 1).unwrap();
+        let h = Held::paged("RM0433", HELD_TEXT.as_bytes(), 3, false).unwrap();
+        let ds = Held::paged("DS12117", b"1/1\n", 1, false).unwrap();
         let log = edit_log(log(&[h, ds], "", index, index));
         let cited = vec![Resolved { path: "a.cs".into(), line: 1, doc: "RM0433".into(), first: 2, last: 2 }];
         let index = index.to_string() + "held\tDS12117\tx\t1\n";
@@ -756,7 +756,7 @@ mod tests {
         let has = |errs: Vec<String>, want: &str| assert!(errs.iter().any(|e| e.contains(want)), "{want}: {errs:?}");
         has(checked(&good, &hand, "x", |l| l), "does not cover tests/ci/pages-hand.tsv");
         has(checked(&good, &hand, "", |l| l.replace("PASS", "FAIL x")), "not a passed run");
-        let h = Held::paged("RM0433", HELD_TEXT.as_bytes(), 3).unwrap();
+        let h = Held::paged("RM0433", HELD_TEXT.as_bytes(), 3, false).unwrap();
         let cited = vec![Resolved { path: "a.cs".into(), line: 1, doc: "RM0433".into(), first: 2, last: 2 }];
         let l = log(&[h], "", &good, &good);
         let rows = [row("field", "EN", 2), row("bench", "B1", 3)];
@@ -766,7 +766,7 @@ mod tests {
 
     #[test]
     fn the_log_passes_only_an_unchanged_index() {
-        let h = Held::paged("RM0433", HELD_TEXT.as_bytes(), 3).unwrap();
+        let h = Held::paged("RM0433", HELD_TEXT.as_bytes(), 3, false).unwrap();
         assert!(log(std::slice::from_ref(&h), "", "a\nb\n", "a\nb\n").ends_with("\nPASS\n"));
         assert!(log(std::slice::from_ref(&h), "", "a\nc\n", "a\nb\n").ends_with(&format!("\nFAIL {INDEX} line 2 differs from what the held texts give\n")));
         assert!(log(&[h], "", "a\n", "a\nb\n").ends_with("FAIL tests/ci/pages.tsv has 1 lines; the held texts give 2\n"));

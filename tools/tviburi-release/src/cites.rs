@@ -5,7 +5,9 @@
 //! So `p.0` (a Rust closure's field) and `p2a` are not citations. This is step 0's counter (`spike/1316/measure/citations.sh`)
 //! with the `.` made to need its space, which removes exactly its two `p.N` matches, both in `props.rs`.
 //!
-//! A held text's pages are bounded by its footers, the lines that hold `<page>/<total>` as a word. Page p runs from the line
+//! A held text's pages are bounded in one of two ways. With page markers (the DS12117 text: a line `=== page <n> ===` heads
+//! each page, and its `<n>/357` line sits just below it), page p runs from its marker to the line before the next one.
+//! Without them (the RM0433 text), by its footers, the lines that hold `<page>/<total>` as a word: page p runs from the line
 //! after page p-1's footer to its own footer. A page with no footer shares its range with the pages beside it that also have
 //! none, up to the next footer (step 0's Q3). Hashes are over the lines' raw bytes, each with its line ending
 //! (the held RM0433 text is CRLF; DS12117's is LF).
@@ -117,9 +119,25 @@ pub fn lines(held: &[u8]) -> Vec<&[u8]> {
     held.split_inclusive(|&b| b == b'\n').collect()
 }
 
-/// The 0-based line range `[from, to]` of each page 1..=TOTAL, by the footers. Refused: a footer out of order, a page
-/// past TOTAL, or a last page with no footer (nothing would bound it).
-pub fn pages(lines: &[&[u8]], total: u32) -> Result<Vec<(usize, usize)>, String> {
+/// The 0-based line range `[from, to]` of each page 1..=TOTAL, by the page markers if MARKED, else by the footers.
+/// Refused: a marker or footer out of order, a page past TOTAL, a marked text without every page's marker, or a footed
+/// text whose last page has no footer (nothing would bound it).
+pub fn pages(lines: &[&[u8]], total: u32, marked: bool) -> Result<Vec<(usize, usize)>, String> {
+    if marked {
+        let mut at = Vec::new();
+        for (i, l) in lines.iter().enumerate() {
+            let t = String::from_utf8_lossy(l);
+            let Some(n) = t.trim_end().strip_prefix("=== page ").and_then(|r| r.strip_suffix(" ===")) else { continue };
+            if n.parse::<u32>().ok() != Some(at.len() as u32 + 1) {
+                return Err(format!("line {}: the marker for page {n} after page {}'s", i + 1, at.len()));
+            }
+            at.push(i);
+        }
+        if at.len() != total as usize {
+            return Err(format!("{} page markers, not {total}", at.len()));
+        }
+        return Ok((0..at.len()).map(|k| (at[k], at.get(k + 1).map_or(lines.len() - 1, |n| n - 1))).collect());
+    }
     let suffix = format!("/{total}");
     let mut footer: Vec<Option<usize>> = vec![None; total as usize + 1];
     let mut last = 0u32;
@@ -192,9 +210,14 @@ mod tests {
     fn pages_run_between_footers_and_footerless_pages_share() {
         let held = b"a\r\n1/4 X\r\nb\r\nc\r\nX 2/4\r\nd\r\n4/4 X\r\n";
         let l = lines(held);
-        assert_eq!(pages(&l, 4), Ok(vec![(0, 1), (2, 4), (5, 6), (5, 6)]));
+        assert_eq!(pages(&l, 4, false), Ok(vec![(0, 1), (2, 4), (5, 6), (5, 6)]));
         assert_eq!(hash(&l, 2, 4), crate::sha256::hex(b"b\r\nc\r\nX 2/4\r\n"));
-        assert!(pages(&lines(b"2/3\n1/3\n3/3\n"), 3).is_err());
-        assert!(pages(&lines(b"1/3\n2/3\n"), 3).is_err());
+        assert!(pages(&lines(b"2/3\n1/3\n3/3\n"), 3, false).is_err());
+        assert!(pages(&lines(b"1/3\n2/3\n"), 3, false).is_err());
+        // Marked: each page from its marker, the page line below it, to the line before the next marker.
+        let m = b"\n=== page 1 ===\n1/2 X\na\n=== page 2 ===\nX 2/2\nb\n";
+        assert_eq!(pages(&lines(m), 2, true), Ok(vec![(1, 3), (4, 6)]));
+        assert!(pages(&lines(b"=== page 1 ===\n=== page 3 ===\n"), 2, true).is_err());
+        assert!(pages(&lines(b"=== page 1 ===\n"), 2, true).is_err());
     }
 }
