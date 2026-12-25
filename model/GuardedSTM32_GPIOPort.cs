@@ -484,7 +484,6 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             var before = Selection();
             base.WriteDoubleWord(b, value);
             var after = Selection();
-            Undriven();
             // A pin leaves a fault's latch when it leaves the faulting state; only a recorded pin enters it.
             var moder = base.ReadDoubleWord(ModerOffset);
             afFaulted &= AfFaults(moder, base.ReadDoubleWord(AfrlOffset), base.ReadDoubleWord(AfrhOffset));
@@ -500,6 +499,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                     changed |= 1u << pin;
                 }
             }
+            Undriven(changed);
             Drive(changed);
         }
 
@@ -590,8 +590,9 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         // guard drives is its channel's complementary output, OCxN, which silicon does not drive with CCxNE = 0 (Table 337 p1608),
         // the only value the timer guard allows. The pin then takes the level from outside the port, else low (Peripheral), and
         // the stock port's AF receiver, which would write the channel inverted onto it at each edge (STM32_GPIOPort.cs L328-340),
-        // is disconnected while that AF is selected: the stock port connects it at every MODER write (L144).
-        private void Undriven()
+        // is disconnected while that AF is selected, and connected again when the pin leaves it: the stock port sets it only at a
+        // MODER change (L141-144, L164), never at an AFR one. For each pin whose selection changed.
+        private void Undriven(uint pins)
         {
             var moder = base.ReadDoubleWord(ModerOffset);
             var afrl = base.ReadDoubleWord(AfrlOffset);
@@ -599,10 +600,11 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             Sources();
             for(var pin = 0; pin < 16; pin++)
             {
-                if((moder >> (2 * pin) & 3) == 2 && undriven.Contains(pin * 16 + Af(afrl, afrh, pin)))
+                if((pins >> pin & 1) == 1)
                 {
+                    var af = (moder >> (2 * pin) & 3) == 2;
                     var receiver = GetLocalReceiver(pin);
-                    receiver.GetType().GetProperty("IsConnected").SetValue(receiver, false);
+                    receiver.GetType().GetProperty("IsConnected").SetValue(receiver, af && !undriven.Contains(pin * 16 + Af(afrl, afrh, pin)));
                 }
             }
         }

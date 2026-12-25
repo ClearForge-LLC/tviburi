@@ -69,8 +69,10 @@
 //   TVI-DMA-SHARED    the same id on another channel whose stream is running ("cannot be programmed to different x and y
 //                     DMAMUX request multiplexer channels ... except when ... not simultaneously active", p704):
 //                     predicted-fault; on one whose stream the twin has completed with EN still set: unmodeled.
-//   TVI-DMA-REQUEST   a request outside RaisedToMemory / RaisedFromMemory (below: those a model raises, and those
-//                     acknowledged by name for ArduPilot's recorded boot, ruled Q5 (c)). unmodeled.
+//   TVI-DMA-REQUEST   a request outside RaisedToMemory / RaisedFromMemory / PacedFromMemory (below: those a model raises, and
+//                     those acknowledged by name for ArduPilot's recorded boot, ruled Q5 (c)); a paced request (TVI-WO-1315)
+//                     whose PAR is at no guarded timer, whose timer's request is not wired to DMAMUX1, or whose NDT is not a
+//                     whole number of the timer's bursts. unmodeled.
 //   Circular mode (TVI-WO-1303a, ruled 2026-11-25T18:49Z Q1-Q5; TVI-WO-1303a.measure.md §5), judged at the same EN write,
 //   after TVI-DMA-SIZE:
 //   TVI-DMA-CIRC      CIRC = 1 on a memory-to-peripheral stream (the twin moves it at the EN write, unpaced by any request,
@@ -304,7 +306,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 return;
             }
             // MINC's path is judged before the stream runs: the stock model moves a memory-to-peripheral transfer at this write.
-            var minc = s >= 0 && r == CrOffset && (word & EnBit) != 0 && !Enabled(s) && MincPath(s, word) && !PacedId(s);
+            var minc = s >= 0 && r == CrOffset && (word & EnBit) != 0 && !Enabled(s) && MincPath(s, word) && !(((word >> 6) & 3) == MemoryToPeripheral && PacedId(s));
             Pass(offset, s, r, word);
             records.Acknowledge(refused, offset, word, offset, value, width);
             if(minc)

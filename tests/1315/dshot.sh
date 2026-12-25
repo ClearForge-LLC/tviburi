@@ -188,15 +188,22 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
       # Table 337 p1608: with CCxNE = 0 (the only value the timer guard allows) OCxN is not driven. PB13 on AF1 (TIM1_CH1N, DS12117
       # Table 10) reads the not-driven level, low, with CH1 high and after it falls (an edge the stock port's AF receiver would write
       # inverted onto the pin); PB6 on AF1 (TIM16_CH1N, an unguarded stock timer) keeps the platform's inversion: high with CH1 low.
-      # TIM1: PWM 1 with CCR1 > ARR (OC1REF held 1, p1558), CC1E, MOE, then CCR1 = 0 (held 0 from the next update).
-      run_case chxn - "$(w 0x580244E0 0x2)" "${clocks[@]}" "$(w 0x58020420 0x01000000)" "$(w 0x58020424 0x00100000)" "$(w 0x58020400 0xFBFFEEBF)" \
+      # TIM1: PWM 1 with CCR1 > ARR (OC1REF held 1, p1558), CC1E, MOE, then CCR1 = 0 (held 0 from the next update). Then PA7 on
+      # AF1 (TIM1_CH1N, undriven) moves by AFRL alone to AF2 (TIM3_CH2, a stock timer), and TIM3's OC2M force inactive then force
+      # active (an edge at the CCMR write, STM32_Timer.cs L730-734) must reach the pin: the stock port connects its AF receiver
+      # only at a MODER change (L141-144), so the guard connects it again when the pin leaves the undriven AF.
+      run_case chxn - "$(w 0x580244E0 0x3)" "${clocks[@]}" "$(w 0x58020420 0x01000000)" "$(w 0x58020424 0x00100000)" "$(w 0x58020400 0xFBFFEEBF)" \
         "$(w $((TIM1 + 0x28)) 0)" "$(w $((TIM1 + 0x2C)) 99)" "$(w $((TIM1 + 0x34)) 200)" "$(w $((TIM1 + 0x18)) 0x68)" "$(w $((TIM1 + 0x20)) 0x1)" \
         "$(w $((TIM1 + 0x44)) 0x8000)" "$(w $((TIM1 + 0x14)) 0x1)" "$(w $TIM1 0x81)" 'emulation RunFor "0.00001"' "$(r HIGH 0x58020410)" \
-        "$(w $((TIM1 + 0x34)) 0)" 'emulation RunFor "0.00001"' "$(r LOW 0x58020410)"
+        "$(w $((TIM1 + 0x34)) 0)" 'emulation RunFor "0.00001"' "$(r LOW 0x58020410)" \
+        "$(w 0x580244E8 0x2)" "$(w 0x58020020 0x10000000)" "$(w 0x58020000 0xABFFBFFF)" "$(w 0x40000418 0x4000)" "$(w 0x58020020 0x20000000)" \
+        "$(w 0x40000418 0x5000)" "$(r AFSW 0x58020010)"
       check "chxn-n: PB13 (TIM1_CH1N) reads low with CH1 high and after CH1 falls: OC1N is not driven with CC1NE = 0 (Table 337 p1608)" \
         'passed chxn && [ $(( $(readout chxn HIGH) >> 13 & 1 )) = 0 ] && [ $(( $(readout chxn LOW) >> 13 & 1 )) = 0 ]'
       check "chxn-stock: PB6 (TIM16_CH1N, an unguarded stock timer) keeps the platform's inversion of its low CH1: high" \
-        'passed chxn && [ $(( $(readout chxn LOW) >> 6 & 1 )) = 1 ]' ;;
+        'passed chxn && [ $(( $(readout chxn LOW) >> 6 & 1 )) = 1 ]'
+      check "chxn-afsw: PA7 moved by AFRL alone from AF1 (TIM1_CH1N, undriven) to AF2 (TIM3_CH2) follows TIM3's forced rise: high" \
+        'passed chxn && [ $(( $(readout chxn AFSW) >> 7 & 1 )) = 1 ]' ;;
     *) echo "unknown case $t" >&2; exit 2 ;;
   esac
 done
