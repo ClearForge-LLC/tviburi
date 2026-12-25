@@ -59,8 +59,8 @@
 //                     stated (bench row G3). The select alone is silent on both sides (the RCC guard's MCO rows).
 // TVI-GPIO-AF, TVI-GPIO-MCO and TVI-GPIO-PACKAGE record each pin that enters the faulting state, once, not on every later write.
 // Enforcing and recorded mode (RUL-19) are model/Refusal.cs's contract.
-// A port whose RCC clock is off is locked by the RCC guard's sync (TVI-WO-1300a), before this guard sees the access;
-// it adds no rule of its own for it (ruled 2026-11-23T17:52Z).
+// TVI-GPIO-ENABLE (TVI-WO-1311; RUL-18, amended 2026-12-24, in place of 2026-11-23T17:52Z's bus lock): an access with the port's
+// GPIOxEN = 0, after TVI-LOAD and the width rules. The RCC guard keeps the port unlocked; Records.BusClock judges it. predicted-fault.
 
 using System;
 using System.Collections.Generic;
@@ -71,7 +71,7 @@ using Antmicro.Renode.Peripherals.GPIOPort;
 
 namespace Antmicro.Renode.Peripherals.Tviburi
 {
-    public class GuardedSTM32_GPIOPort : STM32_GPIOPort, IDoubleWordPeripheral, IWordPeripheral, IBytePeripheral, IDisposable
+    public class GuardedSTM32_GPIOPort : STM32_GPIOPort, IDoubleWordPeripheral, IWordPeripheral, IBytePeripheral, IDisposable, IRccGated
     {
         // The stock entry's constructor arguments, passed through; `mode` (RUL-19), `package` and `external` are this
         // guard's. `package` names the package the platform's part is in ("LQFP144"); null: none declared, the package
@@ -299,6 +299,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 return records.Recorded ? Served(b) >> (int)(8 * (offset & 3)) : 0;
             }
+            if(BusClock(false, b, 0, offset, 0, width) == Records.Clock.Dropped)
+            {
+                return 0;
+            }
             if(b > AfrhOffset)
             {
                 records.Refuse("TVI-GPIO-READ", Unmodeled, Register(b), "no register at offset 0x" + offset.ToString("X"),
@@ -321,6 +325,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             var shift = (int)(8 * (offset & 3));
             var word = width == 32 ? value : (Served(b) & ~(mask << shift)) | ((value & mask) << shift);
             var fired = true;
+            var clock = Records.Clock.On;
             if(Unloaded(offset, value, width) || Misaligned(offset, value, width, "write"))
             {
                 if(!records.Recorded)
@@ -328,10 +333,15 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                     return;
                 }
             }
+            else if((clock = BusClock(true, b, word, offset, value, width)) == Records.Clock.Dropped)
+            {
+                return;
+            }
             else if(records.Recorded)
             {
                 // Recorded mode (RUL-19) measures every path: each rule is evaluated and records what it finds.
-                fired = RefusedField(offset, b, word, width);
+                fired = clock == Records.Clock.Refused;
+                fired |= RefusedField(offset, b, word, width);
                 fired |= RefusedAf(offset, b, word, width);
                 fired |= RefusedMco(offset, b, word, width);
                 fired |= RefusedPackage(offset, b, word, width);
@@ -348,6 +358,42 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             }
             Pass(b, word);
             records.Acknowledge(fired, b, word, offset, value, width);
+        }
+
+        // TVI-GPIO-ENABLE (TVI-WO-1311; RUL-18, amended 2026-12-24): an access with GPIOxEN = 0 (Records.BusClock). A write that
+        // changes nothing by effect (ruled 2026-12-24T14:48Z (a)) and every read are dropped, as silicon ignores them (p373).
+        // A write to an offset with no register goes on to TVI-GPIO-FIELD, unmodeled whether clocked or not.
+        private Records.Clock BusClock(bool write, long b, uint word, long offset, uint value, int width)
+        {
+            if(records.BusClockOn(out var known, out var name, out var page) || (write && Hole(b)))
+            {
+                return Records.Clock.On;
+            }
+            return records.BusClock("TVI-GPIO-ENABLE", write, Register(b), offset, value, width, write && Unchanged(b, word), State(), known, name, page);
+        }
+
+        private static bool Hole(long b)
+        {
+            return !Fields.Any(f => f.Offset == b);
+        }
+
+        // By effect: BSRR changes nothing when every BS bit is already 1 in ODR and every BR bit without its BS already 0 (BS has
+        // priority, p544); LCKR, whose lock the twin does not hold, when LCKK and LCK are written 0 (its stock read moves the key
+        // sequence, so it is never read here); any other register on the bits its rows can change (Records.Writable).
+        private bool Unchanged(long b, uint word)
+        {
+            if(b == BsrrOffset)
+            {
+                var set = word & 0xFFFF;
+                var reset = (word >> 16) & ~set;
+                return (odr & set) == set && (odr & reset) == 0;
+            }
+            if(b == LckrOffset)
+            {
+                return (word & 0x1FFFF) == 0;
+            }
+            var mask = Records.Writable(Fields.Where(f => f.Offset == b).Select(f => Tuple.Create(f.Msb, f.Lsb, f.Class)));
+            return mask == 0 || ((word ^ Served(b)) & mask) == 0;
         }
 
         private bool Unloaded(long offset, ulong value, int width)
@@ -957,7 +1003,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private const string Unmodeled = "unmodeled";
         private const string PredictedFault = "predicted-fault";
         // Every rule this guard refuses as predicted-fault, by name (TVI-WO-1309 S7; Records' predictedFaults says what reads it).
-        private static readonly string[] PredictedFaults = { "TVI-GPIO-AF", "TVI-GPIO-PACKAGE" };
+        private static readonly string[] PredictedFaults = { "TVI-GPIO-AF", "TVI-GPIO-PACKAGE", "TVI-GPIO-ENABLE" };
 
         private readonly IMachine machine;
         private readonly Records records;

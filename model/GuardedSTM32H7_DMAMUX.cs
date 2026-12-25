@@ -11,9 +11,9 @@
 // guard's copy: every write the guard passes reaches both.
 //
 // The clock (ruled Q4): DMA1EN or DMA2EN clocks DMAMUX1 ("DMA1 and DMAMUX1 clock enable", "DMA2 and DMAMUX1 Clock Enable",
-// RM0433 Rev 9 §8.7.41 p455). With both 0 in the RCC guard's RCC_AHB1ENR (read through its object at each access), a write is
-// dropped and a read returns 0, with no record, as the RCC guard does for every unclocked peripheral ("A write access will be
-// ignored", §8.5.11 p373). Covered, not refused. DMA1RST or DMA2RST written 1 ("DMA1 and DMAMUX1 reset", §8.7.29 p433) resets
+// RM0433 Rev 9 §8.7.41 p455). With both 0 in the RCC guard's RCC_AHB1ENR (read through its object at each access), a write that
+// changes a register refuses TVI-DMAMUX-ENABLE, predicted-fault ("A write access will be ignored", §8.5.10 p373; TVI-WO-1311,
+// RUL-18 amended 2026-12-24); one that changes nothing by effect, and a read, are dropped (a read returns 0). DMA1RST or DMA2RST written 1 ("DMA1 and DMAMUX1 reset", §8.7.29 p433) resets
 // this guard and its stock model, through the RCC guard's `Written` event (the flash guard's, TVI-WO-1304), as the RCC resets
 // the DMA guards. A machine reset resets both too (Reset). This guard keeps no copy of the RCC's registers.
 //
@@ -135,13 +135,17 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         {
             lock(sync)
             {
-                if(Unloaded(offset, 0, width) || !Clocked())
+                if(Unloaded(offset, 0, width))
                 {
                     return 0;
                 }
                 var b = offset & ~3L;
                 var shift = (int)(8 * (offset & 3));
                 if(Misaligned(offset, 0, width, "read") && !records.Recorded)
+                {
+                    return 0;
+                }
+                if(BusClock(false, b, 0, offset, 0, width) == Records.Clock.Dropped)
                 {
                     return 0;
                 }
@@ -163,7 +167,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         {
             lock(sync)
             {
-                if(Unloaded(offset, value, width) || !Clocked())
+                if(Unloaded(offset, value, width))
                 {
                     return;
                 }
@@ -172,6 +176,15 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 var mask = width == 32 ? 0xFFFFFFFFu : width == 16 ? 0xFFFFu : 0xFFu;
                 var word = width == 32 && shift == 0 ? value : (uint)((Served(b) & ~((ulong)mask << shift)) | ((ulong)(value & mask) << shift));
                 var refused = Misaligned(offset, value, width, "write");
+                if(!refused || records.Recorded)
+                {
+                    var clock = BusClock(true, b, word, offset, value, width);
+                    if(clock == Records.Clock.Dropped)
+                    {
+                        return;
+                    }
+                    refused |= clock == Records.Clock.Refused;
+                }
                 if(!refused || records.Recorded)
                 {
                     refused |= RefusedField(b, word, width);
@@ -296,6 +309,32 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 placed = true;
             }
             return null;
+        }
+
+        // TVI-DMAMUX-ENABLE (TVI-WO-1311; RUL-18, amended 2026-12-24): an access with both DMA1EN and DMA2EN = 0 (Records.BusClock, with
+        // this guard's own enable). A write that changes nothing by effect (ruled 2026-12-24T14:48Z (a)) and every read are dropped,
+        // as silicon ignores them (p373). A write to an offset with no register is TVI-DMAMUX-FIELD's, unmodeled whether clocked or not.
+        private Records.Clock BusClock(bool write, long b, uint word, long offset, uint value, int width)
+        {
+            if(Clocked() || (write && RowOffset(b) < 0))
+            {
+                return Records.Clock.On;
+            }
+            return records.BusClock("TVI-DMAMUX-ENABLE", write, RegisterAt(b), offset, value, width, write && Unchanged(b, word), State(),
+                true, "RCC_AHB1ENR.DMA1EN and DMA2EN", "§8.7.41 p455");
+        }
+
+        // By effect: CFR and RGCFR clear the CSR or RGSR flag at each bit written 1 (p711, p714), so a write changes nothing when
+        // every flag it would clear is already 0 (the twin never sets one); CSR and RGSR are read-only; a channel's or generator's
+        // control register on the bits its rows can change (Records.Writable), as served.
+        private bool Unchanged(long b, uint word)
+        {
+            var mask = Records.Writable(Fields.Where(f => f.Offset == RowOffset(b)).Select(f => Tuple.Create(f.Msb, f.Lsb, f.Class)));
+            if(b == CfrOffset || b == RgcfrOffset)
+            {
+                return (word & mask & Served(b - 4)) == 0;
+            }
+            return mask == 0 || ((word ^ Served(b)) & mask) == 0;
         }
 
         // DMA1EN or DMA2EN (p455), read from the RCC guard's RCC_AHB1ENR at each access, never kept.
@@ -485,7 +524,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         }
 
         // Every rule this guard refuses as predicted-fault, by name (TVI-WO-1309 S7; Records' predictedFaults says what reads it).
-        private static readonly string[] PredictedFaults = { };   // none: TVI-DMAMUX-PAIR and its other rules are unmodeled
+        private static readonly string[] PredictedFaults = { "TVI-DMAMUX-ENABLE" };   // TVI-DMAMUX-PAIR and its other rules are unmodeled
         private const string Unmodeled = "unmodeled";
         private const int Channels = 16;
         private const int Generators = 8;

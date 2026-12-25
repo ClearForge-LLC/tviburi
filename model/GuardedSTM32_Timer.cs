@@ -50,7 +50,7 @@ using Antmicro.Renode.Peripherals.Timers;
 
 namespace Antmicro.Renode.Peripherals.Tviburi
 {
-    public class GuardedSTM32_Timer : STM32_Timer, IDoubleWordPeripheral, IWordPeripheral, IBytePeripheral, INumberedGPIOOutput, IDisposable
+    public class GuardedSTM32_Timer : STM32_Timer, IDoubleWordPeripheral, IWordPeripheral, IBytePeripheral, INumberedGPIOOutput, IDisposable, IRccGated
     {
         // The stock entry's constructor arguments, passed through; `mode` (RUL-19) is this guard's.
         public GuardedSTM32_Timer(IMachine machine, ulong frequency, uint initialLimit, string mode = Records.Enforcing)
@@ -177,7 +177,11 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 return records.Recorded ? Served(b) >> (int)(8 * (offset & 3)) : 0;
             }
-            if(b == DmarOffset || !Fields.Any(f => f.Offset == b))
+            if(BusClock(false, b, 0, offset, 0, width) == Records.Clock.Dropped)
+            {
+                return 0;
+            }
+            if(b == DmarOffset || Hole(b))
             {
                 records.Refuse("TVI-TIM-READ", Unmodeled, Register(b), b == DmarOffset ? "DMAR" : "no register at offset 0x" + offset.ToString("X"),
                     b == DmarOffset ? "read of DMAR: a DMA burst access to the register DCR.DBA names, which the twin does not model"
@@ -229,6 +233,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             var shift = (int)(8 * (offset & 3));
             var word = width == 32 ? value : (Served(b) & ~(mask << shift)) | ((value & mask) << shift);
             var fired = true;
+            var clock = Records.Clock.On;
             if(Unloaded(offset, value, width) || Narrow(offset, value, width, "write"))
             {
                 if(!records.Recorded)
@@ -236,10 +241,15 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                     return;
                 }
             }
+            else if((clock = BusClock(true, b, word, offset, value, width)) == Records.Clock.Dropped)
+            {
+                return;
+            }
             else if(records.Recorded)
             {
                 // Recorded mode (RUL-19) measures every path: each rule is evaluated and records what it finds.
-                fired = RefusedDmar(offset, b, word, width);
+                fired = clock == Records.Clock.Refused;
+                fired |= RefusedDmar(offset, b, word, width);
                 fired |= RefusedLock(offset, b, word, width);
                 fired |= RefusedField(offset, b, word, width);
                 fired |= RefusedLoad(offset, b, word, width);
@@ -314,6 +324,40 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 ccMissed |= ~dier & CcifBits;   // CCxIE sits at CCxIF's bit (p1595, p1597)
             }
+        }
+
+        // TVI-TIM-ENABLE (TVI-WO-1311; RUL-18, amended 2026-12-24): an access with TIM1EN/TIM8EN = 0 (Records.BusClock). A write that
+        // changes nothing by effect (ruled 2026-12-24T14:48Z (a)) and every read are dropped, as silicon ignores them (p373). A DMAR
+        // write or one to an offset with no register goes on to TVI-TIM-DMAR or TVI-TIM-FIELD, unmodeled whether clocked or not.
+        private Records.Clock BusClock(bool write, long b, uint word, long offset, uint value, int width)
+        {
+            if(records.BusClockOn(out var known, out var name, out var page) || (write && (b == DmarOffset || Hole(b))))
+            {
+                return Records.Clock.On;
+            }
+            return records.BusClock("TVI-TIM-ENABLE", write, Register(b), offset, value, width, write && Unchanged(b, word), State(), known, name, page);
+        }
+
+        private static bool Hole(long b)
+        {
+            return !Fields.Any(f => f.Offset == b);
+        }
+
+        // By effect: SR's flags are cleared by a 0 (rc_w0, p1596-1597), so a write changes nothing when every flag it writes 0 is
+        // already 0 on silicon (the served SR with the flags the stock model missed, RefusedFlags); EGR (p1598-1599) when it
+        // generates no event (0); any other register on the bits its rows can change (Records.Writable).
+        private bool Unchanged(long b, uint word)
+        {
+            var mask = Records.Writable(Fields.Where(f => f.Offset == b).Select(f => Tuple.Create(f.Msb, f.Lsb, f.Class)));
+            if(b == SrOffset)
+            {
+                return (~word & (Served(SrOffset) | (uifMissed ? UifBit : 0) | (ccMissed & CcifBits)) & mask) == 0;
+            }
+            if(b == EgrOffset)
+            {
+                return (word & mask) == 0;
+            }
+            return mask == 0 || ((word ^ Served(b)) & mask) == 0;
         }
 
         private bool Unloaded(long offset, ulong value, int width)
@@ -627,7 +671,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private const string Unmodeled = "unmodeled";
         private const string PredictedFault = "predicted-fault";
         // Every rule this guard refuses as predicted-fault, by name (TVI-WO-1309 S7; Records' predictedFaults says what reads it).
-        private static readonly string[] PredictedFaults = { "TVI-TIM-LOCK" };
+        private static readonly string[] PredictedFaults = { "TVI-TIM-LOCK", "TVI-TIM-ENABLE" };
 
         // ---- the allow-list (RUL-16, RUL-17): one row per field, every bit 31:0 of every register ---------------
 

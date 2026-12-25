@@ -85,6 +85,10 @@ refuses() { [ "$rc" = 3 ] && first "$1" "r[\"rule\"] == \"$2\" and r[\"kind\"] =
 marks=('echo "TVIBURI-MARK-AFTER"' 'sysbus ReadDoubleWord 0x20000104' 'echo "R-READ"' 'sysbus ReadDoubleWord 0x20000108' 'echo "R-READ2"' 'sysbus ReadDoubleWord 0x2000010C')
 pulse=('sysbus.dmamux1 OnGPIO 41 true' 'sysbus.dmamux1 OnGPIO 41 false')   # one request on DMAMUX1 input 41, raised by hand
 clk='sysbus WriteDoubleWord 0x580244D8 0x3'   # DMA1EN, DMA2EN (p455): since TVI-WO-1300a an unclocked peripheral is locked
+# TVI-WO-1311: the USARTs the streams pace and write are clocked, as firmware clocks them (USART1EN, USART6EN p470; USART2EN,
+# USART3EN p463), on the supply that allows APB at 64 MHz (TVI-RCC-VOS otherwise). The firmware enables only the DMAs; a TDR
+# write with USARTxEN = 0 refuses TVI-USART-ENABLE since the bus lock went.
+uclk=('include @/repo/tests/1309/supply.resc' 'sysbus WriteDoubleWord 0x580244F0 0x30' 'sysbus WriteDoubleWord 0x580244E8 0x60000')
 
 for t in ${TVIBURI_TESTS:-$CASES}; do
   case " $MONITOR " in *" $t "*) mon=1 ;; *) mon=0 ;; esac
@@ -98,7 +102,7 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
       axi) dst=0x24001000 ;; msize16) dst=0x24002000 ;; *) dst= ;;
     esac
     words=(); [ -n "$dst" ] && for i in 0 1 2 3; do words+=("echo \"R-D$i\"" "sysbus ReadDoubleWord $(printf 0x%08X $((dst + 4 * i)))"); done
-    run_case "$t" "$t" "$lv" "emulation RunFor \"$rf\"" "${marks[@]}" "${words[@]}"
+    run_case "$t" "$t" "${uclk[@]}" "$lv" "emulation RunFor \"$rf\"" "${marks[@]}" "${words[@]}"
   fi
   case $t in
   axi) check "axi: a DMA1 memory-to-memory stream in AXI SRAM passes and moves its data (p108: AXI SRAM is reachable): its 4 destination words read the source's 4, in order (the word size's and PINC = 1's probe, TVI-WO-1309 S6a)" \
@@ -223,7 +227,7 @@ EOF" ;;
   ledger)
     mkdir -p "$work/ledger"
     rc=0; container -v "$src:/repo:ro,Z" -v "$work/ledger:/out:Z" "$IMAGE" sh -c '/repo/scripts/build-release /repo /out/release >/dev/null' </dev/null >"$work/ledger.stdout" 2>&1 || rc=$?
-    check "ledger: the release carries the DMA guard's field rows over its 10 registers, the acknowledged requests by name (41 to memory; 38, 40, 42 from memory) on DIR, EN's stock-wrong clear (p665) stated, bench rows D1-D4 with the (rule, bit) tcm, en, route0 and shared emit, and the MANIFEST restating dma1 and dma2 only" \
+    check "ledger: the release carries the DMA guard's field rows over its 10 registers, the acknowledged requests by name (41 to memory; 38, 40, 42 from memory) on DIR, EN's stock-wrong clear (p665) stated, bench rows D1-D5 with the (rule, bit) tcm, en, route0, shared and clock emit (D5 TVI-WO-1311), and the MANIFEST restating dma1 and dma2 only" \
       "[ \$rc = 0 ] && grep -qx 'class DMA.STM32DMA Tviburi.GuardedSTM32DMA' '$work/ledger/release/MANIFEST' && [ \"\$(grep -c '^restate DMA.STM32DMA dma[12] ' '$work/ledger/release/MANIFEST')\" = 2 ] && python3 -I -c '
 import json, sys
 rows = [json.loads(l) for l in open(sys.argv[1]).read().splitlines()[1:]]
@@ -237,7 +241,7 @@ ok = ok and all(by[(\"DMA_SxCR\", n)][\"allowed\"] == \"any\" and by[(\"DMA_SxCR
 ok = ok and \"inferred from p654 against p665\" in by[(\"DMA_SxCR\", \"CIRC\")][\"behaves_as\"] and by[(\"DMA_LIFCR\", \"CHTIF0\")][\"state\"] == \"guard\"
 ok = ok and by[(\"DMA_SxCR\", \"PL[1:0]\")][\"state\"] == \"stock-wrong\" and by[(\"DMA_SxFCR\", \"FTH[1:0]\")][\"allowed\"] == \"any\"
 bench = sorted((r[\"field\"], r[\"rule\"], r[\"bit\"]) for r in rows if r.get(\"peripheral\") == \"Tviburi.GuardedSTM32DMA\" and r[\"row\"] == \"bench\")
-ok = ok and bench == [(\"D1\", \"TVI-DMA-TCM\", \"DMA_S0M0AR = 0x20000400 (DTCM (0x20000000-0x2001FFFF))\"), (\"D2\", \"TVI-DMA-EN\", \"DMA_SxPAR bits 0x0000000C of stream 0 (EN = 1, running)\"), (\"D3\", \"TVI-DMA-ROUTE\", \"DMAMUX1_C0CR.DMAREQ_ID = 0 (no request)\"), (\"D4\", \"TVI-DMA-SHARED\", \"DMAMUX1_C1CR.DMAREQ_ID = 41 on channels 1 and 0\")]
+ok = ok and bench == [(\"D1\", \"TVI-DMA-TCM\", \"DMA_S0M0AR = 0x20000400 (DTCM (0x20000000-0x2001FFFF))\"), (\"D2\", \"TVI-DMA-EN\", \"DMA_SxPAR bits 0x0000000C of stream 0 (EN = 1, running)\"), (\"D3\", \"TVI-DMA-ROUTE\", \"DMAMUX1_C0CR.DMAREQ_ID = 0 (no request)\"), (\"D4\", \"TVI-DMA-SHARED\", \"DMAMUX1_C1CR.DMAREQ_ID = 41 on channels 1 and 0\"), (\"D5\", \"TVI-DMA-ENABLE\", \"RCC_AHB1ENR.DMA1EN = 0\")]
 sys.exit(0 if ok else 1)
 ' '$work/ledger/release/LEDGER.jsonl'" ;;
   registrations)
@@ -281,11 +285,11 @@ tviburiDma2:\
     check "reset: machine Reset clears the copies: CR reads 0 and FCR its reset value 0x21 (p662, p667)" \
       "passed reset && [ \"\$(readout reset CR)\" = 0x00000000 ] && [ \"\$(readout reset FCR)\" = 0x00000021 ]" ;;
   clock)
-    # WO (2), ruled Q7: with DMA1EN = 0 the RCC guard locks dma1 on the bus: the write is dropped, a read returns 0, and no
-    # record is emitted. Silicon ignores the write (p373). Covered, not refused.
+    # WO (2), ruled Q7: silicon ignores a write with DMA1EN = 0 (p373). TVI-WO-1311 (RUL-18, amended 2026-12-24): no bus lock;
+    # the guard refuses a write that changes NDTR, by name, and drops it, so NDTR reads 0 once clocked.
     run_case clock - 'sysbus WriteDoubleWord 0x40020014 0x5' "$clk" 'echo "R-NDTR"' 'sysbus ReadDoubleWord 0x40020014'
-    check "clock: NDTR written with DMA1EN = 0 is dropped by the bus lock with no record (p373; ruled Q7): it reads 0 once clocked, and the run passes" \
-      "passed clock && grep -q 'Tried to write a locked peripheral: machine-0.dma1. Address 0x40020014' '$work/clock/renode.out' && [ \"\$(readout clock NDTR)\" = 0x00000000 ]" ;;
+    check "clock: NDTR written with DMA1EN = 0 refuses TVI-DMA-ENABLE, predicted-fault, naming DMA1EN and p373 (TVI-WO-1311; was the bus lock's silent drop, ruled Q7): dma1 is not locked, and NDTR reads 0 once clocked" \
+      "[ \$rc = 3 ] && records clock 'len(recs) == 1 and recs[0][\"rule\"] == \"TVI-DMA-ENABLE\" and recs[0][\"kind\"] == \"predicted-fault\" and recs[0][\"bit\"] == \"RCC_AHB1ENR.DMA1EN = 0\" and \"p373\" in recs[0][\"citation\"]' && ! grep -q 'locked peripheral: machine-0.dma1' '$work/clock/renode.out' && [ \"\$(readout clock NDTR)\" = 0x00000000 ]" ;;
   offset)
     # TVI-WO-1305 (ruled 2026-11-24T18:55Z Q6): software clearing EN while a stream runs suspends it as silicon does: TCIF
     # set (§15.3.16 p654), and the next transfer at the programmed base (p654, p666), not the stock model's old offset

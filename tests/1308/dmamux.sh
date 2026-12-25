@@ -120,6 +120,10 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
         'echo "R-DST"' 'sysbus ReadDoubleWord 0x38001900'
     elif [ "$t" = byte ]; then
       run_case "$t" "$t" 'emulation RunFor "0.03"' "${marks[@]}" "${pulse[@]}" 'echo "R-NDTR"' 'sysbus ReadDoubleWord 0x40020044' "$peek"
+    elif [ "$t" = livedone ]; then
+      # TVI-WO-1311: its stream writes USART1's TDR, so USART1 is clocked (USART1EN, p470) on the supply that allows APB at
+      # 64 MHz (TVI-RCC-VOS otherwise). The firmware's own supply writes then repeat the same values, which change nothing (p308).
+      run_case "$t" "$t" 'include @/repo/tests/1309/supply.resc' 'sysbus WriteDoubleWord 0x580244F0 0x10' 'emulation RunFor "0.03"' "${marks[@]}"
     else
       run_case "$t" "$t" 'emulation RunFor "0.03"' "${marks[@]}"
     fi
@@ -164,12 +168,13 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
     check "read: a read of 0x40 (no register, Table 133 p716) refuses TVI-DMAMUX-READ, unmodeled" \
       "[ \$rc = 3 ] && first read 'r[\"rule\"] == \"TVI-DMAMUX-READ\" and r[\"kind\"] == \"unmodeled\" and r[\"access\"][\"space\"] == \"sysbus.dmamux1\" and r[\"access\"][\"offset\"] == \"0x40\"'" ;;
   clock)
-    # Ruled Q4: with DMA1EN = DMA2EN = 0 a write is dropped and a read returns 0, with no record (p455, p373).
+    # Ruled Q4: with DMA1EN = DMA2EN = 0 a write is dropped and a read returns 0 (p455, p373). TVI-WO-1311 (RUL-18, amended 2026-12-24): a write that
+    # changes C0CR refuses TVI-DMAMUX-ENABLE, by name, and is dropped (was the bus lock's silent drop).
     run_case clock - 'sysbus WriteDoubleWord 0x40020800 0x29' "$peek" "$clk" 'echo "R-OFF"' 'sysbus ReadDoubleWord 0x40020800' \
       'sysbus WriteDoubleWord 0x40020800 0x2B' 'sysbus WriteDoubleWord 0x580244D8 0x0' 'echo "R-UNCLOCKED"' 'sysbus ReadDoubleWord 0x40020800' \
       'sysbus WriteDoubleWord 0x40020800 0x29' "$clk" 'echo "R-ON"' 'sysbus ReadDoubleWord 0x40020800' "$peek"
-    check "clock (ruled Q4): a write with DMA1EN = DMA2EN = 0 is dropped (C0CR reads 0 once clocked, the stock model holds 0); a route reads 0 while unclocked and its value once clocked again; no record (p455, p373)" \
-      "passed clock && [ \"\$(readout clock OFF)\" = 0x00000000 ] && [ \"\$(readout clock UNCLOCKED)\" = 0x00000000 ] && [ \"\$(readout clock ON)\" = 0x0000002B ] && stock clock 0,$z15 && stock clock 43,$z15" ;;
+    check "clock (ruled Q4; TVI-WO-1311): a write with DMA1EN = DMA2EN = 0 refuses TVI-DMAMUX-ENABLE, predicted-fault, and is dropped (C0CR reads 0 once clocked, the stock model holds 0); a route reads 0 while unclocked and its value once clocked again, the second unclocked write refused too (p455, p373)" \
+      "[ \$rc = 3 ] && records clock '[(r[\"rule\"], r[\"kind\"], r[\"access\"][\"value\"]) for r in recs] == [(\"TVI-DMAMUX-ENABLE\", \"predicted-fault\", \"0x29\")] * 2' && [ \"\$(readout clock OFF)\" = 0x00000000 ] && [ \"\$(readout clock UNCLOCKED)\" = 0x00000000 ] && [ \"\$(readout clock ON)\" = 0x0000002B ] && stock clock 0,$z15 && stock clock 43,$z15" ;;
   clockone)
     run_case clockone - 'sysbus WriteDoubleWord 0x580244D8 0x2' 'sysbus WriteDoubleWord 0x40020800 0x29' 'echo "R-C0"' 'sysbus ReadDoubleWord 0x40020800'
     check "clockone: DMA2EN alone clocks DMAMUX1 (\"DMA2 and DMAMUX1 Clock Enable\", p455): the write is taken" \

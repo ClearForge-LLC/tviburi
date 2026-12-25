@@ -176,10 +176,10 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
   kernel) check "kernel: USART1 started with USART16SEL = 010 and PLL3 off refuses TVI-USART-KERNEL, predicted-fault, at the CR1 write that sets UE, through the RCC guard's query (p2019, p371, p417)" \
     "refuses kernel TVI-USART-KERNEL predicted-fault 'r[\"access\"][\"value\"] == \"0x2000000D\" and r[\"bit\"] == \"RCC_D2CCIP2R.USART16SEL = 010\" and \"p2019\" in r[\"citation\"] and \"p417\" in r[\"citation\"]'" ;;
   clock)
-    # With USART1EN = 0 the RCC guard locks the port on the bus: the write is dropped there with no record (p373; WO (2)).
+    # TVI-WO-1311 (RUL-18, amended 2026-12-24): no bus lock; with USART1EN = 0 the guard refuses a write that changes CR1, by name (p373), and drops it.
     run_case clock - 'sysbus WriteDoubleWord 0x40011000 0x1' "$clk" 'echo "R-CR1"' 'sysbus ReadDoubleWord 0x40011000'
-    check "clock: CR1 written with USART1EN = 0 is dropped by the bus lock with no record (p373): it reads 0 once clocked, and the run passes" \
-      "passed clock && grep -q 'Tried to write a locked peripheral: machine-0.usart1. Address 0x40011000' '$work/clock/renode.out' && [ \"\$(readout clock CR1)\" = 0x00000000 ]" ;;
+    check "clock: CR1 written with USART1EN = 0 refuses TVI-USART-ENABLE, predicted-fault, naming USART1EN and p373 (TVI-WO-1311; was the bus lock's silent drop): usart1 is not locked, and CR1 reads 0 once clocked" \
+      "[ \$rc = 3 ] && records clock 'len(recs) == 1 and recs[0][\"rule\"] == \"TVI-USART-ENABLE\" and recs[0][\"kind\"] == \"predicted-fault\" and recs[0][\"bit\"] == \"RCC_APB2ENR.USART1EN = 0\" and \"p373\" in recs[0][\"citation\"]' && ! grep -q 'locked peripheral: machine-0.usart1' '$work/clock/renode.out' && [ \"\$(readout clock CR1)\" = 0x00000000 ]" ;;
   idle)
     # IDLE (p2090, p2021; ruled Q5) at 320,000 baud (the kernel clock 64 MHz over BRR 0xC8): a frame of 10 bits is 31.25 us.
     run_case idle - 'cpu IsHalted true' "${clkp[@]}" 'sysbus WriteDoubleWord 0x4001100C 0xC8' 'sysbus WriteDoubleWord 0x40011000 0x2000001D' \
@@ -286,7 +286,7 @@ EOF" ;;
   ledger)
     mkdir -p "$work/ledger"
     rc=0; container -v "$src:/repo:ro,Z" -v "$work/ledger:/out:Z" "$IMAGE" sh -c '/repo/scripts/build-release /repo /out/release >/dev/null' </dev/null >"$work/ledger.stdout" 2>&1 || rc=$?
-    check "ledger: the release carries the USART guard's 138 field rows over its 12 registers (FIFOEN, M0, RXINV acknowledged as stock-wrong; IDLEIE, DMAR modeled; BRR's re-init pattern and TVI-USART-BRR named, FIFOEN's TVI-USART-OVERRUN), bench rows U1, U2 and U3 (TVI-WO-1309 S7); the manifest restates the eight ports and not lpuart1; the stock type's model row is split (schema 2, ruled 19:57Z; 3 since TVI-WO-1309 S7, the bench result): the guarded row lists the eight under the guard, the unguarded row lpuart1 with no guard" \
+    check "ledger: the release carries the USART guard's 138 field rows over its 12 registers (FIFOEN, M0, RXINV acknowledged as stock-wrong; IDLEIE, DMAR modeled; BRR's re-init pattern and TVI-USART-BRR named, FIFOEN's TVI-USART-OVERRUN), bench rows U1-U4 (TVI-WO-1309 S7; U4 TVI-WO-1311); the manifest restates the eight ports and not lpuart1; the stock type's model row is split (schema 2, ruled 19:57Z; 3 since TVI-WO-1309 S7, the bench result): the guarded row lists the eight under the guard, the unguarded row lpuart1 with no guard" \
       "[ \$rc = 0 ] && python3 -I -c '
 import json, sys
 rows = [json.loads(l) for l in open(sys.argv[1]).read().splitlines()[1:]]
@@ -299,7 +299,7 @@ ok = ok and by[(\"USART_CR1\", \"IDLEIE\")][\"state\"] == \"guard\" and by[(\"US
 ok = ok and \"TVI-USART-BRR\" in by[(\"USART_BRR\", \"BRR\")][\"behaves_as\"] and \"TVI-USART-OVERRUN\" in by[(\"USART_CR1\", \"FIFOEN\")][\"behaves_as\"]
 ok = ok and \"usart_init on an enabled port\" in by[(\"USART_BRR\", \"BRR\")][\"behaves_as\"] and by[(\"USART_CR1\", \"M1\")][\"allowed\"] == [0]
 bench = sorted((r[\"field\"], r[\"rule\"]) for r in rows if r.get(\"peripheral\") == g and r[\"row\"] == \"bench\")
-ok = ok and bench == [(\"U1\", \"TVI-USART-UE\"), (\"U2\", \"TVI-USART-BRR\"), (\"U3\", \"TVI-USART-KERNEL\")]
+ok = ok and bench == [(\"U1\", \"TVI-USART-UE\"), (\"U2\", \"TVI-USART-BRR\"), (\"U3\", \"TVI-USART-KERNEL\"), (\"U4\", \"TVI-USART-ENABLE\")]
 m = [r for r in rows if r[\"row\"] == \"model\" and r[\"peripheral\"] == \"UART.STM32F7_USART\"]
 eight = [\"uart4\", \"uart5\", \"uart7\", \"uart8\", \"usart1\", \"usart2\", \"usart3\", \"usart6\"]
 mg = [x for x in m if x[\"field\"] == \"guarded\"]; mu = [x for x in m if x[\"field\"] == \"unguarded\"]
@@ -432,7 +432,7 @@ sys.exit(0 if ok else 1)
       hzcfgon) w='PLL2RGE or PLL2VCOSEL written while it ran, which silicon does not take (p347' ;;
     esac
     check "$t: the RCC guard's KernelHz has no rule ($w), so USART1's start refuses TVI-USART-IDLE, unmodeled (TVI-WO-1300c Q1, Q2, Q3, Q10)$([ $t = hzpllon ] && echo '; the RCC, recorded, records TVI-RCC-PLL for the change')" \
-      "$([ $t = hzpllon ] && echo "grep -q '\"tviburi\":\"would-refuse\".*TVI-RCC-PLL' '$work/hzpllon/renode-log.txt' && [ \$rc = 1 -o \$rc = 3 ] && logged hzpllon" || echo "refuses $t") $([ $t = hzpllon ] && echo "'len(recs) >= 1 and recs[0][\"rule\"] == \"TVI-USART-IDLE\" and \"$w\" in recs[0][\"bit\"]'" || echo "TVI-USART-IDLE unmodeled '\"$w\" in r[\"bit\"]'")$(case $t in (hzrge|hzvcoh) echo " && pllrange $t 1 'PLL2ON set: $w'" ;; esac)" ;;
+      "$([ $t = hzpllon ] && echo "grep -q '\"tviburi\":\"would-refuse\".*TVI-RCC-PLL' '$work/hzpllon/renode-log.txt' && [ \$rc = 3 ] && logged hzpllon" || echo "refuses $t") $([ $t = hzpllon ] && echo "'len(recs) >= 1 and recs[0][\"rule\"] == \"TVI-USART-IDLE\" and \"$w\" in recs[0][\"bit\"]'" || echo "TVI-USART-IDLE unmodeled '\"$w\" in r[\"bit\"]'")$(case $t in (hzrge|hzvcoh) echo " && pllrange $t 1 'PLL2ON set: $w'" ;; esac)" ;;
   hzbyte)
     # TVI-WO-1300c: a byte with no rule for its frame (FrameTime's TVI-USART-IDLE, at the byte; once idlenone's csi_ker_ck, which the
     # union now times): usart1 started on rcc_pclk2, then PLL3 on and USART16SEL = 010 under the running port (a clock on both inputs,

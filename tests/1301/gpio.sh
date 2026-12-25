@@ -226,18 +226,18 @@ tviburiGpioA:\
   ledger)
     mkdir -p "$work/ledger"
     rc=0; container -v "$src:/repo:ro,Z" -v "$work/ledger:/out:Z" "$IMAGE" sh -c '/repo/scripts/build-release /repo /out/release >/dev/null' </dev/null >"$work/ledger.stdout" 2>&1 || rc=$?
-    check "ledger: the release carries the GPIO guard's 31 field rows, covering every bit of the ten registers, and bench rows G1, G2 and G3 with the (rule, bit) the blank, package and mco1 cases emit (RUL-18)" \
+    check "ledger: the release carries the GPIO guard's 31 field rows, covering every bit of the ten registers, and bench rows G1-G4 with the (rule, bit) the blank, package, mco1 and enable-gpio cases emit (RUL-18; G4 TVI-WO-1311)" \
       "[ \$rc = 0 ] && python3 -I -c '
 import json, sys
 rows = [json.loads(l) for l in open(sys.argv[1]).read().splitlines()[1:]]
 g = [r for r in rows if r.get(\"peripheral\") == \"Tviburi.GuardedSTM32_GPIOPort\"]
 f = [r for r in g if r[\"row\"] == \"field\"]
 pairs = sorted((r[\"field\"], r[\"rule\"], r[\"bit\"]) for r in g if r[\"row\"] == \"bench\")
-sys.exit(0 if len(f) == 31 and len({r[\"register\"] for r in f}) == 10 and pairs == [(\"G1\", \"TVI-GPIO-AF\", \"PA5 AF6\"), (\"G2\", \"TVI-GPIO-PACKAGE\", \"PH2 MODER = 01\"), (\"G3\", \"TVI-GPIO-MCO\", \"PA8 AF0 (MCO1)\")] else 1)
+sys.exit(0 if len(f) == 31 and len({r[\"register\"] for r in f}) == 10 and pairs == [(\"G1\", \"TVI-GPIO-AF\", \"PA5 AF6\"), (\"G2\", \"TVI-GPIO-PACKAGE\", \"PH2 MODER = 01\"), (\"G3\", \"TVI-GPIO-MCO\", \"PA8 AF0 (MCO1)\"), (\"G4\", \"TVI-GPIO-ENABLE\", \"RCC_AHB4ENR.GPIOAEN = 0\")] else 1)
 ' '$work/ledger/release/LEDGER.jsonl'" ;;
   adv-monitor)
-    run_case adv-monitor - 'sysbus.gpioPortA WriteDoubleWord 0x20 0x00600000' 'sysbus.gpioPortA WriteDoubleWord 0x0 0xABFFFBFF'
-    check "adv-monitor: the monitor's own WriteDoubleWord on the port (not through sysbus) reaches the guard: PA5 AF6 in AF mode refuses TVI-GPIO-AF (WO §5)" \
+    run_case adv-monitor - 'sysbus WriteDoubleWord 0x580244E0 0x1' 'sysbus.gpioPortA WriteDoubleWord 0x20 0x00600000' 'sysbus.gpioPortA WriteDoubleWord 0x0 0xABFFFBFF'
+    check "adv-monitor: the monitor's own WriteDoubleWord on the port (not through sysbus) reaches the guard: PA5 AF6 in AF mode refuses TVI-GPIO-AF (WO §5); GPIOAEN set first (TVI-WO-1311: TVI-GPIO-ENABLE otherwise)" \
       "[ \$rc = 3 ] && first adv-monitor 'r[\"rule\"] == \"TVI-GPIO-AF\" and r[\"bit\"] == \"PA5 AF6\"'" ;;
   resetwrite)
     run_case resetwrite - 'machine Reset' "$clk" 'sysbus WriteDoubleWord 0x5802000C 0x0' 'sysbus WriteDoubleWord 0x58020400 0x0' 'sysbus WriteDoubleWord 0x58020008 0x0' \
