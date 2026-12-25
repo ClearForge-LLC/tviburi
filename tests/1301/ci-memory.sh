@@ -88,9 +88,11 @@ tool=$(echo "$cap"/varlib/*/tool)
 mkdir -p "$tool/.config"
 cp "$work/elf/sentinel-02/arducopter.elf" "$tool/firmware.elf"
 
-# The runner, for the spread between runs (WO (4)): recorded, not judged.
+# The runner, for the spread between runs (WO (4)): recorded. Its CPU model also goes to the judge, which judges nothing on a
+# runner class tools/tviburi-budget/not-judged.txt lists (TVI-WO-1310c, ruled 2026-12-25T02:15Z: NOT JUDGED, exit 3).
+cpu=$(sed -n 's/^model name[[:space:]]*: //p' /proc/cpuinfo | head -1)
 {
-  echo "cpu $(sed -n 's/^model name[[:space:]]*: //p' /proc/cpuinfo | head -1); nproc $(nproc); $(lscpu 2>/dev/null | grep -m1 '^L3' | tr -s ' ')"
+  echo "cpu $cpu; nproc $(nproc); $(lscpu 2>/dev/null | grep -m1 '^L3' | tr -s ' ')"
   echo "memory $(awk '/^MemTotal:|^MemAvailable:|^SwapTotal:/ {printf "%s %s kB; ", $1, $2}' /proc/meminfo)"
   echo "thp enabled=$(cat /sys/kernel/mm/transparent_hugepage/enabled 2>/dev/null) defrag=$(cat /sys/kernel/mm/transparent_hugepage/defrag 2>/dev/null)"
   echo "kernel $(uname -r); runner image ${ImageOS:-none} ${ImageVersion:-none}"
@@ -148,7 +150,7 @@ done
 
 verdict=0
 echo "MEASURED main ${label[main]}; branch ${label[branch]}" >"$work/verdict.txt"
-container -v "$work:/w:ro" "$IMAGE" /w/judge/debug/tviburi-budget /w/runs.tsv >>"$work/verdict.txt" 2>&1 || verdict=$?
+container -v "$work:/w:ro" "$IMAGE" /w/judge/debug/tviburi-budget /w/runs.tsv "$cpu" >>"$work/verdict.txt" 2>&1 || verdict=$?
 if [ -n "${unpinned:-}" ]; then
   echo "FAIL pinned: the boots$unpinned ended without reporting background GC off (TVIBURI-GC concurrent=False DOTNET_gcConcurrent=0)" \
     | tee -a "$work/verdict.txt"

@@ -11,6 +11,10 @@
 #    Or `spread` alone, with the medians it prints as advisory in the same window (TVI-WO-1310b, ruled 2026-12-24T20:07Z):
 #    the judge claims no `budget` while `spread` refuses, and a `spread` refusal fails CI either way, so the plant still
 #    proves a real growth cannot pass.
+#    On a runner whose CPU model tools/tviburi-budget/not-judged.txt lists, instead (TVI-WO-1310c, ruled 2026-12-25T02:15Z):
+#    the step must judge nothing, exiting 3 with only `NOT JUDGED: runner class <this runner's model>, ...` (1310c-F1: there
+#    main's early spike masks about 200 MiB of later growth, and the plant read +52.9 to +119.7 MiB). On any other runner a
+#    NOT JUDGED fails the case: there the plant is still held to its 128 MiB bound, unchanged.
 #    Why (TVI-WO-1309): on three CI runs of #86 the 64 MiB managed plant failed three ways, one per runner. On a Xeon 8573
 #    its large-object allocation set off a full GC that freed as much as it added (+2.8 MiB). On an EPYC 7763 two of its
 #    boots came in low (a 38.9 MiB spread). On a Xeon 8370 main's own boots spread 70 MiB (bimodal), which no plant can
@@ -120,7 +124,17 @@ if [ "${1:-}" = --no-boots ]; then shift; else
   boots=$(ls -d "$outs"/out-branch-* 2>/dev/null | wc -l)
   echo "     the plant ran in $ran of $boots branch boots"
   advisory=$(grep -c '^MEDIANS .* (advisory: `spread` refused, so no budget is claimed)$' <<<"$out")
-  if [ $rc = 1 ] && { [ "$names" = budget ] || [ "$names" = "budget spread" ] || { [ "$names" = spread ] && [ "$advisory" = 1 ]; }; } && [ "$boots" -ge 5 ] && [ "$ran" = "$boots" ] && [ -n "$d" ] && [ "$d" -gt $((128 * 1024)) ] && [ "$d" -le $((512 * 1024)) ]; then
+  cpu=$(sed -n 's/^model name[[:space:]]*: //p' /proc/cpuinfo | head -1)
+  if [ -n "$cpu" ] && grep -v -e '^#' -e '^[[:space:]]*$' "$here/tools/tviburi-budget/not-judged.txt" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | grep -qxF "$cpu"; then
+    # A listed runner class (TVI-WO-1310c, ruled 2026-12-25T02:15Z): the step judges nothing, and says so for this runner.
+    want="NOT JUDGED: runner class $cpu, where main's early spike masks about 200 MiB of later growth (1310c-F1)"
+    if [ $rc = 3 ] && grep -qxF "$want" <<<"$out" && [ "$(grep -c '^\(NOT JUDGED\|REFUSE\|MEDIANS\|PASS\)' <<<"$out")" = 1 ] && [ "$boots" -ge 5 ] && [ "$ran" = "$boots" ]; then
+      echo "ok   planted-256-MiB: not judged on $cpu, a listed runner class (exit 3)"
+    else
+      echo "FAIL planted-256-MiB: on $cpu, a listed runner class: exit $rc, the plant in $ran of $boots boots (want exit 3 and only '$want', every boot)"
+      fails=$((fails + 1))
+    fi
+  elif [ $rc = 1 ] && { [ "$names" = budget ] || [ "$names" = "budget spread" ] || { [ "$names" = spread ] && [ "$advisory" = 1 ]; }; } && [ "$boots" -ge 5 ] && [ "$ran" = "$boots" ] && [ -n "$d" ] && [ "$d" -gt $((128 * 1024)) ] && [ "$d" -le $((512 * 1024)) ]; then
     echo "ok   planted-256-MiB: refused by '$names', the medians $d KiB apart"
   else
     echo "FAIL planted-256-MiB: exit $rc, refusals '$names', difference '${d:-none}' KiB, the plant in $ran of $boots boots (want exit 1, 'budget', 'budget spread' or 'spread' with advisory medians, over 131072 and at most 524288, every boot)"

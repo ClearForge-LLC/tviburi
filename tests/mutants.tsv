@@ -848,3 +848,6 @@ T10-07-noMajority	tools/tviburi-budget/src/main.rs	if 2 * window.len() <= counte
 T10-08-lowestWindow	tools/tviburi-budget/src/main.rs	let lo = starts.iter().fold((0, min), |best, &s| if size(s) > best.0 { (size(s), s) } else { best }).1;	let lo = min;	unit
 T10-09-tieToHigher	tools/tviburi-budget/src/main.rs	if size(s) > best.0 {	if size(s) >= best.0 {	unit
 T10-10-budgetUnderSpread	tools/tviburi-budget/src/main.rs	medians.filter(|_| !refusals.iter().any(|r| r.0 == "spread"))	medians	unit
+T10-11-judgesListed	tools/tviburi-budget/src/main.rs	if let Some(line) = not_judged(model) {	if let Some(line) = None::<String> {	unit
+T10-12-notJudgedEverywhere	tools/tviburi-budget/src/main.rs	listed().any(|l| l == model).then(	listed().any(|_| true).then(	unit
+T10-13-notJudgedExitsZero	tools/tviburi-budget/src/main.rs	return (vec![line], 3);	return (vec![line], 0);	unit
