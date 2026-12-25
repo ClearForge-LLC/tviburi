@@ -131,7 +131,7 @@ lines=$(grep -cE $'^[A-Z][0-9]+\tNUCLEO-H753ZI, DBGMCU_IDC 0x20036450, probe-rs 
   || fail "unattended group 1: $lines well-formed result lines, want $((nrows - 2)) (every group 1 row but P2 and P5)"
 grep -q 'skipped:.*P2(needs a hand.*P5(needs a hand' "$work/group1.out" && ok "unattended: P2 and P5 skipped and listed" || fail "unattended: P2 and P5 not listed as skipped"
 [ $rc = 1 ] && ok "unattended: exit 1, for a row that did not confirm on the twin's read-back" || fail "unattended: exit $rc, not 1 (rows that do not confirm on the twin; 2 is run.sh's die)"
-grep -qE '^D2 unclear: .*requirement not met' "$work/group1.out" && ok "unattended: D2's unfinished twin run read as unclear (its own line: requirement not met)" || fail "unattended: D2's missing marker not reported on D2's line"
+grep -qE '^D2 unclear: .*requirement not met' "$work/group1.out" && ok "unattended: D2's twin run, EN cleared before its PAR write, read as unclear (its own line: requirement not met)" || fail "unattended: D2's unmet requirement not reported on D2's line"
 seq=$(grep -E '^(download|write|reset)' "$kit/calls.log" | head -n 3 | cut -d' ' -f1 | paste -sd' ' -)
 [ "$seq" = "download write reset" ] && ok "flash order: download, write (the marker zeroed), reset" || fail "flash order: '$seq'"
 grep -q '^write --chip [^ ]* b32 0x20000400 0$' "$kit/calls.log" && ok "D1's DTCM word zeroed before its run" || fail "D1's 0x20000400 not zeroed"

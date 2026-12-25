@@ -36,6 +36,7 @@ adc     1307/adc.sh      TVI-WO-1307: the ADC guard
 dmamux  1308/dmamux.sh   TVI-WO-1308: the DMAMUX1 guard
 pwr     1308/pwr.sh      TVI-WO-1308: the PWR guard
 enable  1311/enable.sh   TVI-WO-1311: the clock-off rule
+dshot   1315/dshot.sh    TVI-WO-1315: DShot, a timer update DMA request pacing DMA
 harness 1316/harness.sh  TVI-WO-1316: the mutation harness and the suite table
 '
 while read -r suite file _; do

@@ -57,7 +57,11 @@
 //                     clock off the chip. unmodeled. Whatever MCOx and MCOxPRE hold: every MCOx value selects a source (the RCC
 //                     guard refuses the reserved ones), and whether MCOxPRE = 0000 ("prescaler disabled") stops the output is not
 //                     stated (bench row G3). The select alone is silent on both sides (the RCC guard's MCO rows).
-// TVI-GPIO-AF, TVI-GPIO-MCO and TVI-GPIO-PACKAGE record each pin that enters the faulting state, once, not on every later write.
+//   TVI-GPIO-CHXN     (TVI-WO-1315) a MODER, AFRL or AFRH write after which a pin selects a guarded timer's CHxN (Undriven)
+//                     while that channel is in its off state (GuardedSTM32_Timer.OffStateDriven): silicon drives OCxN at its
+//                     inactive level, then OISxN with MOE = 0 (Table 337 p1608; OSSR p1614, OSSI p1615); the twin keeps the
+//                     pin not driven. unmodeled. The timer guard's TVI-TIM-CHXN refuses the other order.
+// TVI-GPIO-AF, TVI-GPIO-MCO, TVI-GPIO-PACKAGE and TVI-GPIO-CHXN record each pin that enters the faulting state, once, not on every later write.
 // Enforcing and recorded mode (RUL-19) are model/Refusal.cs's contract.
 // TVI-GPIO-ENABLE (TVI-WO-1311; RUL-18, amended 2026-12-24, in place of 2026-11-23T17:52Z's bus lock): an access with the port's
 // GPIOxEN = 0, after TVI-LOAD and the width rules. The RCC guard keeps the port unlocked; Records.BusClock judges it. predicted-fault.
@@ -346,8 +350,9 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 fired |= RefusedMco(offset, b, word, width);
                 fired |= RefusedPackage(offset, b, word, width);
                 fired |= RefusedOpenDrain(offset, b, word, width);
+                fired |= RefusedChxn(offset, b, word, width);
             }
-            else if(RefusedField(offset, b, word, width) || RefusedAf(offset, b, word, width) || RefusedMco(offset, b, word, width)
+            else if(RefusedField(offset, b, word, width) || RefusedAf(offset, b, word, width) || RefusedMco(offset, b, word, width) || RefusedChxn(offset, b, word, width)
                 || RefusedPackage(offset, b, word, width) || RefusedOpenDrain(offset, b, word, width))
             {
                 return;
@@ -499,6 +504,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                     changed |= 1u << pin;
                 }
             }
+            Undriven(changed);
             Drive(changed);
         }
 
@@ -578,7 +584,34 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 return null;
             }
+            if(undriven.ContainsKey(pin * 16 + af))
+            {
+                return Outside(pin, 2) ?? false;   // TVI-WO-1315: a guarded timer's CHxN, not driven (Undriven)
+            }
             return sources.Any(g => g.IsSet) ^ inverted.Contains(pin * 16 + af);
+        }
+
+        // TVI-WO-1315 (ruled 2026-12-25T07:00Z P1 (a), 14:30Z Q3 (a)): an inverted AF entry (the platform's invertedAFPins) a timer
+        // guard drives is its channel's complementary output, OCxN, which silicon does not drive with CCxNE = 0 (Table 337 p1608),
+        // the only value the timer guard allows, outside the channel's off state, which TVI-GPIO-CHXN and TVI-TIM-CHXN refuse. The pin then takes the level from outside the port, else low (Peripheral), and
+        // the stock port's AF receiver, which would write the channel inverted onto it at each edge (STM32_GPIOPort.cs L328-340),
+        // is disconnected while that AF is selected, and connected again when the pin leaves it: the stock port sets it only at a
+        // MODER change (L141-144, L164), never at an AFR one. For each pin whose selection changed.
+        private void Undriven(uint pins)
+        {
+            var moder = base.ReadDoubleWord(ModerOffset);
+            var afrl = base.ReadDoubleWord(AfrlOffset);
+            var afrh = base.ReadDoubleWord(AfrhOffset);
+            Sources();
+            for(var pin = 0; pin < 16; pin++)
+            {
+                if((pins >> pin & 1) == 1)
+                {
+                    var af = (moder >> (2 * pin) & 3) == 2;
+                    var receiver = GetLocalReceiver(pin);
+                    receiver.GetType().GetProperty("IsConnected").SetValue(receiver, af && !undriven.ContainsKey(pin * 16 + Af(afrl, afrh, pin)));
+                }
+            }
         }
 
         // Every peripheral output wired to one of this port's AF receivers (`timer1: 0 -> gpioPortA#08@01`), by pin and
@@ -591,14 +624,19 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 sources = new List<IGPIO>[256];
                 foreach(var p in machine.GetPeripheralsOfType<INumberedGPIOOutput>())
                 {
-                    foreach(var g in p.Connections.Values)
+                    foreach(var c in p.Connections)
                     {
+                        var g = c.Value;
                         foreach(var e in g.Endpoints)
                         {
                             var pin = Array.IndexOf(receivers, e.Receiver);
                             if(pin >= 0 && e.Number >= 0 && e.Number < 16)
                             {
                                 (sources[pin * 16 + e.Number] = sources[pin * 16 + e.Number] ?? new List<IGPIO>()).Add(g);
+                                if(p is GuardedSTM32_Timer && inverted.Contains(pin * 16 + e.Number))
+                                {
+                                    undriven[pin * 16 + e.Number] = Tuple.Create((GuardedSTM32_Timer)p, c.Key);
+                                }
                             }
                         }
                     }
@@ -668,6 +706,50 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 v |= ((moder >> (2 * pin)) & 3) == 1 && (ot >> pin & 1) != 0 ? 1u << pin : 0;
             }
             return v;
+        }
+
+        // TVI-GPIO-CHXN (TVI-WO-1315, the #124 review): judged on the MODER, AFRL and AFRH the write leaves, for each pin it puts
+        // on a CHxN whose channel is in its off state.
+        private bool RefusedChxn(long offset, long b, uint word, int width)
+        {
+            if(b != ModerOffset && b != AfrlOffset && b != AfrhOffset)
+            {
+                return false;
+            }
+            var moder = base.ReadDoubleWord(ModerOffset);
+            var afrl = base.ReadDoubleWord(AfrlOffset);
+            var afrh = base.ReadDoubleWord(AfrhOffset);
+            var added = OffState(b == ModerOffset ? word : moder, b == AfrlOffset ? word : afrl, b == AfrhOffset ? word : afrh, null, 0)
+                .Except(OffState(moder, afrl, afrh, null, 0)).ToArray();
+            if(added.Length == 0)
+            {
+                return false;
+            }
+            records.Refuse("TVI-GPIO-CHXN", Unmodeled, Register(b), string.Join(", ", added) + " selected in its off state",
+                "a pin in alternate-function mode on a timer's CHxN whose channel is in its off state (CCxE = 1; MOE = 1 and OSSR = 1, or MOE = 0 and OSSI = 1): silicon drives OCxN at its inactive level, then OISxN after the dead time with MOE = 0, where the twin keeps the pin not driven",
+                "RM0433 Rev 9 §38.4.11 Table 337 p1608; §38.4.20 p1614 (OSSR), p1615 (OSSI); TVI-WO-1315", State(), offset, word, width);
+            return true;
+        }
+
+        // The pins of this port in AF mode on a guarded timer's CHxN (Undriven) whose channel is in its off state, or, with a timer
+        // given, on that timer's channel ch whatever its state (the timer guard's TVI-TIM-CHXN): "P<port><pin> (CH<n>N)", or "P<port><pin>".
+        private IEnumerable<string> OffState(uint moder, uint afrl, uint afrh, GuardedSTM32_Timer timer, int ch)
+        {
+            Sources();
+            for(var pin = 0; pin < 16; pin++)
+            {
+                if((moder >> (2 * pin) & 3) == 2 && undriven.TryGetValue(pin * 16 + Af(afrl, afrh, pin), out var c)
+                    && (timer == null ? c.Item1.OffStateDriven(c.Item2) : ReferenceEquals(c.Item1, timer) && c.Item2 == ch))
+                {
+                    yield return "P" + port + pin + (timer == null ? " (CH" + (c.Item2 + 1) + "N)" : "");
+                }
+            }
+        }
+
+        // For the timer guard's TVI-TIM-CHXN: this port's pins that select timer's channel ch's CHxN now.
+        public IEnumerable<string> Complements(GuardedSTM32_Timer timer, int ch)
+        {
+            return OffState(base.ReadDoubleWord(ModerOffset), base.ReadDoubleWord(AfrlOffset), base.ReadDoubleWord(AfrhOffset), timer, ch).ToArray();
         }
 
         private bool RefusedAf(long offset, long b, uint word, int width)
@@ -1020,6 +1102,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private uint declaredHigh, declaredMask; // the board's declared levels (`external`)
         private List<IGPIO>[] sources;          // per pin * 16 + AF, the peripheral outputs routed to it (Sources)
         private readonly HashSet<int> inverted = new HashSet<int>();   // pin * 16 + AF, from invertedAFPins
+        // TVI-WO-1315: those a timer guard drives (Undriven), each with its timer and channel (TVI-GPIO-CHXN)
+        private readonly Dictionary<int, Tuple<GuardedSTM32_Timer, int>> undriven = new Dictionary<int, Tuple<GuardedSTM32_Timer, int>>();
 
         // ---- the tables (generated: tools/tviburi-afcheck csharp; its unit tests check them against the files) --
         // DS12117 Rev 10 Table 9 (model/ds12117-rev10-table9.tsv): per pin PIN:PAGE:AF0,...,AF15.

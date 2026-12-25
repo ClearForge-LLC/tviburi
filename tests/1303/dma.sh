@@ -266,12 +266,13 @@ tviburiDma2:\
       "[ \$rc = 3 ] && first config 'r[\"rule\"] == \"TVI-DMA-CONFIG\" and r[\"kind\"] == \"unmodeled\" and r[\"peripheral\"] == \"sysbus.dma2\"'" ;;
   recordedsame)
     # TVI-WO-1309 S6a (ruled 2026-12-02T11:57Z Q4 (ii), 2026-12-06T15:41Z): an audited row judges a field only when a write changes
-    # it. Recorded, stream 0's FCR is written DMDIS = 1 (allowed only at 0), again unchanged, back to 0, and to 1 again.
+    # it. Recorded, stream 0's CR is written MSIZE = 11 (reserved: the row allows 00-10), again unchanged, back to 00, and to 11 again
+    # (TVI-WO-1315: on MSIZE, since DMDIS's row now allows 1, judged at EN).
     PLATFORM_SED='/^tviburiDma1:$/{n;s/enforcing/recorded/}' run_case recordedsame - "$clk" \
-      'sysbus WriteDoubleWord 0x40020024 0x25' 'sysbus WriteDoubleWord 0x40020024 0x25' 'sysbus WriteDoubleWord 0x40020024 0x21' \
-      'sysbus WriteDoubleWord 0x40020024 0x25'
-    check "recordedsame (TVI-WO-1309 S6a): dma1 recorded: DMDIS = 1 written, again unchanged, then 0, then 1: a would-refuse (TVI-DMA-FIELD, DMA_SxFCR.DMDIS) at each change to 1 and none at the unchanged write" \
-      "[ \$rc = 1 ] && [ \"\$(grep -c '\"tviburi\":\"would-refuse\"' '$work/recordedsame/renode-log.txt')\" = 2 ] && [ \"\$(grep '\"tviburi\":\"would-refuse\"' '$work/recordedsame/renode-log.txt' | grep -c 'TVI-DMA-FIELD.*DMDIS')\" = 2 ]" ;;
+      'sysbus WriteDoubleWord 0x40020010 0x6000' 'sysbus WriteDoubleWord 0x40020010 0x6000' 'sysbus WriteDoubleWord 0x40020010 0x0' \
+      'sysbus WriteDoubleWord 0x40020010 0x6000'
+    check "recordedsame (TVI-WO-1309 S6a): dma1 recorded: MSIZE = 11 written, again unchanged, then 00, then 11: a would-refuse (TVI-DMA-FIELD, DMA_SxCR.MSIZE) at each change to 11 and none at the unchanged write" \
+      "[ \$rc = 1 ] && [ \"\$(grep -c '\"tviburi\":\"would-refuse\"' '$work/recordedsame/renode-log.txt')\" = 2 ] && [ \"\$(grep '\"tviburi\":\"would-refuse\"' '$work/recordedsame/renode-log.txt' | grep -c 'TVI-DMA-FIELD.*MSIZE')\" = 2 ]" ;;
   recorded)
     PLATFORM_SED='/^tviburiDma1:$/{n;s/enforcing/recorded/}' run_case recorded - "$clk" \
       'sysbus WriteDoubleWord 0x40020800 0x29' 'sysbus WriteDoubleWord 0x40020018 0x40011024' 'sysbus WriteDoubleWord 0x4002001C 0x38001900' \
