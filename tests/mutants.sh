@@ -7,7 +7,8 @@
 #   WRONG   the run failed, but not by the expected check (the first FAIL is named): not killed;
 #   BROKEN  the run is no verdict on the mutant: it does not build (a C# error on the release's Tviburi.cs, or a Rust
 #           compile error, in the run's outputs), Renode reached its time limit, a container did not run, a Python file
-#           does not parse, a mutated platform does not load (F28), or the expected test gave no verdict: not killed;
+#           or a shell or awk program does not parse, a mutated platform does not load (F28), the kernel OOM-killed a
+#           process during the run (TVI-WO-1316 F33), or the expected test gave no verdict: not killed;
 #   ALIVE   nothing failed, or the run did not finish its tests (spike.sh exit other than 1).
 #   TVIBURI_MUTANTS="M01-slave ..."  run only these rows (TVI-WO-1202: one CI shard's share, from tools/tviburi-route
 #                                    plan); every id must be a row. Unset: every row.
@@ -62,6 +63,8 @@ if [ -n "${TVIBURI_MUTANTS+set}" ]; then
   done
 fi
 
+oom_kills() { awk '$1 == "oom_kill" { print $2; f = 1 } END { exit !f }' /proc/vmstat || { echo "no oom_kill count in /proc/vmstat" >&2; exit 2; }; }
+oom_kills >/dev/null
 # The stale scan and each mutant's edit are tools/tviburi-route's (TVI-WO-1316 S1; they were inline Python, and RUL-14 as
 # amended (b) keeps a mutant's kill out of Python), built from this checkout, never a mutated tree, and run in the image.
 . "$here/tests/ci/common.sh"   # IMAGE, container(), cargo_route, and $ci for the router's build
@@ -89,7 +92,10 @@ while IFS=$'\t' read -r id file old new tests expect extra; do
   tar -C "$src" --exclude=.git -cf - . | tar -C "$tree" -xf -
   rt "$tree" rw apply "$file" "$old" "$new" || { echo "$id: its edit could not be applied, though its old text is once in $file" >&2; exit 2; }
   rc=0
+  oom=$(oom_kills)
   TVIBURI_TESTS="$tests" TVIBURI_SCRATCH="$work" "$here/tests/spike.sh" "$tree" >"$work/$id.log" 2>&1 || rc=$?
+  oom="$oom $(oom_kills)"
+  echo $((${oom#* } - ${oom% *})) >>"$work/oom-counted"   # this run's own rows' kills, which an outer run (mutverdict's) subtracts
   # The expected test's block: its lines before its `RAN` line, after the previous one.
   got=$(awk -v t="${expect%%:*}" -v l="${expect#*:}" -v labelled="$([ "$expect" != "${expect#*:}" ] && echo 1)" '
     /^RAN / { if (substr($0, 5) == t) for (i = 0; i < n; i++) {
@@ -106,6 +112,15 @@ while IFS=$'\t' read -r id file old new tests expect extra; do
   outs() { (cd "$work" && grep -rhoE --exclude-dir='*.tree' --exclude-dir=src --exclude-dir='mutants.*' "$@" spike.*) | head -1 || true; }
   invalid() {
     local x
+    # TVI-WO-1316 F33: a process the kernel killed for memory, in the run's container or beside it, is no verdict. Its clean
+    # runs' `Killed` and renode-exit=137 are on purpose (crash, crash-console, crash-runner), so the sign is the kernel's own
+    # count of OOM kills, which moves for a cgroup's limit and for the host's alike (measured on Furnace 2026-12-25: a 200M
+    # capped-run scope, 9 to 10). Another job's OOM on a shared host reads BROKEN too: not a kill, so it fails safe. A nested
+    # tests/mutants.sh's own rows (mutverdict plants one OOM) are its to judge: their count, which it records, is not this run's.
+    local nested=0 counted=("$work"/spike.*/mutants.*/oom-counted)
+    [ ! -e "${counted[0]}" ] || nested=$(awk '{ s += $1 } END { print s + 0 }' "${counted[@]}")
+    [ $((${oom#* } - ${oom% *} - nested)) -le 0 ] \
+      || { echo "the kernel OOM-killed a process during its run (/proc/vmstat oom_kill ${oom% *} to ${oom#* }, $nested of them a nested run's)"; return; }
     x=$(outs --include='*.stdout' --include='*.out' --include='*.txt' --include='*.log' \
       'Tviburi\.cs\([0-9]+,[0-9]+\): error CS[0-9]{4}|error\[E[0-9]{4}\]|error: could not compile')
     [ -z "$x" ] || { echo "it does not build: $(sed -E 's/^.*(error CS[0-9]{4}|error\[E[0-9]{4}\]|error: could not compile).*$/\1/' <<<"$x")"; return; }
@@ -116,6 +131,15 @@ while IFS=$'\t' read -r id file old new tests expect extra; do
     x=$( { grep -hoE '^(SyntaxError|IndentationError|TabError): .*' "$work/$id.log" || true   # a top-level test's Python stderr
            outs --include='*.stdout' --include='*.txt' --include='*.out' '^(SyntaxError|IndentationError|TabError): .*'; } | head -1 | cut -c1-100)
     [ -z "$x" ] || { echo "a Python file does not parse: $x"; return; }
+    # TVI-WO-1316 F33: a shell or awk program that does not parse, in a check's condition (eval) or in a case's container,
+    # so its check FAILs without judging the mutant. Each sign as its parser prints it, at a line's start (a nested run's
+    # BROKEN line quotes one mid-line): bash and dash, `[Ss]yntax error` after `NAME: [eval: ][line ]N: `; mawk (the
+    # image's awk), a compile error `awk: [FILE: ]line N: ` (its run-time errors read `run time error` or `cannot open`);
+    # gawk (the host's), the caret line `awk: WHERE:N: ^ ` (its run-time errors have none).
+    local parse='^[^ ]+: ([^ ]+: )?(line )?[0-9]+: .*[Ss]yntax error|^awk: ([^ ]+: )?line [0-9]+: |^g?awk: .+:[0-9]+: +\^ '
+    x=$( { grep -hoE "($parse).*" "$work/$id.log" || true
+           outs --include='*.stdout' --include='*.txt' --include='*.out' --include='*.log' "($parse).*"; } | head -1 | sed -E 's|[^ ]*/([^/ ]+: )|\1|' | cut -c1-100)
+    [ -z "$x" ] || { echo "a script does not parse: $x"; return; }
     case $file in *.repl|*.awk)
       x=$(outs --include=renode.out "There was an error executing command 'machine LoadPlatformDescription")
       [ -z "$x" ] || echo "its platform does not load (LoadPlatformDescription failed)" ;;

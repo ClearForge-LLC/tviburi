@@ -1223,3 +1223,5 @@ mutant	1316-05-ascii	10.0
 mutant	1316-06-applyReplace	26.0
 mutant	1316-07-applyWrite	10.0
 mutant	1316-08-staleNew	10.0
+mutant	1316-09-parseSign	45.0
+mutant	1316-10-oomSign	45.0

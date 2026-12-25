@@ -995,3 +995,5 @@ OM11-prBase	.github/workflows/release.yml	COMMIT=$(git merge-base HEAD refs/remo
 1316-06-applyReplace	tools/tviburi-route/src/main.rs	Ok(text.replace(unescape(old)?.as_str(), &unescape(new)?))	Ok(text.to_string())	mutverdict	mutverdict:mutverdict
 1316-07-applyWrite	tools/tviburi-route/src/main.rs	std::fs::write(file, text)	std::fs::write(file, "")	mutstale	mutstale:scan
 1316-08-staleNew	tools/tviburi-route/src/main.rs	(_, _, Err(e)) => format!("its new text cannot be read ({e})"),	(_, _, Err(_)) => continue,	mutstale	mutstale:escapes
+1316-09-parseSign	tests/mutants.sh	[ -z "$x" ] || { echo "a script does not parse: $x"; return; }	[ -z "$x" ] || true	mutverdict	mutverdict:mutverdict
+1316-10-oomSign	tests/mutants.sh	[ $((${oom#* } - ${oom% *} - nested)) -le 0 ] \\\n      || { echo "the kernel OOM-killed	true \\\n      || { echo "the kernel OOM-killed	mutverdict	mutverdict:mutverdict
