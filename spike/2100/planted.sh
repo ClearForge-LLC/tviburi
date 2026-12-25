@@ -13,7 +13,7 @@ git clone -q --shared "$here" "$w/clone"
 # The clone's origin/main is this checkout's HEAD: before this work order merges, main has no ci/release.sh, and no plant
 # depends on which commit stands for main.
 git -C "$w/clone" update-ref refs/remotes/origin/main "$(git -C "$here" rev-parse HEAD)"
-main=$(git -C "$w/clone" rev-parse origin/main)
+main=$(git -C "$w/clone" rev-parse refs/remotes/origin/main)
 r() { TVIBURI_SCRATCH="$w/s" "$w/clone/ci/release.sh" "$@" 2>&1 | grep -v '^capped-run'; }
 ok=0
 expect() { # expect NAME PATTERN OUTPUT
@@ -21,11 +21,11 @@ expect() { # expect NAME PATTERN OUTPUT
 }
 # P1: a commit not on main (a commit on top of main in the clone).
 git -C "$w/clone" -c user.email=p@p -c user.name=p commit -q --allow-empty -m planted
-expect P1-offmain "RELEASE FAIL: .* is not on origin/main" "$(r all HEAD origin/main)"
+expect P1-offmain "RELEASE FAIL: .* is not on refs/remotes/origin/main" "$(r all "$(git -C "$w/clone" rev-parse HEAD)")"
 git -C "$w/clone" checkout -q --detach "$main"
 # P2: a dirty checkout (an untracked file).
 echo x >"$w/clone/planted.txt"
-expect P2-dirty "RELEASE FAIL: the checkout is not clean" "$(r all "$main" origin/main)"
+expect P2-dirty "RELEASE FAIL: the checkout is not clean" "$(r all "$main")"
 rm "$w/clone/planted.txt"
 # P3: one byte of a model changed after the first build.
 git -C "$w/clone" archive "$main" | { mkdir "$w/a.tree" && tar -C "$w/a.tree" -xf -; }
@@ -38,7 +38,7 @@ expect P3-modelbyte "RELEASE FAIL: the two builds differ:.* Tviburi.cs (differ: 
 expect P4-wronghash "RELEASE FAIL: verify against sha256:0000" "$(r verify "$w/a" "sha256:$(printf '%064d' 0)")"
 # P5 (TVI-WO-1300d Q4): one byte of a shipped restatement changed after the build: verify names the file.
 cp -r "$w/a" "$w/c"
-# (pwr: the last restatement in load order, so its line is inside the five ci/release.sh prints of a failed verify)
+# (ci/release.sh verify prints every FAIL line of a failed verify, so pwr's is named wherever it falls)
 sed -i '0,/tviburiPwr/s//tviburiPwR/' "$w/c/release/stm32h7-pwr-restate.repl"
 expect P5-restatebyte "stm32h7-pwr-restate.repl does not match the manifest" "$(r verify "$w/c" "sha256:$(sha256sum <"$w/a/release/MANIFEST" | cut -c1-64)")"
 exit $ok
