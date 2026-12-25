@@ -42,10 +42,12 @@ jobs:
           # is code, with the budget's own tests, whatever the router printed (docs, nothing, or anything else): decided here
           # from git, so that neither tools/tviburi-route nor tests/ci/route.sh can skip the suite for its own change. The
           # change's paths are read before route.sh (the change's own code) runs, unquoted, and a diff that fails stops the job.
-          # Only an edit to this file can undo it. tests/spike.sh's routeself runs these lines, route.sh a stub.
+          # Only an edit to this file can undo it. tests/spike.sh's routeself runs these lines, route.sh a stub. route.sh is not
+          # handed the job's GITHUB_OUTPUT, GITHUB_ENV or GITHUB_PATH (TVI-WO-1312 F31): hygiene, not a wall, since it still has
+          # $RUNNER_TEMP and runs with the job's rights (O1's ceiling).
           files=$(git -c core.quotePath=false diff --no-renames --name-only HEAD^1 HEAD) || { echo "route: cannot read the change's paths (HEAD^1..HEAD)"; exit 1; }
           self=$(printf '%s\n' "$files" | grep -E '^(tools/tviburi-route/|tests/ci/|\.github/)' | head -n 1 || true)
-          TVIBURI_SCRATCH="$RUNNER_TEMP/tviburi" tests/ci/route.sh $ALL | tee "$RUNNER_TEMP/route.txt"
+          env -u GITHUB_OUTPUT -u GITHUB_ENV -u GITHUB_PATH TVIBURI_SCRATCH="$RUNNER_TEMP/tviburi" tests/ci/route.sh $ALL | tee "$RUNNER_TEMP/route.txt"
           if [ -n "$self" ]; then
             echo "route: $self changed, so class=code and budget=yes whatever the router said"
             sed -i -E '/^(class|budget)=/d' "$RUNNER_TEMP/route.txt"
@@ -157,6 +159,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/rel"
           h=$(podman run --rm --network none -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/rel:/out" "$(sed -n 's/^IMAGE=//p' tests/spike.sh)" sh /repo/scripts/build-release /repo /out/release)
           TVIBURI_CI=1 TVIBURI_SCRATCH="$RUNNER_TEMP/tviburi" tests/1301/ci-enforcing.sh "$RUNNER_TEMP/rel/release/tviburi-release.tar" "$h"
+      # TVI-WO-1313: the bench kit's self-test, in the image this job pulled: its ELFs rebuilt to bench/rows.tsv's sha256, each
+      # group 1 row's ELF on the twin with every guard recorded, and bench/run.sh through a probe-rs stand-in.
+      - name: The bench kit's self-test (bench/selftest.sh)
+        run: TVIBURI_CI=1 TVIBURI_SCRATCH="$RUNNER_TEMP/bench" bench/selftest.sh
 
   # The budget's own tests: on a push to main always; on a pull request when the route finds the budget's code changed
   # (tools/tviburi-route's BUDGET list, which its inventory checks against what these tests read).

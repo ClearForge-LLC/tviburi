@@ -13,7 +13,8 @@
 // The clock (ruled Q4): DMA1EN or DMA2EN clocks DMAMUX1 ("DMA1 and DMAMUX1 clock enable", "DMA2 and DMAMUX1 Clock Enable",
 // RM0433 Rev 9 §8.7.41 p455). With both 0 in the RCC guard's RCC_AHB1ENR (read through its object at each access), a write that
 // changes a register refuses TVI-DMAMUX-ENABLE, predicted-fault ("A write access will be ignored", §8.5.10 p373; TVI-WO-1311,
-// RUL-18 amended 2026-12-24); one that changes nothing by effect, and a read, are dropped (a read returns 0). DMA1RST or DMA2RST written 1 ("DMA1 and DMAMUX1 reset", §8.7.29 p433) resets
+// RUL-18 amended 2026-12-24); one that changes nothing by effect is dropped; a read returns 0 and is recorded, acknowledged, not
+// refused (TVI-WO-1311 stage 2, Records.ClockOffRead). DMA1RST or DMA2RST written 1 ("DMA1 and DMAMUX1 reset", §8.7.29 p433) resets
 // this guard and its stock model, through the RCC guard's `Written` event (the flash guard's, TVI-WO-1304), as the RCC resets
 // the DMA guards. A machine reset resets both too (Reset). This guard keeps no copy of the RCC's registers.
 //
@@ -312,8 +313,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         }
 
         // TVI-DMAMUX-ENABLE (TVI-WO-1311; RUL-18, amended 2026-12-24): an access with both DMA1EN and DMA2EN = 0 (Records.BusClock, with
-        // this guard's own enable). A write that changes nothing by effect (ruled 2026-12-24T14:48Z (a)) and every read are dropped,
-        // as silicon ignores them (p373). A write to an offset with no register is TVI-DMAMUX-FIELD's, unmodeled whether clocked or not.
+        // this guard's own enable). A write that changes nothing by effect (ruled 2026-12-24T14:48Z (a)) is dropped, as silicon
+        // ignores it (p373); a read serves 0 and is recorded (Records.ClockOffRead). A write to an offset with no register is TVI-DMAMUX-FIELD's, unmodeled whether clocked or not.
         private Records.Clock BusClock(bool write, long b, uint word, long offset, uint value, int width)
         {
             if(Clocked() || (write && RowOffset(b) < 0))
