@@ -90,7 +90,7 @@ while IFS=$'\t' read -r id file old new tests expect extra; do
   tree=$work/$id
   mkdir "$tree"
   tar -C "$src" --exclude=.git -cf - . | tar -C "$tree" -xf -
-  rt "$tree" rw apply "$file" "$old" "$new" || { echo "$id: its edit could not be applied, though its old text is once in $file" >&2; exit 2; }
+  rt "$tree" rw apply tests/mutants.tsv "$id" || { echo "$id: its edit could not be applied, though its old text is once in $file" >&2; exit 2; }
   rc=0
   oom=$(oom_kills)
   TVIBURI_TESTS="$tests" TVIBURI_SCRATCH="$work" "$here/tests/spike.sh" "$tree" >"$work/$id.log" 2>&1 || rc=$?
@@ -126,7 +126,9 @@ while IFS=$'\t' read -r id file old new tests expect extra; do
     [ -z "$x" ] || { echo "it does not build: $(sed -E 's/^.*(error CS[0-9]{4}|error\[E[0-9]{4}\]|error: could not compile).*$/\1/' <<<"$x")"; return; }
     x=$(outs --include='*.stdout' --include='*.txt' --include='*.out' 'renode-exit=124')   # scripts/renode-held's, or a harness's
     [ -z "$x" ] || { echo "Renode reached its time limit (exit 124): a hang, not a kill"; return; }
-    x=$(outs --include='*.stdout' '^Error: .*' | cut -c1-120)   # podman's own error line, in the case's container output
+    # podman's own error line, or capped-run's refusal, in a case's container output or a sub-suite's (its regen runs a bare
+    # container: 1316 adversarial pass, 3)
+    x=$(outs --include='*.stdout' --include='*.sub.txt' '^(Error: |capped-run: .*(refusing to run|is not allowed here)).*' | cut -c1-120)
     [ -z "$x" ] || { echo "its container did not run: $x"; return; }
     x=$( { grep -hoE '^(SyntaxError|IndentationError|TabError): .*' "$work/$id.log" || true   # a top-level test's Python stderr
            outs --include='*.stdout' --include='*.txt' --include='*.out' '^(SyntaxError|IndentationError|TabError): .*'; } | head -1 | cut -c1-100)
@@ -135,10 +137,14 @@ while IFS=$'\t' read -r id file old new tests expect extra; do
     # so its check FAILs without judging the mutant. Each sign as its parser prints it, at a line's start (a nested run's
     # BROKEN line quotes one mid-line): bash and dash, `[Ss]yntax error` after `NAME: [eval: ][line ]N: `; mawk (the
     # image's awk), a compile error `awk: [FILE: ]line N: ` (its run-time errors read `run time error` or `cannot open`);
-    # gawk (the host's), the caret line `awk: WHERE:N: ^ ` (its run-time errors have none).
-    local parse='^[^ ]+: ([^ ]+: )?(line )?[0-9]+: .*[Ss]yntax error|^awk: ([^ ]+: )?line [0-9]+: |^g?awk: .+:[0-9]+: +\^ '
+    # gawk (the host's), the caret line `awk: WHERE:N: ^ ` (its run-time errors have none). bash's unclosed quote or $( says
+    # only `unexpected EOF while looking for matching` (5.2 and 5.3), and its run-time arithmetic error, which a kill may pass
+    # through (an emptied value in $((...))), names its `error token is` and is not a sign (1316 adversarial pass, 1 and 5).
+    local parse='^[^ ]+: ([^ ]+: )?(line )?[0-9]+: (.*[Ss]yntax error|unexpected EOF while looking for matching)|^awk: ([^ ]+: )?line [0-9]+: |^g?awk: .+:[0-9]+: +\^ '
+    local notparse='error token is'   # bash's run-time arithmetic error (tests/1316/harness.sh reads both lines)
     x=$( { grep -hoE "($parse).*" "$work/$id.log" || true
-           outs --include='*.stdout' --include='*.txt' --include='*.out' --include='*.log' "($parse).*"; } | head -1 | sed -E 's|[^ ]*/([^/ ]+: )|\1|' | cut -c1-100)
+           outs --include='*.stdout' --include='*.txt' --include='*.out' --include='*.log' "($parse).*"; } \
+         | { grep -v "$notparse" || true; } | head -1 | sed -E 's|[^ ]*/([^/ ]+: )|\1|' | cut -c1-100)
     [ -z "$x" ] || { echo "a script does not parse: $x"; return; }
     case $file in *.repl|*.awk)
       x=$(outs --include=renode.out "There was an error executing command 'machine LoadPlatformDescription")

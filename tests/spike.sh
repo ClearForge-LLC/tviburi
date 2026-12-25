@@ -22,7 +22,7 @@ ACCEPTANCE="$ACCEPTANCE budgetlisted"   # TVI-WO-1310c: budget-tests' runner cla
 # TVI-WO-1301: DS12117 Rev 10's AF table against ST's open pin data, every disagreement ruled (tools/tviburi-afcheck).
 ACCEPTANCE="$ACCEPTANCE afcheck"
 # The guards' suites (TVI-WO-1316 R1: the one map from suite to file). Each row's cases are its file's CASES line; each case is
-# a test here, <suite>-<case>, in the acceptance group, run by t_sub. A new suite is one row.
+# a test here, <suite>-<case>, in the acceptance group, run by t_sub. A new suite is one row (no apostrophe: the table is quoted).
 SUITES='
 rcc     1300/rcc.sh      TVI-WO-1300: the RCC guard
 gpio    1301/gpio.sh     TVI-WO-1301: the GPIO guard
@@ -35,10 +35,13 @@ adc     1307/adc.sh      TVI-WO-1307: the ADC guard
 dmamux  1308/dmamux.sh   TVI-WO-1308: the DMAMUX1 guard
 pwr     1308/pwr.sh      TVI-WO-1308: the PWR guard
 enable  1311/enable.sh   TVI-WO-1311: the clock-off rule
+harness 1316/harness.sh  TVI-WO-1316: the mutation harness and the suite table
 '
 while read -r suite file _; do
   [ -n "$suite" ] || continue
-  for c in $(sed -n 's/^CASES="\(.*\)"$/\1/p' "$(dirname "$0")/$file"); do
+  cases=$(sed -n 's/^CASES="\(.*\)"$/\1/p' "$(dirname "$0")/$file") && [ -n "$cases" ] \
+    || { echo "SUITES: $suite's $file holds no CASES line" >&2; exit 2; }   # never a suite dropped unseen (1316 adversarial pass, 2)
+  for c in $cases; do
     ACCEPTANCE="$ACCEPTANCE $suite-$c"
     eval "t_$suite-$c() { t_sub tests/$file $suite-$c $c; }"
   done
@@ -502,6 +505,7 @@ EOF
 
 t_allowlist() { # TVI-WO-1300a (6): the RCC allow-list and its field sweep regenerate from the committed tables, byte for byte
   local out; rc=0; out=$(container -v "$src:/repo:ro,Z" "$IMAGE" python3 -I /repo/tests/1300/allowlist.py check 2>&1) || rc=$?   # in the pinned image (TVI-WO-1316)
+  printf '%s\n' "$out" >"$work/allowlist.stdout"   # all of it, for tests/mutants.sh's container sign
   echo "$out" | tail -n 3
   check "the RCC allow-list (the guard's Fields) and tests/1300/fields.resc regenerate from tests/1300/data, byte for byte" '[ $rc -eq 0 ]'
 }
@@ -890,6 +894,8 @@ t_mutverdict() { # TVI-WO-1312 F24 (ruled 2026-12-24T14:48Z Q3): a mutant is kil
     printf "platform\tmodel/tviburi-nucleo-h753zi.repl\t// Tviburi overlay of Renode 1.17.0's\tgarbage: [\\\\n//\tpwr-second\tpwr-second\n"
     printf 'parsecond\ttests/1308/pwr.sh\t%s\t%s\tpwr-second\tpwr-second\n' '      "refuses second TVI-PWR-SUPPLY' '      "( refuses second TVI-PWR-SUPPLY'
     printf 'awkparse\tmodel/stm32h7-pwr-restate.awk\t%s\t%s\tmanifest\tmanifest:regen\n' 'BEGIN {\n    print "// GENERATED' 'BEGIN { x = (\n    print "// GENERATED'
+    # 1316 adversarial pass, 3: a regen's bare container that does not start (its error in the sub-suite's output)
+    printf 'regenbox\ttests/1303/dma.sh\t%s\t%s\tdma-regen\tdma-regen\n' '"$IMAGE" python3 -I /repo/tests/1303/fields.py' '"$IMAGE-none" python3 -I /repo/tests/1303/fields.py'
     # F33: pwr.sh's container held to 200M on both branches, CI's podman and Furnace's capped-run, so the kernel kills Renode
     local cr='; }\nelse\n  [ -x "$HOME/bin/capped-run" ] || { echo "no ~/bin/capped-run; TVIBURI_CI=1 is for CI runners only" >&2; exit 2; }\n  container() { nice -n 10 "$HOME/bin/capped-run" --mem'
     printf 'oom\ttests/1308/pwr.sh\t%s\t%s\tpwr-second\tpwr-second\n' "--network none \"\$@\"$cr 8G" "--network none --memory 200m --memory-swap 200m \"\$@\"$cr 200M"
@@ -897,7 +903,7 @@ t_mutverdict() { # TVI-WO-1312 F24 (ruled 2026-12-24T14:48Z Q3): a mutant is kil
   env -u TVIBURI_MUTANTS TVIBURI_SCRATCH="$work" "$t/tests/mutants.sh" "$t" >"$work/mutverdict.out" 2>&1 || rc=$?
   check "mutverdict: each row by its expected check: right killed, wrong, unnamed and cross WRONG, broken BROKEN (it does not build), silent BROKEN (no verdict); exit 1" \
     "[ $rc = 1 ] && grep -E '^(killed|ALIVE|STALE|WRONG|BROKEN) ' '$work/mutverdict.out' | tr -s ' ' | cut -d' ' -f1-4 | tr '\n' '|' \
-       | grep -qx 'killed right by: splitline:raw|WRONG wrong (expects splitline:through;|WRONG unnamed (expects splitline,|WRONG cross (expects verify;|BROKEN broken (it does|BROKEN silent (pwr-zero gave|BROKEN hang (Renode reached|BROKEN nocontainer (its container|BROKEN pysyntax (a Python|BROKEN platform (its platform|BROKEN parsecond (a script|BROKEN awkparse (a script|BROKEN oom (the kernel|' \
+       | grep -qx 'killed right by: splitline:raw|WRONG wrong (expects splitline:through;|WRONG unnamed (expects splitline,|WRONG cross (expects verify;|BROKEN broken (it does|BROKEN silent (pwr-zero gave|BROKEN hang (Renode reached|BROKEN nocontainer (its container|BROKEN pysyntax (a Python|BROKEN platform (its platform|BROKEN parsecond (a script|BROKEN awkparse (a script|BROKEN regenbox (its container|BROKEN oom (the kernel|' \
        && grep -q '^BROKEN broken (it does not build: error CS1061' '$work/mutverdict.out'"
   sed -i 's/check "through: splitline:/check "plant: splitline:/' "$t/tests/spike.sh"
   rc=0; TVIBURI_TESTS=splitline TVIBURI_SCRATCH="$work" "$t/tests/spike.sh" "$t" >"$work/mutverdict-labels.out" 2>&1 || rc=$?

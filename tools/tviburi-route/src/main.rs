@@ -241,19 +241,12 @@ fn unescape(t: &str) -> Result<String, String> {
 
 /// An unreadable file's cause, named as the Python did (tests/spike.sh `mutstale` reads FileNotFoundError).
 fn io_name(e: &std::io::Error) -> &'static str {
-    use std::io::ErrorKind::*;
-    match e.kind() {
-        NotFound => "FileNotFoundError",
-        IsADirectory => "IsADirectoryError",
-        PermissionDenied => "PermissionError",
-        InvalidData => "UnicodeDecodeError",
-        _ => "OSError",
-    }
+    if e.kind() == std::io::ErrorKind::NotFound { "FileNotFoundError" } else { "OSError" }
 }
 
 /// The table's rows that cannot be applied as one edit, each with why: its old text not in its file exactly once, its file
-/// unreadable, either text a bad escape, or the row short. Such a row fails alone, never the scan; a row that passes it can
-/// fail at `apply` only by I/O. READ reads a row's file, relative to the tree.
+/// unreadable, or either text a bad escape. Such a row fails alone, never the scan; a row that passes it can fail at `apply`
+/// only by I/O. A short row is tests/mutants.sh's to refuse (its bad-row check). READ reads a row's file, relative to the tree.
 fn stale(table: &str, read: impl Fn(&str) -> std::io::Result<String>) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for line in table.lines() {
@@ -271,7 +264,7 @@ fn stale(table: &str, read: impl Fn(&str) -> std::io::Result<String>) -> Vec<(St
                     n => format!("its old text is in {file} {n} times, not once"),
                 },
             },
-            _ => "its row has fewer than four fields".into(),
+            _ => continue,
         };
         out.push((f[0].to_string(), why));
     }
@@ -355,13 +348,17 @@ fn run(a: &[String]) -> Result<bool, String> {
             }
             Ok(true)
         }
-        ["apply", file, old, new] => {
+        ["apply", table, id] => {
+            // The row's texts come from the table, never argv (a capped-run scans its arguments: 1316 adversarial pass, 6).
             // Written over the file, never renamed onto it, so its mode (a script's exec bit) stays.
-            let text = applied(&read(file)?, old, new)?;
-            std::fs::write(file, text).map_err(|e| format!("{file}: {e}"))?;
+            let text = read(table)?;
+            let f: Vec<&str> = text.lines().map(|l| l.split('\t').collect::<Vec<_>>()).find(|f| f[0] == *id && f.len() >= 4)
+                .ok_or(format!("{table} has no row {id}"))?;
+            let new = applied(&read(f[1])?, f[2], f[3])?;
+            std::fs::write(f[1], new).map_err(|e| format!("{}: {e}", f[1]))?;
             Ok(true)
         }
-        _ => Err("usage: tviburi-route classify CHANGED | inventory LS CITATIONS | plan N K TIMES CASES MUTANTS | aggregate CASES MUTANTS RAN... | stale TABLE | apply FILE OLD NEW".into()),
+        _ => Err("usage: tviburi-route classify CHANGED | inventory LS CITATIONS | plan N K TIMES CASES MUTANTS | aggregate CASES MUTANTS RAN... | stale TABLE | apply TABLE ID".into()),
     }
 }
 
@@ -597,7 +594,6 @@ mod tests {
             ("gone".into(), "its old text cannot be read (FileNotFoundError)".into()),
             ("bad".into(), r"its old text cannot be read (a bad escape \q)".into()),
             ("badnew".into(), r"its new text cannot be read (a trailing \)".into()),
-            ("short".into(), "its row has fewer than four fields".into()),
         ]);
     }
 

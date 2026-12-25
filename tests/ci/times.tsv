@@ -1225,3 +1225,12 @@ mutant	1316-07-applyWrite	10.0
 mutant	1316-08-staleNew	10.0
 mutant	1316-09-parseSign	45.0
 mutant	1316-10-oomSign	45.0
+case	harness-parse	0.5
+case	harness-suites	2.0
+mutant	1316-11-suiteStop	2.0
+mutant	1316-12-parseEOF	2.0
+mutant	1316-13-notParse	2.0
+mutant	1316-14-gawkSign	2.0
+mutant	1316-15-mawkSign	2.0
+mutant	1316-16-dashSign	2.0
+mutant	1316-17-subTxt	45.0
