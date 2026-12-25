@@ -402,3 +402,52 @@ There is no per-runner bound on the plant. A loosened bound would turn the test 
 - The model read (`sed` on /proc/cpuinfo) appears in ci-memory.sh and test-budget.sh. test-budget reads the host itself, so its check doesn't rest on the step's own report.
 - The NOT JUDGED text is in the judge, its unit test and test-budget's `want`. The two tests pin what the gate prints.
 - The probe (the sampler and the fixture's address, GC and GCINFO lines) stays until 1310d. The 6975P-C's GCINFO is still unmeasured, and the boots run on a listed runner, so the next draw there records it.
+
+### #116's review (04:20Z): the architect's correction, and four fixes
+
+An independent reviewer read `a25eac1` and found no defect in the build. The correction is to the 02:15Z ruling itself, and the architect recorded the error as theirs. That ruling had `budget-tests` pass on a listed runner once it saw NOT JUDGED. A draw with `budget-tests` on a 6975P-C and `budget` on an EPYC would then go green with no plant judged. A PR that broke ci-memory.sh's sampler could merge on that draw. Before #116 the same draw was red. That breaks the rule that a gate which judged nothing counts for nothing.
+
+**Ruled and built (91223ff, then the adversarial pass's f459c17):**
+- **`budget-tests` on a listed class** still checks the step: exit 3, exactly this class's NOT JUDGED line and no other verdict line, the plant in every one of at least 5 boots.
+  - Then it ends `NOT JUDGED: budget-tests ran no plant judgement on runner class <model> (1310c-F1)`, exit 3. It is never green.
+  - Any failure still exits 1, on a listed class too. So a broken run is never NOT JUDGED and never earns the rerun.
+  - The one rerun-failed-jobs applies to it, as to `budget`.
+  - The class is read before any case, so `--no-boots` on a listed class ends NOT JUDGED as well.
+- **One home for the shell side.** `tests/1201/runner-class.sh` is sourced by both scripts and holds four functions:
+  - `runner_cpu`, the model read;
+  - `listed_class`, the lookup in not-judged.txt;
+  - `listed_planted`, the step check;
+  - `budget_tests_end`, the last line and the exit.
+  ci-memory.sh and test-budget.sh now read the model one way, the judge's: both ends trimmed, and only then are empty lines and `#` comments dropped. Before, the scripts trimmed the trailing end only and filtered comments before trimming.
+  - A known gap: the shell's `[[:space:]]` is ASCII, while Rust's `trim` also strips Unicode blanks such as U+00A0. No `/proc/cpuinfo` holds those.
+- **A new case, `tests/spike.sh` `budgetlisted`.** It drives the four functions from a planted cpuinfo and a planted list: indented and trailing blanks, an indented comment, an empty model, part of a name, another class's line, a second REFUSE, MEDIANS or PASS line, too few boots, an unplanted boot, and the end on listed and unlisted classes with and without a failure.
+- **The judge:**
+  - `model_arg` takes the argument count, the trim and the empty check out of `main`, so a test and a mutant can reach them.
+  - `not_judged(list, model)` and `verdict(boots, list, model)` take the list as an argument. `a_listed_runner_is_not_judged`, `an_unlisted_runner_is_judged_as_today` and the new `a_list_is_read_trimmed_then_filtered` use a list of their own, so they keep running when 1310d empties not-judged.txt.
+  - Only `the_list_is_the_measured_one` reads the compiled-in list. 35 unit tests.
+- **Mutants:**
+  - T10-11 and T10-12 are re-anchored.
+  - T10-14..T10-19 (`unit`) cover the argument count, trim and empty check, and the list's trim, empty-line filter and comment filter.
+  - T10-20..T10-37 (`budgetlisted`) cover every condition of the four shell functions. T10-33, `budget-tests` exits 0 on a listed class, is the architect's.
+  - Through `tests/mutants.sh`: T10-11..T10-34 were all killed at 91223ff (04:19-04:20Z, load 5.05). The 18 `budgetlisted` rows were all killed again at f459c17 (04:22Z, load 6.07). Each was killed by its intended check: for example T10-33 by `budgetlisted-end`, T10-29 by `budgetlisted-step-other`, T10-37 by `budgetlisted-step-verdicts`.
+- **The date:** the 00:00Z ruling was 2026-12-25, not 2026-12-24 (two places above).
+
+**Proved on Furnace with real boots** (f459c17 copies, one container at a time under the suite lock, 04:22-04:28Z, load 6.07-7.32, MemAvailable 45 GiB). Main is e110180, and each copy lists Furnace's model with its unit test made to follow:
+- **Spike A:** the step printed `NOT JUDGED: runner class Intel(R) Core(TM) Ultra 7 265K, …`. `budget-tests` printed its own NOT JUDGED line and exited 3, with no `ALL PASS`.
+- **Spike A with T10-33 applied:** the same output, but exit 0, green. That is the hole the correction closes. `budgetlisted` kills that mutant.
+- **The real tree** (Furnace is not listed; `test-budget.sh origin/main` at a25eac1, before these commits): ALL PASS, with the plant refused by `budget` at +212.5 MiB.
+- The wiring that `budgetlisted` can't reach (the class read, the `if`, the final call in test-budget.sh) is held by these two runs and, in CI, by a listed draw.
+
+**Adversarial pass** (a fresh read-only reviewer, on 91223ff): no serious defect. It traced each mutant to its intended assertion and found none equivalent or vacuous.
+- **Fixed in f459c17:**
+  - `--no-boots` on a listed class exited 0.
+  - The end's listed guard, its failure guard and the verdict-line alternation had no mutant (now T10-35..T10-37, with REFUSE and MEDIANS plants).
+- **Stated in runner-class.sh:** the Unicode trim gap. Also, an unreadable not-judged.txt reads as unlisted in the shell. That fails the step regardless, because the judge takes the file in when it is built.
+- **Kept:** the NOT JUDGED text appears in the judge and in `listed_planted`'s `want`. A drift fails closed (exit 1).
+
+**Reduction pass (diff):** −1 duplicate, −1 dead guard, 2 kept and stated.
+- **The duplicate:** the cpuinfo read, once a `sed` pipeline in each script, is now `runner_cpu`.
+- **The dead guard:** `[ -n "$cpu" ]` in the lookup. The empty-line filter after the trim already keeps an empty model unlisted (T10-26).
+- **Kept:**
+  - The lookup in Rust (`listed`) and in shell (`listed_class`): budget-tests reads the list itself, so its check does not rest on the judge it tests.
+  - The NOT JUDGED text pinned in the tests, as before.
