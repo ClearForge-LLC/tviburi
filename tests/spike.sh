@@ -19,42 +19,30 @@ ACCEPTANCE="unit modf modeled ardupilot generated field stable cfg2first iolock 
 ADVERSARIAL="adv-removed adv-extra-arg adv-bad-variant adv-hook adv-loglevel adv-spray adv-noend adv-version adv-recorded adv-noname adv-release adv-cache adv-bench"
 ACCEPTANCE="$ACCEPTANCE imagepin"   # TVI-WO-1312 F26: the one image pin, held to Aethelgard's
 ACCEPTANCE="$ACCEPTANCE budgetlisted"   # TVI-WO-1310c: budget-tests' runner class and its verdicts on a listed one
-# TVI-WO-1300: the RCC guard's cases live in tests/1300/rcc.sh; each is a test here, rcc-<case>, run as part of the
-# acceptance group, so CI and tests/mutants.sh reach them.
-RCC_CASES=$(sed -n 's/^CASES="\(.*\)"$/\1/p' "$(dirname "$0")/1300/rcc.sh")
-ACCEPTANCE="$ACCEPTANCE $(for c in $RCC_CASES; do printf 'rcc-%s ' "$c"; done)"
 # TVI-WO-1301: DS12117 Rev 10's AF table against ST's open pin data, every disagreement ruled (tools/tviburi-afcheck).
 ACCEPTANCE="$ACCEPTANCE afcheck"
-# TVI-WO-1301: the GPIO guard's cases live in tests/1301/gpio.sh; each is a test here, gpio-<case>, in the acceptance group.
-GPIO_CASES=$(sed -n 's/^CASES="\(.*\)"$/\1/p' "$(dirname "$0")/1301/gpio.sh")
-ACCEPTANCE="$ACCEPTANCE $(for c in $GPIO_CASES; do printf 'gpio-%s ' "$c"; done)"
-# TVI-WO-1302: the timer guard's cases live in tests/1302/timer.sh; each is a test here, timer-<case>, in the acceptance group.
-TIMER_CASES=$(sed -n 's/^CASES="\(.*\)"$/\1/p' "$(dirname "$0")/1302/timer.sh")
-ACCEPTANCE="$ACCEPTANCE $(for c in $TIMER_CASES; do printf 'timer-%s ' "$c"; done)"
-# TVI-WO-1303: the DMA guard's cases live in tests/1303/dma.sh; each is a test here, dma-<case>, in the acceptance group.
-DMA_CASES=$(sed -n 's/^CASES="\(.*\)"$/\1/p' "$(dirname "$0")/1303/dma.sh")
-ACCEPTANCE="$ACCEPTANCE $(for c in $DMA_CASES; do printf 'dma-%s ' "$c"; done)"
-# TVI-WO-1304: the flash guard's cases live in tests/1304/flash.sh; each is a test here, flash-<case>, in the acceptance group.
-FLASH_CASES=$(sed -n 's/^CASES="\(.*\)"$/\1/p' "$(dirname "$0")/1304/flash.sh")
-ACCEPTANCE="$ACCEPTANCE $(for c in $FLASH_CASES; do printf 'flash-%s ' "$c"; done)"
-# TVI-WO-1305: the USART guard's cases live in tests/1305/usart.sh; each is a test here, usart-<case>, in the acceptance group.
-USART_CASES=$(sed -n 's/^CASES="\(.*\)"$/\1/p' "$(dirname "$0")/1305/usart.sh")
-ACCEPTANCE="$ACCEPTANCE $(for c in $USART_CASES; do printf 'usart-%s ' "$c"; done)"
-# TVI-WO-1306: the I2C guard's cases live in tests/1306/i2c.sh; each is a test here, i2c-<case>, in the acceptance group.
-I2C_CASES=$(sed -n 's/^CASES="\(.*\)"$/\1/p' "$(dirname "$0")/1306/i2c.sh")
-ACCEPTANCE="$ACCEPTANCE $(for c in $I2C_CASES; do printf 'i2c-%s ' "$c"; done)"
-# TVI-WO-1307: the ADC guard's cases live in tests/1307/adc.sh; each is a test here, adc-<case>, in the acceptance group.
-ADC_CASES=$(sed -n 's/^CASES="\(.*\)"$/\1/p' "$(dirname "$0")/1307/adc.sh")
-ACCEPTANCE="$ACCEPTANCE $(for c in $ADC_CASES; do printf 'adc-%s ' "$c"; done)"
-# TVI-WO-1308: the DMAMUX1 guard's cases live in tests/1308/dmamux.sh; each is a test here, dmamux-<case>, in the acceptance group.
-DMAMUX_CASES=$(sed -n 's/^CASES="\(.*\)"$/\1/p' "$(dirname "$0")/1308/dmamux.sh")
-ACCEPTANCE="$ACCEPTANCE $(for c in $DMAMUX_CASES; do printf 'dmamux-%s ' "$c"; done)"
-# TVI-WO-1308: the PWR guard's cases live in tests/1308/pwr.sh; each is a test here, pwr-<case>, in the acceptance group.
-PWR_CASES=$(sed -n 's/^CASES="\(.*\)"$/\1/p' "$(dirname "$0")/1308/pwr.sh")
-ACCEPTANCE="$ACCEPTANCE $(for c in $PWR_CASES; do printf 'pwr-%s ' "$c"; done)"
-# TVI-WO-1311: the clock-off rule's cases live in tests/1311/enable.sh; each is a test here, enable-<case>, in the acceptance group.
-ENABLE_CASES=$(sed -n 's/^CASES="\(.*\)"$/\1/p' "$(dirname "$0")/1311/enable.sh")
-ACCEPTANCE="$ACCEPTANCE $(for c in $ENABLE_CASES; do printf 'enable-%s ' "$c"; done)"
+# The guards' suites (TVI-WO-1316 R1: the one map from suite to file). Each row's cases are its file's CASES line; each case is
+# a test here, <suite>-<case>, in the acceptance group, run by t_sub. A new suite is one row.
+SUITES='
+rcc     1300/rcc.sh      TVI-WO-1300: the RCC guard
+gpio    1301/gpio.sh     TVI-WO-1301: the GPIO guard
+timer   1302/timer.sh    TVI-WO-1302: the timer guard
+dma     1303/dma.sh      TVI-WO-1303: the DMA guard
+flash   1304/flash.sh    TVI-WO-1304: the flash guard
+usart   1305/usart.sh    TVI-WO-1305: the USART guard
+i2c     1306/i2c.sh      TVI-WO-1306: the I2C guard
+adc     1307/adc.sh      TVI-WO-1307: the ADC guard
+dmamux  1308/dmamux.sh   TVI-WO-1308: the DMAMUX1 guard
+pwr     1308/pwr.sh      TVI-WO-1308: the PWR guard
+enable  1311/enable.sh   TVI-WO-1311: the clock-off rule
+'
+while read -r suite file _; do
+  [ -n "$suite" ] || continue
+  for c in $(sed -n 's/^CASES="\(.*\)"$/\1/p' "$(dirname "$0")/$file"); do
+    ACCEPTANCE="$ACCEPTANCE $suite-$c"
+    eval "t_$suite-$c() { t_sub tests/$file $suite-$c $c; }"
+  done
+done <<<"$SUITES"
 ALL="$ACCEPTANCE $ADVERSARIAL"
 if [ "${TVIBURI_TESTS:-}" = list ]; then printf '%s\n' $ALL; exit 0; fi
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -1364,17 +1352,6 @@ t_sub() { # t_sub <suite> <test> <case>: one case of a guard's suite (tests/13xx
   fi
   fails=$((fails + f))
 }
-for c in $RCC_CASES; do eval "t_rcc-$c() { t_sub tests/1300/rcc.sh rcc-$c $c; }"; done
-for c in $GPIO_CASES; do eval "t_gpio-$c() { t_sub tests/1301/gpio.sh gpio-$c $c; }"; done
-for c in $TIMER_CASES; do eval "t_timer-$c() { t_sub tests/1302/timer.sh timer-$c $c; }"; done
-for c in $DMA_CASES; do eval "t_dma-$c() { t_sub tests/1303/dma.sh dma-$c $c; }"; done
-for c in $FLASH_CASES; do eval "t_flash-$c() { t_sub tests/1304/flash.sh flash-$c $c; }"; done
-for c in $USART_CASES; do eval "t_usart-$c() { t_sub tests/1305/usart.sh usart-$c $c; }"; done
-for c in $I2C_CASES; do eval "t_i2c-$c() { t_sub tests/1306/i2c.sh i2c-$c $c; }"; done
-for c in $ADC_CASES; do eval "t_adc-$c() { t_sub tests/1307/adc.sh adc-$c $c; }"; done
-for c in $DMAMUX_CASES; do eval "t_dmamux-$c() { t_sub tests/1308/dmamux.sh dmamux-$c $c; }"; done
-for c in $PWR_CASES; do eval "t_pwr-$c() { t_sub tests/1308/pwr.sh pwr-$c $c; }"; done
-for c in $ENABLE_CASES; do eval "t_enable-$c() { t_sub tests/1311/enable.sh enable-$c $c; }"; done
 
 for t in ${TVIBURI_TESTS:-acceptance}; do
   case "$t" in
