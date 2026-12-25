@@ -28,12 +28,18 @@
 //! A counted boot with no VmHWM is judged at its sampled peak, and the report names it (`NOTE no-vmhwm`).
 //! A boot counts only if a peak was sampled, Renode reached the boot's end exactly once, at least one witness
 //! reports the release of the boot's own side and none another, and, on the branch, no GPIO would-refuse.
-//! Exit 0: PASS. Exit 1: refused. Exit 2: the table cannot be read, which fails the step too.
+//! Usage: `tviburi-budget RUNS.tsv MODEL`, MODEL being the runner's CPU, /proc/cpuinfo's first `model name`. On a model
+//! that not-judged.txt lists (TVI-WO-1310c, ruled 2026-12-25T02:15Z), the judge judges nothing: it prints only
+//! `NOT JUDGED: runner class MODEL, where main's early spike masks about 200 MiB of later growth (1310c-F1)` and exits 3,
+//! never a PASS. A gate that judged nothing counts for nothing.
+//! Exit 0: PASS. Exit 1: refused. Exit 2: the table cannot be read, or no MODEL, which fails the step too. Exit 3: NOT JUDGED.
 use std::process::ExitCode;
 
 const MIN_BOOTS: usize = 5;
 const CEILING_KIB: u64 = 1_572_864;
 const BUDGET_KIB: i64 = 32 * 1024;
+/// The runner classes not judged: not-judged.txt, one model a line, `#` a comment.
+const NOT_JUDGED: &str = include_str!("../not-judged.txt");
 /// The columns the judge reads, by header name; the table may carry others (the peak's breakdown), which it ignores.
 const COLUMNS: [&str; 8] = ["side", "run", "peak_kib", "vmhwm_kib", "boot_end", "witnesses_own", "witnesses_other", "would_refuse"];
 
@@ -222,12 +228,42 @@ fn report(v: &Verdict) -> Vec<String> {
     out
 }
 
+/// The models a list in not-judged.txt's form holds: each line trimmed at both ends, and then neither empty nor a `#` comment
+/// (tests/1201/runner-class.sh reads it by the same rule).
+fn listed(list: &str) -> impl Iterator<Item = &str> {
+    list.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#'))
+}
+
+/// The NOT JUDGED line for a model that LIST holds; None for any other, an empty one included. The list is an argument, so the
+/// tests hold this rule with a list of their own once not-judged.txt is empty (TVI-WO-1310d; the review of #116).
+fn not_judged(list: &str, model: &str) -> Option<String> {
+    listed(list).any(|l| l == model).then(|| {
+        format!("NOT JUDGED: runner class {model}, where main's early spike masks about 200 MiB of later growth (1310c-F1)")
+    })
+}
+
+/// What main prints, and its exit code: NOT JUDGED (3) on a runner class LIST holds, otherwise the verdict (0 or 1).
+fn verdict(boots: &[Boot], list: &str, model: &str) -> (Vec<String>, u8) {
+    if let Some(line) = not_judged(list, model) {
+        return (vec![line], 3);
+    }
+    let v = judge(boots);
+    (report(&v), if v.refusals.is_empty() { 0 } else { 1 })
+}
+
+/// The runner's model from the command line (`tviburi-budget RUNS.tsv MODEL`): exactly two arguments, MODEL trimmed at both
+/// ends and not empty. None is a usage error, exit 2.
+fn model_arg(args: &[String]) -> Option<&str> {
+    let [_, _, model] = args else { return None };
+    Some(model.trim()).filter(|m| !m.is_empty())
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
-    if args.len() != 2 {
-        eprintln!("usage: tviburi-budget RUNS.tsv");
+    let Some(model) = model_arg(&args) else {
+        eprintln!("usage: tviburi-budget RUNS.tsv MODEL (the runner's CPU model, from /proc/cpuinfo)");
         return ExitCode::from(2);
-    }
+    };
     let boots = match std::fs::read_to_string(&args[1]).map_err(|e| format!("{}: {e}", args[1])).and_then(|t| parse(&t)) {
         Ok(b) => b,
         Err(e) => {
@@ -235,11 +271,11 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let v = judge(&boots);
-    for line in report(&v) {
+    let (lines, code) = verdict(&boots, NOT_JUDGED, model);
+    for line in lines {
         println!("{line}");
     }
-    ExitCode::from(if v.refusals.is_empty() { 0 } else { 1 })
+    ExitCode::from(code)
 }
 
 #[cfg(test)]
@@ -588,5 +624,63 @@ mod tests {
         assert_eq!(r[0], "REFUSE budget: the branch's median is 65536 KiB over main's, more than 32768 KiB (32 MiB)");
         assert_eq!(r[1], "MEDIANS main 1000000 KiB, branch 1065536 KiB, difference 65536 KiB (+64.0 MiB)");
         assert_eq!(r.len(), 2);
+    }
+
+    // TVI-WO-1310c (ruled 2026-12-25T02:15Z): on a listed runner class the budget judges nothing and never says PASS.
+    const LISTED: &str = "Intel(R) Xeon(R) 6975P-C";
+    const NOT_JUDGED_LINE: &str =
+        "NOT JUDGED: runner class Intel(R) Xeon(R) 6975P-C, where main's early spike masks about 200 MiB of later growth (1310c-F1)";
+    #[test]
+    fn the_list_is_the_measured_one() {
+        assert_eq!(listed(NOT_JUDGED).collect::<Vec<_>>(), [LISTED]);
+    }
+    /// A list of the tests' own, in not-judged.txt's form: these hold the rule whatever not-judged.txt lists (TVI-WO-1310d).
+    const LIST: &str = "# a comment\n\n   Intel(R) Xeon(R) 6975P-C \t\n  # an indented comment\n";
+    #[test]
+    fn a_list_is_read_trimmed_then_filtered() {
+        assert_eq!(listed(LIST).collect::<Vec<_>>(), [LISTED]);
+        assert_eq!(not_judged(LIST, LISTED).as_deref(), Some(NOT_JUDGED_LINE));
+        for model in ["", "# a comment", "# an indented comment", "Xeon(R) 6975P-C", " Intel(R) Xeon(R) 6975P-C"] {
+            assert_eq!(not_judged(LIST, model), None, "{model:?}");
+        }
+    }
+    #[test]
+    fn the_model_is_the_one_argument_after_the_table_trimmed() {
+        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(model_arg(&args(&["b", "runs.tsv", " \tIntel(R) Xeon(R) 6975P-C \t"])), Some(LISTED));
+        assert_eq!(model_arg(&args(&["b", "runs.tsv", "AMD EPYC 7763 64-Core Processor"])), Some("AMD EPYC 7763 64-Core Processor"));
+        for a in [&["b", "runs.tsv"][..], &["b", "runs.tsv", " \t "], &["b", "runs.tsv", LISTED, "x"], &["b"]] {
+            assert_eq!(model_arg(&args(a)), None, "{a:?}");
+        }
+    }
+    #[test]
+    fn a_listed_runner_is_not_judged() {
+        // A table that would pass, one that `budget` would refuse (the plant's), and one with a failed boot: NOT JUDGED, exit 3.
+        let mut failed = both(700_000, 700_000);
+        failed[7].boot_end = 0;
+        for b in [both(700_000, 700_000), both(700_000, 962_144), failed] {
+            assert_eq!(verdict(&b, LIST, LISTED), (vec![NOT_JUDGED_LINE.to_string()], 3));
+        }
+    }
+    #[test]
+    fn an_unlisted_runner_is_judged_as_today() {
+        let first_comment = LIST.lines().next().unwrap().trim();
+        for model in [
+            "AMD EPYC 9V74 80-Core Processor",
+            "AMD EPYC 9V45 96-Core Processor",
+            "AMD EPYC 7763 64-Core Processor",
+            "Intel(R) Xeon(R) 6973P-C",
+            "Intel(R) Core(TM) Ultra 7 265K",
+            "Intel(R) Xeon(R) 6975P-C v2",   // the whole name, not a prefix
+            "Xeon(R) 6975P-C",
+            "",
+            first_comment,
+        ] {
+            let pass = both(700_000, 700_000);
+            assert_eq!(verdict(&pass, LIST, model), (report(&judge(&pass)), 0), "{model}");
+            let plant = both(700_000, 962_144);
+            assert_eq!(verdict(&plant, LIST, model), (report(&judge(&plant)), 1), "{model}");
+            assert_eq!(names(&plant), ["budget"]);
+        }
     }
 }

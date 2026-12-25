@@ -906,6 +906,33 @@ T10-07-noMajority	tools/tviburi-budget/src/main.rs	if 2 * window.len() <= counte
 T10-08-lowestWindow	tools/tviburi-budget/src/main.rs	let lo = starts.iter().fold((0, min), |best, &s| if size(s) > best.0 { (size(s), s) } else { best }).1;	let lo = min;	unit	unit
 T10-09-tieToHigher	tools/tviburi-budget/src/main.rs	if size(s) > best.0 {	if size(s) >= best.0 {	unit	unit
 T10-10-budgetUnderSpread	tools/tviburi-budget/src/main.rs	medians.filter(|_| !refusals.iter().any(|r| r.0 == "spread"))	medians	unit	unit
+T10-11-judgesListed	tools/tviburi-budget/src/main.rs	if let Some(line) = not_judged(list, model) {	if let Some(line) = None::<String> {	unit	unit
+T10-12-notJudgedEverywhere	tools/tviburi-budget/src/main.rs	listed(list).any(|l| l == model).then(	listed(list).any(|_| true).then(	unit	unit
+T10-13-notJudgedExitsZero	tools/tviburi-budget/src/main.rs	return (vec![line], 3);	return (vec![line], 0);	unit	unit
+T10-14-argCount	tools/tviburi-budget/src/main.rs	let [_, _, model] = args else	let [_, _, model, ..] = args else	unit	unit
+T10-15-argTrim	tools/tviburi-budget/src/main.rs	Some(model.trim())	Some(model.as_str())	unit	unit
+T10-16-argEmpty	tools/tviburi-budget/src/main.rs	.filter(|m| !m.is_empty())	.filter(|_| true)	unit	unit
+T10-17-listTrim	tools/tviburi-budget/src/main.rs	list.lines().map(str::trim)	list.lines()	unit	unit
+T10-18-listEmpty	tools/tviburi-budget/src/main.rs	.filter(|l| !l.is_empty() && !l.starts_with('#'))	.filter(|l| !l.starts_with('#'))	unit	unit
+T10-19-listComment	tools/tviburi-budget/src/main.rs	.filter(|l| !l.is_empty() && !l.starts_with('#'))	.filter(|l| !l.is_empty())	unit	unit
+T10-20-cpuLead	tests/1201/runner-class.sh	:[[:space:]]*//; T;	: //; T;	budgetlisted	budgetlisted:budgetlisted-cpu
+T10-21-cpuTrail	tests/1201/runner-class.sh	T; s/[[:space:]]*$//; p; q	T; p; q	budgetlisted	budgetlisted:budgetlisted-cpu
+T10-22-cpuFirst	tests/1201/runner-class.sh	p; q' "${1:-/proc/cpuinfo}"	p' "${1:-/proc/cpuinfo}"	budgetlisted	budgetlisted:budgetlisted-cpu
+T10-23-listLead	tests/1201/runner-class.sh	sed 's/^[[:space:]]*//; s/[[:space:]]*$//' "$2"	sed 's/[[:space:]]*$//' "$2"	budgetlisted	budgetlisted:budgetlisted-listed
+T10-24-listTrail	tests/1201/runner-class.sh	sed 's/^[[:space:]]*//; s/[[:space:]]*$//' "$2"	sed 's/^[[:space:]]*//' "$2"	budgetlisted	budgetlisted:budgetlisted-listed
+T10-25-listComment	tests/1201/runner-class.sh	grep -v -e '^#' -e '^$'	grep -v -e '^$'	budgetlisted	budgetlisted:budgetlisted-comment
+T10-26-listEmpty	tests/1201/runner-class.sh	grep -v -e '^#' -e '^$'	grep -v -e '^#'	budgetlisted	budgetlisted:budgetlisted-empty
+T10-27-listExact	tests/1201/runner-class.sh	grep -xF -- "$1" >/dev/null	grep -F -- "$1" >/dev/null	budgetlisted	budgetlisted:budgetlisted-exact
+T10-28-stepRc	tests/1201/runner-class.sh	if [ "$2" = 3 ] &&	if true &&	budgetlisted	budgetlisted:budgetlisted-step-rc
+T10-29-stepLine	tests/1201/runner-class.sh	grep -qxF -- "$want" <<<"$3" &&	true &&	budgetlisted	budgetlisted:budgetlisted-step-other
+T10-30-stepOne	tests/1201/runner-class.sh	<<<"$3")" = 1 ]	<<<"$3")" -ge 1 ]	budgetlisted	budgetlisted:budgetlisted-step-two
+T10-31-stepBoots	tests/1201/runner-class.sh	[ "$4" -ge 5 ]	[ "$4" -ge 0 ]	budgetlisted	budgetlisted:budgetlisted-step-few
+T10-32-stepRan	tests/1201/runner-class.sh	[ "$5" = "$4" ]	true	budgetlisted	budgetlisted:budgetlisted-step-unplanted
+T10-33-endListedGreen	tests/1201/runner-class.sh	return 3; fi	return 0; fi	budgetlisted	budgetlisted:budgetlisted-end
+T10-34-endFailFirst	tests/1201/runner-class.sh	FAILED"; return 1; fi	FAILED"; fi	budgetlisted	budgetlisted:budgetlisted-end-failed
+T10-35-endListedGuard	tests/1201/runner-class.sh	if [ -n "${2:-}" ]; then	if [ -z "${2:-}" ]; then	budgetlisted	budgetlisted:budgetlisted-end
+T10-36-endFailed	tests/1201/runner-class.sh	if [ "$1" != 0 ]; then	if false; then	budgetlisted	budgetlisted:budgetlisted-end-failed
+T10-37-stepVerdicts	tests/1201/runner-class.sh	NOT JUDGED\\|REFUSE\\|MEDIANS\\|PASS	NOT JUDGED\\|PASS	budgetlisted	budgetlisted:budgetlisted-step-verdicts
 IP01-pinDrift	tests/ci/image-pin.sh	[ "$ours" = "$theirs" ] ||	true ||	imagepin	imagepin:pin-drift
 IP02-pinOne	tests/ci/image-pin.sh	wc -l)" = 1 ]	wc -l)" != 0 ]	imagepin	imagepin:pin-two
 IP03-pinForm	tests/ci/image-pin.sh	pin='ghcr	pin='.*'; : 'ghcr	imagepin	imagepin:pin-tag
