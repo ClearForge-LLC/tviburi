@@ -152,7 +152,76 @@ B3, B5 and X1 were also run on 6d55870 and came back unclear. That was the kit's
 
 **The delay loop's rate is confirmed on silicon.** R14's marker read `AF7E0002` at both 12 s and 20 s, so `pause()` runs at the assumed rate, and Group 2's settle times stand.
 
-**Left for Scotty's sitting** (approved, in SITTING.md's order): P2, P5, P1, Group 2 (15 rows), then F1, P4 and R12.
+## The sitting (2026-12-25, about 01:11Z to 05:51Z)
+
+- **Setup:** kit 7b628b4 (the ELFs of fbc2047), probe-rs 0.32.0, one NUCLEO-H753ZI rev V, room temperature. The bench session ran the kit over SSH; Scotty handled the board and the scope.
+- **No prediction was edited.**
+- **Source:** the architect's report on the bus (05:58Z). I did not read the files myself; they are on t9o777 (user claude):
+  - `~/bench-kit/results-2026-12-25.tsv`, sha256 `d38c3a358224a272eb97d870fa539c9ac5daa48d5724d45919a10aa1764c1166`;
+  - `sitting-p1-cycles.log`, `sitting-f1-fault-registers.log` and `sitting-p4-registers.log` under `~/bench-runs/`.
+
+**21 rows: 12 confirm, 6 refute, 3 unclear.**
+
+| Row | Verdict | Read-back, as reported |
+|---|---|---|
+| R1, B6 | confirm | |
+| R4, R5, R6, R7, R8 | confirm | The clock runs about 3 s, then stops. Afterwards the line rests high in R6, R7 and R8, and low in R4 and R5. |
+| U3 | confirms | Probe-point substitution (below). |
+| I2 | confirms | No edge; CR2 = 0x000120A0 (START stays 1); ISR = 1 (BUSY 0). Trigger on SDA only. A wire test before and a control pulse on PB9 after prove the wiring and the scope. |
+| R11 | confirms | 18.06 MHz on PC9, both steps. |
+| R14 | confirms | 12.94 MHz, no doubling; PLLCKSELR 0x02020200 unchanged. |
+| G3 | confirms | Step 1: 64.2 MHz, from the wave spacing in the scope photo (the scope's own readout, about 41 MHz, was wrong at that speed). Step 2: 16.05 MHz. Probe-point substitution (below). |
+| P1 | refutes, 10 of 10 | VOS ready in 1039-1050 SysTick cycles, about 16.2-16.4 µs at 64 MHz. |
+| P5 | refutes | PWR_CR3 written 0x03, read back 0x42; ACTVOSRDY stayed 1. |
+| R2, B7 | refute | SCK on D13 (PA5), about 250 kHz. |
+| P4 | refutes | 725 passes; CRC_BAD = RAM_BAD = FAULTS = 0; BOOTS = 1. After: CFGR 0x1B, D1CFGR 0x48, PLL1DIVR 0x01010231, D3CR 0x6000, ACR 0x24. |
+| R12 | refutes | 670 passes; CRC_BAD = FAULTS = 0; 560 of 560 bytes echoed clean; UART_ERRS = 0; D3CR 0x6000. |
+| P2 | unclear | PWR_CR3 reads 0x46 after power-on and 0x42 after a RESET press. Writing 0x06 reads back 0x42, a value the row's terms don't cover. |
+| G1 | unclear | The scope was quiet, as predicted, but the requirement (EOT) was not met: SR = 0x00020012, CR1 = 0x1201, CR2 = 2. |
+| F1 | unclear | Its fault record stayed 0: MARK = 0xAF7E0002, STAGE = 2, BAD = 0, DONE_N = 0, CFSR = 0. |
+
+**Rulings (architect, 05:58Z), and what each result implies.** Nothing below is built; each is ruled separately.
+
+- **P4 and R12: did not fail on one chip, at room temperature, for 10 s.** That is all they show. They are not evidence that running out of envelope is safe, and the envelope rules stand.
+
+- **P1 corrects the VOS timing.**
+  - The PWR guard's "ACTVOSRDY and VOSRDY at once (acknowledged by name)" is about 16 µs on rev V at room temperature.
+  - **Implied fault row:** the twin holds VOSRDY at 0 for a modeled time after a VOS write (about 16 µs, or a stated band). A firmware that reads VOSRDY once, without polling, then gets the same answer it would on silicon.
+  - **My caution on the threshold:** the refute line of 1024 cycles (16 µs) is the kit's. The bench-checks row's prose says "a count that a firmware could not ignore (tens of us or more)", and 16 µs sits just over the kit's line but under "tens".
+
+- **P5 and P2 correct PWR_CR3's read-back bits.**
+  - On rev V, SCUEN (bit 2) reads 0 after the first write and stays 0 across a RESET press, until POR. Bit 6 stays 1 from the reset value 0x46.
+  - **Against P5's prediction:** an illegal 0x03 is not taken as written (it reads 0x42), but ACTVOSRDY stays 1, where the guard models it dropping to 0.
+  - **Implied twin change:** PWR_CR3 serves SCUEN = 0 after the first write, where the guard now keeps and serves what was written. The illegal-pair case keeps ACTVOSRDY as it was.
+  - **Implied spec-text change:** the p308 reading "locked until a power cycle with ACTVOSRDY 0" becomes "ignored, with SCUEN cleared; ACTVOSRDY unchanged" for rev V.
+  - **P2's terms compared exact words** (0x02, 0x06), so bit 6 alone failed them.
+  - **P2 redesign, a recommendation:** judge the supply bits (&0x07), and make the second write differ in a bit the read-back can show. As built, both writes ask for the LDO, so a taken write cannot be told from an ignored one.
+
+- **R2 and B7: SCK present.**
+  - With SPI123SEL = 100 (per_ck) and PLL1 never started, the mux did switch. About 250 kHz is per_ck's 64 MHz HSI / 256 (MBR = 111).
+  - **Implied fault-row change:** TVI-RCC-KERNEL and TVI-SPI-KERNEL refuse this order as a stuck mux (the old clock never ran). On rev V it is not stuck, so that predicted-fault is wrong for this case. The row to keep is the one where the new source is off.
+  - **Implied spec-text change:** RM0433 §8.5.10 p371-372, read as "both clocks present to switch", does not hold when the old clock never ran.
+  - R1 and B6 confirm as predicted.
+  - The ruling owed on R1/R2's rule column (TVI-SPI-KERNEL first on the twin) is still open.
+
+- **G1: unclear, as the kit judged it.**
+  - The writes took (CR1 = 0x1201: SSI, CSTART, SPE; CR2 = 2), and PLL1 was on (the g1 path calls `pll1_on`).
+  - But the transfer never started: CTSIZE stayed 2, EOT 0. So the quiet pin cannot be credited to AF6 being blank.
+  - The difference from R2/B7, which do clock, is PA5 on the blank AF6 with no SPI pin routed.
+  - **My inference, not shown by the row:** this H7 SPI master may need its SCK pad on the SPI's AF to progress.
+  - **Redesign, a recommendation:** route MOSI on its AF while PA5 sits on AF6, so EOT can be met with SCK unrouted. Or read the stall itself (EOT 0 with CTSIZE unchanged) as the row's datum.
+
+- **F1 stays unclear.** The kit's verdict stands.
+  - **Evidence, labelled as such** (registers read live before the power cycle, not by the kit): CFSR = 0x00000101 (IACCVIOL, IBUSERR), HFSR = 0x40000002 (FORCED, VECTTBL), ICSR = 0x00000803, CFGR = 0x1B, D1CFGR = 0x48, ACR = 0. That is a forced hard fault, with a vector-table read fault.
+  - The inference that the handler itself could not be fetched, so recorded nothing, fits the prediction (data fetched with too few wait states is wrong). But the row cannot show it.
+  - **Row redesign, a recommendation and not built:** write the fault record from code and a vector table that do not depend on the flash wait states under test (ITCM, or a RAM vector table), or make a debugger read before the power cycle part of the kit.
+
+- **Probe-point substitutions,** each with its proof:
+  - **U3** was probed at Zio D1, because CN12 has no header pins fitted. D1 = PB6 was proven by toggling it, with a control pulse.
+  - **G3's PA8** was reached by a jumper leaned into the CN12 pin 23 hole. Step 2's 16.05 MHz (HSI / 4, written only to MCO1) shows the jumper was on PA8.
+
+**Still owed (architect):** the rulings on R1/R2's rule column, D2's twin, and U1 and U2. They stay open items.
+
 
 ## Group 2 (scope; best effort)
 
