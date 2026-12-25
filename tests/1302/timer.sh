@@ -287,7 +287,7 @@ tviburiTimer8:\
     check "gconce: each timer guard forces one full collection, at the machine's first start: 0 0 before it, 1 1 after it, after a pause and resume, and after a reset and a start" \
       "[ \"\$(console gconce | grep -o '^R-GC [0-9]* [0-9]*' | tr '\\n' ,)\" = 'R-GC 0 0,R-GC 1 1,R-GC 1 1,R-GC 1 1,' ]" ;;
   regen)
-    rc=0; python3 -I "$src/tests/1302/fields.py" "$src/tests/1302/data/rm0433-rev9-tim18-fields.tsv" > "$work/fields.cs" || rc=$?
+    rc=0; container -v "$src:/repo:ro,Z" "$IMAGE" python3 -I /repo/tests/1302/fields.py /repo/tests/1302/data/rm0433-rev9-tim18-fields.tsv > "$work/fields.cs" || rc=$?   # in the pinned image (TVI-WO-1316, RUL-14 as amended (a))
     check "regen: the guard's Fields table regenerates from tests/1302/data by tests/1302/fields.py, byte for byte (RUL-16)" \
       "[ \$rc = 0 ] && sed -n '/^        private static readonly Row\[\] Fields =$/,/^        };$/p' '$src/model/GuardedSTM32_Timer.cs' | sed '1,2d;\$d' | cmp -s - '$work/fields.cs'" ;;
   *) echo "unknown case: $t" >&2; exit 2 ;;

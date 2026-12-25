@@ -261,7 +261,7 @@ sys.exit(0 if ok else 1)
     check "config: a flash guard given an optionBytes wider than 32 bits refuses every access, TVI-FLASH-CONFIG, unmodeled" \
       "[ \$rc = 3 ] && first config 'r[\"rule\"] == \"TVI-FLASH-CONFIG\" and r[\"kind\"] == \"unmodeled\"'" ;;
   regen)
-    rc=0; python3 -I "$src/tests/1304/fields.py" "$src/tests/1304/data/rm0433-rev9-flash-fields.tsv" > "$work/fields.cs" || rc=$?
+    rc=0; container -v "$src:/repo:ro,Z" "$IMAGE" python3 -I /repo/tests/1304/fields.py /repo/tests/1304/data/rm0433-rev9-flash-fields.tsv > "$work/fields.cs" || rc=$?   # in the pinned image (TVI-WO-1316, RUL-14 as amended (a))
     check "regen: the guard's Fields table regenerates from tests/1304/data by tests/1304/fields.py, byte for byte (RUL-16); its restatement is tests/spike.sh manifest's (TVI-WO-1204 (6))" \
       "[ \$rc = 0 ] && sed -n '/^        private static readonly Row\[\] Fields =$/,/^        };$/p' '$src/model/GuardedSTM32H7_Flash.cs' | sed '1,2d;\$d' | cmp -s - '$work/fields.cs'" ;;
   *) echo "unknown case: $t" >&2; exit 2 ;;

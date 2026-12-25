@@ -214,6 +214,74 @@ fn read(p: &str) -> Result<String, String> {
     std::fs::read_to_string(p).map_err(|e| format!("{p}: {e}"))
 }
 
+/// A tests/mutants.tsv text field (TVI-WO-1316 S1: tests/mutants.sh's stale scan and apply, ported from inline Python, RUL-14
+/// as amended (b)): `(empty)` is the empty string, and `\n`, `\t`, `\\` and `\"` are its only escapes, the four the table uses.
+/// Any other escape, or a trailing `\`, fails its row: stricter than the Python's unicode_escape, which took others.
+fn unescape(t: &str) -> Result<String, String> {
+    if t == "(empty)" {
+        return Ok(String::new());
+    }
+    let (mut out, mut it) = (String::with_capacity(t.len()), t.chars());
+    while let Some(c) = it.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match it.next() {
+            Some('n') => out.push('\n'),
+            Some('t') => out.push('\t'),
+            Some('\\') => out.push('\\'),
+            Some('"') => out.push('"'),
+            Some(x) => return Err(format!("a bad escape \\{x}")),
+            None => return Err("a trailing \\".into()),
+        }
+    }
+    Ok(out)
+}
+
+/// An unreadable file's cause, named as the Python did (tests/spike.sh `mutstale` reads FileNotFoundError).
+fn io_name(e: &std::io::Error) -> &'static str {
+    if e.kind() == std::io::ErrorKind::NotFound { "FileNotFoundError" } else { "OSError" }
+}
+
+/// The table's rows that cannot be applied as one edit, each with why: its old text not in its file exactly once, its file
+/// unreadable, either text a bad escape, or the row not six non-empty fields. Such a row fails alone, never the scan; a row
+/// that passes it can fail at `apply` only by I/O. READ reads a row's file, relative to the tree.
+fn stale(table: &str, read: impl Fn(&str) -> std::io::Result<String>) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for line in table.lines() {
+        let f: Vec<&str> = line.split('\t').collect();
+        if f[0].is_empty() || f[0] == "*" || f[0].starts_with('#') {
+            continue;
+        }
+        // Six fields, none empty, by position: bash's `read` with a tab IFS collapses an empty field, which would shift the
+        // texts between tests/mutants.sh's view of a row and this one's (#123 review, 2).
+        if f.len() != 6 || f.iter().any(|x| x.is_empty()) {
+            out.push((f[0].to_string(), format!("its row is malformed: {} fields, not six, or an empty one", f.len())));
+            continue;
+        }
+        let why = match (f.get(1), f.get(2), f.get(3)) {
+            (Some(file), Some(old), Some(new)) => match (read(file), unescape(old), unescape(new)) {
+                (Err(e), ..) => format!("its old text cannot be read ({})", io_name(&e)),
+                (_, Err(e), _) => format!("its old text cannot be read ({e})"),
+                (_, _, Err(e)) => format!("its new text cannot be read ({e})"),
+                (Ok(text), Ok(o), Ok(_)) => match text.matches(o.as_str()).count() {
+                    1 => continue,
+                    n => format!("its old text is in {file} {n} times, not once"),
+                },
+            },
+            _ => continue,
+        };
+        out.push((f[0].to_string(), why));
+    }
+    out
+}
+
+/// The mutant's edit: OLD becomes NEW in TEXT, at every place (stale has held it to one).
+fn applied(text: &str, old: &str, new: &str) -> Result<String, String> {
+    Ok(text.replace(unescape(old)?.as_str(), &unescape(new)?))
+}
+
 fn run(a: &[String]) -> Result<bool, String> {
     let a: Vec<&str> = a.iter().map(String::as_str).collect();
     match a.as_slice() {
@@ -276,7 +344,27 @@ fn run(a: &[String]) -> Result<bool, String> {
                 expected.iter().filter(|i| i.0 == "case").count(), expected.iter().filter(|i| i.0 == "mutant").count(), ran.len(), fails.len());
             Ok(fails.is_empty())
         }
-        _ => Err("usage: tviburi-route classify CHANGED | inventory LS CITATIONS | plan N K TIMES CASES MUTANTS | aggregate CASES MUTANTS RAN...".into()),
+        ["stale", table] => {
+            let text = read(table)?;
+            if !text.is_ascii() {
+                return Err(format!("{table} is not ASCII"));
+            }
+            for (id, why) in stale(&text, |f| std::fs::read_to_string(f)) {
+                println!("{id}\t{why}");
+            }
+            Ok(true)
+        }
+        ["apply", table, id] => {
+            // The row's texts come from the table, never argv (a capped-run scans its arguments: 1316 adversarial pass, 6).
+            // Written over the file, never renamed onto it, so its mode (a script's exec bit) stays.
+            let text = read(table)?;
+            let f: Vec<&str> = text.lines().map(|l| l.split('\t').collect::<Vec<_>>()).find(|f| f[0] == *id && f.len() >= 4)
+                .ok_or(format!("{table} has no row {id}"))?;
+            let new = applied(&read(f[1])?, f[2], f[3])?;
+            std::fs::write(f[1], new).map_err(|e| format!("{}: {e}", f[1]))?;
+            Ok(true)
+        }
+        _ => Err("usage: tviburi-route classify CHANGED | inventory LS CITATIONS | plan N K TIMES CASES MUTANTS | aggregate CASES MUTANTS RAN... | stale TABLE | apply TABLE ID".into()),
     }
 }
 
@@ -484,5 +572,43 @@ mod tests {
     fn records_are_strict() {
         assert_eq!(record("case modf\nmutant M01-slave\n").unwrap().len(), 2);
         assert!(record("case modf extra").is_err() && record("ok   modf").is_err() && record("RAN modf").is_err());
+    }
+
+    // TVI-WO-1316 S1: tests/mutants.sh's stale scan and apply.
+    #[test]
+    fn unescape_takes_four_escapes_and_refuses_others() {
+        assert_eq!(unescape(r#"a\nb\tc\\d\"e"#).unwrap(), "a\nb\tc\\d\"e");
+        assert_eq!(unescape("(empty)").unwrap(), "");
+        assert_eq!(unescape("x(empty)").unwrap(), "x(empty)");
+        assert_eq!(unescape(r"a\x41").unwrap_err(), r"a bad escape \x");
+        assert_eq!(unescape("a\\").unwrap_err(), r"a trailing \");
+        assert_eq!(unescape(r"\\n").unwrap(), r"\n");
+    }
+
+    #[test]
+    fn stale_names_each_row_that_is_not_once() {
+        let files = |p: &str| match p {
+            "once" => Ok("one two\nthree".to_string()),
+            "twice" => Ok("one one".to_string()),
+            _ => Err(std::io::Error::from(std::io::ErrorKind::NotFound)),
+        };
+        let t = "# a comment\n\nok\tonce\ttwo\tx\tt\tt\nnone\tonce\tfour\tx\tt\tt\ntwo\ttwice\tone\tx\tt\tt\ngone\tno/such\tone\tx\tt\tt\n\
+                 nl\tonce\ttwo\\nthree\tx\tt\tt\nbad\tonce\to\\qe\tx\tt\tt\nbadnew\tonce\ttwo\tx\\\tt\tt\nshort\tonce\ttwo\nshift\tonce\t\ttwo\tx\tt\tt\n";
+        assert_eq!(stale(t, files), vec![
+            ("none".to_string(), "its old text is in once 0 times, not once".to_string()),
+            ("two".into(), "its old text is in twice 2 times, not once".into()),
+            ("gone".into(), "its old text cannot be read (FileNotFoundError)".into()),
+            ("bad".into(), r"its old text cannot be read (a bad escape \q)".into()),
+            ("badnew".into(), r"its new text cannot be read (a trailing \)".into()),
+            ("short".into(), "its row is malformed: 3 fields, not six, or an empty one".into()),
+            ("shift".into(), "its row is malformed: 7 fields, not six, or an empty one".into()),
+        ]);
+    }
+
+    #[test]
+    fn applied_replaces_its_text() {
+        assert_eq!(applied("a\n  b;\nc", r"  b;\n", "(empty)").unwrap(), "a\nc");
+        assert_eq!(applied("x = 1;", "1", r#"\"q\""#).unwrap(), "x = \"q\";");
+        assert!(applied("x", r"\z", "y").is_err());
     }
 }
