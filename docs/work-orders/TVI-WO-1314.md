@@ -4,7 +4,7 @@
 **Branch:** `wo/tvi-1314-sitting`.
 **Author:** Claude (architect) · **Builder:** `tvi1313`, strong tier, with a full adversarial pass and a reduction pass.
 **Phase:** 2, and Phase 4's first round trip (roadmap Phase 4: "carry it into a guarded model, and record what the round trip took"). Written 2026-12-25.
-**Cadence:** predictions first, one stop with a table, then one PR. The `tools/tviburi-release` commits wait for #113 and land before any later source change there.
+**Cadence:** predictions first. Post the table on the bus and go straight on, with no stop unless a flag-and-stop condition hits (architect, 2026-12-25T07:00Z). Then one PR. The `tools/tviburi-release` commits wait for #113 and land before any later source change there.
 
 **Why now.** The first sitting at the Nucleo ran on 2026-12-25, about 01:11Z to 05:51Z (`TVI-WO-1313.FEEDBACK.md`, "The sitting", on #114). It ran 21 rows: 12 confirm, 6 refute, 3 unclear.
 - **Every row in `model/bench-checks.tsv` still reads `unrun`** (54 rows on `main` `2a1b1d9`).
@@ -27,7 +27,7 @@
   - The three logs under `~/bench-runs/` (`sitting-p1-cycles.log`, `sitting-f1-fault-registers.log`, `sitting-p4-registers.log`) are committed only if the architect relays them. Nothing judged here rests on them. F1's live registers are evidence, not a result.
 - **The rows measured before the sitting are in a second file,** `results-2026-12-24.tsv` (the 2026-12-24 unattended runs: Group 1, B1-B5, X1, R10, P3 and D3; 1313 FEEDBACK, the table under "Every unattended row has run").
   - This includes F2 and R10, which (R-d) and (R-e) name, and D2.
-  - Its sha256 isn't recorded in the repository. See PROPOSED RULING 5.
+  - Its sha256 isn't recorded in the repository. See RULING 5.
   - Until it is ruled and relayed, every row that depends on it stays `unrun`.
 - **The PR doesn't wait for the next sitting.**
 
@@ -42,14 +42,14 @@
   - The band and its margin are written in the rule, with their source.
   - The measured range is 1039-1050 SysTick cycles at 64 MHz (HSI), about 16.2-16.4 µs, 10 of 10 power-ons.
   - **The kit's 1024-cycle refute line is a kit threshold, not a twin fact.** Nothing in the twin uses it.
-  - The margin's number is PROPOSED RULING 6.
+  - The margin's number is RULING 6.
 - **(R-c) R2's reach.** Only the measured mux changes. The other six muxes keep their behaviour, and each gets a new `unrun` bench row for the next sitting. No unmeasured generalisation.
   - **The drafter's reading, for the architect to confirm at kickoff:** "the measured mux" is `RCC_D2CCIP1R.SPI123SEL` (`SpiMux`). The measured switch is from `pll1_q_ck`, which never ran since power-on, to `per_ck` (on HSI, CKPERSEL = 00).
   - The six that keep their behaviour are `CKPERSEL`, `I2C123SEL`, `USART16SEL`, `USART234578SEL`, `RNGSEL` and `ADCSEL` (`GuardedSTM32H7_RCC.cs:155`).
   - `SPI123SEL`'s other targets also keep their behaviour.
 - **(R-d) R10.** RM0433 contradicts itself here (the bit text, p384-386, against §8.5.2, p340-342). If silicon follows §8.5.2, `TVI-RCC-OSC`'s `unmodeled` band becomes a `predicted-fault` under `RUL-18`, citing the sitting. If the sitting didn't measure R10 directly, R10 stays `unmodeled` with an `unrun` row. The builder checks which, and says so.
   - **The drafter's check:** the 2026-12-25 sitting did not run R10. R10 refuted on 2026-12-24 at about 20:08Z, kit 6d55870 (`TVI-WO-1311.FEEDBACK.md` F13; 1313 FEEDBACK line 113).
-  - **So under (R-d) as written, R10 stays `unmodeled`** unless PROPOSED RULING 5 admits the 2026-12-24 file.
+  - **So under (R-d) as written, R10 stays `unmodeled`** unless RULING 5 admits the 2026-12-24 file.
   - If it is admitted, only HSION's case becomes `predicted-fault`, because only HSION was measured. CSION's and HSEON's cases stay `unmodeled` and each gets an `unrun` row (R-c's principle).
 - **(R-e) P4, R12 and F2 need no twin change.**
   - Add a verdict, **`refuted, ruled`**, that names the ruling. A refuted-and-ruled row passes the release check. An unruled `refutes` still fails.
@@ -74,7 +74,7 @@
   - **The `MASTER`-drop row, `unrun`.** 1313 FEEDBACK lines 130-135 give four sequences and say they don't settle the rule. Add one row to the SPI guard's rows, with those four sequences as its steps and a fifth that separates them.
     - Its rule column names the twin's current behaviour (MASTER kept), in the style of P1's row.
     - Nothing in the twin changes on it.
-  - **U1 (a)-(c) over the VCP.** The host changes its own baud and parity with `stty` (1313 FEEDBACK line 282). It goes into the kit as a Group 3 row. U1 (d) is PROPOSED RULING 3.
+  - **U1 (a)-(c) over the VCP.** The host changes its own baud and parity with `stty` (1313 FEEDBACK line 282). It goes into the kit as a Group 3 row. U1 (d) is RULING 3.
 
 ## What this is
 
@@ -96,7 +96,7 @@
 > **(2) Build to the stop's ruling, one PR.**
 >
 > It is NOT:
-> - a change to D2's twin (the DMA bundle, PROPOSED RULING 2);
+> - a change to D2's twin (the DMA bundle, RULING 2);
 > - a change to any guard but PWR and RCC;
 > - an edit to `firmware/` or `model/Refusal.cs`;
 > - a release;
@@ -119,7 +119,7 @@
   - **Six new `unrun` rows,** one per other mux, each its own never-ran switch, with a kit step and a twin entry (R-c).
 
 **2. The PWR guard: P1.**
-- **The band:** `PWR_D3CR.VOSRDY` reads 0 from a VOS write that changes the scale until the band ends, then 1. The band is in virtual time. Its number and margin come from PROPOSED RULING 6, once ruled.
+- **The band:** `PWR_D3CR.VOSRDY` reads 0 from a VOS write that changes the scale until the band ends, then 1. The band is in virtual time. Its number and margin come from RULING 6, once ruled.
 - **Its reach is the measured transition:** Scale 3 to Scale 1, LDO, sys_ck 64 MHz HSI. Any other VOS change is put to the stop with what the twin would do. Don't generalise it silently.
 - **The row texts and the header** (`GuardedSTM32H7_PWR.cs:21-23`, `:768`) drop "at once" and cite the results file and row P1.
 - **ACTVOSRDY:** if P1's lines show its count within the kit's 511-cycle confirm line, its "at once" stands and the row says so. If they don't, state it at the stop.
@@ -156,7 +156,7 @@
   - `refuted, ruled` with no ruling named fails;
   - a ruling that does not name the row fails;
   - a good one passes.
-- **P4 and R12 are recorded with it,** naming (R-e). So is F2, if PROPOSED RULING 5 is ruled.
+- **P4 and R12 are recorded with it,** naming (R-e). So is F2, if RULING 5 is ruled.
 - **The header of `bench-checks.tsv`** (lines 6-7) says what the new verdict means.
 - **This is a value a reader must handle** (`RUL-09` (e)). It goes in FEEDBACK's notes for the next release. The version is the architect's to choose.
 
@@ -257,44 +257,44 @@
   - Aethelgard's and Farfield's builders.
 - **The owner's direction** (Scotty, 2026-12-25): more builders, and larger per-builder chunks ending in one PR. Quality is not traded: the adversarial pass, the reduction pass, mutants, CI.
 
-## Open items for the architect (PROPOSED, not ruled)
+## The architect's rulings on the open items (architect, 2026-12-25T07:00Z)
 
-Each paragraph below is **PROPOSED RULING**, for the architect to accept or change before kickoff. None binds the builder until it is rewritten as ruled.
+Each paragraph below was the drafter's proposal. **All six are accepted as written and bind the builder,** with one condition on RULING 5, given in it.
 
-**PROPOSED RULING 1: R1/R2's rule column** (1313 FEEDBACK lines 205, 223 and 254).
+**RULING 1: R1/R2's rule column** (1313 FEEDBACK lines 205, 223 and 254).
 - **The facts:** for R1's and R2's firmware, the twin's first would-refuse is `TVI-SPI-KERNEL`, not `TVI-RCC-KERNEL`. `TVI-RCC-KERNEL` is reached only from the monitor, for a peripheral with no guard (`GuardedSTM32H7_RCC.cs:91-92`, `:97-99`).
 - **Options:**
   - (a) Keep `TVI-RCC-KERNEL` in R1's and R2's rule column. Make `rows.tsv`'s `refuses:TVI-SPI-KERNEL` a declared, checked expectation, no longer a FLAG.
   - (b) Re-point the column to `TVI-SPI-KERNEL`.
-- **Proposed: (a).** Both rules answer from one query (`QueryKernelClock`), so silicon's answer is the same for both. R1 and R2 are `TVI-RCC-KERNEL`'s only rows, and a `PredictedFaults` rule with no row stops the release. (b) would therefore need new rows for a monitor-only path.
+- **Ruled: (a).** Both rules answer from one query (`QueryKernelClock`), so silicon's answer is the same for both. R1 and R2 are `TVI-RCC-KERNEL`'s only rows, and a `PredictedFaults` rule with no row stops the release. (b) would therefore need new rows for a monitor-only path.
 
-**PROPOSED RULING 2: D2's twin.**
+**RULING 2: D2's twin.**
 - **The facts:**
   - The twin completes the memory-to-memory transfer at the EN write and never clears EN.
   - Silicon clears EN at the end of the transfer (1313 FEEDBACK lines 59-62). D2 confirmed on silicon on 2026-12-24.
-- **Proposed:** it belongs to the DMA bundle (tvi1311, after #117), not to this work order. That bundle models EN cleared at an M2M transfer's end, citing RM0433 §15.5.5 p665 (to verify) and D2's line.
+- **Ruled:** it belongs to the DMA bundle (tvi1311, after #117), not to this work order. That bundle models EN cleared at an M2M transfer's end, citing RM0433 §15.5.5 p665 (to verify) and D2's line.
 - Until then, `rows.tsv` keeps `refuses:TVI-DMA-DONE,unfinished`.
 - D2's row records `confirms` once the 2026-12-24 file is admitted.
 
-**PROPOSED RULING 3: U1.**
-- **Proposed:** U1 keeps (a)-(c), built here over the VCP.
+**RULING 3: U1.**
+- **Ruled:** U1 keeps (a)-(c), built here over the VCP.
 - **(d) (`RXINV`) moves to a new row, U5, `unrun`.** Its procedure is a loopback between two of the board's own USARTs, with one jumper wire and `TXINV = 1` on the sender.
 - The sender's inversion is proven first by the scope (the idle line reads low). That way, two ignored inversion bits can't pass as a confirm.
 - No new equipment.
 
-**PROPOSED RULING 4: U2.**
-- **Proposed:** U2 stays `unrun` and is not built here. It needs TX and RX captured with their baud and framing (1313 FEEDBACK line 281).
+**RULING 4: U2.**
+- **Ruled:** U2 stays `unrun` and is not built here. It needs TX and RX captured with their baud and framing (1313 FEEDBACK line 281).
 - Whether to buy a logic analyser is the owner's decision. The architect puts it to Scotty with the two-channel scope as the alternative, but only if the scope's single-shot memory is shown to hold a 115200 frame (from memory, not checked).
 
-**PROPOSED RULING 5: the 2026-12-24 results file.**
-- **Proposed:** admit `results-2026-12-24.tsv` under (R-a) on the same terms as the 2026-12-25 file. The architect relays it with its sha256, written into this order, and it is committed as `bench/results/2026-12-24.tsv`.
+**RULING 5: the 2026-12-24 results file.**
+- **Ruled:** admit `results-2026-12-24.tsv` under (R-a) on the same terms as the 2026-12-25 file. The architect relays it with its sha256, written into this order, and it is committed as `bench/results/2026-12-24.tsv`.
 - **That records:** Group 1's confirms; B1-B5, X1, P3 and D3; F2 as `refuted, ruled`; D2's confirm; and R10 under (R-d).
 - **Excluded:** 1313 FEEDBACK line 102 says B4's and B5's 242c7b3 confirms must not be recorded. Only their later lines count.
-- **If it is not admitted,** those rows stay `unrun`, and R10 stays `unmodeled`.
+- **The condition:** the architect relays the file's bytes and sha256 on the bus before you commit it. If they haven't arrived by the time you open the PR, those rows stay `unrun` and R10 stays `unmodeled`, and the file is a follow-up. Don't wait for it.
 
-**PROPOSED RULING 6: P1's margin.**
+**RULING 6: P1's margin.**
 - **The measured maximum:** 1050 cycles, 16.41 µs.
-- **Proposed:** hold VOSRDY at 0 for **20.5 µs** after the VOS write, then 1. That is the measured maximum plus a stated **25 % margin.**
+- **Ruled:** hold VOSRDY at 0 for **20.5 µs** after the VOS write, then 1. That is the measured maximum plus a stated **25 % margin.**
   - The margin is stated, not derived. It covers the HSI's frequency tolerance (DS12117's figure is not checked) and the fact of one part at one temperature.
 - **Why the upper edge, not the lower:** a twin that reads "not ready" longer than silicon only delays a firmware that polls. A twin that reads "ready" sooner would pass a firmware that reads once and that silicon would fail (invariant 1's direction).
 - **The cost:** a firmware that waits a fixed 12-20 µs and reads once sees 0 where silicon might give 1. The rule's text names this as a limit.
