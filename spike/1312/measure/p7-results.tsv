@@ -1,0 +1,21 @@
+1	adc-rate2	0	ok   	5	4.82 3.82 3.74
+1	i2c-nackpll	0	ok   	5	4.67 3.81 3.74
+2	adc-rate2	0	ok   	5	4.54 3.80 3.74
+2	i2c-nackpll	0	ok   	5	4.42 3.78 3.73
+3	adc-rate2	0	ok   	5	4.78 3.87 3.76
+3	i2c-nackpll	0	ok   	6	4.72 3.87 3.76
+4	adc-rate2	0	ok   	8	4.66 3.87 3.76
+4	i2c-nackpll	0	ok   	8	7.72 4.55 3.98
+5	adc-rate2	0	ok   	6	11.40 5.46 4.29
+5	i2c-nackpll	0	ok   	5	10.81 5.43 4.28
+6	adc-rate2	0	ok   	5	10.27 5.41 4.28
+6	i2c-nackpll	0	ok   	6	9.84 5.40 4.29
+7	adc-rate2	0	ok   	8	9.38 5.38 4.28
+7	i2c-nackpll	0	ok   	8	11.70 6.01 4.50
+8	adc-rate2	0	ok   	7	12.93 6.36 4.62
+8	i2c-nackpll	0	ok   	5	13.11 6.62 4.73
+9	adc-rate2	0	ok   	5	12.54 6.61 4.73
+9	i2c-nackpll	0	ok   	5	11.86 6.57 4.73
+10	adc-rate2	0	ok   	5	11.47 6.58 4.74
+10	i2c-nackpll	0	ok   	7	11.11 6.58 4.75
+done
