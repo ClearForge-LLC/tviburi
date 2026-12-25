@@ -3,8 +3,8 @@
 # it (the kit's caps.log, 15:36-15:41Z: UDR=0 WALLCAP=300 RETYPE=drop HSE=16000000 ...). It runs in a copy of the 1315 kit,
 # unchanged but for its own paths, and changes no kit script. The tree is `git archive COMMIT` of this repo, with one
 # diagnostic edit at most (DIAG); a diagnostic tree may change a refusal and never reaches the fix (R1).
-# A sampler beside Renode writes TAG.series: every 2 s the wall, the records so far (refusal or would-refuse) and the
-# virtual time of the console's last stamped line.
+# A sampler beside Renode (sample.sh, beside this script) writes TAG.series: every 2 s the wall, the records so far, the
+# console's last virtual stamp, and Renode's CPU ticks (sample.sh's header).
 # Usage: probe.sh TAG COMMIT enforcing|recorded [DIAG]
 set -u
 tag=$1 commit=$2 mode=$3 diag=${4:-}
@@ -32,6 +32,7 @@ esac
 rb=replay-br.sh; [ -f $K/tvi-br/spike/2100/consumer-verify.sh ] && rb=replay-br.sh.pre-verify
 echo "tag=$tag commit=$(git -C $R rev-parse --short $commit) mode=$mode diag=${diag:-none} script=$rb" | tee $P/$tag.txt
 cd $K
+cp "$(dirname "$0")/sample.sh" $K/p17-sample.sh
 wait_mem
 rm -rf relbr/out relbr/out.target tvi-check-target
 bash img.sh 'sh /cache/tvi-br/scripts/build-release /cache/tvi-br /cache/relbr/out > /cache/relbr/hash 2>/cache/relbr/err; echo rc=$?' > $P/$tag.build 2>&1
@@ -42,9 +43,7 @@ echo "load before $(cut -d' ' -f1-3 /proc/loadavg) $(date -u +%T)" | tee -a $P/$
 bash img.sh "O=/cache/rep/br-r5-1-$tag; rm -rf \$O
   MODE=$mode UDR=0 WALLCAP=${WALLCAP:-300} RETYPE=drop HSE=16000000 ADC_LEVELS=\"adcM1S2:10:1.40\" EXTRA=\"sysbus.usart6 CreateFileBackend @/cache/scr/r5/aethelgard-7432-1795971826153591103/tool/capture-input/usart6.bin true\" bash /cache/$rb r5 1 guarded $tag > /cache/p17/$tag.log 2>&1 &
   p=\$!
-  while kill -0 \$p 2>/dev/null; do c=\$O/console.txt
-    [ -f \$c ] && echo \"\$(date +%s.%N) \$(grep -c '\"tviburi\":\"\(refusal\|would-refuse\)\"' \$c) \$(tail -c 65536 \$c | grep -o '\[[0-9][0-9]:[0-9][0-9]:[0-9][0-9]\.[0-9]*\]' | tail -1)\"
-    sleep 2; done > /cache/p17/$tag.series
+  bash /cache/p17-sample.sh \$p \$O > /cache/p17/$tag.series
   wait \$p; cp \$O/console.txt /cache/p17/$tag.console.txt; cp \$O/cost.txt /cache/p17/$tag.cost 2>/dev/null; true" >> $P/$tag.txt 2>&1
 echo "load after $(cut -d' ' -f1-3 /proc/loadavg) $(date -u +%T)" | tee -a $P/$tag.txt
 grep -v '^capped' $P/$tag.log | head -4 | cut -c1-300 | tee -a $P/$tag.txt
