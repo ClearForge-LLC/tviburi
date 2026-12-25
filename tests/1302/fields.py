@@ -25,7 +25,7 @@ READ_1206 = {
     ('TIMx_DIER', 'TIE'): ('acknowledged by name', 'the stock model: interrupt enables (STM32_Timer.cs L215-233); with CCxE = 0 a running channel no longer reaches the pin (the guard gates it); read for 0x0: written 0 only, the mode the timer runs in on both sides: outputs (CCxS = 00), edge-aligned upcounting, updates enabled, no input XOR, no trigger interrupt (the guard holds SMCR.SMS at 0 and refuses EGR.TG) (TVI-WO-1206 A7; p1595, p1597; STM32_Timer.cs L222; STM32_Timer.cs L656)'),
     ('TIMx_DIER', 'UIE'): ('stock, wrong (with UIE = 0 silicon still sets UIF at an update event (p1597); the stock model does not at UG; unaffected: no firmware reads TIMx_SR (spike/1206/data: the armed run (main-8e15435/reads.tsv), the 14 generated boots and the fixture (gen-reads.tsv)); the interrupt is off on both sides)', 'the stock model: interrupt enables (STM32_Timer.cs L215-233); with CCxE = 0 a running channel no longer reaches the pin (the guard gates it); read for 0x0 (TVI-WO-1206; p1595, p1597; STM32_Timer.cs L216; STM32_Timer.cs L86)'),
     ('TIMx_EGR', 'UG'): ("stock, wrong (at UG silicon sets UIF whatever UIE (p1597, p1599) and clears the prescaler's sub-count; the stock model sets UIF only with UIE = 1 and keeps the clock's fractional sub-count; unaffected: no firmware reads TIMx_SR or CNT (spike/1206/data: the armed run (main-8e15435/reads.tsv), the 14 generated boots and the fixture (gen-reads.tsv)); every UG comes with CR1 = 0, the counter stopped, ARR and PSC already in force on both sides; the sub-count can shift the phase by under one counter tick at ArduPilot's second setup (7.77 s), which no firmware reads)", 'the stock model: reinitialises the counter (STM32_Timer.cs L266-295); probed (T1, the control); read for 0x1 (TVI-WO-1206; p1531, p1533, p1557, p1558, p1589, p1597, p1599; STM32_Timer.cs L266; STM32_Timer.cs L268)'),
-    ('TIMx_PSC', 'PSC[15:0]'): ("stock, wrong (the stock model applies a new PSC at the write, where silicon loads it at the next update event (p1531, p1609); unaffected: every PSC write is made with the counter stopped and followed by UG, which loads it on silicon: ArduPilot's two configurations and every generated boot's and the fixture's (spike/1206/data/main-8e15435/gen-writes.tsv))", 'the stock model: CK_CNT = f / (PSC + 1) (p1609); probed (T1, the control); read for 0x0,0x3f,0xc7 (TVI-WO-1206; p1531, p1533, p1609; STM32_Timer.cs L349; STM32_Timer.cs L351-356)'),
+    ('TIMx_PSC', 'PSC[15:0]'): ("stock, wrong (the stock model applies a new PSC at the write, where silicon loads it at the next update event (p1531, p1609); unaffected: every PSC write is made with the counter stopped and followed by UG, which loads it on silicon: ArduPilot's two configurations and every generated boot's and the fixture's (spike/1206/data/main-8e15435/gen-writes.tsv))", 'the stock model: CK_CNT = f / (PSC + 1) (p1609); probed (T1, the control); read for 0x0,0x29,0x3f,0xc7 (0x29: TVI-WO-1315, the RM formula, not probed: CK_CNT = f / (PSC + 1), p1609, bench row 1315-1; the rest TVI-WO-1206; p1531, p1533, p1609; STM32_Timer.cs L349; STM32_Timer.cs L351-356)'),
 }
 # TVI-WO-1206 readings END
 
@@ -56,14 +56,8 @@ S6A_NARROW = {
     ('TIMx_DIER', 'CC4IE'): 'new uint[] { 0 }',
     ('TIMx_DIER', 'TIE'): 'new uint[] { 0 }',
     ('TIMx_DIER', 'UIE'): 'new uint[] { 0 }',
-    ('TIMx_PSC', 'PSC[15:0]'): 'new uint[] { 0, 0x3f, 0xc7 }',
+    ('TIMx_PSC', 'PSC[15:0]'): 'new uint[] { 0, 0x29, 0x3f, 0xc7 }',   # 0x29: TVI-WO-1315 (ruled 2026-12-25T13:55Z item 2), bench row 1315-1
 }
-
-
-# TVI-WO-1315 (ruled 2026-12-25T13:55Z item 2): PSC = 0x29, Sentinel-03's DShot prescaler, allowed by the RM's formula and marked as
-# not probed, with bench row 1315-1, so the value set still says which values silicon confirmed.
-ALLOW_1315 = {('TIMx_PSC', 'PSC[15:0]'): 'new uint[] { 0, 0x29, 0x3f, 0xc7 }'}
-NOTE_1315 = {('TIMx_PSC', 'PSC[15:0]'): ('read for 0x0,0x3f,0xc7 (TVI-WO-1206;', 'read for 0x0,0x29,0x3f,0xc7 (0x29: TVI-WO-1315, the RM formula, not probed: CK_CNT = f / (PSC + 1), p1609, bench row 1315-1; the rest TVI-WO-1206;')}
 
 
 def sw(detail):
@@ -246,11 +240,6 @@ for reg, off, f, msb, lsb, acc, fv, page in rows:
     name = f if f != 'Reserved' else f'Res{msb}_{lsb}'
     allowed = S6A_NARROW.get((reg, name), allowed)  # TVI-WO-1309 S6a
     k, behaves = READ_1206.get((reg, name), (k, behaves))  # TVI-WO-1206
-    allowed = ALLOW_1315.get((reg, name), allowed)  # TVI-WO-1315
-    if (reg, name) in NOTE_1315:
-        was, now = NOTE_1315[(reg, name)]
-        assert behaves.count(was) == 1, (reg, name)
-        behaves = behaves.replace(was, now)
     esc = lambda s: s.replace('\\', '\\\\').replace('"', '\\"')
     path = S6B_PATH.get((reg, name))  # TVI-WO-1309 S6b
     if path:

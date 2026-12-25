@@ -180,7 +180,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         public void OnGPIO(int number, bool value)
         {
             var before = number >= 0 && number < Streams ? Items(number) : 0;
-            if(number >= 0 && number < Streams && PacedRoute(number))
+            if(number >= 0 && number < Streams && Paced(number, cr[number]))
             {
                 Serve(number);   // TVI-WO-1315: an edge of a paced request; its level is the source's (Serve)
                 return;
@@ -306,7 +306,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 return;
             }
             // MINC's path is judged before the stream runs: the stock model moves a memory-to-peripheral transfer at this write.
-            var minc = s >= 0 && r == CrOffset && (word & EnBit) != 0 && !Enabled(s) && MincPath(s, word) && !(((word >> 6) & 3) == MemoryToPeripheral && PacedId(s));
+            var minc = s >= 0 && r == CrOffset && (word & EnBit) != 0 && !Enabled(s) && MincPath(s, word) && !Paced(s, word);
             Pass(offset, s, r, word);
             records.Acknowledge(refused, offset, word, offset, value, width);
             if(minc)
@@ -413,7 +413,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         {
             // TVI-WO-1315: a stream paced by a timer's update request (PacedFromMemory) is enabled with the stock stream's EN set
             // by reflection, so the stock model never moves it whole; the guard moves it at each request (Serve).
-            var paced = s >= 0 && r == CrOffset && (word & EnBit) != 0 && !Enabled(s) && ((word >> 6) & 3) == MemoryToPeripheral && PacedId(s);
+            var paced = s >= 0 && r == CrOffset && (word & EnBit) != 0 && !Enabled(s) && Paced(s, word);
             if(s >= 0 && r == CrOffset && (word & EnBit) == 0)
             {
                 pacedStart[s] = 0;
@@ -520,16 +520,11 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         // stock model's own flag and offset, by reflection (checked at load, Check()).
         // ---- pacing (TVI-WO-1315) ---------------------------------------------------------------------------------
 
-        // Stream s runs memory-to-peripheral (its CR copy) on a paced request.
-        private bool PacedRoute(int s)
+        // Stream s, with CR value crWord, runs memory-to-peripheral on a request its DMAMUX1 channel routes from PacedFromMemory
+        // (the stock read: no record).
+        private bool Paced(int s, uint crWord)
         {
-            return ((cr[s] >> 6) & 3) == MemoryToPeripheral && PacedId(s);
-        }
-
-        // Stream s's DMAMUX1 channel routes a paced request (the stock read: no record).
-        private bool PacedId(int s)
-        {
-            return dmamux != null && PacedFromMemory.Contains(dmamux.ReadDoubleWord(4 * (ChannelBase + s)) & 0x7F);
+            return ((crWord >> 6) & 3) == MemoryToPeripheral && dmamux != null && PacedFromMemory.Contains(dmamux.ReadDoubleWord(4 * (ChannelBase + s)) & 0x7F);
         }
 
         private GuardedSTM32_Timer Timer(int s)

@@ -553,10 +553,9 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private void Burst(long offset, uint word, int width)
         {
             var target = (long)((dcr & 0x1F) + burstIndex) * 4;
-            var dbl = (int)(dcr >> 8 & 0x1F);
             if(width != 32 || target == DcrOffset || target == DmarOffset || Hole(target))
             {
-                records.Refuse("TVI-TIM-DMAR", Unmodeled, "TIMx_DMAR", "DMAB[31:0] = 0x" + word.ToString("X") + ", transfer " + burstIndex + " of DBL + 1 = " + (dbl + 1)
+                records.Refuse("TVI-TIM-DMAR", Unmodeled, "TIMx_DMAR", "DMAB[31:0] = 0x" + word.ToString("X") + ", transfer " + burstIndex + " of DBL + 1 = " + BurstTransfers
                         + (width != 32 ? ", a " + width + "-bit access" : ", to offset 0x" + target.ToString("X")),
                     width != 32 ? "a " + width + "-bit DMA access to DMAR: which bits of the register DBA + index names it reaches, RM0433 does not say for TIM1/TIM8, whose DMAR is 32 bits"
                         : "a burst transfer that reaches offset 0x" + target.ToString("X") + " (DBA 0x" + (dcr & 0x1F).ToString("X") + " + index " + burstIndex
@@ -567,7 +566,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 Write(target, word, 32);
             }
-            if(++burstIndex > dbl)
+            if(++burstIndex >= BurstTransfers)
             {
                 burstIndex = 0;
                 UpdateDmaRequest.Unset();
@@ -581,12 +580,12 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             string bit = null, condition = null;
             if(b == DierOffset && (word & UdeBit) == 0 && UpdateDmaRequest.IsSet)
             {
-                bit = "TIMx_DIER.UDE = 0 with the update DMA request held (transfer " + burstIndex + " of " + ((dcr >> 8 & 0x1F) + 1) + " next)";
+                bit = "TIMx_DIER.UDE = 0 with the update DMA request held (transfer " + burstIndex + " of " + BurstTransfers + " next)";
                 condition = "UDE cleared while the update DMA request waits for the DMA: whether the request drops, and where a later burst starts, RM0433 does not say";
             }
             else if(b == DcrOffset && burstIndex != 0 && (word & DcrBits) != dcr)
             {
-                bit = "TIMx_DCR = 0x" + (word & DcrBits).ToString("X") + " with " + burstIndex + " of " + ((dcr >> 8 & 0x1F) + 1) + " transfers served";
+                bit = "TIMx_DCR = 0x" + (word & DcrBits).ToString("X") + " with " + burstIndex + " of " + BurstTransfers + " transfers served";
                 condition = "DCR changed in the middle of a burst: which register the next transfer reaches, RM0433 does not say";
             }
             if(bit == null)
