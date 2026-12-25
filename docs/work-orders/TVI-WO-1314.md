@@ -271,7 +271,7 @@
 
 ## Flag-and-stop conditions
 
-- The relayed results file's sha256 is not `d38c3a35…1164`.
+- The relayed results file's sha256 is not `d38c3a35…1166`.
 - A line in the results file doesn't say what 1313 FEEDBACK reports for its row.
 - A correction would change a case or boot that your table didn't predict.
 - Bit 6's or SCUEN's fix makes ArduPilot's or a `gen-*` boot refuse, or changes what it reads.
