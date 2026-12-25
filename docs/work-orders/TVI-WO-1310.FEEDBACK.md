@@ -343,8 +343,16 @@ On the 6975P-C, (a) predicts committed ≈ heap at plant time.
 | run 51696891740, job 159809169853, c6ab4dd | EPYC 7763 | 224–231 | 361–366 | 130–141 | 0.5 | 9–11, gen0–1 | +221.0 MiB, pass |
 | run of 2160d1c (push 1), job 159824007111 | EPYC 9V45 | 209 | 330–371 | 121–162 | 5.8–6.2 | 8–13, gen0–1 | +207.7 MiB, pass |
 | run of 826bc34 (push 2), job 159831012899 | EPYC 9V74 | 208–231 | 334–366 | 125–157 | 0.8–6.1 | 8–12, gen0–1 | +237.9 MiB, pass |
+| run of d0697f8 (push 3), job 159835436070 | EPYC 9V45 | 209 | 366–371 | 157–162 | 6.0–6.1 | 8–11, gen0–1 | +212.8 MiB, pass |
 
 On all four the plant comes before the fall: about 8 s on Furnace (~200 MiB), about 12–16 s on the EPYC 7763, about 10–11 s on the EPYC 9V45 (~100 MiB) and about 12 s on the EPYC 9V74.
 
 Before the diagnostic, run 51692285435 (job 159794260774, 2ae5d8c) drew a 6975P-C: FAIL, +119.7 MiB (main 799,864 KiB, branch 922,404 KiB), with collections at plant 8/6/5 in every boot over ~692 MB.
 - That makes six 6975P-C draws, all failing: +52.9 and +57.8 MiB (#112, jobs 159735320208 and 159652231833), and +76.9, +76.9, +57.4 and +119.7 MiB (#116, jobs 159775790686, 159786834738, 159787301674 and 159794260774).
+
+**The time box closed (02:00Z) without a 6975P-C draw of the diagnostic.** All three pushes allowed (2160d1c, 826bc34, d0697f8) drew EPYCs (9V45, 9V74, 9V45).
+- The diagnostic doesn't separate (a) from (b) on the runner that matters.
+- Everywhere it did run, the GC held 120–240 MB committed over a 207–231 MB heap when the plant was made. That is free space, not fragmentation (under 7 MB). On each of those runners the fall comes after the plant.
+- That fits (a), but it doesn't prove it: (a)'s prediction is about the 6975P-C, and that runner was never measured.
+- No fix is proposed. The bound the plant is held to, per runner class, is the architect's to rule on, as this test's known limit (ruled 2026-12-25T00:45Z).
+
