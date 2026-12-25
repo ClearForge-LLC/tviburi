@@ -513,7 +513,7 @@ EOF
 }
 
 t_allowlist() { # TVI-WO-1300a (6): the RCC allow-list and its field sweep regenerate from the committed tables, byte for byte
-  local out; rc=0; out=$(python3 -I "$src/tests/1300/allowlist.py" check 2>&1) || rc=$?
+  local out; rc=0; out=$(container -v "$src:/repo:ro,Z" "$IMAGE" python3 -I /repo/tests/1300/allowlist.py check 2>&1) || rc=$?   # in the pinned image (TVI-WO-1316)
   echo "$out" | tail -n 3
   check "the RCC allow-list (the guard's Fields) and tests/1300/fields.resc regenerate from tests/1300/data, byte for byte" '[ $rc -eq 0 ]'
 }
