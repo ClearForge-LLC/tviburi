@@ -292,3 +292,23 @@ Reduction pass (diff): −2 net · 1 duplicate removed · 1 dead alternative rem
 **Reduction pass (diff):** nothing to remove.
 - The "`spread` refused" predicate is read twice, in `judge` and `report`. Both read the one `refusals` list, and a helper would add lines.
 - `STEP` is shared by the two re-planted tests.
+
+## TVI-WO-1310c: the plant on the Xeon 6975P-C (ruled 2026-12-24T22:53Z and 2026-12-24T00:00Z)
+
+**1310c-F1: the budget on main today can't see about 200 MiB of late growth on the Xeon 6975P-C.** This is a fact about main's `budget` job, not just its test.
+
+**What happens on that runner** (#116's probe, job 159775790686; spike/1310/gen0/ci-159775790686.txt):
+- Every boot, main's and the branch's alike, rises to about 768–800 MiB by 4.5 s. RssAnon then falls about 215 MiB by 5–6 s.
+- Main's judged peak, `max(peak, VmHWM)`, is that early spike: 796–800 MiB.
+- Main's highest VmRSS after 6 s is 585–601 MiB.
+- So any growth that arrives after the spike and stays under the spike's height doesn't move main's judged peak or the branch's. The gap is about 200 MiB here.
+- A branch that adds 150 MiB of steady memory after start-up would pass the 32 MiB budget on this runner.
+
+**The 256 MiB plant shows it.** The plant is made at about 5–6 s, by the first guard's module initializer. It is fully resident: its mapping holds 262,256–262,400 KiB of Rss in 5 of 5 branch boots, VmSwap is 0, and AnonHugePages is 0. The rest doesn't shrink: the branch's later level is the plant plus about 6 MiB over main's. The plant still reads only +77 MiB in this draw, and +53 and +58 MiB in #112's (jobs 159735320208, 159652231833).
+
+**Other runners:**
+- On an AMD EPYC 9V45 (job 159771849813) the spike masks about 62 MiB, and the plant reads +213 MiB.
+- On Furnace (Core Ultra 7 265K) the high phase lasts past the plant, so nothing is masked (+259 MiB).
+- In general: judged difference ≈ growth − (main's judged peak − main's later level), whenever the growth arrives after the spike.
+
+**The cause, under test:** the GC's gen0 budget. Forcing `DOTNET_GCgen0size` to 200 MiB on Furnace moves main's peak to an 800 MiB spike at 2.6 s, cuts gen0 collections from about 291 to 29 a boot, and reads the plant at +158 MiB (spike/1310/gen0/gen0.txt). The 6975P-C's own gen0 figures are being measured: the plant prints `TVIBURI-PLANTED-GC` with GC.CollectionCount(0/1/2) and GC.GetTotalAllocatedBytes() when it plants. The ruling (2026-12-24T00:00Z) caps gen0 on both sides of the budget's boots only if that confirms it.
