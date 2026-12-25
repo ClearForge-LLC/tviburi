@@ -24,7 +24,9 @@
 //   VOS that lowers the scale under the clocks then running (p310's second sentence; ruled Q9), refuse.
 //   The ready flags (ruled Q5): ACTVOSRDY rises at the valid supply configuration write, VOSRDY reads 1 from reset ("Following
 //   reset VOSRDY will be read 1", p310) and at once at a VOS write, USB33RDY follows USB33DEN at once: "no figure in RM0433 Rev 9
-//   or DS12117 Rev 10", acknowledged by name (bench rows P1, P3).
+//   or DS12117 Rev 10", acknowledged by name (bench rows P1, P3). One measured exception (TVI-WO-1314): after a Scale 3 to
+//   Scale 1 write with the LDO on and sys_ck on the 64 MHz HSI, VOSRDY reads 0 for 20.5 us, and the old scale stays in force
+//   until then (`Band`; bench/results/2026-12-25.tsv sha256 d38c3a35... row P1, RULING 6's margin).
 //   Its `Written` event (after every write it takes) lets the flash guard re-judge its wait states at a VOS change (p160, p310).
 //   DBP (PWR_CR1 bit 8, p305): kept and served; it write-protects PWR_CR2 here (p306) and RCC_BDCR in the RCC guard (p427; `Dbp`).
 //
@@ -58,6 +60,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Antmicro.Renode.Core;
 using Antmicro.Renode.Peripherals.Bus;
+using Antmicro.Renode.Time;
 
 namespace Antmicro.Renode.Peripherals.Tviburi
 {
@@ -93,7 +96,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 lock(sync)
                 {
-                    return ScaleOf(vos);
+                    return ScaleOf(InForce);
                 }
             }
         }
@@ -104,7 +107,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 lock(sync)
                 {
-                    return "PWR_D3CR.VOS = " + Bin(vos, 2) + " (Scale " + ScaleOf(vos) + "), held by the PWR guard (RM0433 Rev 9 §6.8.6 p310)";
+                    return "PWR_D3CR.VOS = " + Bin(vos, 2) + (bandFrom is uint f ? " written, Scale " + ScaleOf(f) + " in force until VOSRDY (" + BandCitation + ")" : " (Scale " + ScaleOf(vos) + ")")
+                        + ", held by the PWR guard (RM0433 Rev 9 §6.8.6 p310)";
                 }
             }
         }
@@ -195,6 +199,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 // and CR2 only by VSW POR (p306): neither is touched here, so the supply configuration stays written once.
                 cr1 = Cr1Reset;
                 vos = 1;
+                bandFrom = null;
+                bandEpoch++;
                 cpucr = 0;
                 wkupepr = 0;
             }
@@ -306,7 +312,12 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 {
                     return;
                 }
+                var before = vos;
                 Pass(b, word);
+                if(b == D3crOffset)
+                {
+                    Band(before);
+                }
                 Written?.Invoke(b, word);   // the flash guard re-judges (its Scale read re-enters this lock, on this thread)
             }
         }
@@ -528,11 +539,11 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             switch(b)
             {
             case Cr1Offset: return cr1;
-            case Csr1Offset: return ActvosCode(vos) << 14 | (ActvosRdy ? ActvosRdyBit : 0);   // ACTVOS: "the last VOS value applied" (p306)
+            case Csr1Offset: return ActvosCode(InForce) << 14 | (ActvosRdy ? ActvosRdyBit : 0);   // ACTVOS: "the last VOS value applied" (p306)
             case Cr2Offset: return cr2;
             case Cr3Offset: return cr3 | ((cr3 & Usb33denBit) != 0 ? Usb33rdyBit : 0);        // USB33RDY at once (ruled Q5)
             case CpucrOffset: return cpucr;
-            case D3crOffset: return vos << 14 | VosrdyBit;                                     // VOSRDY 1 (p310; ruled Q5)
+            case D3crOffset: return vos << 14 | (bandFrom == null ? VosrdyBit : 0);            // VOSRDY 1 (p310; ruled Q5), 0 in P1's band
             case WkupeprOffset: return wkupepr;
             default: return 0;                                                                  // WKUPCR, WKUPFR (p311): read as 0
             }
@@ -543,6 +554,32 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         // 0 (to a power cycle: 0x42 after a RESET press), and after the illegal pair ACTVOSRDY reads 1. The guard keeps what was
         // written (cr3, the once-only comparison's operand) and judges with its own ACTVOSRDY (unmeasured: whether a VOS write takes
         // then); only the read changes. Revision Y is not measured and reads as served.
+        // TVI-WO-1314 (P1; RULING 6): VOSRDY reads 0 for 20.5 us after a VOS write that moves Scale 3 to Scale 1 with the LDO on and
+        // sys_ck on the 64 MHz HSI (the measured transition: 1039-1050 SysTick cycles at 64 MHz, 16.2-16.4 us, 10 of 10 power-ons;
+        // bench/results/2026-12-25.tsv sha256 d38c3a35... row P1), and the old scale stays in force (`Scale`, PWR_CSR1.ACTVOS)
+        // until it ends. Any other VOS change keeps the model's "at once" (ruled Q5). A later VOS change ends the band (unmeasured:
+        // the twin takes it as it takes any VOS write); a system reset cancels it. With no RCC guard sys_ck is unknown: no band.
+        // Its limit: a firmware that waits a fixed 16.4-20.5 us and reads once sees 0 where silicon might give 1.
+        private void Band(uint before)
+        {
+            if(vos == before)
+            {
+                return;   // no VOS change: a band in progress runs on
+            }
+            bandEpoch++;
+            bandFrom = null;
+            var rcc = machine.GetPeripheralsOfType<GuardedSTM32H7_RCC>().FirstOrDefault();
+            if(ScaleOf(before) != 3 || ScaleOf(vos) != 1 || !LdoOn || rcc?.SysOnHsi != true || rcc.BusHz("sys_ck", out _) != 64e6)
+            {
+                return;
+            }
+            bandFrom = before;
+            var e = bandEpoch;
+            machine.ScheduleAction(TimeInterval.FromNanoseconds(BandNanos), _ => { lock(sync) { if(e == bandEpoch) bandFrom = null; } });
+        }
+
+        private uint InForce => bandFrom ?? vos;
+
         private uint ReadBack(long b)
         {
             var v = Served(b);
@@ -631,6 +668,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private const uint Cr3Writable = 0x0300037F;   // USBREGEN, USB33DEN, VBRS, VBE, bits 6:0 (p308)
         private const uint Cr3Bit6 = 1u << 6;
         private const uint ScuenBit = 1u << 2;
+        private const ulong BandNanos = 20500;   // RULING 6: the measured maximum, 16.41 us, plus a stated 25 % margin
+        private const string BandCitation = "20.5 us after a Scale 3 to Scale 1 write with the LDO on and sys_ck on the 64 MHz HSI: bench/results/2026-12-25.tsv sha256 d38c3a35... row P1, plus a stated 25 % margin (TVI-WO-1314 RULING 6)";
         private const uint LdoenBit = 1u << 1;
         private const uint BypassBit = 1u << 0;
         private const uint Usb33denBit = 1u << 24;
@@ -666,6 +705,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         // Reset by a system reset (Reset).
         private uint cr1;
         private uint vos;
+        private uint? bandFrom;   // the VOS in force during P1's band (Band), else null
+        private int bandEpoch;
         private uint cpucr;
         private uint wkupepr;
         // Reset only by POR (CR3, p307) or VSW POR (CR2, p306): set at construction, never by Reset.
@@ -789,7 +830,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             R("PWR_CPUCR", 0x10, "§6.8.5", "PDDS_D1", 0, 0, Zero, "tag", "its reset value only: the low-power modes are not modeled", 310),
             R("PWR_D3CR", 0x18, "§6.8.6", "Res31_16", 31, 16, Zero, "reserved", "reserved: must be kept at reset value", 310),
             R("PWR_D3CR", 0x18, "§6.8.6", "VOS", 15, 14, Any, "modeled by the guard", "kept and served, Scale 3 (01) after a system reset (p280); 00 \"Reserved (Scale 3 selected)\" is Scale 3; the scale the flash guard (TVI-FLASH-WAIT) and the RCC guard (TVI-RCC-VOS) ask for; changed while ACTVOSRDY = 0 it is TVI-PWR-VOS, unmodeled (p262); lowered under the running clocks it is TVI-PWR-VOS, predicted-fault (p310; DS12117 Rev 10 p210; ruled 2026-11-26T09:31Z Q9, bench row P4); on revision Y only the CPU clock is judged: DS12117 states no rev Y AHB or APB limit (Table 39 p129-130; TVI-WO-1309 S8 F12.1)", 310),
-            R("PWR_D3CR", 0x18, "§6.8.6", "VOSRDY", 13, 13, Any, "read-only", "read-only: a write is ignored; reads 1 (\"Following reset VOSRDY will be read 1\", p310) and at once after a VOS write: no figure in RM0433 Rev 9 or DS12117 Rev 10, acknowledged by name with bench row P1 (ruled 2026-11-26T09:31Z Q5)", 310),
+            R("PWR_D3CR", 0x18, "§6.8.6", "VOSRDY", 13, 13, Any, "read-only", "read-only: a write is ignored; reads 1 (\"Following reset VOSRDY will be read 1\", p310) and at once after a VOS write: no figure in RM0433 Rev 9 or DS12117 Rev 10, acknowledged by name with bench row P1 (ruled 2026-11-26T09:31Z Q5); except after a Scale 3 to Scale 1 write with the LDO on and sys_ck on the 64 MHz HSI: 0 for 20.5 us, the old scale in force until then (TVI-WO-1314; bench/results/2026-12-25.tsv sha256 d38c3a35... row P1, 1039-1050 SysTick cycles at 64 MHz, plus a stated 25 % margin, RULING 6)", 310),
             R("PWR_D3CR", 0x18, "§6.8.6", "Res12_0", 12, 0, Zero, "reserved", "reserved: must be kept at reset value", 310),
             R("PWR_WKUPCR", 0x20, "§6.8.7", "Res31_6", 31, 6, Zero, "reserved", "reserved, always read as 0", 311),
             R("PWR_WKUPCR", 0x20, "§6.8.7", "WKUPC", 5, 0, Zero, "tag", "its reset value only: the wakeup pins are not modeled", 311),

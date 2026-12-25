@@ -332,6 +332,9 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             return clock == "sys_ck" ? sys : sys / Prescaler(d1 >> 8 & 0xF) / Prescaler(d1 & 0xF);
         }
 
+        // TVI-WO-1314 (P1's band, the PWR guard): sys_ck is the HSI (CFGR.SWS = 000, p393).
+        public bool SysOnHsi => (inner.ReadDoubleWord(CfgrOffset) >> 3 & 7) == 0;
+
         private double Hsi()
         {
             return 64e6 / (1 << (int)(Cr() >> 3 & 3));   // hsi_ck = 64 MHz / HSIDIV (p385)
