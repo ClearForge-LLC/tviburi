@@ -9,12 +9,12 @@
 - On the Xeon 6975P-C runner, main's boots reach their judged peak in an early spike, about 4.5 s in. The spike then falls by about 200 MiB before the planted 256 MiB allocation exists.
 - The plant then reads only +53 to +120 MiB against a 128 MiB bound.
 - So **the budget can't see about 200 MiB of growth that arrives after the spike there.** A change adding 150 MiB of steady memory would pass on that runner.
-- 1310c ruled the interim: on a listed runner class, `budget` reports `NOT JUDGED` and never passes. This work order is the fix that empties that list.
+- 1310c ruled the interim (2026-12-25T02:15Z): on a listed runner class, `budget` reports `NOT JUDGED` and never passes. **1310c builds that list in #116**, and this work order depends on it landing first. This work order is the fix that empties the list.
 
 **What was ruled out, and why:**
 - **A per-runner bound:** it turns the test green and leaves the budget blind.
 - **A bigger plant:** the same. It was refused as 1310c's option 2.
-- **A gen0 cap:** the cause was refuted. Collections at plant time are 8/6/5 on every runner.
+- **A gen0 cap:** the cause was refuted. Collections at plant time are about the same everywhere: 8/6/5 on the 6975P-C, 9/6/5 on the EPYC 7763 (one boot 13/6/5), and 6–7/4–5/4–5 on Furnace.
 
 1310c's GCMemoryInfo table (02:00Z) fits (a), the GC holding freed start-up memory and returning it later, but never ran on a 6975P-C. So **this work order must not depend on why the spike falls,** only on judging what grows after it.
 
@@ -26,10 +26,12 @@
 
 > **What this is.**
 > - **(1) Measure first,** with predictions committed before any measurement. Candidates for the number judged per boot:
->   - **(a) A high-water mark reset at a defined point:** write `5` to `/proc/<pid>/clear_refs`, which resets VmHWM to the current RSS. Do it at a marker the boot emits after start-up, before the workload whose memory the budget is for. Then judge the high-water mark reached after it.
+>   - **(a) A high-water mark reset at a defined point:** write `5` to `/proc/<pid>/clear_refs` at a marker the boot emits after start-up, then judge the high-water mark reached after it.
+>     - **Its semantics:** it resets VmHWM to the *current* RSS, for that PID only. So read and keep the whole-boot VmHWM **before** the reset, because the ceiling needs it.
+>     - Reset the Renode process itself, synchronously at the marker. For example, a monitor `python` line writing `/proc/self/clear_refs`, so the reset point is the boot's own, not a sampler's poll.
 >     - Confirm it works in the runner's container: permissions, and the kernel version CI uses.
->     - Confirm the marker is the same point on every runner, and fixed by the boot rather than by wall-clock time.
->   - **(b) A late-phase peak** from the sampler: the largest tree RSS after the same marker.
+>     - **The marker's position against the fall,** per runner class: a reset during the high phase keeps the high reading. #116's FEEDBACK puts the fall at 5–6 s on the 6975P-C and at 8–16 s, after the plant, on the others. Measure where the marker lands on each class. A marker that lands before the fall on any class doesn't remove the masking there.
+>   - **(b) A late-phase peak** from the sampler: the largest tree RSS after the same marker. The sampler's `hwm` is a running maximum (`replay-1301.sh:189-192`), so it needs a second, post-marker column.
 >   - **(c)** Anything the measurement shows is better, stated with its evidence.
 >
 >   For each candidate, on Furnace and on CI draws covering **at least** the 6975P-C and two EPYC classes:
@@ -37,6 +39,8 @@
 >   - the plant's reading against its 128 MiB bound;
 >   - 1310b's null tables.
 >   - **The whole-boot VmHWM is still judged against the ceiling** (1,572,864 KiB). Only the budget's difference moves to the late number.
+>   - **That changes what the budget means, and the WO says so plainly:** growth that only happens during start-up, before the marker, then faces only the ceiling, not the 32 MiB budget. The FEEDBACK measures how much start-up growth that lets through, on main's history, and the stop puts it to the architect.
+>   - **Null tables:** 1310b's committed tables have no late-phase values, so new null draws are required, at least one per runner class measured.
 >
 >   **Stop** with the table and a recommendation.
 > - **(2) Build the ruled candidate.**
@@ -58,7 +62,7 @@
 
 ## Fences
 
-- **Fence:** `tools/tviburi-budget`, `tests/1301/ci-memory.sh`, `tests/1301/replay-1301.sh`'s marker and reset only, the plant fixture, `tests/test-budget.sh`, their tests, `spike/1310d/`, and `docs/work-orders/TVI-WO-1310d*`.
+- **Fence:** `tools/tviburi-budget`, `tests/1301/ci-memory.sh`, `tests/1301/replay-1301.sh` (the marker, the reset, and the sampler's new post-marker columns), `tests/1201/test-budget.sh`, `tests/1201/fixtures/PlantedUnmanaged256MiB.cs`, `tests/spike.sh` and `tests/mutants.tsv` for the new tests and mutants, `spike/1310d/`, and `docs/work-orders/TVI-WO-1310d*`.
 - **Not:** the steering documents, the release, any guard, or the budget's numbers.
 
 ## Flag-and-stop conditions
