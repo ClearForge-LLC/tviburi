@@ -994,3 +994,9 @@ BS04-cr3ReadBack	model/GuardedSTM32H7_PWR.cs	return (v | Cr3Bit6) & ~ScuenBit;	r
 BS05-actvosRdyRead	model/GuardedSTM32H7_PWR.cs	return b == Csr1Offset && locked ? v | ActvosRdyBit : v;	return v;	pwr-locked	pwr-locked
 BS06-revVRead	model/GuardedSTM32H7_PWR.cs	if(Revision != "V" || !written)	if(!written)	pwr-revyread	pwr-revyread
 BS07-writtenRead	model/GuardedSTM32H7_PWR.cs	if(Revision != "V" || !written)	if(Revision != "V")	pwr-misaligned	pwr-misaligned
+BS08-bandEnds	model/GuardedSTM32H7_PWR.cs	if(e == bandEpoch) bandFrom = null;	if(false) bandFrom = null;	pwr-band	pwr-band
+BS09-inForce	model/GuardedSTM32H7_PWR.cs	private uint InForce => bandFrom ?? vos;	private uint InForce => vos;	pwr-band	pwr-band
+BS10-vosrdyServed	model/GuardedSTM32H7_PWR.cs	vos << 14 | (bandFrom == null ? VosrdyBit : 0);	vos << 14 | VosrdyBit;	pwr-band	pwr-band
+BS11-bandLdo	model/GuardedSTM32H7_PWR.cs	ScaleOf(vos) != 1 || !LdoOn || rcc?.SysOnHsi	ScaleOf(vos) != 1 || rcc?.SysOnHsi	pwr-bandbyp	pwr-bandbyp
+BS12-band64	model/GuardedSTM32H7_PWR.cs	 || rcc.BusHz("sys_ck", out _) != 64e6)	)	pwr-band	pwr-band
+BS13-bandHsi	model/GuardedSTM32H7_PWR.cs	rcc?.SysOnHsi != true || rcc.BusHz	rcc == null || rcc.BusHz	pwr-band	pwr-band

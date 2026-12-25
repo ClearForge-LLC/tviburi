@@ -207,7 +207,8 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
     # TVI-WO-1314 (P1; RULING 6): after CR3 = 0x2 (LDO) and a Scale 3 to Scale 1 write with sys_ck on the 64 MHz HSI, VOSRDY reads 0
     # and the old scale stays in force (ACTVOS 01) for 20.5 us of virtual time (the CPU halted: the monitor stands still), then 1
     # (bench/results/2026-12-25.tsv row P1: 16.2-16.4 us measured, plus 25 %). After a machine Reset each time: sys_ck at 32 MHz
-    # (HSIDIV /2), and sys_ck on PLL1 at 129 MHz inside Scale 3 (as pllrge), keep "at once"; a band that ends lets PLL1 to 129 MHz
+    # (HSIDIV /2), sys_ck on PLL1 at 129 MHz inside Scale 3 (as pllrge), and on PLL1 at 64 MHz (DIVN1 128, DIVP1 /4: the HSI's
+# frequency off another source, unmeasured), keep "at once"; a band that ends lets PLL1 to 129 MHz
     # with AHB undivided and every APB /2 (64.5 MHz) pass; the same raise inside the band refuses TVI-RCC-VOS, predicted-fault: AHB
     # 129 MHz above Scale 3's 100.
     r() { printf 'sysbus WriteDoubleWord 0x%08X %s' $((0x58024400 + $1)) "$2"; }
@@ -216,10 +217,11 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
       'echo "R-B0"' "$d3" 'echo "R-B0C"' "$c1" 'emulation RunFor "0.0000200"' 'echo "R-B1"' "$d3" 'emulation RunFor "0.0000010"' 'echo "R-B2"' "$d3" 'echo "R-B2C"' "$c1" \
       'machine Reset' 'cpu IsHalted true' "$(r 0 0x00000009)" 'sysbus WriteDoubleWord 0x58024818 0xC000' 'echo "R-DIV"' "$d3" \
       'machine Reset' 'cpu IsHalted true' "$(r 0x18 0x48)" "$(r 0x1C 0x440)" "$(r 0x20 0x40)" "$(r 0 0x01000001)" "$(r 0x10 0x3)" 'sysbus WriteDoubleWord 0x58024818 0xC000' 'echo "R-PLL"' "$d3" \
+      'machine Reset' 'cpu IsHalted true' "$(r 0x18 0x48)" "$(r 0x1C 0x440)" "$(r 0x20 0x40)" "$(r 0x30 0x0101067F)" "$(r 0 0x01000001)" "$(r 0x10 0x3)" 'sysbus WriteDoubleWord 0x58024818 0xC000' 'echo "R-P64"' "$d3" \
       'machine Reset' 'cpu IsHalted true' 'sysbus WriteDoubleWord 0x58024818 0xC000' 'emulation RunFor "0.0000210"' "$(r 0x18 0x40)" "$(r 0x1C 0x440)" "$(r 0x20 0x40)" "$(r 0 0x01000001)" "$(r 0x10 0x3)" \
       'machine Reset' 'cpu IsHalted true' 'sysbus WriteDoubleWord 0x58024818 0xC000' "$(r 0x18 0x40)" "$(r 0x1C 0x440)" "$(r 0x20 0x40)" "$(r 0 0x01000001)" "$(r 0x10 0x3)" 'echo "R-IN"' "$d3"
-    check "band (TVI-WO-1314 P1, RULING 6): VOS 11 from Scale 3 (LDO, sys_ck HSI 64 MHz): D3CR reads 0xC000 (VOSRDY 0) and CSR1 0x6000 (ACTVOS 01) at once and at 20 us, 0xE000 and 0xE000 at 21 us; at once with HSIDIV /2 and with sys_ck on PLL1; after the band PLL1 at 129 MHz passes; inside it the raise refuses TVI-RCC-VOS, predicted-fault, at RCC_CFGR, naming Scale 3 in force until VOSRDY" \
-      "[ \$rc = 3 ] && [ \"\$(readout band B0)\" = 0x0000C000 ] && [ \"\$(readout band B0C)\" = 0x00006000 ] && [ \"\$(readout band B1)\" = 0x0000C000 ] && [ \"\$(readout band B2)\" = 0x0000E000 ] && [ \"\$(readout band B2C)\" = 0x0000E000 ] && [ \"\$(readout band DIV)\" = 0x0000E000 ] && [ \"\$(readout band PLL)\" = 0x0000E000 ] && [ \"\$(readout band IN)\" = 0x0000C000 ] && records band 'len(recs) == 1 and recs[0][\"rule\"] == \"TVI-RCC-VOS\" and recs[0][\"kind\"] == \"predicted-fault\" and recs[0][\"peripheral\"] == \"sysbus.rcc\" and recs[0][\"access\"][\"offset\"] == \"0x10\" and \"Scale 3 in force until VOSRDY\" in recs[0][\"citation\"] + recs[0][\"condition\"]'" ;;
+    check "band (TVI-WO-1314 P1, RULING 6): VOS 11 from Scale 3 (LDO, sys_ck HSI 64 MHz): D3CR reads 0xC000 (VOSRDY 0) and CSR1 0x6000 (ACTVOS 01) at once and at 20 us, 0xE000 and 0xE000 at 21 us; at once with HSIDIV /2 and with sys_ck on PLL1 (129 MHz, and 64 MHz); after the band PLL1 at 129 MHz passes; inside it the raise refuses TVI-RCC-VOS, predicted-fault, at RCC_CFGR, naming Scale 3 in force until VOSRDY" \
+      "[ \$rc = 3 ] && [ \"\$(readout band B0)\" = 0x0000C000 ] && [ \"\$(readout band B0C)\" = 0x00006000 ] && [ \"\$(readout band B1)\" = 0x0000C000 ] && [ \"\$(readout band B2)\" = 0x0000E000 ] && [ \"\$(readout band B2C)\" = 0x0000E000 ] && [ \"\$(readout band DIV)\" = 0x0000E000 ] && [ \"\$(readout band PLL)\" = 0x0000E000 ] && [ \"\$(readout band P64)\" = 0x0000E000 ] && [ \"\$(readout band IN)\" = 0x0000C000 ] && records band 'len(recs) == 1 and recs[0][\"rule\"] == \"TVI-RCC-VOS\" and recs[0][\"kind\"] == \"predicted-fault\" and recs[0][\"peripheral\"] == \"sysbus.rcc\" and recs[0][\"access\"][\"offset\"] == \"0x10\" and \"Scale 3 in force until VOSRDY\" in recs[0][\"citation\"] + recs[0][\"condition\"]'" ;;
   bandbyp)
     # TVI-WO-1314 (P1): the band's reach is the measured transition, with the LDO on; with it bypassed (CR3 = 0x1) VOSRDY is 1 at once.
     run_case bandbyp - 'sysbus WriteDoubleWord 0x5802480C 0x1' 'sysbus WriteDoubleWord 0x58024818 0xC000' 'echo "R-D3CR"' 'sysbus ReadDoubleWord 0x58024818'
