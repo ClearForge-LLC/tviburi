@@ -25,6 +25,8 @@ The predictions are `spike/1316/PREDICTIONS.md` (`55211bf`). The measurements ar
 - **F7 · `mutverdict` and its rows weigh more than `times.tsv` says** · `tests/ci/times.tsv` · limit · Its three new plants (two parse shapes and a real OOM) take it from 26 s to 67–81 s on Furnace. `times.tsv` is append-only, so the old weights stand, and the shards' balance moves until it is re-weighed from CI's own times. The new rows' weights are measured. · No decision.
 - **F8 · F9's `needlabel` waits for its labels** · `tests/mutants.sh` · process · Refusing a row with no label on any case that makes several checks, as F9 recommends, turns the eight F9 rows WRONG until their cases are labelled. So it lands in the same stage as the `rcc.sh` and `gpio.sh` labels, after TVI-WO-1314's `rcc.sh` commit reaches main. · No decision.
 
+- **F9 · R1's premise was wrong, and the mistake was mine** · `TVI-WO-1312.FEEDBACK.md` R1; `tests/spike.sh` · process · 1312's R1 said `tools/tviburi-route` parses the `*_CASES` lines. It never did: the router reads `tests/spike.sh`'s `TVIBURI_TESTS=list` output (`tests/ci/common.sh` `cases_list`). R1 is one table, `SUITES`, from which each case's test name, its place in the acceptance group and its `t_sub` wrapper derive (`935c81c`, −23 lines). The list is the same 586 tests, with `afcheck` moved ahead of the RCC cases. · Decision: the architect (Q6: whether the router should also parse it).
+
 ### S1's evidence (Furnace, under the suite lock)
 
 - CI shard 7 of 11 on `8bafe18`, from a shared clone (10:22:11Z–10:43:41Z, load 16–22): 53 cases pass, and 90 of 90 mutants are killed by their expected checks, so neither new sign misfired. Its record is 143 of 143 planned. The OOM count moved 17 to 19 over the shard, and nothing read BROKEN.
