@@ -11,7 +11,7 @@
   - its tie to the held text runs only on Furnace (`tests/1203/rm0433-p2184.sh`);
   - `tests/ci/citations.tsv` is about document names, not pages.
 - **Invariant 3, identity (audit F17, `:50`):**
-  - work-order prose is a release source. The three `docs/work-orders/*.rm0433.md` homes of the A-rows are read by the release (`HOMES`, `tools/tviburi-release/src/main.rs:355-361`) and route as code (`READ_DOCS`, `tools/tviburi-route/src/main.rs:24-30`). The audit's `:25` and `:589-590` have moved. A typo fix there moves the release hash;
+  - work-order prose is a release source. The three `docs/work-orders/*.rm0433.md` homes of the A-rows are read by the release (`HOMES`, `tools/tviburi-release/src/main.rs:355-361` on `main`, `:357-363` once #113 merges: re-read at your base) and route as code (`READ_DOCS`, `tools/tviburi-route/src/main.rs:24-30`). The audit's `:25` and `:589-590` have moved. A typo fix there moves the release hash;
   - the MANIFEST does not name the tools image the release was built and tested in. (The restate files ship since `1300d`.)
 - **F18's lean** (`spike/1312/RESULTS.md:59-63`; ruled out of 1312, `TVI-WO-1312.FEEDBACK.md:40`, on #113):
   - amend `RUL-14` to say what is true (R3 below);
@@ -39,7 +39,7 @@
 
 - **(R1)** The excerpt-hash check runs on Furnace as **recorded evidence**: a committed log, pinned by its sha256. CI checks that the log exists and matches the index. It is not a CI gate, because Furnace isn't CI (`RUL-15`).
 - **(R2)** F17 moves the release hash and the MANIFEST format (`RUL-09` (e)). That is admitted for **the next release only**, with its notes saying so. No old release is re-tagged.
-- **(R3) Ruled (architect, 2026-12-25T07:00Z):** the `RUL-14` amendment below is accepted. The architect writes it into `docs/architecture.md` in the docs PR that orders this work order. Don't edit `architecture.md` yourself.
+- **(R3) Ruled (architect, 2026-12-25):** the `RUL-14` amendment below is a draft. **The architect writes it into `docs/architecture.md` in the docs PR that follows this work order's merge, scoped to the test harness, effective from that merge.** Step 0's Python inventory (below) is its input. Don't edit `architecture.md` yourself.
 
 > **What this is.**
 > - **(0) Measure first,** with predictions in `spike/1316/PREDICTIONS.md` committed before any measurement:
@@ -50,7 +50,15 @@
 >   - **F17:** every release source that is prose, the A-rows in the three homes, and the release hash before and after the A-rows move.
 >   - **The seven compares** (`t_allowlist`, `tests/spike.sh:476-480`; the six `regen` checks in `tests/1302`-`1307`): wall time on the host and in the image, and whether each output is byte-identical.
 >   - **F33:** plant each class on the current harness (a mutated script that does not parse, a container killed for memory), and say what sign each leaves that no clean run prints.
->   - **Stop** with one table (finding, reproduction, fix, cost, what a consumer must change) and a staging.
+>   - **The Python inventory (R3):** every committed Python file, and every inline Python program, each classed against the draft's (a) and (b) below, with where it runs and what it decides. At least:
+>     - the generators `tests/1300/allowlist.py` and `tests/130[2-7]/fields.py`;
+>     - `tests/1309/baselines.py`. It decides a case, so it is outside (a) and is to port;
+>     - the extractors `tests/130[5-7]/extract.py` and `tests/1301/ds12117-*.py`;
+>     - the Renode-monitor scripts `tests/1301/checks.py`, `tests/1309/clocks.py` and `tests/1309/reach.py`;
+>     - the inline programs: `fixture()` at `tests/spike.sh:129`, `mutants.sh`'s two snippets, and the ~55 predicates;
+>     - the 42 `.py` files under `spike/`.
+>     - A file that fits neither (a) nor (b) is listed as such. The architect widens or narrows the draft when writing it.
+>   - **Post one table on the bus** (finding, reproduction, fix, cost, what a consumer must change), with the inventory and a staging. **Then go on.** No stop, unless a flag-and-stop condition hits.
 > - **(1) Build to the ruling:**
 >   - **The citation index:**
 >     - one row per cited page: the held text's line range, and the sha256 of those lines;
@@ -64,7 +72,7 @@
 >   - **The seven generator compares run in the pinned image.**
 >   - **`mutants.sh`'s two snippets** (the stale scan and the apply) become `tviburi-route` subcommands.
 >   - **F9:** label the six cases' checks, and `mutants.sh` reports a multi-check case with no usable label as `needlabel`.
->   - **R1:** one suite table in `tests/spike.sh` that the router parses, in one commit that converts every row.
+>   - **R1:** one suite table in `tests/spike.sh` that the router parses, in one commit that converts every row. It lands after #116 merges, because #116 also edits `tests/spike.sh`.
 >   - **F33:** both classes read `BROKEN`, each with a plant and a mutant.
 >
 > It is NOT a new release, a change to any guard's behaviour, the budget judge, or `release.yml`'s path or artifact name (`RUL-09` (f): a stop).
@@ -77,6 +85,7 @@
 - `mutants.sh`'s two snippets are ported into `tviburi-route`.
 - The sub-suite checks are labelled, and none of the eight F9 rows is test-level.
 - F33's two classes read `BROKEN`, each with its plant.
+- Step 0's Python inventory is in FEEDBACK, each file classed, for the architect's amendment (R3).
 - `ci/rebuild-tags.sh` still rebuilds v0.1.0-v0.3.0 to their published digests (R2).
 - Each new check has a mutant, killed by the check its row names.
 - `docs/work-orders/TVI-WO-1316.FEEDBACK.md`, with every prediction scored, a "For the next release's notes" list (the new hash and format 4, R2), and the cost of the index for a future PR that adds a citation. The full CI is green.
@@ -87,35 +96,37 @@
 - **What the exit gate also needs, per RULING (P1) below:**
   - `tests/spike.sh`'s harness: `t_allowlist`, the suite table (R1), the dispatch. Not the cases' expectations;
   - the `regen` line in each of `tests/1302/timer.sh`-`tests/1307/adc.sh`, in one commit;
-  - `tests/1300/rcc.sh` and `tests/1301/gpio.sh`: the labels of the six F9 cases' checks only;
+  - `tests/1300/rcc.sh` and `tests/1301/gpio.sh`: the labels of the six F9 cases' checks only. `TVI-WO-1314` also edits `rcc.sh` and lands first; merge `main` before this edit;
   - a new `model/acknowledged.tsv`, and no `.cs` file.
 - **Not:** the guards, `model/Refusal.cs`, `tools/tviburi-budget` and `tests/1201` (`1310d`), `bench/` (`TVI-WO-1314`), `release.yml`'s path and artifact name, the steering documents.
 
 ## Flag-and-stop conditions
 
-- After (0), always.
 - A generator's output in the image differs from the host's.
 - The index would need RM0433 text committed beyond a hash.
 - A change that would alter a published release's bytes or tag (R2), or a file outside the fence.
 
-## RULING (R3), accepted: `RUL-14` amended to say what is true
+## RULING (R3): the draft of `RUL-14`'s amendment, written into `architecture.md` after this work order merges
 
-> **Amended 2026-12-NN (`TVI-WO-1316`; audit F18; 1312's F18 table).**
+> **Amended (dated by the architect in the docs PR that follows `TVI-WO-1316`'s merge, and effective from that merge; `TVI-WO-1316`; audit F18; 1312's F18 table). Scope: the test harness.**
 > - **(a) Python 3 is the test harness's language for two things only:**
 >   - the generators that write a guard's allow-list table from a held-source TSV (`tests/1300/allowlist.py`, `tests/130[2-7]/fields.py`), which run and are compared **in the pinned tools image** (Python 3.13.5);
 >   - the inline predicates a case evaluates over a run's output, which run on the host and check the interpreter's version at each suite's start.
+>     - **They decide a test case's verdict.** `spike/1312/RESULTS.md` classes them VERDICT, and this amendment says so; (b) does not cover them, because a test case's verdict is not a run's status.
+>     - **This is an exception to `RUL-15`,** named here: the run they read is made in the pinned image, and only the predicate over its output runs on the host.
 > - **(b) Nothing that decides a release, a run's status or a mutant's kill is Python.** Those programs are Rust (`tviburi-release`, `tviburi-check`, `tviburi-route`, `tviburi-budget`).
+>   - **A run's status** is what the consumer's entry point reports for a guarded run (invariant 8, `RUL-12`): the runner's exit code, and `tviburi-check`'s verdict over the run's records.
 > - **(c) Harnesses are bash, not POSIX shell.** `tests/spike.sh` is not thin. A harness grows by calling a Rust program, not by adding logic of its own.
 > - **(d)** A new Python file outside (a) is a finding in its work order's FEEDBACK.
 >
-> **Why:** `RUL-14`'s reason is "one more thing to pin and audit". (a) pins the generators, the path that makes the guards' rules, to the image. It leaves the predicates on the host, where porting about 55 arbitrary expressions would cost an evaluator or 55 hand ports (`spike/1312/RESULTS.md:53`). (b) keeps every verdict in the language the ruling chose. (c) corrects "POSIX shell": `tests/spike.sh` uses bash arrays and `<<<`, so it is not POSIX shell.
+> **Why:** `RUL-14`'s reason is "one more thing to pin and audit". (a) pins the generators, the path that makes the guards' rules, to the image. It leaves the predicates on the host, where porting about 55 arbitrary expressions would cost an evaluator or 55 hand ports (`spike/1312/RESULTS.md:53`). (b) keeps every release, every run's status and every mutant's kill in the language the ruling chose. (c) corrects "POSIX shell": `tests/spike.sh` uses bash arrays and `<<<`, so it is not POSIX shell.
 
 **(P1) Ruled (architect, 2026-12-25T07:00Z): the fence is widened as listed here.** Ordering: 1316's one commit across `tests/1302`–`1307` lands, and 1315 then merges main. Whichever of the two merges second indexes the other's page citations and re-runs the Furnace log. The exit gate as written reaches files outside the fence the scoping gave. The generator compares sit in `t_allowlist` and in six sub-suites, F9's labels in `rcc.sh` and `gpio.sh`, R1's table in `tests/spike.sh`, and F17's A-rows need a home outside `docs/`. The additions above are the narrowest that meet the gate. **The overlap:** `TVI-WO-1315` owns `tests/1302/` and `tests/1303/`. This work order changes one line in each, in one commit, and 1315 merges `main` after it.
 
 ## Hot files (shared with `TVI-WO-1315` and the sitting work orders)
 
-- `tests/mutants.tsv`: append only, with ids `1316-01`, `1316-02`, …. The F33 and `needlabel` changes alter no existing row.
-- New spike cases go in this work order's own sub-suite file (`tests/1316/`), plus one `*_CASES` line. R1's table conversion is one commit, and 1315 merges `main` after it.
+- `tests/mutants.tsv`: append only, with ids `1316-01`, `1316-02`, …, with one exception. **F9 changes exactly eight existing rows: C04, C19, H02 and S6b-47 to S6b-51.** Their `expect` column moves from the test to the label their case's check gets, because the exit gate (F9: none of the eight is test-level) needs it. The F33 and `needlabel` changes alter no other row.
+- New spike cases go in this work order's own sub-suite file (`tests/1316/`), plus one `*_CASES` line. R1's table conversion is one commit, after #116 merges. 1314 and 1315 merge `main` after it.
 - `tests/ci/times.tsv`: append only.
 - `model/bench-checks.tsv`: not touched.
 - `tools/tviburi-release/src/main.rs`: `TVI-WO-1314`'s "refuted, ruled" verdict commit lands first. Merge `main` before this work order's own change there.
@@ -132,5 +143,5 @@
   - every container through `~/bin/capped-run`, at nice 10, one at a time;
   - none started while the host has under 16 GiB available;
   - full gates staggered under the suite lock (`flock -o`).
-- **The bus:** `~/.cache/aet-bus/<session>.md`, with notes for the architect to `architect.md`. The stop is a note there with the table.
+- **The bus:** `~/.cache/aet-bus/<session>.md`, with notes for the architect to `architect.md`. The table is a note there.
 - **Push:** mint the token, `chmod 0600` it, push with `gh-write`, then revoke it. Never merge.

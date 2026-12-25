@@ -50,7 +50,7 @@
 >   - `TIMPRE` (`:141`): does the timer's time base move when `TIMPRE` or an APB prescaler changes? What would a check that the platform's `frequency` matches the RCC guard's timer clock cost?
 >   - F27 (R2): the twin's period and first edge against Figure 379 p1558, and the convention Aethelgard's motor witness encodes.
 >   - The armed run's wall time on `main`, twice, back to back (R4's baseline).
->   - **Stop** with one table (item, what silicon does with its page, what the twin does, the fix, its rule and kind, lines, wall time) and a staging.
+>   - **Post one table on the bus** (item, what silicon does with its page, what the twin does, the fix, its rule and kind, lines, wall time) and a staging. **Then go on.** No stop, unless a flag-and-stop condition hits.
 > - **(1) Build to the ruling, after #117 merges:**
 >   - **The timer guard:**
 >     - `UDE` raises `TIM1_UP` (and `TIM8_UP`) at each update event, `RCR` counted (F31);
@@ -71,8 +71,8 @@
 ## Exit gate
 
 - A `DMAR` burst moves one `DBL` burst per `TIM1_UP`, counted against the planted ELF.
-- Sentinel-03's DShot refusals are gone, or each is named in FEEDBACK with its rule and the reason it stays.
-- USART1 receive over DMA moves bytes. If R3 cut it, the follow-up is stated instead.
+- Sentinel-03's DShot refusals are gone. Any that stays needs the architect's ruling on the bus, quoted in FEEDBACK with its rule and the reason it stays.
+- USART1 receive over DMA moves bytes. If R3 cut it, the architect's ruling on the bus accepting the cut is quoted in FEEDBACK, with the follow-up.
 - The enforcing ArduPilot boots (HSI and HSE, `tests/1301/ci-enforcing.sh`) still pass.
 - Every new guard path has a mutant, and each is killed by the check its row names.
 - The armed run's wall time, before and after, is in FEEDBACK (R4).
@@ -94,7 +94,6 @@
 
 ## Flag-and-stop conditions
 
-- After (0), always.
 - The armed run's wall time rises over 25% (R4).
 - The bundle would pass ~2,500 changed lines (R3): cut USART receive first, then stop if it still would.
 - A CI ArduPilot boot gains a record or a refusal.
@@ -129,5 +128,5 @@
   - every container through `~/bin/capped-run`, at nice 10, one at a time;
   - none started while the host has under 16 GiB available;
   - full gates staggered under the suite lock (`flock -o`).
-- **The bus:** `~/.cache/aet-bus/<session>.md`, with notes for the architect to `architect.md`. The stop is a note there with the table.
+- **The bus:** `~/.cache/aet-bus/<session>.md`, with notes for the architect to `architect.md`. The table is a note there.
 - **Push:** mint the token, `chmod 0600` it, push with `gh-write`, then revoke it. Never merge.
