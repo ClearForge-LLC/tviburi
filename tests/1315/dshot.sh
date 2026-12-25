@@ -12,7 +12,7 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
 IMAGE=$(sed -n 's/^IMAGE=//p' "$here/tests/spike.sh")
-CASES="burst elf ug hole inflight ndt fifo notimer m2m"
+CASES="burst elf ug hole inflight ndt fifo notimer m2m chxn"
 scratch=${TVIBURI_SCRATCH:-$HOME/.cache/tviburi}
 mkdir -p "$scratch"
 work=$(mktemp -d "$scratch/dshot.XXXXXX")
@@ -184,6 +184,19 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
       check "m2m-en: a memory-to-memory copy moves its 4 words and EN reads 0 at its end (p654, p665)" 'passed m2m && is m2m D3 0x14 && is m2m CR0 0x5680'
       check "m2m-f10: PINC = MINC = 0 memory to memory records acknowledged DMA_S1CR.MINC naming TVI-DMA-MINC, and nothing else (1309-F10)" \
         'passed m2m && records m2m "not bad and [(r[\"field\"], r.get(\"path\")) for r in recs if r[\"tviburi\"] == \"acknowledged\" and r[\"field\"].endswith(\".MINC\")] == [(\"DMA_S1CR.MINC\", \"TVI-DMA-MINC\")]"' ;;
+    chxn)
+      # Table 337 p1608: with CCxNE = 0 (the only value the timer guard allows) OCxN is not driven. PB13 on AF1 (TIM1_CH1N, DS12117
+      # Table 10) reads the not-driven level, low, with CH1 high and after it falls (an edge the stock port's AF receiver would write
+      # inverted onto the pin); PB6 on AF1 (TIM16_CH1N, an unguarded stock timer) keeps the platform's inversion: high with CH1 low.
+      # TIM1: PWM 1 with CCR1 > ARR (OC1REF held 1, p1558), CC1E, MOE, then CCR1 = 0 (held 0 from the next update).
+      run_case chxn - "$(w 0x580244E0 0x2)" "${clocks[@]}" "$(w 0x58020420 0x01000000)" "$(w 0x58020424 0x00100000)" "$(w 0x58020400 0xFBFFEEBF)" \
+        "$(w $((TIM1 + 0x28)) 0)" "$(w $((TIM1 + 0x2C)) 99)" "$(w $((TIM1 + 0x34)) 200)" "$(w $((TIM1 + 0x18)) 0x68)" "$(w $((TIM1 + 0x20)) 0x1)" \
+        "$(w $((TIM1 + 0x44)) 0x8000)" "$(w $((TIM1 + 0x14)) 0x1)" "$(w $TIM1 0x81)" 'emulation RunFor "0.00001"' "$(r HIGH 0x58020410)" \
+        "$(w $((TIM1 + 0x34)) 0)" 'emulation RunFor "0.00001"' "$(r LOW 0x58020410)"
+      check "chxn-n: PB13 (TIM1_CH1N) reads low with CH1 high and after CH1 falls: OC1N is not driven with CC1NE = 0 (Table 337 p1608)" \
+        'passed chxn && [ $(( $(readout chxn HIGH) >> 13 & 1 )) = 0 ] && [ $(( $(readout chxn LOW) >> 13 & 1 )) = 0 ]'
+      check "chxn-stock: PB6 (TIM16_CH1N, an unguarded stock timer) keeps the platform's inversion of its low CH1: high" \
+        'passed chxn && [ $(( $(readout chxn LOW) >> 6 & 1 )) = 1 ]' ;;
     *) echo "unknown case $t" >&2; exit 2 ;;
   esac
 done

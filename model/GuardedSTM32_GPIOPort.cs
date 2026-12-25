@@ -484,6 +484,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             var before = Selection();
             base.WriteDoubleWord(b, value);
             var after = Selection();
+            Undriven();
             // A pin leaves a fault's latch when it leaves the faulting state; only a recorded pin enters it.
             var moder = base.ReadDoubleWord(ModerOffset);
             afFaulted &= AfFaults(moder, base.ReadDoubleWord(AfrlOffset), base.ReadDoubleWord(AfrhOffset));
@@ -578,7 +579,32 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 return null;
             }
+            if(undriven.Contains(pin * 16 + af))
+            {
+                return Outside(pin, 2) ?? false;   // TVI-WO-1315: a guarded timer's CHxN, not driven (Undriven)
+            }
             return sources.Any(g => g.IsSet) ^ inverted.Contains(pin * 16 + af);
+        }
+
+        // TVI-WO-1315 (ruled 2026-12-25T07:00Z P1 (a), 14:30Z Q3 (a)): an inverted AF entry (the platform's invertedAFPins) a timer
+        // guard drives is its channel's complementary output, OCxN, which silicon does not drive with CCxNE = 0 (Table 337 p1608),
+        // the only value the timer guard allows. The pin then takes the level from outside the port, else low (Peripheral), and
+        // the stock port's AF receiver, which would write the channel inverted onto it at each edge (STM32_GPIOPort.cs L328-340),
+        // is disconnected while that AF is selected: the stock port connects it at every MODER write (L144).
+        private void Undriven()
+        {
+            var moder = base.ReadDoubleWord(ModerOffset);
+            var afrl = base.ReadDoubleWord(AfrlOffset);
+            var afrh = base.ReadDoubleWord(AfrhOffset);
+            Sources();
+            for(var pin = 0; pin < 16; pin++)
+            {
+                if((moder >> (2 * pin) & 3) == 2 && undriven.Contains(pin * 16 + Af(afrl, afrh, pin)))
+                {
+                    var receiver = GetLocalReceiver(pin);
+                    receiver.GetType().GetProperty("IsConnected").SetValue(receiver, false);
+                }
+            }
         }
 
         // Every peripheral output wired to one of this port's AF receivers (`timer1: 0 -> gpioPortA#08@01`), by pin and
@@ -599,6 +625,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                             if(pin >= 0 && e.Number >= 0 && e.Number < 16)
                             {
                                 (sources[pin * 16 + e.Number] = sources[pin * 16 + e.Number] ?? new List<IGPIO>()).Add(g);
+                                if(p is GuardedSTM32_Timer && inverted.Contains(pin * 16 + e.Number))
+                                {
+                                    undriven.Add(pin * 16 + e.Number);
+                                }
                             }
                         }
                     }
@@ -1020,6 +1050,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private uint declaredHigh, declaredMask; // the board's declared levels (`external`)
         private List<IGPIO>[] sources;          // per pin * 16 + AF, the peripheral outputs routed to it (Sources)
         private readonly HashSet<int> inverted = new HashSet<int>();   // pin * 16 + AF, from invertedAFPins
+        private readonly HashSet<int> undriven = new HashSet<int>();   // TVI-WO-1315: those a timer guard drives (Undriven)
 
         // ---- the tables (generated: tools/tviburi-afcheck csharp; its unit tests check them against the files) --
         // DS12117 Rev 10 Table 9 (model/ds12117-rev10-table9.tsv): per pin PIN:PAGE:AF0,...,AF15.
