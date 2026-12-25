@@ -444,15 +444,18 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             string why = null;
             if(locked)
             {
-                if((word & Cr3Writable) != (cr3 & Cr3Writable))
+                if((word & Cr3Writable) != (cr3 & Cr3Writable) && !Shown(word, Cr3Writable))
                 {
                     why = "PWR_CR3 written 0x" + word.ToString("X8") + " after an invalid LDOEN/BYPASS pair locked it: \"the written-once mechanism will lock the register and any further write access will be ignored ... The system shall be power cycled before writing a new value\"";
                 }
             }
             else if(lowerByte && written && low != (cr3 & 0xFF))
             {
-                why = "PWR_CR3's lower byte written 0x" + low.ToString("X2") + " after its first write (0x" + (cr3 & 0xFF).ToString("X2")
-                    + "): \"The lower byte of this register is written once after POR\", so silicon keeps 0x" + (cr3 & 0xFF).ToString("X2") + " and ignores the write";
+                if(!Shown(word, 0xFF))
+                {
+                    why = "PWR_CR3's lower byte written 0x" + low.ToString("X2") + " after its first write (0x" + (cr3 & 0xFF).ToString("X2")
+                        + "): \"The lower byte of this register is written once after POR\", so silicon keeps 0x" + (cr3 & 0xFF).ToString("X2") + " and ignores the write";
+                }
             }
             else if(lowerByte && !written && (low & LdoenBit) >> 1 == (low & BypassBit))
             {
@@ -579,6 +582,11 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         }
 
         private uint InForce => bandFrom ?? vos;
+
+        // TVI-WO-1314 (ruled 2026-12-25T10:22Z): on revision V a write of what CR3 reads back (bit 6 1, SCUEN 0, p308), under the
+        // mask, writes back what silicon shows, so it counts as unchanged, as the first-written value does: a read-modify-write
+        // (bench row P3's `CR3 |= USB33DEN`) is no new supply configuration. Resting on RM0433, not on a silicon reading of it.
+        private bool Shown(uint word, uint mask) => Revision == "V" && written && (word & mask) == (ReadBack(Cr3Offset) & mask);
 
         private uint ReadBack(long b)
         {

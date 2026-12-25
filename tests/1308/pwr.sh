@@ -12,8 +12,8 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
 IMAGE=$(sed -n 's/^IMAGE=//p' "$here/tests/spike.sh")
-CASES="band bandbyp twice revyread second same ap gen order clockfirst invalid vosearly voslow cr2dbp bdcr bdcrok flashvos3 apbvos3 vos0 revy200 hse400 hse400v3 hse25 bothrec flashlow clockearly vos0byp bdcrbyte noclock pllrge nopwr notjudged reset recorded locked nibble norev revy byte misaligned read addr norcc registrations fields ledger regen"
-MONITOR="band bandbyp twice revyread pllrge reset recorded locked nibble norev revy byte misaligned read addr norcc registrations fields ledger regen"
+CASES="band bandbyp twice rmw rmwlocked revyread second same ap gen order clockfirst invalid vosearly voslow cr2dbp bdcr bdcrok flashvos3 apbvos3 vos0 revy200 hse400 hse400v3 hse25 bothrec flashlow clockearly vos0byp bdcrbyte noclock pllrge nopwr notjudged reset recorded locked nibble norev revy byte misaligned read addr norcc registrations fields ledger regen"
+MONITOR="band bandbyp twice rmw rmwlocked revyread pllrge reset recorded locked nibble norev revy byte misaligned read addr norcc registrations fields ledger regen"
 PATHS=$(for c in $CASES; do case " $MONITOR " in *" $c "*) ;; *) printf '"%s",' "$c" ;; esac; done | sed 's/,$//')
 scratch=${TVIBURI_SCRATCH:-$HOME/.cache/tviburi}
 mkdir -p "$scratch"
@@ -232,6 +232,17 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
     run_case twice - 'sysbus WriteDoubleWord 0x5802480C 0x6' 'sysbus WriteDoubleWord 0x5802480C 0x6' "${reads[@]}"
     check "twice (TVI-WO-1314 P5, P2): CR3 = 0x06 then 0x06 again passes (the lower byte as written, RUL-18 as amended); CR3 reads 0x42 (bit 6 1, SCUEN 0: revision V's read-back)" \
       "passed twice && [ \"\$(readout twice CR3)\" = 0x00000042 ]" ;;
+  rmw)
+    # TVI-WO-1314 (ruled 10:22Z): a read-modify-write writes back what CR3 reads (0x42 after 0x02), with USB33DEN set: unchanged.
+    PLATFORM_SED=$rec run_case rmw - 'sysbus WriteDoubleWord 0x5802480C 0x2' 'sysbus WriteDoubleWord 0x5802480C 0x01000042' 'echo "R-RMW"' \
+      'sysbus ReadDoubleWord 0x5802480C' 'sysbus WriteDoubleWord 0x5802480C 0x01000006' "${reads[@]}"
+    check "rmw (TVI-WO-1314, ruled 10:22Z): pwr recorded: CR3 = 0x02, then 0x01000042 (what it reads, USB33DEN set: bench P3's read-modify-write) records nothing and takes (CR3 reads 0x05000042); then 0x01000006, neither the first-written byte nor the read-back's, records TVI-PWR-SUPPLY alone (P2's case)" \
+      "[ \$rc = 1 ] && logged rmw '[(r[\"rule\"], r[\"bit\"]) for r in recs] == [(\"TVI-PWR-SUPPLY\", \"lower byte = 0x06\")]' && [ \"\$(readout rmw RMW)\" = 0x05000042 ] && [ \"\$(readout rmw CR3)\" = 0x05000042 ]" ;;
+  rmwlocked)
+    # TVI-WO-1314 (ruled 10:22Z): after the lock, writing back what CR3 reads (0x42; it keeps 0x46) is no further write access.
+    PLATFORM_SED=$rec run_case rmwlocked - 'sysbus WriteDoubleWord 0x5802480C 0x3' 'sysbus WriteDoubleWord 0x5802480C 0x42' 'sysbus WriteDoubleWord 0x5802480C 0x46' "${reads[@]}"
+    check "rmwlocked (TVI-WO-1314, ruled 10:22Z): pwr recorded: CR3 = 0x03 (illegal) records TVI-PWR-SUPPLY; 0x42 written back (what it reads) records nothing; 0x46 (the kept value) records nothing; CR3 reads 0x42" \
+      "[ \$rc = 1 ] && logged rmwlocked '[r[\"rule\"] for r in recs] == [\"TVI-PWR-SUPPLY\"]' && [ \"\$(readout rmwlocked CR3)\" = 0x00000042 ]" ;;
   revyread)
     # TVI-WO-1314: revision Y is not measured: CR3 reads as written.
     PLATFORM_SED='/^tviburiPwr:$/,${s/^    revision: "V"$/    revision: "Y"/}' run_case revyread - 'sysbus WriteDoubleWord 0x5802480C 0x6' "${reads[@]}"
