@@ -328,3 +328,21 @@ A 200 MB budget against about 26 MB would show up as about 3 gen0 collections ag
 So, per the ruling (2026-12-24T00:00Z), the gen0 cap (option 1) isn't built. The spike's height, and when its fall comes relative to the plant, still differ by runner for a reason not yet found.
 
 Those two draws read the plant at +78,702 and +58,826 KiB; main's spike was about 768–828 MiB there and its later level about 595–644 MiB.
+
+**The GCINFO diagnostic (ruled 2026-12-25T00:45Z; draws by real pushes only, ruled 01:25Z).** The plant prints `TVIBURI-PLANTED-GCINFO` from GC.GetGCMemoryInfo() when it plants. Each push below records the draw before it. All figures are MB, one line per branch boot, in spike/1310/gen0/.
+
+It is meant to tell two readings apart:
+- (a) the early spike is freed start-up heap the GC still holds committed, and the fall is the GC returning it. On the 6975P-C that return comes before the plant; on the others, after.
+- (b) the spike is outside the GC heap.
+
+On the 6975P-C, (a) predicts committed ≈ heap at plant time.
+
+| draw | runner | heap | committed | committed − heap | fragmented | last GC (index, gen) | the plant |
+|---|---|---|---|---|---|---|---|
+| Furnace, c6ab4dd, 00:46–00:49Z, load 5.5→9.0 | Core Ultra 7 265K | 207 (one boot 234) | 444 (401) | 238 (168) | 6.3 (1.0) | 7, gen2 (6, gen0) | +213.4 MiB, pass |
+| run 51696891740, job 159809169853, c6ab4dd | EPYC 7763 | 224–231 | 361–366 | 130–141 | 0.5 | 9–11, gen0–1 | +221.0 MiB, pass |
+
+On both runners the plant comes before the ~200 MiB fall: about 8 s on Furnace, about 12–16 s on the EPYC 7763.
+
+Before the diagnostic, run 51692285435 (job 159794260774, 2ae5d8c) drew a 6975P-C: FAIL, +119.7 MiB (main 799,864 KiB, branch 922,404 KiB), with collections at plant 8/6/5 in every boot over ~692 MB.
+- That makes six 6975P-C draws, all failing: +52.9 and +57.8 MiB (#112, jobs 159735320208 and 159652231833), and +76.9, +76.9, +57.4 and +119.7 MiB (#116, jobs 159775790686, 159786834738, 159787301674 and 159794260774).
