@@ -18,6 +18,7 @@ IMAGE=ghcr.io/clearforge-llc/aethelgard-tools@sha256:5072d92ffbb36a08554d6ea6cd9
 ACCEPTANCE="unit modf modeled ardupilot generated field stable cfg2first iolock rmw forge stock-forge stock-modf modf-page removed-console crash-console crash-runner nomark conditions fields load crash identity verify reproducible manifest lognames guards teardown witnessed recorded allowlist held splitline mutstale mutverdict routeself labelrecord onmain"
 ADVERSARIAL="adv-removed adv-extra-arg adv-bad-variant adv-hook adv-loglevel adv-spray adv-noend adv-version adv-recorded adv-noname adv-release adv-cache adv-bench"
 ACCEPTANCE="$ACCEPTANCE imagepin"   # TVI-WO-1312 F26: the one image pin, held to Aethelgard's
+ACCEPTANCE="$ACCEPTANCE budgetlisted"   # TVI-WO-1310c: budget-tests' runner class and its verdicts on a listed one
 # TVI-WO-1300: the RCC guard's cases live in tests/1300/rcc.sh; each is a test here, rcc-<case>, run as part of the
 # acceptance group, so CI and tests/mutants.sh reach them.
 RCC_CASES=$(sed -n 's/^CASES="\(.*\)"$/\1/p' "$(dirname "$0")/1300/rcc.sh")
@@ -196,6 +197,42 @@ t_imagepin() { # TVI-WO-1312 F26: tests/ci/image-pin.sh holds this tree's one pi
   check "pin-other: a tree with its pin and a second IMAGE= is no comparison (exit 2)" '[ "${other%% *}" = 2 ]'
   check "pin-none: a tree with no IMAGE= is no comparison (exit 2)" '[ "${none%% *}" = 2 ]'
   check "pin-junk: Aethelgard's pin with a second line is no comparison (exit 2)" '[ "${junk%% *}" = 2 ]'
+}
+
+t_budgetlisted() { # TVI-WO-1310c (the review of #116, 2026-12-25T04:20Z): tests/1201/runner-class.sh off any listed runner.
+  # The runner class read from a planted cpuinfo, its lookup in a planted not-judged list (trimmed at both ends, then no empty
+  # line or `#` comment is a model), and budget-tests' two verdicts on a listed class: the step's output it accepts, and its
+  # own end, NOT JUDGED (exit 3) and never green, while a failure still fails (exit 1). test-budget.sh runs them for real.
+  local d=$work/budgetlisted m="Intel(R) Test CPU" nj two refuse medians
+  mkdir -p "$d"
+  . "$src/tests/1201/runner-class.sh"
+  printf 'processor\t: 0\nmodel name\t:  \t%s \t\nflags\t\t: fpu\nmodel name\t: Other CPU\n' "$m" >"$d/cpuinfo"
+  printf '# a comment\n\n   %s \t\n  # Intel(R) Indented Comment\n' "$m" >"$d/list"
+  is() { if listed_class "$1" "$d/list"; then echo yes; else echo no; fi; }
+  lp() { local o r=0; o=$(listed_planted "$m" "$@") || r=$?; printf '%s %s' "$r" "$o"; }
+  be() { local o r=0; o=$(budget_tests_end "$@") || r=$?; printf '%s %s' "$r" "$o"; }
+  nj="NOT JUDGED: runner class $m, where main's early spike masks about 200 MiB of later growth (1310c-F1)"
+  two=$nj$'\n'"PASS: every boot counts"
+  refuse=$nj$'\n'"REFUSE budget: over" medians=$nj$'\n'"MEDIANS main 1 KiB"
+  check "budgetlisted-cpu: the first model name, trimmed at both ends" '[ "$(runner_cpu "$d/cpuinfo")" = "$m" ]'
+  check "budgetlisted-listed: a model the list holds, indented and with trailing blanks, is listed" '[ "$(is "$m")" = yes ]'
+  check "budgetlisted-exact: part of a listed model is not listed" '[ "$(is "Test CPU")" = no ]'
+  check "budgetlisted-comment: a comment, indented or not, is no model" '[ "$(is "# a comment")" = no ] && [ "$(is "# Intel(R) Indented Comment")" = no ]'
+  check "budgetlisted-empty: an empty model is never listed" '[ "$(is "")" = no ]'
+  check "budgetlisted-step: exit 3, only this class's NOT JUDGED line, the plant in each of 5 boots is accepted" '[ "$(lp 3 "$nj" 5 5)" = "0 " ]'
+  check "budgetlisted-step-rc: the same line with exit 1 fails" '[ "$(lp 1 "$nj" 5 5 | cut -c1-23)" = "1 FAIL planted-256-MiB:" ]'
+  check "budgetlisted-step-other: another class's NOT JUDGED line fails" \
+    '[ "$(lp 3 "${nj/Test CPU/Other CPU}" 5 5 | cut -c1-23)" = "1 FAIL planted-256-MiB:" ]'
+  check "budgetlisted-step-two: a second verdict line beside it fails" \
+    '[ "$(lp 3 "$two" 5 5 | cut -c1-23)" = "1 FAIL planted-256-MiB:" ]'
+  check "budgetlisted-step-verdicts: a REFUSE or a MEDIANS line beside it fails" \
+    '[ "$(lp 3 "$refuse" 5 5 | cut -c1-23)" = "1 FAIL planted-256-MiB:" ] && [ "$(lp 3 "$medians" 5 5 | cut -c1-23)" = "1 FAIL planted-256-MiB:" ]'
+  check "budgetlisted-step-few: 4 boots fail" '[ "$(lp 3 "$nj" 4 4 | cut -c1-23)" = "1 FAIL planted-256-MiB:" ]'
+  check "budgetlisted-step-unplanted: the plant in 4 of 5 boots fails" '[ "$(lp 3 "$nj" 5 4 | cut -c1-23)" = "1 FAIL planted-256-MiB:" ]'
+  check "budgetlisted-end: no failure on a listed class is NOT JUDGED, exit 3, never green" \
+    '[ "$(be 0 "$m")" = "3 NOT JUDGED: budget-tests ran no plant judgement on runner class $m (1310c-F1)" ]'
+  check "budgetlisted-end-failed: a failure on a listed class fails, exit 1" '[ "$(be 1 "$m")" = "1 1 FAILED" ]'
+  check "budgetlisted-end-unlisted: no failure on an unlisted class is ALL PASS, exit 0" '[ "$(be 0 "")" = "0 ALL PASS" ] && [ "$(be 2 "")" = "1 2 FAILED" ]'
 }
 
 t_afcheck() { # TVI-WO-1301 (1): its unit tests (each a planted change it must catch), then the committed data

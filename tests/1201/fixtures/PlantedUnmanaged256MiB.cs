@@ -27,7 +27,13 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 Marshal.WriteByte(Held, i, 1);
             }
-            System.Console.WriteLine("TVIBURI-PLANTED " + Size + " bytes written and held, unmanaged");
+            // Its address, for test-budget.sh's probe of the mapping that holds it (TVI-WO-1310c).
+            System.Console.WriteLine("TVIBURI-PLANTED " + Size + " bytes written and held, unmanaged, at 0x" + Held.ToInt64().ToString("x"));
+            // The GC so far, for the probe (TVI-WO-1310c): bytes allocated over gen0 collections estimates the gen0 budget.
+            System.Console.WriteLine("TVIBURI-PLANTED-GC collections " + GC.CollectionCount(0) + "/" + GC.CollectionCount(1) + "/" + GC.CollectionCount(2) + " allocated " + GC.GetTotalAllocatedBytes(false));
+            // The managed heap against what the GC holds committed (ruled 2026-12-25T00:45Z): is the early spike freed heap not yet returned?
+            var info = GC.GetGCMemoryInfo();
+            System.Console.WriteLine("TVIBURI-PLANTED-GCINFO heap " + info.HeapSizeBytes + " committed " + info.TotalCommittedBytes + " fragmented " + info.FragmentedBytes + " promoted " + info.PromotedBytes + " last-gc index " + info.Index + " generation " + info.Generation);
         }
     }
 }

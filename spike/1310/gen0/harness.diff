@@ -1,0 +1,12 @@
+diff -r /scratch/forge/tviburi-1310c/tests/1301/ci-memory.sh /scratch/forge/tvi-1310c/gen0/harness/tests/1301/ci-memory.sh
+114c114
+<     container -e DOTNET_gcConcurrent=0 -e ACCEPT_MODE=recorded -e ACCEPT_EXTERNAL="PB6:up PB7:up" -v "$work/cap:/cap:ro" -v "${tree[$s]}:/repo:ro" -v "$here/tests/1301:/h:ro" \
+---
+>     container -e DOTNET_gcConcurrent=0 ${DOTNET_GCgen0size:+-e DOTNET_GCgen0size=$DOTNET_GCgen0size} -e ACCEPT_MODE=recorded -e ACCEPT_EXTERNAL="PB6:up PB7:up" -v "$work/cap:/cap:ro" -v "${tree[$s]}:/repo:ro" -v "$here/tests/1301:/h:ro" \
+diff -r /scratch/forge/tviburi-1310c/tests/1301/replay-1301.sh /scratch/forge/tvi-1310c/gen0/harness/tests/1301/replay-1301.sh
+170c170
+<   args[$((i + 1))]="${args[$((i + 1))]%quit}python \"from System import GC, Environment; print('TVIBURI-GC concurrent=' + str(GC.GetConfigurationVariables()['ConcurrentGC']) + ' DOTNET_gcConcurrent=' + (Environment.GetEnvironmentVariable('DOTNET_gcConcurrent') or 'unset'))\"; quit"
+---
+>   args[$((i + 1))]="${args[$((i + 1))]%quit}python \"from System import GC, Environment; print('TVIBURI-GC concurrent=' + str(GC.GetConfigurationVariables()['ConcurrentGC']) + ' DOTNET_gcConcurrent=' + (Environment.GetEnvironmentVariable('DOTNET_gcConcurrent') or 'unset'))\"; python \"from System import GC; d = GC.GetConfigurationVariables(); print('TVIBURI-GEN0 ' + ' '.join([k + '=' + str(d[k]) for k in d.Keys if 'en0' in k]) + ' collections ' + str(GC.CollectionCount(0)) + '/' + str(GC.CollectionCount(1)) + '/' + str(GC.CollectionCount(2)))\"; quit"
+186a187
+> [ -n "${DOTNET_GCgen0size:-}" ] && gc+=(DOTNET_GCgen0size=$DOTNET_GCgen0size)
