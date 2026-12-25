@@ -24,7 +24,7 @@ P1-P9 are scored in RESULTS.md; their scores are repeated here. P3's and P6's pr
 | P7 | The time base ignores TIMPRE and the APB prescaler | The stock RCC rewrites `Frequency` at every propagation; only the window before the first one is wrong (250 MHz against 64 MHz) | ✘ |
 | P8 | F27: ARR ticks against ARR + 1; the motor witness encodes the twin's convention | As predicted (F8) | ✔ |
 | P9 | Armed run on main 65-80 s, within 10% | 89.6 s and 92.3 s at load ~19, within 3% | ✘ range / ✔ spread |
-| P10 | 1,200-2,000 changed lines with USART receive in | 755 in code and tests against main b3b452e (+710 −45): the guards and firmware +428 −19 (`dshot.rs` 95), the tests +282 −26 (`dshot.sh` 211, 37 mutant rows). USART receive needed none. R3's ceiling is 2,500 | ✘ (under) |
+| P10 | 1,200-2,000 changed lines with USART receive in | 755 in code and tests against main b3b452e (+710 −45): the guards and firmware +428 −19 (`dshot.rs` 95), the tests +282 −26 (`dshot.sh` 211, 37 mutant rows). USART receive needed none. After the #124 review, 972 against main 46c03dd (+900 −72); the review round itself was +228 −65, with 43 mutant rows. R3's ceiling is 2,500 | ✘ (under) |
 
 ## Findings
 
@@ -178,7 +178,14 @@ Kept: `source[]` (the timer at PAR, held from EN): in recorded mode a PAR write 
   - budget-tests: ALL PASS.
   - budget: PASS (every boot counts; the window median within 32 MiB of main's).
   - The shard sweep runs in CI only.
-- **`tests/ci/times.tsv`:** the eleven `dshot-*` cases and the 37 rows have no weight yet, so each weighs its kind's median (the file's own rule). On Furnace each `dshot` case takes 5-10 s, and the 38 rows took 4.8 min together.
+- **The #124 review round, on 1063721** (main 46c03dd merged in, the new pin; Furnace outside the lock, 18:23-19:02Z, load 9.8-17.9, 41-44 GiB available):
+  - route: 0. **The stale scan** (`tviburi-route stale tests/mutants.tsv`, F19's rule): no row, rc 0.
+  - **mutants:** 51 rows, ALL MUTANTS KILLED, each by the check its row names (6.1 min). The rows were the 43 1315 rows, H04, DM43, S7-12, S7-13, S7-21, G21, S6b-47 and S6b-51.
+  - **suites, 0 FAIL in each:** `dshot` (12 cases, 29 checks), `timer`, `dma`, `gpio`, and `rcc` `ackgate`.
+  - **enforcing:** ENFORCING PASS, with hsi, hse and `plant`. **bench selftest:** 0 failures.
+  - **budget-tests:** ALL PASS. **budget:** PASS.
+  - **The Sentinel-03 HSE replay on 6bea312** (the kit's verifier now `tviburi-release verify`, since 6fa502a removed `consumer-verify.sh`): rc 0 and CHECK PASS. No refusal: 34 witnesses, 506 acknowledged, 34 ends. 557.7 s at load 13.9 → 13.2, against 552 s before the review.
+- **`tests/ci/times.tsv`:** the twelve `dshot-*` cases and the 43 rows have no weight yet, so each weighs its kind's median (the file's own rule). On Furnace each `dshot` case takes 5-10 s, and the 38 rows took 4.8 min together.
 
 - **Reduction pass (diff, the review round),** over 106621d and 661dac5: nothing to remove. One predicate serves both CHxN rules, and one port helper (`OffState`) serves both sides.
 - **Reduction pass (diff):** −35 net · 3 duplicates removed · 0 dead paths removed · 1 kept (`source[]`) · 1 finding above.
