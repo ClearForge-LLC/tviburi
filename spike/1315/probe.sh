@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # spike/1315/probe.sh [SRC]: TVI-WO-1315 step 0's monitor probes, one container each, run as tests/1311/enable.sh runs its cases
 # (its run_case, copied): the board from reset with the supply first (tests/1309/supply.resc), enforcing.
-#   tfreq   P7 (TIMPRE): tviburiTimer1's Frequency at reset; after RCC_D2CFGR.D2PPRE2 = /4; after RCC_CFGR.TIMPRE = 1.
+#   tfreq   P7 (TIMPRE): timer1 (sysbus.timer1)'s Frequency at reset; after RCC_D2CFGR.D2PPRE2 = /4; after RCC_CFGR.TIMPRE = 1.
 #           Silicon (Table 57, §8.7.7 p392; HSI 64 MHz sys_ck, HPRE /1): 64 MHz, then 32 MHz (APB2 /4, TIMPRE 0: x2), then 64 MHz.
 #   m2m     P4: DMA1 stream 0 memory-to-memory, four words SRAM to SRAM (CR 0x5681: words, PINC, MINC, DIR = 10, EN); then CR,
 #           NDTR, LISR and the destination read back.
@@ -35,7 +35,7 @@ run_case() { # run_case <name> <monitor lines...>
 }
 w() { echo "sysbus WriteDoubleWord $1 $2"; }
 r() { echo "echo \"R-$1\""; echo "sysbus ReadDoubleWord $2"; }
-f() { echo "echo \"R-$1\""; echo "tviburiTimer1 Frequency"; }
+f() { echo "echo \"R-$1\""; echo "sysbus.timer1 Frequency"; }
 
 src_words() { w 0x24000000 0x11111111; w 0x24000004 0x22222222; w 0x24000008 0x33333333; w 0x2400000C 0x44444444; }
 dst() { r D0 0x24000100; r D1 0x24000104; r D2 0x24000108; r D3 0x2400010C; }
