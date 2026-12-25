@@ -3,7 +3,7 @@
 **Repo:** `ClearForge-LLC/tviburi` · **Base:** `main` after `TVI-WO-1312`'s #113 merges, named in the kickoff.
 **Branch:** `wo/tvi-1316-inv23`.
 **Author:** Claude (architect) · **Builder:** `tvi1312`, strong tier, with a full adversarial pass and a reduction pass.
-**Phase:** 2. Written 2026-12-25. **Cadence:** measure first, one stop, then the build in stages (`docs/process.md` §3), ending in **one PR**.
+**Phase:** 2. Written 2026-12-25. **Cadence:** measure first and post the table on the bus, then go straight on to the build (no stop unless a flag-and-stop condition hits, (architect, 2026-12-25T07:00Z)), then the build in stages (`docs/process.md` §3), ending in **one PR**.
 
 **Why now.** `1312` made CI and the release prove what they claim about mutants, routing and verification. Two invariants are still claimed and not checked:
 - **Invariant 2, citations (audit F19, `docs/reviews/2026-11-30-fable-audit.md:52`; `docs/roadmap.md:117`):**
@@ -39,7 +39,7 @@
 
 - **(R1)** The excerpt-hash check runs on Furnace as **recorded evidence**: a committed log, pinned by its sha256. CI checks that the log exists and matches the index. It is not a CI gate, because Furnace isn't CI (`RUL-15`).
 - **(R2)** F17 moves the release hash and the MANIFEST format (`RUL-09` (e)). That is admitted for **the next release only**, with its notes saying so. No old release is re-tagged.
-- **(R3)** Write a **PROPOSED RULING** on the `RUL-14` amendment the scoping named (below). The architect takes it to a docs PR.
+- **(R3) Ruled (architect, 2026-12-25T07:00Z):** the `RUL-14` amendment below is accepted. The architect writes it into `docs/architecture.md` in the docs PR that orders this work order. Don't edit `architecture.md` yourself.
 
 > **What this is.**
 > - **(0) Measure first,** with predictions in `spike/1316/PREDICTIONS.md` committed before any measurement:
@@ -84,7 +84,7 @@
 ## Fences
 
 - **Fence, as ruled:** `tools/tviburi-release`, `tools/tviburi-route`, `tests/ci/*`, `tests/mutants.sh`, `.github/workflows/ci.yml` (of the three new Tviburi work orders, only this one edits it), `spike/1316/`, `docs/work-orders/TVI-WO-1316*`.
-- **What the exit gate also needs, per PROPOSED RULING (P1) below:**
+- **What the exit gate also needs, per RULING (P1) below:**
   - `tests/spike.sh`'s harness: `t_allowlist`, the suite table (R1), the dispatch. Not the cases' expectations;
   - the `regen` line in each of `tests/1302/timer.sh`-`tests/1307/adc.sh`, in one commit;
   - `tests/1300/rcc.sh` and `tests/1301/gpio.sh`: the labels of the six F9 cases' checks only;
@@ -98,7 +98,7 @@
 - The index would need RM0433 text committed beyond a hash.
 - A change that would alter a published release's bytes or tag (R2), or a file outside the fence.
 
-## PROPOSED RULING (R3): `RUL-14` amended to say what is true
+## RULING (R3), accepted: `RUL-14` amended to say what is true
 
 > **Amended 2026-12-NN (`TVI-WO-1316`; audit F18; 1312's F18 table).**
 > - **(a) Python 3 is the test harness's language for two things only:**
@@ -110,7 +110,7 @@
 >
 > **Why:** `RUL-14`'s reason is "one more thing to pin and audit". (a) pins the generators, the path that makes the guards' rules, to the image. It leaves the predicates on the host, where porting about 55 arbitrary expressions would cost an evaluator or 55 hand ports (`spike/1312/RESULTS.md:53`). (b) keeps every verdict in the language the ruling chose. (c) corrects "POSIX shell": `tests/spike.sh` uses bash arrays and `<<<`, so it is not POSIX shell.
 
-**(P1), the drafter's, not yet ruled: the fence.** The exit gate as written reaches files outside the fence the scoping gave. The generator compares sit in `t_allowlist` and in six sub-suites, F9's labels in `rcc.sh` and `gpio.sh`, R1's table in `tests/spike.sh`, and F17's A-rows need a home outside `docs/`. The additions above are the narrowest that meet the gate. **The overlap:** `TVI-WO-1315` owns `tests/1302/` and `tests/1303/`. This work order changes one line in each, in one commit, and 1315 merges `main` after it.
+**(P1) Ruled (architect, 2026-12-25T07:00Z): the fence is widened as listed here.** Ordering: 1316's one commit across `tests/1302`–`1307` lands, and 1315 then merges main. Whichever of the two merges second indexes the other's page citations and re-runs the Furnace log. The exit gate as written reaches files outside the fence the scoping gave. The generator compares sit in `t_allowlist` and in six sub-suites, F9's labels in `rcc.sh` and `gpio.sh`, R1's table in `tests/spike.sh`, and F17's A-rows need a home outside `docs/`. The additions above are the narrowest that meet the gate. **The overlap:** `TVI-WO-1315` owns `tests/1302/` and `tests/1303/`. This work order changes one line in each, in one commit, and 1315 merges `main` after it.
 
 ## Hot files (shared with `TVI-WO-1315` and the sitting work orders)
 

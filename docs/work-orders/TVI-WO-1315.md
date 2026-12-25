@@ -3,7 +3,7 @@
 **Repo:** `ClearForge-LLC/tviburi` · **Base:** `main` after `TVI-WO-1311`'s #117 merges, named in the kickoff.
 **Branch:** `wo/tvi-1315-dshot`.
 **Author:** Claude (architect) · **Builder:** `tvi1311`, strong tier, with a full adversarial pass and a reduction pass.
-**Phase:** 2. Written 2026-12-25. **Cadence:** measure first, one stop, then the build in stages (`docs/process.md` §3), ending in **one PR**.
+**Phase:** 2. Written 2026-12-25. **Cadence:** measure first and post the table on the bus, then go straight on to the build (no stop unless a flag-and-stop condition hits, (architect, 2026-12-25T07:00Z)), then the build in stages (`docs/process.md` §3), ending in **one PR**.
 
 **Why now.** The DShot work order was named and not written (`docs/roadmap.md:223`; `docs/handoff.md:24`). Its precondition, `1300d`, is done. What it closes:
 - **Sentinel-03's HSE ELF refuses on the DShot seam:** `TIMx_DIER.UDE`, `TIMx_DCR.DBL`, `TVI-DMA-REQUEST` on request 15 (`TIM1_UP`), and `DMA_SxFCR.DMDIS` (`TVI-WO-1300d.FEEDBACK.md:20`; `spike/1300d/out/acceptance-r5-full.txt:6-9`).
@@ -14,7 +14,7 @@
   - The DMA guard lists 41 as raised (`model/GuardedSTM32DMA.cs:1035`).
   - `usart-dmarx` moves bytes (`tests/1305/usart.sh:224-241`).
   - What is still open: the line is a consumer fact with no MANIFEST row (`spike/2100/consumer-platform.py:249`), and no case drives it from firmware. Step 0 says which of these is real.
-- **`CHxN` in AF mode with `CCxNE` = 0** (`docs/roadmap.md:81`): it shows NOT CHx where silicon leaves it Hi-Z. That is the GPIO guard's path, outside this fence: see PROPOSED RULING (P1).
+- **`CHxN` in AF mode with `CCxNE` = 0** (`docs/roadmap.md:81`): it shows NOT CHx where silicon leaves it Hi-Z. That is the GPIO guard's path, outside this fence: see RULING (P1).
 - **`TVI-WO-1309.FEEDBACK.md`:**
   - **F10** (`:1035`): `MINC`'s path judges `DIR` = 01 only.
   - **F31** (`:1264-1266`): the timer's update-event load ignores `TIMx_RCR`. **Correction:** the kickoff named F16 (`:1047`). F16 was built in S7 (`:1190`), and F31 is what it left open. It matters here because `TIM1_UP` is raised at the update event, which comes every `RCR` + 1 overflows (p1544).
@@ -101,13 +101,13 @@
 - A `predicted-fault` whose consequence rests on memory, not a held page.
 - A change that would move Aethelgard's motor witness (R2), a bench ELF's hash, or a file outside the fence.
 
-## PROPOSED RULING (P1), the drafter's, not yet ruled
+## RULING (P1) (architect, 2026-12-25T07:00Z): (a)
 
 **`CHxN` with `CCxNE` = 0 (`docs/roadmap.md:81`) needs the GPIO guard.** The pin's level comes from the port's `invertedAFPins`, so the timer guard alone cannot make it Hi-Z. The options:
 - (a) widen the fence to `GuardedSTM32_GPIOPort.cs`'s `invertedAFPins` path only. No sitting builder holds that file once #117 merges;
 - (b) measure in step 0, and leave the build to the GPIO guard's next work order.
 
-**Lean: (a).** The fix needs the timer's `CCxNE` and the port's pin together. It sits on the motor path DShot uses, and step 0 prices it.
+**Ruled: (a).** The fence widens to `GuardedSTM32_GPIOPort.cs`'s `invertedAFPins` path only, and only after #117 merges. The fix needs the timer's `CCxNE` and the port's pin together. It sits on the motor path DShot uses, and step 0 prices it.
 
 ## Hot files (shared with `TVI-WO-1316` and the sitting work orders)
 
