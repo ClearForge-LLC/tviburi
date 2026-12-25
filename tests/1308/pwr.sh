@@ -12,8 +12,8 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
 IMAGE=$(sed -n 's/^IMAGE=//p' "$here/tests/spike.sh")
-CASES="band bandbyp twice rmw rmwlocked revyread second same ap gen order clockfirst invalid vosearly voslow cr2dbp bdcr bdcrok flashvos3 apbvos3 vos0 revy200 hse400 hse400v3 hse25 bothrec flashlow clockearly vos0byp bdcrbyte noclock pllrge nopwr notjudged reset recorded locked nibble norev revy byte misaligned read addr norcc registrations fields ledger regen"
-MONITOR="band bandbyp twice rmw rmwlocked revyread pllrge reset recorded locked nibble norev revy byte misaligned read addr norcc registrations fields ledger regen"
+CASES="band bandreach bandbyp twice rmw rmwlocked revyread second same ap gen order clockfirst invalid vosearly voslow cr2dbp bdcr bdcrok flashvos3 apbvos3 vos0 revy200 hse400 hse400v3 hse25 bothrec flashlow clockearly vos0byp bdcrbyte noclock pllrge nopwr notjudged reset recorded locked nibble norev revy byte misaligned read addr norcc registrations fields ledger regen"
+MONITOR="band bandreach bandbyp twice rmw rmwlocked revyread pllrge reset recorded locked nibble norev revy byte misaligned read addr norcc registrations fields ledger regen"
 PATHS=$(for c in $CASES; do case " $MONITOR " in *" $c "*) ;; *) printf '"%s",' "$c" ;; esac; done | sed 's/,$//')
 scratch=${TVIBURI_SCRATCH:-$HOME/.cache/tviburi}
 mkdir -p "$scratch"
@@ -222,6 +222,17 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
       'machine Reset' 'cpu IsHalted true' 'sysbus WriteDoubleWord 0x58024818 0xC000' "$(r 0x18 0x40)" "$(r 0x1C 0x440)" "$(r 0x20 0x40)" "$(r 0 0x01000001)" "$(r 0x10 0x3)" 'echo "R-IN"' "$d3"
     check "band (TVI-WO-1314 P1, RULING 6): VOS 11 from Scale 3 (LDO, sys_ck HSI 64 MHz): D3CR reads 0xC000 (VOSRDY 0) and CSR1 0x6000 (ACTVOS 01) at once and at 20 us, 0xE000 and 0xE000 at 21 us; at once with HSIDIV /2 and with sys_ck on PLL1 (129 MHz, and 64 MHz); after the band PLL1 at 129 MHz passes; inside it the raise refuses TVI-RCC-VOS, predicted-fault, at RCC_CFGR, naming Scale 3 in force until VOSRDY" \
       "[ \$rc = 3 ] && [ \"\$(readout band B0)\" = 0x0000C000 ] && [ \"\$(readout band B0C)\" = 0x00006000 ] && [ \"\$(readout band B1)\" = 0x0000C000 ] && [ \"\$(readout band B2)\" = 0x0000E000 ] && [ \"\$(readout band B2C)\" = 0x0000E000 ] && [ \"\$(readout band DIV)\" = 0x0000E000 ] && [ \"\$(readout band PLL)\" = 0x0000E000 ] && [ \"\$(readout band P64)\" = 0x0000E000 ] && [ \"\$(readout band IN)\" = 0x0000C000 ] && records band 'len(recs) == 1 and recs[0][\"rule\"] == \"TVI-RCC-VOS\" and recs[0][\"kind\"] == \"predicted-fault\" and recs[0][\"peripheral\"] == \"sysbus.rcc\" and recs[0][\"access\"][\"offset\"] == \"0x10\" and \"Scale 3 in force until VOSRDY\" in recs[0][\"citation\"] + recs[0][\"condition\"]'" ;;
+  bandreach)
+    # TVI-WO-1314 (P1): the band's reach is Scale 3 to Scale 1 only; and a band cut short by another VOS write, then restarted,
+    # ends 20.5 us after its own write: the first band's end, still scheduled after the machine Reset that cut it short, does not end
+    # the second (the epoch).
+    d3='sysbus ReadDoubleWord 0x58024818'
+    run_case bandreach - 'cpu IsHalted true' 'sysbus WriteDoubleWord 0x5802480C 0x2' 'sysbus WriteDoubleWord 0x58024818 0x8000' 'echo "R-S32"' "$d3" \
+      'sysbus WriteDoubleWord 0x58024818 0xC000' 'echo "R-S21"' "$d3" \
+      'machine Reset' 'cpu IsHalted true' 'sysbus WriteDoubleWord 0x58024818 0xC000' 'emulation RunFor "0.0000100"' 'machine Reset' 'cpu IsHalted true' \
+      'sysbus WriteDoubleWord 0x58024818 0xC000' 'emulation RunFor "0.0000150"' 'echo "R-EP"' "$d3" 'emulation RunFor "0.0000100"' 'echo "R-EP2"' "$d3"
+    check "bandreach (TVI-WO-1314 P1): Scale 3 to 2 reads 0xA000 at once and Scale 2 to 1 0xE000 at once (no band off the measured transition); a band cut short by a machine Reset at 10 us and restarted reads 0xC000 at 25 us (past the first band's end) and 0xE000 at 35 us" \
+      "[ \$rc = 0 ] && [ \"\$(readout bandreach S32)\" = 0x0000A000 ] && [ \"\$(readout bandreach S21)\" = 0x0000E000 ] && [ \"\$(readout bandreach EP)\" = 0x0000C000 ] && [ \"\$(readout bandreach EP2)\" = 0x0000E000 ]" ;;
   bandbyp)
     # TVI-WO-1314 (P1): the band's reach is the measured transition, with the LDO on; with it bypassed (CR3 = 0x1) VOSRDY is 1 at once.
     run_case bandbyp - 'sysbus WriteDoubleWord 0x5802480C 0x1' 'sysbus WriteDoubleWord 0x58024818 0xC000' 'echo "R-D3CR"' 'sysbus ReadDoubleWord 0x58024818'

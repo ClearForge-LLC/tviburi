@@ -15,9 +15,9 @@
 // mux's current input (p371-372): a mux switches to a new selector value only while a clock is present on both its
 // current and its new input; until then no clock reaches the peripheral, and a system reset changes the selector
 // back to its reset value but not the mux's input. One exception, measured on silicon (TVI-WO-1314 R-c; bench/results/2026-12-25.tsv
-// sha256 d38c3a35... rows R2, B7): on revision V (the PWR guard's `revision`), SPI123SEL leaves pll1_q_ck for per_ck once per_ck
-// runs if pll1_q_ck has never run since power-on (`pll1qRan`, kept by a machine Reset). With no PWR guard, on revision Y, or
-// for any other mux, input or target, p371-372's rule stands.
+// sha256 d38c3a35... rows R2, B7): on revision V (the PWR guard's `revision`), SPI123SEL leaves pll1_q_ck for per_ck on
+// hsi_ker_ck once per_ck runs if pll1_q_ck has never run since power-on (`pll1qRan`, kept by a machine Reset). With no PWR
+// guard, on revision Y, with per_ck on CSI or HSE, or for any other mux, input or target, p371-372's rule stands.
 //
 // The kernel clock's frequency, in one place (TVI-WO-1300c, ruled 2026-11-26T04:03Z): KernelHz (a peripheral's kernel clock)
 // and BusHz (sys_ck, rcc_hclk) are the overlay's only PLL and sys_ck rule; the USART, ADC, I2C and flash guards ask them and keep
@@ -1155,7 +1155,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 // TVI-WO-1308 adversarial pass: sys_ck changed in Run* mode, before a valid supply configuration (p308, p262).
                 records.Refuse("TVI-RCC-VOS", Unmodeled, RegisterAt(offset), "sys_ck before the supply configuration",
-                    "sys_ck changed from " + (sys0?.ToString() ?? "no known frequency") + " to " + (sys1?.ToString() ?? "no known frequency") + " Hz while PWR_CSR1.ACTVOSRDY = 0 (no valid supply configuration written): "
+                    "sys_ck changed from " + (sys0?.ToString() ?? "no known frequency") + " to " + (sys1?.ToString() ?? "no known frequency") + " Hz while the PWR guard's ACTVOSRDY is 0 (no valid supply configuration written; on revision V CSR1 reads 1 after an invalid pair, TVI-WO-1314 row P5): "
                         + "PWR_CR3's lower byte \"shall be written before changing VOS level or ck_sys clock frequency\" (p308), and until ACTVOSRDY the system is in Run* mode (p262); no page says what silicon does with the change",
                     "RM0433 Rev 9 §6.8.4 p308; §6.4.1 p262; TVI-WO-1308 adversarial pass", State(), offset, value, 32);
                 return true;
@@ -1269,7 +1269,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         // clock is present on both (p371). per_ck feeds SPI123SEL, so it settles first (the array's order).
         // One measured exception (TVI-WO-1314 R-c): on revision V, SPI123SEL left pll1_q_ck, which had never run since power-on,
         // for per_ck (on hsi_ker_ck) once per_ck ran: SCK on PA5 at 250 kHz, 64 MHz / 256 (bench/results/2026-12-25.tsv sha256
-        // d38c3a35... rows R2, B7). Only that mux, that input never run and that target; every other switch keeps p371's rule.
+        // d38c3a35... rows R2, B7). Only that mux, that input never run and that target, with per_ck on hsi_ker_ck (CKPERSEL = 00, as
+        // measured); every other switch, per_ck on CSI or HSE included, keeps p371's rule.
         private void Settle()
         {
             foreach(var m in muxes)
@@ -1289,7 +1290,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private bool NeverRanSwitch(MuxState m)
         {
             return m.Def == SpiMux && m.Def.Sources[m.Current] == "pll1_q_ck" && !pll1qRan && m.Def.Sources[m.Selector] == "per_ck"
-                && Pwr()?.Revision == "V";
+                && PerMux.Sources[muxes[0].Current] == "hsi_ker_ck" && Pwr()?.Revision == "V";   // muxes[0]: PerMux, settled first
         }
 
         private bool Running(string source)

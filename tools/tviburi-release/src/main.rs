@@ -681,18 +681,13 @@ fn bench_rows(src: &Source, ruled: &[Vec<&str>], pins: &Pins) -> Result<Vec<Row>
             return Err(format!("{}: {} is not a guard of the class map", src.path, f[0]));
         }
         let (board, date, sha, read_back) = (f[8], f[9], f[10], f[11]);
-        let result = board != "-" && read_back != "-" && is_date(date) && sha.len() == 64 && sha.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f'));
+        let run = is_date;
+        let n = ruled.iter().filter(|r| r[0] == f[1]).count();
         let ok = match f[12] {
             "unrun" => [board, date, sha, read_back] == ["-"; 4],
-            "confirms" => result,
+            "refuted, ruled" if n != 1 => return Err(format!("{}: {}: refuted, ruled with {n} rulings in {RULINGS}, not one", src.path, f[1])),
+            "refuted, ruled" | "confirms" => board != "-" && read_back != "-" && run(date) && sha.len() == 64 && sha.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f')),
             "refutes" => return Err(format!("{}: {}: refuted on silicon: its rule needs a ruling before a release (RUL-18)", src.path, f[1])),
-            "refuted, ruled" => {
-                let n = ruled.iter().filter(|r| r[0] == f[1]).count();
-                if n != 1 {
-                    return Err(format!("{}: {}: refuted, ruled with {n} rulings in {RULINGS}, not one", src.path, f[1]));
-                }
-                result
-            }
             _ => false,
         };
         if !ok {

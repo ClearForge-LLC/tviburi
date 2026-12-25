@@ -13,7 +13,7 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
 IMAGE=$(sed -n 's/^IMAGE=//p' "$here/tests/spike.sh")
-CASES="scar switch stuck stuck-nopwr ranstop othermux clocked switched alias field pll divq pllref divm0 sw width read usart2 uncovered fields reset resetfwd spi1rst alias17c registrations hse16 recorded recordedfield recordedtwo hsesw ardupilot gen-s03 gen-hc16 oscclear oscsys rsrbyte misaligned ledger unenabled tim2 lost-pll lost-sel lost-en lost-osc lost-ckper stopped ckper-live blocked cfg2same sel5 divr pll1src kernelq spi1off cstart dma lost-alias adc3 unheld relost-sel relost-pll divr2rmw usart-lost usart-stopped usart-lost-en usart-othersel usart-unheld hse-none hse-declared adc rtcen rtcen-reset hse-zero onehome mco pllsrcon divmon f3 f3mux rangeonce f2spi f2spixfer pinsorder pinsorderrec pinsnoport pinsspe0 ackonce ackgate baselines hsidivf rmvf"
+CASES="scar switch stuck stuck-nopwr ranstop percsi othermux clocked switched alias field pll divq pllref divm0 sw width read usart2 uncovered fields reset resetfwd spi1rst alias17c registrations hse16 recorded recordedfield recordedtwo hsesw ardupilot gen-s03 gen-hc16 oscclear oscsys rsrbyte misaligned ledger unenabled tim2 lost-pll lost-sel lost-en lost-osc lost-ckper stopped ckper-live blocked cfg2same sel5 divr pll1src kernelq spi1off cstart dma lost-alias adc3 unheld relost-sel relost-pll divr2rmw usart-lost usart-stopped usart-lost-en usart-othersel usart-unheld hse-none hse-declared adc rtcen rtcen-reset hse-zero onehome mco pllsrcon divmon f3 f3mux rangeonce f2spi f2spixfer pinsorder pinsorderrec pinsnoport pinsspe0 ackonce ackgate baselines hsidivf rmvf"
 scratch=${TVIBURI_SCRATCH:-$HOME/.cache/tviburi}
 mkdir -p "$scratch"
 work=$(mktemp -d "$scratch/rcc.XXXXXX")
@@ -152,6 +152,13 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
     NOPWR=1 run_case $t stuck "$run"   # the stock pwr stub stays: it answers ready, so the firmware reaches SPI1's start
     check "$t (TVI-WO-1314 R-c): the stuck order on a board with no PWR guard: the mux has not switched from pll1_q_ck, TVI-SPI-KERNEL, predicted-fault, as before (p371-372)" \
       "[ \$rc = 3 ] && first_kernel $t 'r[\"rule\"] == \"TVI-SPI-KERNEL\" and r[\"kind\"] == \"predicted-fault\" and r[\"bit\"] == \"RCC_D2CCIP1R.SPI123SEL = 100\" and \"has not switched from pll1_q_ck\" in r[\"condition\"] and \"per_ck\" in r[\"condition\"]'" ;;
+  percsi)
+    # TVI-WO-1314 (R-c): the measured switch was to per_ck on hsi_ker_ck (CKPERSEL = 00). per_ck on csi_ker_ck (CSION, CKPERSEL
+    # = 01, both inputs running, so per_ck switches) is unmeasured: SPI123SEL = 100 with pll1_q_ck never run keeps p371's rule.
+    run_case percsi - 'sysbus WriteDoubleWord 0x58024400 0x00000081' 'sysbus WriteDoubleWord 0x5802444C 0x10000000' \
+      'sysbus WriteDoubleWord 0x58024450 0x00004000' 'sysbus WriteDoubleWord 0x580244F0 0x00001000' "$qspi"
+    check "percsi (TVI-WO-1314 R-c): per_ck on csi_ker_ck, then SPI123SEL = 100 with pll1_q_ck never run, revision V: the mux has not switched (p371-372; only per_ck on hsi_ker_ck was measured)" \
+      "[ \$rc = 0 ] && console percsi | grep -q '^Q spi1: NOT running; the mux has not switched from pll1_q_ck'" ;;
   ranstop)
     # TVI-WO-1314 (R-c): pll1_q_ck ran (PLL1 on, DIVQ1EN set at reset), then stopped, before the per_ck write: the exception is for
     # an input that never ran; a run before a machine Reset counts too (the flag is kept, as RMVF is). Unmeasured: the old rule.
@@ -171,7 +178,7 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
       'sysbus WriteDoubleWord 0x5802444C 0x10000000' \
       'sysbus WriteDoubleWord 0x58024454 0x00001109' 'sysbus WriteDoubleWord 0x580244E8 0x00220000' 'sysbus WriteDoubleWord 0x580244F0 0x00000010' "${qs[@]}"
     check "othermux (TVI-WO-1314 R-c): RNGSEL from the never-run hsi48_ck to pll1_q_ck (running) and ADCSEL from the never-run pll2_p_ck to per_ck (running) have not switched; I2C123SEL, USART16SEL and USART234578SEL to sources that are off wait, and per_ck (CKPERSEL to csi_ker_ck, CSI off) waits: p371-372 for each" \
-      "[ \$rc = 0 ] && for p in rng adc12 i2c1 usart1 usart2; do console othermux | grep -q \"^Q \$p: NOT running; the mux has not switched\" || exit 1; done && console othermux | grep '^Q adc12:' | grep -q \"per_ck's mux has not switched from hsi_ker_ck to csi_ker_ck\""
+      "[ \$rc = 0 ] && ! for p in rng adc12 i2c1 usart1 usart2; do console othermux | grep -q \"^Q \$p: NOT running; the mux has not switched\" || echo \"miss \$p\"; done | grep -q miss && console othermux | grep '^Q adc12:' | grep -q \"per_ck's mux has not switched from hsi_ker_ck to csi_ker_ck\""
     ;;
   clocked)
     run_case clocked clocked "$run" 'echo "TVIBURI-MARK-AFTER"' "$after"

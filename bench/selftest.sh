@@ -280,6 +280,16 @@ r=; for c in "A&F0=F0" "A&0F=0" "A=F0" "A!=F0" "A!=0" "A=1|A=F0" "A=F0,B=0" "B!=
   if holds "$c"; then r="$r $c:1(${which})"; else r="$r $c:0"; fi; done; echo "$r"' 2>&1)
 [ "$tv" = " A&F0=F0:1(A&F0=F0) A&0F=0:1(A&0F=0) A=F0:1(A=F0) A!=F0:0 A!=0:1(A!=0) A=1|A=F0:1(A=F0) A=F0,B=0:0 B!=0:0 B=0:0 -:0 A&F0!=F0:0" ] \
   && ok "term/holds: a mask, !=, | (the alternative that holds named), an unread value and - as specified" || fail "term/holds:$tv"
+# P1's band thresholds (TVI-WO-1314 item 3), which the twin's read-back (1314 cycles: the band plus its poll) never meets, judged
+# by P1's own confirms and refutes (rows.tsv, step 1) on fed values: VOS = 1312 cycles (0x520, the band's end) confirms; 0x521 meets
+# neither; 0x600 (24 us) refutes; VOSRDY 1 at the first read (no band) refutes; ACTVOSRDY at 1024 cycles refutes. "c r" per case.
+p1=$(awk -F'\t' '$1 == "P1" && $2 == 1 { print $11 "\t" $12 }' "$kit/rows.tsv")
+tv=$(P1C=${p1%%$'\t'*} P1R=${p1#*$'\t'} bash -c 'set -u; declare -A V; '"$(sed -n '/^term() {/,/^}/p; /^holds() {/,/^}/p' "$kit/run.sh")"'
+r=; for c in 0/520/0 0/521/0 0/600/0 0/400/2000 400/400/0; do
+  IFS=/ read -r x y z <<<"$c"; printf -v V[ACT] 0x%08X 0x$x; printf -v V[VOS] 0x%08X 0x$y; printf -v V[VOSRDY_FIRST] 0x%08X 0x$z
+  a=0; holds "$P1C" && a=1; b=0; holds "$P1R" && b=1; r="$r $c:$a$b"; done; echo "$r"' 2>&1)
+[ "$tv" = " 0/520/0:10 0/521/0:00 0/600/0:01 0/400/2000:01 400/400/0:01" ] \
+  && ok "P1's terms on fed values: 0x520 confirms, 0x521 neither, 0x600, VOSRDY 1 at once and ACTVOSRDY at 1024 refute" || fail "P1's terms:$tv"
 
 # Every row's verdict on the twin's read-back, pinned (Renode's SetSeed 1: the read-backs repeat). A judge with confirms and
 # refutes swapped, or a term read wrongly, moves one of these.

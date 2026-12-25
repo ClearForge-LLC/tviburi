@@ -501,7 +501,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             if(!ActvosRdy)
             {
                 records.Refuse("TVI-PWR-VOS", Unmodeled, "PWR_D3CR", "VOS (15:14) = " + Bin(next, 2),
-                    "PWR_D3CR.VOS changed from " + Bin(vos, 2) + " to " + Bin(next, 2) + " while PWR_CSR1.ACTVOSRDY = 0 (" + (written ? "the supply configuration locked by an invalid pair" : "no supply configuration written yet")
+                    "PWR_D3CR.VOS changed from " + Bin(vos, 2) + " to " + Bin(next, 2) + " while the guard's ACTVOSRDY is 0 (" + (written ? "the supply configuration locked by an invalid pair; on revision V, CSR1 reads ACTVOSRDY 1 then (TVI-WO-1314 row P5), and whether silicon takes a VOS change then is not measured" : "no supply configuration written yet")
                         + "): \"As long as ACTVOSRDY indicates that voltage levels are invalid, the system is in Run* mode ... and VOS shall not be changed\"; no page says what silicon does with the write",
                     "RM0433 Rev 9 §6.4.1 p262; p265; §6.8.6 p310", State(), D3crOffset, word, width);
                 return true;
@@ -822,7 +822,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             R("PWR_CR3", 0x0C, "§6.8.4", "Res6", 6, 6, Any, "reserved", "reserved, set by revision V's reset value 0x46 (p307): kept or cleared on rev V, ArduPilot's clear (0x02) acknowledged by name (ruled 2026-11-26T09:31Z Q7); on rev Y (reset 0x06) 1 refuses TVI-PWR-FIELD; part of the lower byte written once (TVI-PWR-SUPPLY), compared as written; on rev V it reads 1 once the lower byte is written, whatever was written, as silicon did (TVI-WO-1314; bench/results/2026-12-25.tsv sha256 d38c3a35... rows P5, P2)", 308),
             R("PWR_CR3", 0x0C, "§6.8.4", "Res5_3", 5, 3, Zero, "reserved", "reserved: must be kept at reset value", 308),
             R("PWR_CR3", 0x0C, "§6.8.4", "SCUEN", 2, 2, Any, "modeled by the guard", "kept and served; the lower byte is written once after POR (p308): a later write that changes it is TVI-PWR-SUPPLY, predicted-fault, ignored in both modes, kept across a system reset (p307; ruled 2026-11-26T09:31Z Q6, bench row P2); on rev V it reads 0 once the lower byte is written, legal or not, to a power cycle, as silicon did (TVI-WO-1314; bench/results/2026-12-25.tsv sha256 d38c3a35... rows P5, P2); the once-only comparison is against what was written", 308),
-            R("PWR_CR3", 0x0C, "§6.8.4", "LDOEN", 1, 1, Any, "modeled by the guard", "kept and served, written once (as SCUEN); LDOEN = BYPASS (00, 11) is illegal (Table 34 p261): ignored, locking the register until a power cycle with ACTVOSRDY 0 (p308), TVI-PWR-SUPPLY, predicted-fault", 308),
+            R("PWR_CR3", 0x0C, "§6.8.4", "LDOEN", 1, 1, Any, "modeled by the guard", "kept and served, written once (as SCUEN); LDOEN = BYPASS (00, 11) is illegal (Table 34 p261): ignored, locking the register until a power cycle with ACTVOSRDY 0 (p308; on revision V CSR1 reads it 1 after the pair, TVI-WO-1314 row P5, while the guard's rules still take it as 0), TVI-PWR-SUPPLY, predicted-fault", 308),
             R("PWR_CR3", 0x0C, "§6.8.4", "BYPASS", 0, 0, Any, "modeled by the guard", "kept and served, written once (as SCUEN); with LDOEN, Table 34 p261's pair (as LDOEN)", 309),
             R("PWR_CPUCR", 0x10, "§6.8.5", "Res31_12", 31, 12, Zero, "reserved", "reserved: must be kept at reset value", 309),
             R("PWR_CPUCR", 0x10, "§6.8.5", "RUN_D3", 11, 11, Zero, "tag", "its reset value only: the low-power modes are not modeled", 309),
