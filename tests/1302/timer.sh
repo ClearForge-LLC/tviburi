@@ -89,7 +89,7 @@ console() { "$src/scripts/monitor-output" "$work/$1/renode.out"; }
 # OUT0, or that it printed none; diagnostics only, the check's condition is unchanged.
 regdiag() {
   local c p; c=$(console registrations 2>/dev/null)
-  for p in 'timer1 (' 'timer8 (' 'OUT0 '; do
+  for p in ' timer1 (' ' timer8 (' 'OUT0 '; do
     printf '%s\n' "$c" | grep -F -- "$p" | sed 's/^/  registrations printed: /' | grep . || echo "  registrations printed no line with '$p'"
   done
 }
