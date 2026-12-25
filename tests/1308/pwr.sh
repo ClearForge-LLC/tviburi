@@ -218,8 +218,10 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
     check "reset (ruled Q6): CR3 = 0x02, then machine Reset: CR3 still 0x02 (reads 0x42 on revision V, TVI-WO-1314) and ACTVOSRDY 1 (\"reset only by POR\", p307), D3CR back to Scale 3 (0x6000, p280); CR3 = 0x06 then refuses TVI-PWR-SUPPLY, predicted-fault, and CR3 stays 0x02 (reads 0x42)" \
       "[ \$rc = 3 ] && records reset 'len(recs) == 1 and recs[0][\"rule\"] == \"TVI-PWR-SUPPLY\" and recs[0][\"kind\"] == \"predicted-fault\" and recs[0][\"bit\"] == \"lower byte = 0x06\"' && [ \"\$(readout reset CR3)\" = 0x00000042 ] && [ \"\$(readout reset CSR1)\" = 0x00006000 ] && [ \"\$(readout reset D3CR)\" = 0x00006000 ] && [ \"\$(readout reset AFTER)\" = 0x00000042 ]" ;;
   recorded)
-    PLATFORM_SED=$rec run_case recorded - 'sysbus WriteDoubleWord 0x5802480C 0x2' 'sysbus WriteDoubleWord 0x5802480C 0x1000006' "${reads[@]}"
-    check "recorded (ruled Q6): pwr recorded: CR3 = 0x02, then 0x01000006 records one would-refuse (TVI-PWR-SUPPLY) and the lower byte is still ignored, the upper byte taken: CR3 reads 0x05000042 (revision V's read-back, TVI-WO-1314); never a pass at the check" \
+    # TVI-WO-1314: revision V reads SCUEN 0, so 0x02 and 0x06 read alike; the third write (0x02 again, the byte kept) passes only
+    # if the guard kept 0x02 (mutant PW04).
+    PLATFORM_SED=$rec run_case recorded - 'sysbus WriteDoubleWord 0x5802480C 0x2' 'sysbus WriteDoubleWord 0x5802480C 0x1000006' 'sysbus WriteDoubleWord 0x5802480C 0x1000002' "${reads[@]}"
+    check "recorded (ruled Q6): pwr recorded: CR3 = 0x02, then 0x01000006 records one would-refuse (TVI-PWR-SUPPLY) and the lower byte is still ignored, the upper byte taken; 0x01000002 then records nothing (the byte kept is 0x02): CR3 reads 0x05000042 (revision V's read-back, TVI-WO-1314); never a pass at the check" \
       "[ \$rc = 1 ] && logged recorded 'len(recs) == 1 and recs[0][\"tviburi\"] == \"would-refuse\" and recs[0][\"rule\"] == \"TVI-PWR-SUPPLY\"' && [ \"\$(readout recorded CR3)\" = 0x05000042 ]" ;;
   locked)
     PLATFORM_SED=$rec run_case locked - 'sysbus WriteDoubleWord 0x5802480C 0x3' 'sysbus WriteDoubleWord 0x5802480C 0x2' "${reads[@]}" 'sysbus WriteDoubleWord 0x58024818 0xC000'
