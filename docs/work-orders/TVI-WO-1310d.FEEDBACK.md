@@ -1,6 +1,6 @@
 # TVI-WO-1310d FEEDBACK
 
-Predictions: spike/1310d/PREDICTIONS.md, committed (c86b928) before any instrumented boot. They are scored at the stop after (1), once the 6975P-C and a second EPYC class are drawn. Stage 1 scores none of them.
+Predictions: spike/1310d/PREDICTIONS.md, committed (c86b928) before any instrumented boot. They are scored at the stop after (1), once the 6975P-C and a second EPYC class are drawn. Stage 1 scored none of them; stage 2 scores all eleven, below.
 
 ## Stage 1: the instrument (#122)
 
@@ -175,3 +175,78 @@ At E the GC state is the same in all ten boots: committed about 240 MB, heap abo
 - **EPYC 9V45:** main's spike top (about 717 MiB) also comes before P (5.6 s). The RSS is still high at P (652 MiB) and falls at about 9 s, mid-RunFor, to about 550.
 - On the 9V45 the old judge's +217.1 against every late candidate's +256-257 is the masking (about 40 MiB) the spike's top caused.
 - gen0 collections by E: 64 on the 8573C, 278 on the 9V45. At E, committed is about 315 MB on the 8573C and about 245 MB on the 9V45.
+
+## Stage 2: the judge on a-R (#122, ruled 2026-12-25T19:25Z (a))
+
+The ruling: "**Build (a):** the judge on a-R, the kernel's VmHWM after R. The ceiling stays on the whole-boot VmHWM. `not-judged.txt` is emptied. The budget, the boot count and the GC pin don't change." It came after F10 (a false `budget` on the 9V74 null) and the table above (the old judge masking a 256 MiB plant on two Xeon classes).
+
+**Stage 1's judge is replaced.** Its number was each boot's whole-boot max(peak, VmHWM). That number holds main's start-up spike. On the 6975P-C and 6973P-C the spike masked +178 and +89 MiB of the plant, and on the 9V74 its two-level step split the sides into a false `budget` (F10). The number after R is past the spike on every class drawn: it reads every plant at +245.9 to +257.1 MiB and every CI null within ±6.8 MiB.
+
+### What was built
+- `tools/tviburi-budget/src/main.rs`:
+  - The budget weighs `late()`, the larger of `hwm_re` and `hwm_ez`: the kernel's VmHWM from mark R to E (RunFor) and from E to Z.
+  - A boot without both does not count (`failed-boot`, "no VmHWM after R").
+  - The window, its median, `spread`, the 32 MiB budget and the 5-boot minimum are unchanged. They now act on that number.
+  - The ceiling stays on the whole boot's max(peak, VmHWM). `NOTE no-vmhwm` now says the boot is held to the ceiling at its sampled peak.
+- `tools/tviburi-budget/not-judged.txt`: emptied, its reason given. The mechanism and its tests stay.
+- `tools/tviburi-budget/draws/`: the eight draws of the table above, each a job's `RUNS` rows as printed. The unit test `the_committed_draws_are_judged_after_r` judges them and pins each verdict and both medians:
+  - the 9V74 split passes at +6.8 MiB;
+  - every plant refuses `budget`.
+  - `the_9v74_split_was_a_false_budget_on_the_whole_boot` keeps F10: the same rows on the old number give +45,676 KiB.
+- `tests/spike.sh` `budgetrow`: its consoles carry the four marks, and boot 6's line names "no VmHWM after R".
+- `tests/1301/ci-memory.sh`: comments only.
+- `tests/1201/test-budget.sh`: unchanged. The plant's bound (over 128 MiB, at most 512 MiB) is the same.
+
+### P1-P11, scored (the eight committed draws, and their logs)
+
+| # | prediction | measured | score |
+|---|---|---|---|
+| P1 | The marks print in every boot, and `clear_refs` works in CI | All four marks and their VmHWMs in all 80 boots of the eight draws (six classes and Furnace). In every boot the E-Z window's VmHWM reads under R-E's, which an unreset high-water mark cannot do, so the resets took. | ✔ |
+| P2 | The marks cost under 1% of wall; old-judge numbers stay within main's spread of an uninstrumented Furnace control | No uninstrumented control was run | not scored (a miss of the method) |
+| P3 | P and R within 1 s; a-P and a-R within 2 MiB | R comes 1.01 to 1.79 s after P (the 7763 1.79, Furnace 1.62, the 8370C 1.42). a-P equals a-R within 0.5 MiB on every CI class, and within 2.5 MiB on Furnace | ✘ time / ✔ CI, ✘ Furnace (2.5) |
+| P4 | On the 6975P-C the spike falls before P; a-P reads the plant at +230 MiB or more | Main's spike (768-781 MiB) tops out at 3-4 s and falls by 5 s, and P is at 5.9-6.0 s. a-P reads +257.1 | ✔ |
+| P5 | On Furnace and EPYC, P lands before the fall, and a-P keeps the masking (about 62 MiB on the 9V45) | P lands after the fall: the 9V45 spike is at 4 s with P at 5.6-5.8 s, the 7763's is at 6-7 s with P at 10.5-10.6 s, and Furnace's at 4 s with P at 6.0 s (one boot at 9.3 s, mid-plateau). a-P reads +256.4 (9V45) and +255.2 (7763) against the old judge's +217.1 and +222.1: no masking | ✘ |
+| P6 | E after the fall on every class; a-E reads the plant at +240 MiB or more | E at 14.7-29.3 s, after the fall on every class. a-E reads +245.8 to +262.4 | ✔ |
+| P7 | Under a-E, main's spread is smaller than under the old judge on every class, and under 16 MiB | Main's span, old against a-E (MiB): 7763 0.9/12.0, 9V45 2.5/7.3, 6973P-C 2.4/10.3, 8573C 3.2/10.4, 6975P-C 4.6/0.8, 9V74 63.5/14.2, 8370C 74.3/31.3, Furnace 152.8/64.6 | ✘ |
+| P8 | No candidate gives a false `budget` on a null draw that the old judge doesn't | The CI nulls (8573C, 8370C, 9V74): no candidate refuses, while the old judge refuses the 9V74. Furnace f1's null: the old judge and a-E/b-E both claim a false `budget`, and a-P/a-R/b-P/b-R refuse `spread` | ✔ |
+| P9 | b-X reads 0 to 31 MiB under a-X, the sampler's miss | a-R minus b-R reads -2.6 to +4.2 MiB, and a-P minus b-P -2.2 to +0.9: the sampler misses little after P, and can read up to 2.6 MiB over VmHWM | ✘ |
+| P10 | On the 6975P-C at P the GC holds committed within 40 MB of its heap; elsewhere 120-240 MB | Committed minus heap at P (MB): 6975P-C 113-121, 8370C 94-126, 7763 123-132, 9V74 113-146, 9V45 145-154, 6973P-C 150-156, 8573C 152-156, Furnace 119-242. The 6975P-C has not returned the start-up heap at P, so 1310c's reading (a) is not borne out | ✘ |
+| P11 | The start-up growth a late number lets through (the ceiling minus main's judged spike) is about 740 MiB on the 6975P-C and 700-790 elsewhere | 754 MiB on the 6975P-C, 765 on Furnace, and 824-882 on the other CI classes (9V74 882, 9V45 835) | ✔ 6975P-C / ✘ elsewhere |
+
+### Stage 2 findings
+
+**F11. On the 8370C the number after R is the whole boot's.** Type: limit. Owner: none now. No decision needed.
+- That class's high water falls in RunFor: `hwm_re` equals the whole boot's within 0.6 MiB in every boot of job 160078027872.
+- So a-R keeps the old judge's spread there. Main's span is 74.5 MiB under a-R and 74.3 under the old judge (681, 723-725 and 757 MiB). The window took the three boots at 723-725 MiB, and the draw passed at +1.2 MiB.
+- A 3/2 against 2/3 split on that class's levels would be a false `budget` under a-R as it was under the old judge. The judge's header names the window's limit.
+
+**F12. Furnace's nulls stay noisy after R.** Type: limit. Owner: none (Furnace is not CI).
+- On f1's null (load 15-37), a-R refused `spread` (+114.1 MiB) where the old judge claimed a false `budget`.
+- Main's span on f1's plant draw is 48.4 MiB under a-R.
+
+**F13. T10-38 is retired as equivalent.** With the shipped list empty, `verdict(boots, NOT_JUDGED, model)` and `verdict(boots, "", model)` are the same program. F4's stage-2 plan was retire it; the `run(args)` refactor F4 also proposed is not built, because no call main makes can now differ by list.
+- `main_judges_every_class_on_the_shipped_list` holds the empty list: T10-46 writes the 6975P-C back into not-judged.txt, and that test then fails.
+
+**F14. What the number after R does not see.** Type: limit, from the ruled definition. Owner: none. Found by the adversarial pass.
+- **Growth in a second process.** `late()` reads Renode's own VmHWM. The sampled tree sum, `peak_kib`, which the old number took, now reaches only the ceiling. `processes` is 1 in all 80 committed rows.
+- **Growth after mark Z, during `quit`.** It is folded into `vmhwm_kib`, so the ceiling holds it, but the budget does not. `a_vmhwm_over_the_sample_counts_against_the_ceiling_not_the_budget` pins this.
+
+**F15. Stale prose outside this stage's diff.** Type: backlog. Owner: the next work order on these files.
+- **The NOT JUDGED line** (`main.rs` `not_judged`, `tests/1201/runner-class.sh:19`) still gives "main's early spike masks about 200 MiB of later growth (1310c-F1)" as its reason. A class listed again would print a reason a-R has removed. runner-class.sh is outside this fence, and the line is the tests' pinned text.
+- **`tests/1201/test-budget.sh`'s header (lines 14-19) and its probe comment** describe a listed class in the present tense.
+- **`spike/1310/judge.sh`** feeds 8-column tables with no MODEL, so it now exits 2. It is a measurement script, not in CI.
+
+**F16. The `NOTE no-vmhwm` mechanism could go (reduction finding, not taken).** It existed because a missing VmHWM changed the judged number. Now it only says that the ceiling was held at the sampled peak. Removing it is a feature removal, about −24 lines with T10-02 and T10-05. That is the architect's call.
+
+### Gates (stage 2)
+- **Adversarial pass** (a fresh Opus subagent, read only, on the diff):
+  - It recomputed every committed draw's medians from `hwm_re`/`hwm_ez` with the window rule, and all eight match the pinned ones.
+  - No blocking defect. Taken:
+    - a window VmHWM of 0 is no reading (T10-47);
+    - `a_failed_boot_with_a_low_peak_…` had gone vacuous, and now lowers the boots' number after R;
+    - nothing pinned the marks to their columns, so `budgetrow-marks` now does (T10-48);
+    - two comments said more than the tests hold, and are corrected.
+  - Kept as limits: F14. Reported: F15.
+- **Reduction pass (diff):** −5 net in code and tests together with the review fixes (+24 −29) · 4 duplicates removed · 0 dead paths removed · 3 protected kept · 1 finding (F16).
+  - The cuts: `the_shipped_list_is_empty` (`main_judges_every_class_on_the_shipped_list` holds it), the draws test's derived asserts (its pinned medians hold them), not-judged.txt's repeated figures, one duplicated figure, `budgetrow`'s comment, ci-memory.sh's restated constants, and a no-op struct update.
+- **Mutants:** T10-38 retired (F13). T10-41 to T10-48 added: T10-41 to T10-47 on the judge, killed by `unit`, and T10-48 on ci-memory.sh's marks, killed by `budgetrow:budgetrow-marks`.

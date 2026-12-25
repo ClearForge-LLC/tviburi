@@ -239,8 +239,7 @@ t_budgetlisted() { # TVI-WO-1310c (the review of #116, 2026-12-25T04:20Z): tests
 t_budgetrow() { # #122's review (11:15Z): tests/1301/ci-memory.sh's row of a boot that left no console (it exited before Renode,
   # e.g. "release build failed") is whole, with boot_end 0, so it reaches the judge and is refused by name, failed-boot; the
   # step does not abort. Five boots a side with a console and a cost (tests/1301/ci-memory.sh --row), the sixth branch boot with
-  # neither, judged by this tree's tools/tviburi-budget. Each counted boot's console carries the four marks (tests/1301/replay-1301.sh):
-  # the judge weighs the VmHWM of the windows after R (TVI-WO-1310d stage 2).
+  # neither, judged by this tree's tools/tviburi-budget.
   local d=$work/budgetrow h=sha256:$(printf '%064d' 0) s r none
   mkdir -p "$d/none"
   echo "replay-1301: release build failed" >"$d/none/replay.txt"
@@ -254,6 +253,9 @@ t_budgetrow() { # #122's review (11:15Z): tests/1301/ci-memory.sh's row of a boo
   rc=0; bash "$src/tests/1301/ci-memory.sh" --row branch 6 "$d/none" "$h" >"$d/none.tsv" 2>/dev/null || rc=$?
   none=$(tail -n +2 "$d/none.tsv")
   { head -1 "$d/main-1.tsv"; for f in "$d"/main-?.tsv "$d"/branch-?.tsv "$d/none.tsv"; do tail -n +2 "$f"; done; } >"$d/runs.tsv"
+  col() { awk -F'\t' -v c="$1" 'NR == 1 { for (i = 1; i <= NF; i++) if ($i == c) k = i; next } { print $k }' "$d/main-1.tsv"; }
+  check "budgetrow-marks: each mark's VmHWM is its window's column (P's hwm_0p, R's hwm_pr, E's hwm_re, Z's hwm_ez)" \
+    '[ "$(col hwm_0p) $(col hwm_pr) $(col hwm_re) $(col hwm_ez)" = "700001 650001 600001 590001" ]'
   check "budgetrow-whole: a boot with no console or cost gives exit 0 and a whole row, boot_end 0" \
     '[ $rc = 0 ] && [ "$(awk -F"\t" "{print NF}" "$d/none.tsv" | sort -u | wc -l)" = 1 ] && [ "$(cut -f1,2,6 <<<"$none")" = "$(printf "branch\t6\t0")" ]'
   pod budgetrow-judge "$src" -v "$d:/d:ro,Z" -- sh -c 'export PATH=/opt/cargo/bin:$PATH RUSTUP_HOME=/opt/rustup CARGO_HOME=/out/cargo-home;

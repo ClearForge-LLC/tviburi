@@ -3,6 +3,5 @@
 # The judge (src/main.rs, by include_str!) says NOT JUDGED on a listed model and exits 3; tests/1201/test-budget.sh reads this
 # file to know which runners must say so.
 #
-# 1310c-F1: main's early spike masked about 200 MiB of later growth on the Xeon 6975P-C, which this list held until
-# TVI-WO-1310d (ruled 2026-12-25T19:25Z): the judge weighs the kernel's VmHWM after mark R, past the spike, and reads that class's
-# 256 MiB plant at +257.1 MiB (CI job 160078027879; src/main.rs, draws/). So no class is listed now.
+# 1310c-F1: main's early spike masked later growth on the Xeon 6975P-C; judged after R (TVI-WO-1310d, ruled
+# 2026-12-25T19:25Z; src/main.rs) it does not. So no class is listed now.

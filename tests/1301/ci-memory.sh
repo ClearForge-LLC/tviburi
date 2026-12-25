@@ -12,9 +12,8 @@
 # This script only boots and hands off (RUL-14, ruled 2026-11-24T01:05Z): one row per boot of what it sampled (the
 # peak, the boot's end, the witnesses of each side's release, GPIO would-refuse), under a header naming the columns.
 # The judge is tools/tviburi-budget, built from this checkout and unit-tested here before it judges. It decides
-# whether each boot counts and computes the two medians, and it refuses by name: failed-boot, too-few-boots (fewer
-# than 5 a side), ceiling (a branch boot over 1,572,864 KiB, the whole boot's), budget (the branch's median of the
-# kernel's VmHWM after mark R more than 32 MiB over main's; TVI-WO-1310d). Exit 0 only on its PASS. In CI (TVIBURI_CI=1) containers run bare on the unshared runner; elsewhere
+# whether each boot counts and computes the two medians, and it refuses by name (failed-boot, too-few-boots, ceiling,
+# budget, spread; its header gives each). Exit 0 only on its PASS. In CI (TVIBURI_CI=1) containers run bare on the unshared runner; elsewhere
 # under capped-run.
 set -euo pipefail
 
