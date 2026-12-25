@@ -12,7 +12,7 @@
 #       stand-in keeps what run.sh writes until a reset: a power cycle confirmed that did not happen leaves the marker 0 (unclear).
 #       Then the gates (F1 asked and a power cycle after it; F2 needs --allow-erase in every mode), the verdict rule's terms from
 #       run.sh itself, and every row's verdict on the twin's read-back against the pinned list below.
-# pinned: A1=confirms B1=refutes B2=refutes B3=unclear B4=refutes B5=refutes B6=refutes D1=refutes D2=unclear D3=unclear F1=refutes F2=refutes F3=confirms F4=refutes F5=refutes G1=confirms P1=confirms P2=unclear P3=confirms P5=confirms R1=unclear R10=refutes R13=refutes R3=refutes R9=confirms T1=refutes T2=confirms X1=unclear
+# pinned (LC_ALL=C order): A1=confirms B1=refutes B2=refutes B3=unclear B4=refutes B5=refutes B6=refutes D1=refutes D2=unclear D3=unclear F1=refutes F2=refutes F3=confirms F4=refutes F5=refutes G1=confirms P1=confirms P2=unclear P3=confirms P5=confirms R10=refutes R13=refutes R1=unclear R3=refutes R9=confirms T1=refutes T2=confirms X1=unclear
 # The twin's read-back is recorded, not judged: in recorded mode a would-refuse write passes on, so the twin may well read as
 # a refute. SRC defaults to a `git archive HEAD` export. TVIBURI_CI=1: plain `podman run`, for a disposable CI runner only.
 set -euo pipefail
@@ -108,6 +108,8 @@ case $1 in
     [ "$a" = 0x5c001000 ] && { echo "5c001000: 20036450"; exit 0; }
     [ -f "$k/power-on" ] && rm -f "$k/mem" "$k/power-on"
     v=$(awk -v a="$(printf '0x%08x' $((a)))" '$1 == a { v = $2 } END { if (v != "") print v }' "$k/mem" 2>/dev/null)
+    # override: lines "ELF ADDRESS VALUE" a case feeds in place of the twin's read-back (P3's and D1's requirements)
+    [ -n "$v" ] || v=$(awk -v e="$(cat "$k/last-elf" 2>/dev/null)" -v a="$a" '$1 == e && $2 == a { print $3 }' "$k/override" 2>/dev/null)
     [ -n "$v" ] || v=$(awk -v e="$(cat "$k/last-elf" 2>/dev/null)" -v a="$a" '$1 == e && $2 == a { print $3 }' "$k/values.txt")
     [ -n "$v" ] || exit 1
     v=$(printf '%s' "${v#0x}" | tr 'A-F' 'a-f')
@@ -209,6 +211,18 @@ rc=0; (cd "$kit" && printf 'y\n' | ./run.sh F1 B1) >"$work/f1s.out" 2>&1 || rc=$
 grep -q 'F2 skipped: erases' "$work/f2a.out" && ! grep -q '^download' "$kit/calls.log" \
   && ok "F2 attended without --allow-erase: skipped, nothing flashed" || fail "F2 attended without --allow-erase ran"
 
+# The requirements a twin read-back always meets, fed values that do not meet them: P3 with USB33RDY never dropped
+# (STILL_READY 1), D1 with no stream end (LISR 0) and its word still 0. Each is unclear, never the verdict its other terms give.
+printf 'bench-p3.elf 0x20000114 0x00000001\n' >"$kit/override"
+rc=0; (cd "$kit" && ./run.sh P3 </dev/null) >"$work/p3still.out" 2>&1 || rc=$?
+grep -qE $'^P3\t.*\tunclear$' "$work/p3still.out" && grep -q 'requirement not met (MARK=AF7E0002,STILL_READY=0)' "$work/p3still.out" \
+  && ok "P3 with STILL_READY 1: unclear (requirement not met)" || fail "P3 with STILL_READY 1 was not unclear"
+printf 'dma-tcm.elf 0x40020000 0x00000000\ndma-tcm.elf 0x20000400 0x00000000\n' >"$kit/override"
+rc=0; (cd "$kit" && ./run.sh D1 </dev/null) >"$work/d1noend.out" 2>&1 || rc=$?
+grep -qE $'^D1\t.*\tunclear$' "$work/d1noend.out" && grep -q 'requirement not met (MARK=AF7E0002,LISR&28!=0)' "$work/d1noend.out" \
+  && ok "D1 with LISR 0 and DEST 0: unclear (no stream end), not a confirm" || fail "D1 with no stream end was not unclear"
+rm -f "$kit/override"
+
 # The verdict rule's parts, from run.sh itself: a mask, !=, |, an unread value (never holds, either way), and "-".
 tv=$(bash -c 'set -u; declare -A V; '"$(sed -n '/^term() {/,/^}/p; /^holds() {/,/^}/p' "$kit/run.sh")"'
 V[A]=0x000000F0; V[B]=unread
@@ -219,9 +233,9 @@ r=; for c in "A&F0=F0" "A&0F=0" "A=F0" "A!=F0" "A!=0" "A=1|A=F0" "A=F0,B=0" "B!=
 
 # Every row's verdict on the twin's read-back, pinned (Renode's SetSeed 1: the read-backs repeat). A judge with confirms and
 # refutes swapped, or a term read wrongly, moves one of these.
-pinned="$(sed -n 's/^# pinned: //p' "$src/bench/selftest.sh")"
+pinned="$(sed -n 's/^# pinned (LC_ALL=C order): //p' "$src/bench/selftest.sh")"
 got_v=$(cat "$work/group1.out" "$work/P2.out" "$work/P5.out" "$work/g2.out" "$work/g3.out" "$work/f1.out" "$work/p1.out" \
-  | awk -F'\t' '/^[A-Z][0-9]+\t/ && NF == 6 { print $1 "=" $6 }' | sort -u | paste -sd' ' -)
+  | awk -F'\t' '/^[A-Z][0-9]+\t/ && NF == 6 { print $1 "=" $6 }' | LC_ALL=C sort -u | paste -sd' ' -)
 [ "$got_v" = "$pinned" ] && ok "every row's verdict on the twin as pinned ($(wc -w <<<"$pinned") rows)" || fail "verdicts on the twin: '$got_v', pinned '$pinned'"
 
 echo "selftest: $fails failure(s); work in $work"
