@@ -933,6 +933,7 @@ T10-34-endFailFirst	tests/1201/runner-class.sh	FAILED"; return 1; fi	FAILED"; fi
 T10-35-endListedGuard	tests/1201/runner-class.sh	if [ -n "${2:-}" ]; then	if [ -z "${2:-}" ]; then	budgetlisted	budgetlisted:budgetlisted-end
 T10-36-endFailed	tests/1201/runner-class.sh	if [ "$1" != 0 ]; then	if false; then	budgetlisted	budgetlisted:budgetlisted-end-failed
 T10-37-stepVerdicts	tests/1201/runner-class.sh	NOT JUDGED\\|REFUSE\\|MEDIANS\\|PASS	NOT JUDGED\\|PASS	budgetlisted	budgetlisted:budgetlisted-step-verdicts
+T10-38-mainOwnList	tools/tviburi-budget/src/main.rs	verdict(boots, NOT_JUDGED, model)	verdict(boots, "", model)	unit	unit
 IP01-pinDrift	tests/ci/image-pin.sh	[ "$ours" = "$theirs" ] ||	true ||	imagepin	imagepin:pin-drift
 IP02-pinOne	tests/ci/image-pin.sh	wc -l)" = 1 ]	wc -l)" != 0 ]	imagepin	imagepin:pin-two
 IP03-pinForm	tests/ci/image-pin.sh	pin='ghcr	pin='.*'; : 'ghcr	imagepin	imagepin:pin-tag

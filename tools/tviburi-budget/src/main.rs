@@ -258,6 +258,11 @@ fn model_arg(args: &[String]) -> Option<&str> {
     Some(model.trim()).filter(|m| !m.is_empty())
 }
 
+/// The verdict on the list this judge ships, not-judged.txt: what main prints.
+fn verdict_shipped(boots: &[Boot], model: &str) -> (Vec<String>, u8) {
+    verdict(boots, NOT_JUDGED, model)
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
     let Some(model) = model_arg(&args) else {
@@ -271,7 +276,7 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let (lines, code) = verdict(&boots, NOT_JUDGED, model);
+    let (lines, code) = verdict_shipped(&boots, model);
     for line in lines {
         println!("{line}");
     }
@@ -652,6 +657,16 @@ mod tests {
         for a in [&["b", "runs.tsv"][..], &["b", "runs.tsv", " \t "], &["b", "runs.tsv", LISTED, "x"], &["b"]] {
             assert_eq!(model_arg(&args(a)), None, "{a:?}");
         }
+    }
+    #[test]
+    fn main_judges_on_the_shipped_list() {
+        // Every model not-judged.txt lists is NOT JUDGED by what main runs, and an unlisted one is judged (#116's review).
+        let plant = both(700_000, 962_144);
+        for model in listed(NOT_JUDGED) {
+            let line = format!("NOT JUDGED: runner class {model}, where main's early spike masks about 200 MiB of later growth (1310c-F1)");
+            assert_eq!(verdict_shipped(&plant, model), (vec![line], 3), "{model}");
+        }
+        assert_eq!(verdict_shipped(&plant, "AMD EPYC 7763 64-Core Processor"), (report(&judge(&plant)), 1));
     }
     #[test]
     fn a_listed_runner_is_not_judged() {
