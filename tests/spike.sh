@@ -239,13 +239,15 @@ t_budgetlisted() { # TVI-WO-1310c (the review of #116, 2026-12-25T04:20Z): tests
 t_budgetrow() { # #122's review (11:15Z): tests/1301/ci-memory.sh's row of a boot that left no console (it exited before Renode,
   # e.g. "release build failed") is whole, with boot_end 0, so it reaches the judge and is refused by name, failed-boot; the
   # step does not abort. Five boots a side with a console and a cost (tests/1301/ci-memory.sh --row), the sixth branch boot with
-  # neither, judged by this tree's tools/tviburi-budget.
+  # neither, judged by this tree's tools/tviburi-budget. Each counted boot's console carries the four marks (tests/1301/replay-1301.sh):
+  # the judge weighs the VmHWM of the windows after R (TVI-WO-1310d stage 2).
   local d=$work/budgetrow h=sha256:$(printf '%064d' 0) s r none
   mkdir -p "$d/none"
   echo "replay-1301: release build failed" >"$d/none/replay.txt"
   for s in main branch; do for r in 1 2 3 4 5; do
     mkdir -p "$d/$s-$r"
-    printf 'AETHELGARD-BOOT-BEGIN\r\nusart3: {"tviburi":"witness","model_version":"%s"}\r\nAETHELGARD-BOOT-END\r\n' "$h" >"$d/$s-$r/2-accept.console.txt"
+    { for m in "P 1.5 70000$r" "R 1.6 65000$r" "E 2.0 60000$r" "Z 3.0 59000$r"; do set -- $m; printf 'TVIBURI-MARK %s t=%s hwm=%s\r\n' $1 $2 $3; done
+      printf 'AETHELGARD-BOOT-BEGIN\r\nusart3: {"tviburi":"witness","model_version":"%s"}\r\nAETHELGARD-BOOT-END\r\n' "$h"; } >"$d/$s-$r/2-accept.console.txt"
     echo "peak_tree_vmrss_kib=70000$r vmhwm_kib=70000$r wall_s=20.0 start_epoch=1" >"$d/$s-$r/2-accept.cost.txt"
     bash "$src/tests/1301/ci-memory.sh" --row $s $r "$d/$s-$r" "$h" >"$d/$s-$r.tsv"
   done; done
@@ -257,7 +259,7 @@ t_budgetrow() { # #122's review (11:15Z): tests/1301/ci-memory.sh's row of a boo
   pod budgetrow-judge "$src" -v "$d:/d:ro,Z" -- sh -c 'export PATH=/opt/cargo/bin:$PATH RUSTUP_HOME=/opt/rustup CARGO_HOME=/out/cargo-home;
     cargo run --quiet --offline --locked --manifest-path /repo/tools/tviburi-budget/Cargo.toml --target-dir /out/target -- /d/runs.tsv unlisted'
   check "budgetrow-judged: the judge refuses that boot by name, failed-boot, and nothing else (exit 1)" \
-    '[ $rc = 1 ] && [ "$(grep "^REFUSE" "$work/budgetrow-judge.stdout")" = "REFUSE failed-boot: branch boot 6 does not count (no peak sampled; boot end 0; no witness of its release)" ]'
+    '[ $rc = 1 ] && [ "$(grep "^REFUSE" "$work/budgetrow-judge.stdout")" = "REFUSE failed-boot: branch boot 6 does not count (no peak sampled; no VmHWM after R; boot end 0; no witness of its release)" ]'
 }
 
 t_afcheck() { # TVI-WO-1301 (1): its unit tests (each a planted change it must catch), then the committed data

@@ -13,8 +13,8 @@
 # peak, the boot's end, the witnesses of each side's release, GPIO would-refuse), under a header naming the columns.
 # The judge is tools/tviburi-budget, built from this checkout and unit-tested here before it judges. It decides
 # whether each boot counts and computes the two medians, and it refuses by name: failed-boot, too-few-boots (fewer
-# than 5 a side), ceiling (a branch boot over 1,572,864 KiB), budget (the branch's median more than 32 MiB over
-# main's). Exit 0 only on its PASS. In CI (TVIBURI_CI=1) containers run bare on the unshared runner; elsewhere
+# than 5 a side), ceiling (a branch boot over 1,572,864 KiB, the whole boot's), budget (the branch's median of the
+# kernel's VmHWM after mark R more than 32 MiB over main's; TVI-WO-1310d). Exit 0 only on its PASS. In CI (TVIBURI_CI=1) containers run bare on the unshared runner; elsewhere
 # under capped-run.
 set -euo pipefail
 
@@ -26,8 +26,9 @@ header() {
   printf '%s\t' side run peak_kib vmhwm_kib wall_s boot_end witnesses_own witnesses_other would_refuse rss_anon_kib rss_file_kib \
     rss_shmem_kib anon_huge_kib threads processes
   printf 'snapshot_sum_kib\t'
-  # TVI-WO-1310d (1), measurement: each mark's time (s from the boot's start), the kernel's VmHWM of each window (start to P, P to R,
-  # R to E, E to Z; tests/1301/replay-1301.sh), and the sampled tree VmRSS's highest after each of P, R and E. The judge ignores them.
+  # TVI-WO-1310d: each mark's time (s from the boot's start), the kernel's VmHWM of each window (start to P, P to R, R to E, E to Z;
+  # tests/1301/replay-1301.sh), and the sampled tree VmRSS's highest after each of P, R and E. The judge weighs hwm_re and hwm_ez,
+  # the windows after R (stage 2, ruled 2026-12-25T19:25Z); the rest are the record.
   printf '%s\t' t_p t_r t_e t_z hwm_0p hwm_pr hwm_re hwm_ez peak_after_p peak_after_r
   printf 'peak_after_e\n'
 }
@@ -39,9 +40,9 @@ boot_row() {
   con=$out/2-accept.console.txt cost=$(cat "$out/2-accept.cost.txt" 2>/dev/null || true)
   peak=$(sed -n 's/.*peak_tree_vmrss_kib=\([0-9]*\).*/\1/p' <<<"$cost")
   wall=$(sed -n 's/.*wall_s=\([0-9.]*\).*/\1/p' <<<"$cost")
-  # The kernel's own high-water mark beside the sampled peak, and judged: the judge weighs each boot at the larger of the two
-  # (TVI-WO-1310, reversing the 2026-12-07T02:41Z ruling that it was a column, not judged). A peak well under VmHWM is a sample
-  # the 0.1 s sampler missed: by up to 31 MiB on a 4-core CI runner, where `spread` refused the miss (#104; spike/1310).
+  # The kernel's own high-water mark over the whole boot beside the sampled peak: the judge holds each branch boot to the ceiling
+  # at the larger of the two (TVI-WO-1310). A peak well under VmHWM is a sample the 0.1 s sampler missed: by up to 31 MiB on a
+  # 4-core CI runner (#104; spike/1310).
   hwm=$(sed -n 's/.*vmhwm_kib=\([0-9]*\).*/\1/p' <<<"$cost")
   end=$(grep -a -c '^AETHELGARD-BOOT-END' "$con" 2>/dev/null || true)
   mine=$(grep -a -c "\"tviburi\":\"witness\".*\"model_version\":\"$h\"" "$con" 2>/dev/null || true)
