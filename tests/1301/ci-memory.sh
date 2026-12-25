@@ -103,7 +103,11 @@ cpu=$(runner_cpu)
 # first boot's extra cost falls on both sides alike.
 printf '%s\t' side run peak_kib vmhwm_kib wall_s boot_end witnesses_own witnesses_other would_refuse rss_anon_kib rss_file_kib \
   rss_shmem_kib anon_huge_kib threads processes >"$work/runs.tsv"
-printf 'snapshot_sum_kib\n' >>"$work/runs.tsv"
+printf 'snapshot_sum_kib\t' >>"$work/runs.tsv"
+# TVI-WO-1310d (1), measurement: each mark's time (s from the boot's start), the kernel's VmHWM of each window (start to P, P to R,
+# R to E, E to Z; tests/1301/replay-1301.sh), and the sampled tree VmRSS's highest after each of P, R and E. The judge ignores them.
+printf '%s\t' t_p t_r t_e t_z hwm_0p hwm_pr hwm_re hwm_ez peak_after_p peak_after_r >>"$work/runs.tsv"
+printf 'peak_after_e\n' >>"$work/runs.tsv"
 for r in $(seq 1 "$runs"); do
   order="main branch"; [ $((r % 2)) = 0 ] && order="branch main"
   for s in $order; do
@@ -141,8 +145,27 @@ for r in $(seq 1 "$runs"); do
       bash "$here/tests/1301/witnessed.sh" "$con" "$work/rel-$s/release/MANIFEST" >"$out/witnessed.txt" 2>&1 || unwitnessed="${unwitnessed:-} $r"
       cat "$out/witnessed.txt"
     fi
-    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' $s $r "$peak" "${hwm:-}" "${wall:-none}" "${end:-0}" "${mine:-0}" "${other:-0}" "${would:-0}" \
-      "$parts" >> "$work/runs.tsv"
+    st=$(sed -n 's/.*start_epoch=\([0-9.]*\).*/\1/p' <<<"$cost")
+    marks=$(tr -d '\r' <"$con" 2>/dev/null | awk -v st="${st:-0}" -v series="$out/2-accept.series.txt" '
+      /^TVIBURI-MARK [PREZ] t=/ { k = $2; for (i = 3; i <= NF; i++) { split($i, f, "="); v[k, f[1]] = f[2] }; seen[k] = 1 }
+      END {
+        while ((getline l < series) > 0) { split(l, x, " "); n++; ms[n] = x[1]; kib[n] = x[2] }
+        split("P R E", after, " ")
+        for (j = 1; j <= 3; j++) { a = after[j]; best[a] = ""; if (!seen[a]) continue
+          for (i = 1; i <= n; i++) if (ms[i] / 1000 >= v[a, "t"] && (best[a] == "" || kib[i] > best[a])) best[a] = kib[i] }
+        split("P R E Z", m, " ")
+        for (j = 1; j <= 4; j++) printf "%s\t", seen[m[j]] ? sprintf("%.2f", v[m[j], "t"] - st) : ""
+        for (j = 1; j <= 4; j++) printf "%s\t", v[m[j], "hwm"]
+        printf "%s\t%s\t%s", best["P"], best["R"], best["E"]
+        for (j = 1; j <= 4; j++) if (seen[m[j]]) g = g sprintf(" %s %.1fs rss %s gc %s heap %s committed %s", m[j], v[m[j], "t"] - st, v[m[j], "rss"], v[m[j], "gc"], v[m[j], "heap"], v[m[j], "committed"])
+        print "\n" g }')
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' $s $r "$peak" "${hwm:-}" "${wall:-none}" "${end:-0}" "${mine:-0}" "${other:-0}" "${would:-0}" \
+      "$parts" "$(head -1 <<<"$marks")" >> "$work/runs.tsv"
+    # The boot's tree VmRSS each second (MiB), for where its start-up spike falls against the marks.
+    persec=$(awk 'NR == 1 { t0 = $1 } { s = int(($1 - t0) / 1000); if (!(s in m) || $2 > m[s]) m[s] = $2; if (s > last) last = s }
+      END { for (i = 0; i <= last; i++) printf " %s", (i in m) ? int(m[i] / 1024) : "-" }' "$out/2-accept.series.txt" 2>/dev/null || true)
+    echo "$s boot $r marks: windows' VmHWM 0-P/P-R/R-E/E-Z $(cut -f5-8 <<<"$(head -1 <<<"$marks")" | tr '\t' /) KiB; sampled highest after P/R/E $(cut -f9-11 <<<"$(head -1 <<<"$marks")" | tr '\t' /) KiB;$(tail -1 <<<"$marks")"
+    echo "$s boot $r VmRSS by s (MiB):$persec"
     echo "$s boot $r: peak ${peak:-none} KiB (VmHWM ${hwm:-none}), wall ${wall:-none} s, boot end ${end:-0}, witnesses of its release ${mine:-0}" \
       "and of another ${other:-0}, GPIO would-refuse ${would:-0}, host MemAvailable before $avail kB; at the peak" \
       "RssAnon/RssFile/RssShmem/AnonHugePages/Threads/processes/snapshot-sum $(tr '\t' / <<<"$parts")"
