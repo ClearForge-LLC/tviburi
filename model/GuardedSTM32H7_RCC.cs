@@ -14,7 +14,10 @@
 // selectors, the *ENR bits as written), serves those fields on read from the copies (RUL-17), and models each kernel clock
 // mux's current input (p371-372): a mux switches to a new selector value only while a clock is present on both its
 // current and its new input; until then no clock reaches the peripheral, and a system reset changes the selector
-// back to its reset value but not the mux's input.
+// back to its reset value but not the mux's input. One exception, measured on silicon (TVI-WO-1314 R-c; bench/results/2026-12-25.tsv
+// sha256 d38c3a35... rows R2, B7): on revision V (the PWR guard's `revision`), SPI123SEL leaves pll1_q_ck for per_ck on
+// hsi_ker_ck once per_ck runs if pll1_q_ck has never run since power-on (`pll1qRan`, kept by a machine Reset). With no PWR
+// guard, on revision Y, with per_ck on CSI or HSE, or for any other mux, input or target, p371-372's rule stands.
 //
 // The kernel clock's frequency, in one place (TVI-WO-1300c, ruled 2026-11-26T04:03Z): KernelHz (a peripheral's kernel clock)
 // and BusHz (sys_ck, rcc_hclk) are the overlay's only PLL and sys_ck rule; the USART, ADC, I2C and flash guards ask them and keep
@@ -328,6 +331,9 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             var d1 = inner.ReadDoubleWord(0x018);
             return clock == "sys_ck" ? sys : sys / Prescaler(d1 >> 8 & 0xF) / Prescaler(d1 & 0xF);
         }
+
+        // TVI-WO-1314 (P1's band, the PWR guard): sys_ck is the HSI (CFGR.SWS = 000, p393).
+        public bool SysOnHsi => (inner.ReadDoubleWord(CfgrOffset) >> 3 & 7) == 0;
 
         private double Hsi()
         {
@@ -828,6 +834,9 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 UnlockGuarded();
             }
+            // A passed write: pll1_q_ck's having run is noted, then the muxes settle. The what-if calls Settle alone, so a write it
+            // judges, and that is then refused, never counts as a run; nor does a reset (PLL1 is off after one).
+            pll1qRan |= Running("pll1_q_ck");
             Settle();
             Written?.Invoke(b, value);
         }
@@ -1146,7 +1155,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 // TVI-WO-1308 adversarial pass: sys_ck changed in Run* mode, before a valid supply configuration (p308, p262).
                 records.Refuse("TVI-RCC-VOS", Unmodeled, RegisterAt(offset), "sys_ck before the supply configuration",
-                    "sys_ck changed from " + (sys0?.ToString() ?? "no known frequency") + " to " + (sys1?.ToString() ?? "no known frequency") + " Hz while PWR_CSR1.ACTVOSRDY = 0 (no valid supply configuration written): "
+                    "sys_ck changed from " + (sys0?.ToString() ?? "no known frequency") + " to " + (sys1?.ToString() ?? "no known frequency") + " Hz while the PWR guard's ACTVOSRDY is 0 (no valid supply configuration written; on revision V CSR1 reads 1 after an invalid pair, TVI-WO-1314 row P5): "
                         + "PWR_CR3's lower byte \"shall be written before changing VOS level or ck_sys clock frequency\" (p308), and until ACTVOSRDY the system is in Run* mode (p262); no page says what silicon does with the change",
                     "RM0433 Rev 9 §6.8.4 p308; §6.4.1 p262; TVI-WO-1308 adversarial pass", State(), offset, value, 32);
                 return true;
@@ -1258,6 +1267,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
 
         // After every passed write and every reset: each mux whose selector differs from its input switches when a
         // clock is present on both (p371). per_ck feeds SPI123SEL, so it settles first (the array's order).
+        // One measured exception (TVI-WO-1314 R-c): on revision V, SPI123SEL left pll1_q_ck, which had never run since power-on,
+        // for per_ck (on hsi_ker_ck) once per_ck ran: SCK on PA5 at 250 kHz, 64 MHz / 256 (bench/results/2026-12-25.tsv sha256
+        // d38c3a35... rows R2, B7). Only that mux, that input never run and that target, with per_ck on hsi_ker_ck (CKPERSEL = 00, as
+        // measured); every other switch, per_ck on CSI or HSE included, keeps p371's rule.
         private void Settle()
         {
             foreach(var m in muxes)
@@ -1267,7 +1280,18 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 {
                     m.Current = m.Selector;
                 }
+                else if(NeverRanSwitch(m) && Running(m.Def.Sources[m.Selector]))
+                {
+                    m.Current = m.Selector;
+                }
             }
+        }
+
+        private bool NeverRanSwitch(MuxState m)
+        {
+            return m.Def == SpiMux && m.Def.Sources[m.Current] == "pll1_q_ck" && !pll1qRan && m.Def.Sources[m.Selector] == "per_ck"
+                && PerMux.Sources[muxes[0].Current] == "hsi_ker_ck"
+                && Pwr()?.Revision == "V";
         }
 
         private bool Running(string source)
@@ -1524,6 +1548,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         // modeled: the allow-list refuses the selector values that name them.
         private static readonly MuxDef PerMux = new MuxDef("RCC_D1CCIPR", 0x04C, "CKPERSEL", 28, 2, 412,
             "hsi_ker_ck", "csi_ker_ck", "hse_ck", "disabled");
+        // SPI123SEL keeps p371-372's rule but for one measured switch, pll1_q_ck never run to per_ck on hsi_ker_ck on revision V
+        // (`NeverRanSwitch`; TVI-WO-1314 R-c; bench/results/2026-12-25.tsv sha256 d38c3a35... rows R2, B7).
         private static readonly MuxDef SpiMux = new MuxDef("RCC_D2CCIP1R", 0x050, "SPI123SEL", 12, 3, 414,
             "pll1_q_ck", "pll2_p_ck", "pll3_p_ck", "I2S_CKIN", "per_ck", "disabled", "disabled", "disabled");
         private static readonly MuxDef I2cMux = new MuxDef("RCC_D2CCIP2R", 0x054, "I2C123SEL", 12, 2, 416,
@@ -1619,6 +1645,9 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         // from what the stock model reads back, which drops the top bit of each PLL2/3 field (a read-modify-write is no change).
         private readonly Dictionary<long, uint> divr = new Dictionary<long, uint> { [Pll1divrOffset] = DivrReset, [Pll1divrOffset + 8] = DivrReset, [Pll1divrOffset + 16] = DivrReset };
         private bool rmvfHeld;   // TVI-WO-1309 S6b: RMVF as silicon holds it (p451)
+        // TVI-WO-1314 (R-c): pll1_q_ck has run since power-on. Set after a passed write once it runs; kept by a machine Reset, which
+        // models a system reset (as rmvfHeld is; 1309-F18's ruling), so an order where it ran before a reset keeps the old refusal.
+        private bool pll1qRan;
         // Per PLL (1-3): a write to RCC_PLLnDIVR the stock model did not keep; and divr no longer silicon's value (ruled Q2).
         private bool[] divrUnkept = new bool[4];
         private bool[] divrUnknown = new bool[4];

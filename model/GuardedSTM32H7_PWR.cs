@@ -12,7 +12,11 @@
 //   the lower byte is kept; a later write that leaves it as it is passes (RUL-18 as amended); one that changes it is ignored, as
 //   silicon ignores it, and refused (predicted-fault) in both modes: in recorded mode the record is a would-refuse and the lower
 //   byte is still ignored, because ignoring it is the model (ruled Q6). An invalid LDOEN/BYPASS pair (00 or 11, Table 34 p261) is
-//   ignored and locks the register until a power cycle, with ACTVOSRDY left 0 (p308): predicted-fault. That state is reset only
+//   ignored and locks the register until a power cycle (p308): predicted-fault. On revision V, once the lower byte has been
+//   written, it reads back as one board's silicon did (TVI-WO-1314; bench/results/2026-12-25.tsv sha256 d38c3a35... rows P5,
+//   P2): bit 6 reads 1, SCUEN reads 0, and after an invalid pair, ignored with SCUEN cleared, ACTVOSRDY reads 1 (`ReadBack`).
+//   The guard's own ACTVOSRDY, which its rules judge by, stays 0 after an invalid pair: whether silicon then takes a VOS write
+//   is not measured. That state is reset only
 //   by POR ("This register is reset only by POR. It is not reset by wakeup from Standby mode and by the RESET pad", p307), so it
 //   survives `machine Reset` (ruled Q6: configure-once until a power-on reset).
 //   The voltage scale: PWR_D3CR.VOS kept and served (p310); VOS 00 is "Reserved (Scale 3 selected)" and is Scale 3. `Scale` is
@@ -20,7 +24,9 @@
 //   VOS that lowers the scale under the clocks then running (p310's second sentence; ruled Q9), refuse.
 //   The ready flags (ruled Q5): ACTVOSRDY rises at the valid supply configuration write, VOSRDY reads 1 from reset ("Following
 //   reset VOSRDY will be read 1", p310) and at once at a VOS write, USB33RDY follows USB33DEN at once: "no figure in RM0433 Rev 9
-//   or DS12117 Rev 10", acknowledged by name (bench rows P1, P3).
+//   or DS12117 Rev 10", acknowledged by name (bench rows P1, P3). One measured exception (TVI-WO-1314): after a Scale 3 to
+//   Scale 1 write with the LDO on and sys_ck on the 64 MHz HSI, VOSRDY reads 0 for 20.5 us, and the old scale stays in force
+//   until then (`Band`; bench/results/2026-12-25.tsv sha256 d38c3a35... row P1, RULING 6's margin).
 //   Its `Written` event (after every write it takes) lets the flash guard re-judge its wait states at a VOS change (p160, p310).
 //   DBP (PWR_CR1 bit 8, p305): kept and served; it write-protects PWR_CR2 here (p306) and RCC_BDCR in the RCC guard (p427; `Dbp`).
 //
@@ -54,6 +60,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Antmicro.Renode.Core;
 using Antmicro.Renode.Peripherals.Bus;
+using Antmicro.Renode.Time;
 
 namespace Antmicro.Renode.Peripherals.Tviburi
 {
@@ -89,7 +96,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 lock(sync)
                 {
-                    return ScaleOf(vos);
+                    return ScaleOf(InForce);
                 }
             }
         }
@@ -100,7 +107,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             {
                 lock(sync)
                 {
-                    return "PWR_D3CR.VOS = " + Bin(vos, 2) + " (Scale " + ScaleOf(vos) + "), held by the PWR guard (RM0433 Rev 9 §6.8.6 p310)";
+                    return "PWR_D3CR.VOS = " + Bin(vos, 2) + (bandFrom is uint f ? " written, Scale " + ScaleOf(f) + " in force until VOSRDY (" + BandCitation + ")" : " (Scale " + ScaleOf(vos) + ")")
+                        + ", held by the PWR guard (RM0433 Rev 9 §6.8.6 p310)";
                 }
             }
         }
@@ -191,6 +199,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 // and CR2 only by VSW POR (p306): neither is touched here, so the supply configuration stays written once.
                 cr1 = Cr1Reset;
                 vos = 1;
+                bandFrom = null;
+                bandEpoch++;
                 cpucr = 0;
                 wkupepr = 0;
             }
@@ -256,7 +266,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                         return 0;
                     }
                 }
-                return Served(b) >> (int)(8 * (offset & 3));
+                return ReadBack(b) >> (int)(8 * (offset & 3));
             }
         }
 
@@ -302,7 +312,12 @@ namespace Antmicro.Renode.Peripherals.Tviburi
                 {
                     return;
                 }
+                var before = vos;
                 Pass(b, word);
+                if(b == D3crOffset)
+                {
+                    Band(before);
+                }
                 Written?.Invoke(b, word);   // the flash guard re-judges (its Scale read re-enters this lock, on this thread)
             }
         }
@@ -429,15 +444,18 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             string why = null;
             if(locked)
             {
-                if((word & Cr3Writable) != (cr3 & Cr3Writable))
+                if((word & Cr3Writable) != (cr3 & Cr3Writable) && !Shown(word, Cr3Writable))
                 {
                     why = "PWR_CR3 written 0x" + word.ToString("X8") + " after an invalid LDOEN/BYPASS pair locked it: \"the written-once mechanism will lock the register and any further write access will be ignored ... The system shall be power cycled before writing a new value\"";
                 }
             }
             else if(lowerByte && written && low != (cr3 & 0xFF))
             {
-                why = "PWR_CR3's lower byte written 0x" + low.ToString("X2") + " after its first write (0x" + (cr3 & 0xFF).ToString("X2")
-                    + "): \"The lower byte of this register is written once after POR\", so silicon keeps 0x" + (cr3 & 0xFF).ToString("X2") + " and ignores the write";
+                if(!Shown(word, 0xFF))
+                {
+                    why = "PWR_CR3's lower byte written 0x" + low.ToString("X2") + " after its first write (0x" + (cr3 & 0xFF).ToString("X2")
+                        + "): \"The lower byte of this register is written once after POR\", so silicon keeps 0x" + (cr3 & 0xFF).ToString("X2") + " and ignores the write";
+                }
             }
             else if(lowerByte && !written && (low & LdoenBit) >> 1 == (low & BypassBit))
             {
@@ -483,7 +501,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             if(!ActvosRdy)
             {
                 records.Refuse("TVI-PWR-VOS", Unmodeled, "PWR_D3CR", "VOS (15:14) = " + Bin(next, 2),
-                    "PWR_D3CR.VOS changed from " + Bin(vos, 2) + " to " + Bin(next, 2) + " while PWR_CSR1.ACTVOSRDY = 0 (" + (written ? "the supply configuration locked by an invalid pair" : "no supply configuration written yet")
+                    "PWR_D3CR.VOS changed from " + Bin(vos, 2) + " to " + Bin(next, 2) + " while the guard's ACTVOSRDY is 0 (" + (written ? "the supply configuration locked by an invalid pair; on revision V, CSR1 reads ACTVOSRDY 1 then (TVI-WO-1314 row P5), and whether silicon takes a VOS change then is not measured" : "no supply configuration written yet")
                         + "): \"As long as ACTVOSRDY indicates that voltage levels are invalid, the system is in Run* mode ... and VOS shall not be changed\"; no page says what silicon does with the write",
                     "RM0433 Rev 9 §6.4.1 p262; p265; §6.8.6 p310", State(), D3crOffset, word, width);
                 return true;
@@ -524,14 +542,64 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             switch(b)
             {
             case Cr1Offset: return cr1;
-            case Csr1Offset: return ActvosCode(vos) << 14 | (ActvosRdy ? ActvosRdyBit : 0);   // ACTVOS: "the last VOS value applied" (p306)
+            case Csr1Offset: return ActvosCode(InForce) << 14 | (ActvosRdy ? ActvosRdyBit : 0);   // ACTVOS: "the last VOS value applied" (p306)
             case Cr2Offset: return cr2;
             case Cr3Offset: return cr3 | ((cr3 & Usb33denBit) != 0 ? Usb33rdyBit : 0);        // USB33RDY at once (ruled Q5)
             case CpucrOffset: return cpucr;
-            case D3crOffset: return vos << 14 | VosrdyBit;                                     // VOSRDY 1 (p310; ruled Q5)
+            case D3crOffset: return vos << 14 | (bandFrom == null ? VosrdyBit : 0);            // VOSRDY 1 (p310; ruled Q5), 0 in P1's band
             case WkupeprOffset: return wkupepr;
             default: return 0;                                                                  // WKUPCR, WKUPFR (p311): read as 0
             }
+        }
+
+        // TVI-WO-1314 (P5, P2): what revision V's silicon read back once CR3's lower byte had been written, legal or not, measured
+        // on one board (bench/results/2026-12-25.tsv sha256 d38c3a35... rows P5, P2): bit 6 reads 1 whatever was written, SCUEN reads
+        // 0 (to a power cycle: 0x42 after a RESET press), and after the illegal pair ACTVOSRDY reads 1. The guard keeps what was
+        // written (cr3, the once-only comparison's operand) and judges with its own ACTVOSRDY (unmeasured: whether a VOS write takes
+        // then); only the read changes. Revision Y is not measured and reads as served.
+        // TVI-WO-1314 (P1; RULING 6): VOSRDY reads 0 for 20.5 us after a VOS write that moves Scale 3 to Scale 1 with the LDO on and
+        // sys_ck on the 64 MHz HSI (the measured transition: 1039-1050 SysTick cycles at 64 MHz, 16.2-16.4 us, 10 of 10 power-ons;
+        // bench/results/2026-12-25.tsv sha256 d38c3a35... row P1), and the old scale stays in force (`Scale`, PWR_CSR1.ACTVOS)
+        // until it ends. Any other VOS change keeps the model's "at once" (ruled Q5). A later VOS change ends the band (unmeasured:
+        // the twin takes it as it takes any VOS write); a system reset cancels it. With no RCC guard sys_ck is unknown: no band.
+        // Its limit: a firmware that waits a fixed 16.4-20.5 us and reads once sees 0 where silicon might give 1.
+        private void Band(uint before)
+        {
+            if(vos == before)
+            {
+                return;   // no VOS change: a band in progress runs on
+            }
+            bandEpoch++;
+            bandFrom = null;
+            var rcc = machine.GetPeripheralsOfType<GuardedSTM32H7_RCC>().FirstOrDefault();
+            if(ScaleOf(before) != 3 || ScaleOf(vos) != 1 || !LdoOn || rcc?.SysOnHsi != true || rcc.BusHz("sys_ck", out _) != 64e6)
+            {
+                return;
+            }
+            bandFrom = before;
+            var e = bandEpoch;
+            machine.ScheduleAction(TimeInterval.FromNanoseconds(BandNanos), _ => { lock(sync) { if(e == bandEpoch) bandFrom = null; } });
+        }
+
+        private uint InForce => bandFrom ?? vos;
+
+        // TVI-WO-1314 (ruled 2026-12-25T10:22Z): on revision V a write of what CR3 reads back (bit 6 1, SCUEN 0, p308), under the
+        // mask, writes back what silicon shows, so it counts as unchanged, as the first-written value does: a read-modify-write
+        // (bench row P3's `CR3 |= USB33DEN`) is no new supply configuration. Resting on RM0433, not on a silicon reading of it.
+        private bool Shown(uint word, uint mask) => Revision == "V" && written && (word & mask) == (ReadBack(Cr3Offset) & mask);
+
+        private uint ReadBack(long b)
+        {
+            var v = Served(b);
+            if(Revision != "V" || !written)
+            {
+                return v;
+            }
+            if(b == Cr3Offset)
+            {
+                return (v | Cr3Bit6) & ~ScuenBit;
+            }
+            return b == Csr1Offset && locked ? v | ActvosRdyBit : v;
         }
 
         private void Pass(long b, uint word)
@@ -607,6 +675,9 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         private const uint Cr2Writable = 0x00000011;   // MONEN, BREN (p306-307)
         private const uint Cr3Writable = 0x0300037F;   // USBREGEN, USB33DEN, VBRS, VBE, bits 6:0 (p308)
         private const uint Cr3Bit6 = 1u << 6;
+        private const uint ScuenBit = 1u << 2;
+        private const ulong BandNanos = 20500;   // RULING 6: the measured maximum, 16.41 us, plus a stated 25 % margin
+        private const string BandCitation = "20.5 us after a Scale 3 to Scale 1 write with the LDO on and sys_ck on the 64 MHz HSI: bench/results/2026-12-25.tsv sha256 d38c3a35... row P1, plus a stated 25 % margin (TVI-WO-1314 RULING 6)";
         private const uint LdoenBit = 1u << 1;
         private const uint BypassBit = 1u << 0;
         private const uint Usb33denBit = 1u << 24;
@@ -642,6 +713,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         // Reset by a system reset (Reset).
         private uint cr1;
         private uint vos;
+        private uint? bandFrom;   // the VOS in force during P1's band (Band), else null
+        private int bandEpoch;
         private uint cpucr;
         private uint wkupepr;
         // Reset only by POR (CR3, p307) or VSW POR (CR2, p306): set at construction, never by Reset.
@@ -723,7 +796,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             R("PWR_CSR1", 0x04, "§6.8.2", "Res31_17", 31, 17, Any, "read-only", "reserved in a read-only register: a write is ignored and changes nothing (no record, RUL-18 as amended)", 306),
             R("PWR_CSR1", 0x04, "§6.8.2", "AVDO", 16, 16, Any, "read-only", "read-only: a write is ignored; reads 0 (AVDEN is 0 only)", 306),
             R("PWR_CSR1", 0x04, "§6.8.2", "ACTVOS", 15, 14, Any, "read-only", "read-only: a write is ignored; reads the VOS in force (\"the last VOS value applied\", p306), 01 for VOS 00", 306),
-            R("PWR_CSR1", 0x04, "§6.8.2", "ACTVOSRDY", 13, 13, Any, "read-only", "read-only: a write is ignored; 0 from POR (reset value 0x4000, p305), 1 at once at a valid supply configuration write: no figure in RM0433 Rev 9 or DS12117 Rev 10, acknowledged by name with bench row P1 (ruled 2026-11-26T09:31Z Q5); stays 0 after an invalid pair (p308)", 306),
+            R("PWR_CSR1", 0x04, "§6.8.2", "ACTVOSRDY", 13, 13, Any, "read-only", "read-only: a write is ignored; 0 from POR (reset value 0x4000, p305), 1 at once at a valid supply configuration write: no figure in RM0433 Rev 9 or DS12117 Rev 10, acknowledged by name with bench row P1 (ruled 2026-11-26T09:31Z Q5); stays 0 after an invalid pair (p308) in the guard's rules; on revision V it reads 1 after an invalid pair, as silicon did (TVI-WO-1314; bench/results/2026-12-25.tsv sha256 d38c3a35... row P5)", 306),
             R("PWR_CSR1", 0x04, "§6.8.2", "Res12_5", 12, 5, Any, "read-only", "reserved in a read-only register: a write is ignored and changes nothing (no record, RUL-18 as amended)", 306),
             R("PWR_CSR1", 0x04, "§6.8.2", "PVDO", 4, 4, Any, "read-only", "read-only: a write is ignored; reads 0 (PVDE is 0 only)", 306),
             R("PWR_CSR1", 0x04, "§6.8.2", "Res3_0", 3, 0, Any, "read-only", "reserved in a read-only register: a write is ignored and changes nothing (no record, RUL-18 as amended)", 306),
@@ -746,10 +819,10 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             R("PWR_CR3", 0x0C, "§6.8.4", "VBRS", 9, 9, Zero, "tag", "its reset value only: battery charging is not modeled", 308),
             R("PWR_CR3", 0x0C, "§6.8.4", "VBE", 8, 8, Zero, "tag", "its reset value only: battery charging is not modeled", 308),
             R("PWR_CR3", 0x0C, "§6.8.4", "Res7", 7, 7, Zero, "reserved", "reserved: must be kept at reset value", 308),
-            R("PWR_CR3", 0x0C, "§6.8.4", "Res6", 6, 6, Any, "reserved", "reserved, set by revision V's reset value 0x46 (p307): kept or cleared on rev V, ArduPilot's clear (0x02) acknowledged by name (ruled 2026-11-26T09:31Z Q7); on rev Y (reset 0x06) 1 refuses TVI-PWR-FIELD; part of the lower byte written once (TVI-PWR-SUPPLY)", 308),
+            R("PWR_CR3", 0x0C, "§6.8.4", "Res6", 6, 6, Any, "reserved", "reserved, set by revision V's reset value 0x46 (p307): kept or cleared on rev V, ArduPilot's clear (0x02) acknowledged by name (ruled 2026-11-26T09:31Z Q7); on rev Y (reset 0x06) 1 refuses TVI-PWR-FIELD; part of the lower byte written once (TVI-PWR-SUPPLY), compared as written; on rev V it reads 1 once the lower byte is written, whatever was written, as silicon did (TVI-WO-1314; bench/results/2026-12-25.tsv sha256 d38c3a35... rows P5, P2)", 308),
             R("PWR_CR3", 0x0C, "§6.8.4", "Res5_3", 5, 3, Zero, "reserved", "reserved: must be kept at reset value", 308),
-            R("PWR_CR3", 0x0C, "§6.8.4", "SCUEN", 2, 2, Any, "modeled by the guard", "kept and served; the lower byte is written once after POR (p308): a later write that changes it is TVI-PWR-SUPPLY, predicted-fault, ignored in both modes, kept across a system reset (p307; ruled 2026-11-26T09:31Z Q6, bench row P2)", 308),
-            R("PWR_CR3", 0x0C, "§6.8.4", "LDOEN", 1, 1, Any, "modeled by the guard", "kept and served, written once (as SCUEN); LDOEN = BYPASS (00, 11) is illegal (Table 34 p261): ignored, locking the register until a power cycle with ACTVOSRDY 0 (p308), TVI-PWR-SUPPLY, predicted-fault", 308),
+            R("PWR_CR3", 0x0C, "§6.8.4", "SCUEN", 2, 2, Any, "modeled by the guard", "kept and served; the lower byte is written once after POR (p308): a later write that changes it is TVI-PWR-SUPPLY, predicted-fault, ignored in both modes, kept across a system reset (p307; ruled 2026-11-26T09:31Z Q6, bench row P2); on rev V it reads 0 once the lower byte is written, legal or not, to a power cycle, as silicon did (TVI-WO-1314; bench/results/2026-12-25.tsv sha256 d38c3a35... rows P5, P2); the once-only comparison is against what was written", 308),
+            R("PWR_CR3", 0x0C, "§6.8.4", "LDOEN", 1, 1, Any, "modeled by the guard", "kept and served, written once (as SCUEN); LDOEN = BYPASS (00, 11) is illegal (Table 34 p261): ignored, locking the register until a power cycle with ACTVOSRDY 0 (p308; on revision V CSR1 reads it 1 after the pair, TVI-WO-1314 row P5, while the guard's rules still take it as 0), TVI-PWR-SUPPLY, predicted-fault", 308),
             R("PWR_CR3", 0x0C, "§6.8.4", "BYPASS", 0, 0, Any, "modeled by the guard", "kept and served, written once (as SCUEN); with LDOEN, Table 34 p261's pair (as LDOEN)", 309),
             R("PWR_CPUCR", 0x10, "§6.8.5", "Res31_12", 31, 12, Zero, "reserved", "reserved: must be kept at reset value", 309),
             R("PWR_CPUCR", 0x10, "§6.8.5", "RUN_D3", 11, 11, Zero, "tag", "its reset value only: the low-power modes are not modeled", 309),
@@ -765,7 +838,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             R("PWR_CPUCR", 0x10, "§6.8.5", "PDDS_D1", 0, 0, Zero, "tag", "its reset value only: the low-power modes are not modeled", 310),
             R("PWR_D3CR", 0x18, "§6.8.6", "Res31_16", 31, 16, Zero, "reserved", "reserved: must be kept at reset value", 310),
             R("PWR_D3CR", 0x18, "§6.8.6", "VOS", 15, 14, Any, "modeled by the guard", "kept and served, Scale 3 (01) after a system reset (p280); 00 \"Reserved (Scale 3 selected)\" is Scale 3; the scale the flash guard (TVI-FLASH-WAIT) and the RCC guard (TVI-RCC-VOS) ask for; changed while ACTVOSRDY = 0 it is TVI-PWR-VOS, unmodeled (p262); lowered under the running clocks it is TVI-PWR-VOS, predicted-fault (p310; DS12117 Rev 10 p210; ruled 2026-11-26T09:31Z Q9, bench row P4); on revision Y only the CPU clock is judged: DS12117 states no rev Y AHB or APB limit (Table 39 p129-130; TVI-WO-1309 S8 F12.1)", 310),
-            R("PWR_D3CR", 0x18, "§6.8.6", "VOSRDY", 13, 13, Any, "read-only", "read-only: a write is ignored; reads 1 (\"Following reset VOSRDY will be read 1\", p310) and at once after a VOS write: no figure in RM0433 Rev 9 or DS12117 Rev 10, acknowledged by name with bench row P1 (ruled 2026-11-26T09:31Z Q5)", 310),
+            R("PWR_D3CR", 0x18, "§6.8.6", "VOSRDY", 13, 13, Any, "read-only", "read-only: a write is ignored; reads 1 (\"Following reset VOSRDY will be read 1\", p310) and at once after a VOS write: no figure in RM0433 Rev 9 or DS12117 Rev 10, acknowledged by name with bench row P1 (ruled 2026-11-26T09:31Z Q5); except after a Scale 3 to Scale 1 write with the LDO on and sys_ck on the 64 MHz HSI: 0 for 20.5 us, the old scale in force until then (TVI-WO-1314; bench/results/2026-12-25.tsv sha256 d38c3a35... row P1, 1039-1050 SysTick cycles at 64 MHz, plus a stated 25 % margin, RULING 6)", 310),
             R("PWR_D3CR", 0x18, "§6.8.6", "Res12_0", 12, 0, Zero, "reserved", "reserved: must be kept at reset value", 310),
             R("PWR_WKUPCR", 0x20, "§6.8.7", "Res31_6", 31, 6, Zero, "reserved", "reserved, always read as 0", 311),
             R("PWR_WKUPCR", 0x20, "§6.8.7", "WKUPC", 5, 0, Zero, "tag", "its reset value only: the wakeup pins are not modeled", 311),
