@@ -29,8 +29,9 @@ Z, A = "Zero", "Any"
 
 
 
-def stream_flags(reg, off, sec, page, streams, cls):
-    """LISR/HISR (flags) or LIFCR/HIFCR (clears): each stream's group of six bits starts at 0, 6, 16 or 22 (p659-661)."""
+def stream_flags(reg, off, sec, page, streams, cls, later={}):
+    """LISR/HISR (flags) or LIFCR/HIFCR (clears): each stream's group of six bits starts at 0, 6, 16 or 22 (p659-662). A name
+    in `later` (a prefix: its page) is headed on that page, not the register's (TVI-WO-1319)."""
     names = {}
     for g, s in zip([0, 6, 16, 22], streams):
         for k, n in enumerate(["FEIF", None, "DMEIF", "TEIF", "HTIF", "TCIF"]):
@@ -41,7 +42,7 @@ def stream_flags(reg, off, sec, page, streams, cls):
     for bit in range(31, -1, -1):
         if bit in names:
             n, a, c, b = cls(("C" if clear else "") + names[bit])
-            out.append((reg, off, sec, n, bit, bit, a, c, b, page))
+            out.append((reg, off, sec, n, bit, bit, a, c, b, next((v for k, v in later.items() if n.startswith(k)), page)))
         elif out and out[-1][3].startswith("Res") and out[-1][5] == bit + 1:
             m = out[-1][4]
             out[-1] = (reg, off, sec, "Res%d_%d" % (m, bit), m, bit, Z, "reserved", "reserved: must be kept at reset value", page)
@@ -115,8 +116,8 @@ def rows():
     out = []
     out += stream_flags("DMA_LISR", 0x00, "§15.5.1", 659, [0, 1, 2, 3], flag)
     out += stream_flags("DMA_HISR", 0x04, "§15.5.2", 660, [4, 5, 6, 7], flag)
-    out += stream_flags("DMA_LIFCR", 0x08, "§15.5.3", 660, [0, 1, 2, 3], clearbit)
-    out += stream_flags("DMA_HIFCR", 0x0C, "§15.5.4", 661, [4, 5, 6, 7], clearbit)
+    out += stream_flags("DMA_LIFCR", 0x08, "§15.5.3", 661, [0, 1, 2, 3], clearbit)
+    out += stream_flags("DMA_HIFCR", 0x0C, "§15.5.4", 661, [4, 5, 6, 7], clearbit, {"CFEIF": 662})
     out += cr()
     out += [
         ("DMA_SxNDTR", 0x14, "§15.5.6", "Res31_16", 31, 16, Z, "reserved", "reserved: must be kept at reset value", 665),
