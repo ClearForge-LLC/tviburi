@@ -50,6 +50,10 @@ const LEDGER: &str = "LEDGER.jsonl";
 const TARBALL: &str = "tviburi-release.tar";
 const TOOL: &str = "tools/tviburi-release";
 const BENCH: &str = "model/bench-checks.tsv";
+/// The rulings a `refuted, ruled` bench row needs (TVI-WO-1314 (R-e)): a model file, so a release source like BENCH.
+const RULINGS: &str = "model/bench-rulings.tsv";
+/// The closed set of dispositions (TVI-WO-1314 item 4): the rule and its kind stand, and the result is recorded.
+const DISPOSITIONS: [&str; 1] = ["kind-stays"];
 /// 2 since TVI-WO-2100 (Q23, Q25): a `build` line carries its assembly's sha256 after the string, so a format-1 reader taking
 /// the rest of the line as the string would misread it; and the `property` lines are new.
 /// 3 since TVI-WO-1300d (ruled 2026-12-01T05:16Z Q4): the ten restate files ship as tarball members, each a `file` line in their
@@ -642,24 +646,52 @@ fn check_guarded(rows: &[Row], restates: &[(String, String)]) -> Result<(), Stri
     Ok(())
 }
 
+fn is_date(d: &str) -> bool {
+    d.len() == 10 && d.bytes().enumerate().all(|(i, c)| if i == 4 || i == 7 { c == b'-' } else { c.is_ascii_digit() })
+}
+
+/// The rulings (TVI-WO-1314 (R-e); the format is the file's header): row, date, wo, ruling, disposition, the disposition one
+/// of DISPOSITIONS.
+fn rulings<'a>(src: &'a Source) -> Result<Vec<Vec<&'a str>>, String> {
+    let rows = tsv(&src.path, overlay::text(src)?, 5, 5)?;
+    for f in &rows {
+        if !is_date(f[1]) {
+            return Err(format!("{}: {}: its date {} is not YYYY-MM-DD", src.path, f[0], f[1]));
+        }
+        if !DISPOSITIONS.contains(&f[4]) {
+            return Err(format!("{}: {}: disposition {} is not one of {}", src.path, f[0], f[4], DISPOSITIONS.join(", ")));
+        }
+    }
+    Ok(rows)
+}
+
 /// The bench rows (RUL-18; Q5, ruled 2026-12-02T11:57Z; the format is the file's header). A `refutes` stops the release:
-/// the rule's kind or acknowledgement needs a ruling first (TVI-WO-1309 S7).
-fn bench_rows(src: &Source, pins: &Pins) -> Result<Vec<Row>, String> {
+/// the rule's kind or acknowledgement needs a ruling first (TVI-WO-1309 S7). `refuted, ruled` passes with exactly one
+/// RULINGS row whose id is the bench row's id, as a whole field (TVI-WO-1314 (R-e)); a ruling for any other row stops it.
+fn bench_rows(src: &Source, ruled: &[Vec<&str>], pins: &Pins) -> Result<Vec<Row>, String> {
     let mut rows = Vec::new();
-    for f in tsv(&src.path, overlay::text(src)?, 13, 13)? {
+    let bench = tsv(&src.path, overlay::text(src)?, 13, 13)?;
+    for r in ruled {
+        if !bench.iter().any(|f| f[1] == r[0] && f[12] == "refuted, ruled") {
+            return Err(format!("{RULINGS}: {}: a ruling for a row that is not `refuted, ruled` in {}", r[0], src.path));
+        }
+    }
+    for f in bench {
         if !pins.classes.iter().any(|c| c.1 == f[0]) {
             return Err(format!("{}: {} is not a guard of the class map", src.path, f[0]));
         }
         let (board, date, sha, read_back) = (f[8], f[9], f[10], f[11]);
-        let run = |d: &str| d.len() == 10 && d.bytes().enumerate().all(|(i, c)| if i == 4 || i == 7 { c == b'-' } else { c.is_ascii_digit() });
+        let run = is_date;
+        let n = ruled.iter().filter(|r| r[0] == f[1]).count();
         let ok = match f[12] {
             "unrun" => [board, date, sha, read_back] == ["-"; 4],
-            "confirms" => board != "-" && read_back != "-" && run(date) && sha.len() == 64 && sha.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f')),
+            "refuted, ruled" if n != 1 => return Err(format!("{}: {}: refuted, ruled with {n} rulings in {RULINGS}, not one", src.path, f[1])),
+            "refuted, ruled" | "confirms" => board != "-" && read_back != "-" && run(date) && sha.len() == 64 && sha.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f')),
             "refutes" => return Err(format!("{}: {}: refuted on silicon: its rule needs a ruling before a release (RUL-18)", src.path, f[1])),
             _ => false,
         };
         if !ok {
-            return Err(format!("{}: {}: not a result (board, date YYYY-MM-DD, firmware sha256, read-back, confirms; or - - - - unrun)", src.path, f[1]));
+            return Err(format!("{}: {}: not a result (board, date YYYY-MM-DD, firmware sha256, read-back, confirms or refuted, ruled; or - - - - unrun)", src.path, f[1]));
         }
         let mut m = Row::new();
         m.insert("row".into(), s("bench"));
@@ -789,7 +821,8 @@ fn build(repo: &Path, renode: &Path, out: &Path) -> Result<(String, String), Str
     }
     rows.extend(stock_rows(&chain, &pins));
     let bench = model_files.iter().find(|f| f.path == BENCH).ok_or(format!("{BENCH}: missing"))?;
-    rows.extend(bench_rows(bench, &pins)?);
+    let ruled = model_files.iter().find(|f| f.path == RULINGS).ok_or(format!("{RULINGS}: missing"))?;
+    rows.extend(bench_rows(bench, &rulings(ruled)?, &pins)?);
     // RUL-18 (Q5): each declared predicted-fault rule has a bench row for its guard; a row needs no result, and a row's rule
     // need not be declared (a row may test an unmodeled or acknowledged rule).
     let benched = |g: &String, r: &String| rows.iter().any(|x| x.get("row") == Some(&s("bench")) && x.get("peripheral") == Some(&s(g)) && x.get("rule") == Some(&s(r)));

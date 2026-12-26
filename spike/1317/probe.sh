@@ -34,6 +34,14 @@ esac
 # it, as the bisect did (the kit's replay-br.sh.pre-verify, its script at 15:36-15:41Z); a later one with its own
 # tviburi-release verify, which takes the Renode root (the kit's replay-br.sh).
 rb=replay-br.sh; [ -f $K/tvi-br/spike/2100/consumer-verify.sh ] && rb=replay-br.sh.pre-verify
+# ICOUNT_FROM (option (1), ruled 2026-12-26T20:12Z): the kit script's copy, with the instruction-count hook (icount.py) run on
+# the replay's own input.resc after the capture is restored; the kit's scripts are not edited.
+if [ -n "${ICOUNT_FROM:-}" ]; then
+  cp "$(dirname "$0")/icount.py" $K/p17-icount.py
+  awk -v f="$ICOUNT_FROM" '{print} index($0, "cp -r /cache/cap/$cap/$n/scr/. /cache/scr/$cap/") {print "for f in /cache/scr/$cap/*/tool/input.resc; do python3 -I /cache/p17-icount.py \"$f\" " f "; done"}' $K/$rb > $K/$rb.icount
+  grep -q p17-icount $K/$rb.icount || { echo "icount hook not placed"; exit 2; }
+  rb=$rb.icount
+fi
 echo "tag=$tag commit=$(git -C $R rev-parse --short $commit) mode=$mode diag=${diag:-none} script=$rb pextra=${PEXTRA:-none}" | tee $P/$tag.txt
 cd $K
 cp "$(dirname "$0")/sample.sh" $K/p17-sample.sh
