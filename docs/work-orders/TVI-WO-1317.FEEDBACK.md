@@ -1,11 +1,11 @@
-# TVI-WO-1317 FEEDBACK (in progress: this PR carries F16, step 0 and (b); (a) is next)
+# TVI-WO-1317 FEEDBACK
 
-**What this PR is** (architect, 2026-12-26 16:00Z: "If (a) isn't built yet, push (b)'s record and F16 as the PR, say (a) is next, and park"):
+**What #135 was** (architect, 2026-12-26 16:00Z: "If (a) isn't built yet, push (b)'s record and F16 as the PR, say (a) is next, and park"):
 - F16, fail closed (c947e11), with its gate;
 - step 0's predictions, probes and four measured blocks, which name the cause;
 - (b)'s guard-free repro script, whose time box was spent without naming Renode's mechanism.
 
-It does not carry R3-R6: the storm firmware, `tests/1317/storm.sh`, the floor, or their mutants and `times.tsv` rows. **(a) is next**, on this branch. The adversarial and reduction passes, P6 and P7 scored, and the "For the next release's notes" list come with it.
+It did not carry R3-R6. **The second PR** (this file's second part, "(a), step 0", below) carries (a)'s step 0, built on main after #135 merged, as ruled at 19:20Z. (a) stopped there, as ruled at 20:12Z and 20:40Z: no storm reproduces the cost, so R3-R6 are not built.
 
 ## Where it stands
 
@@ -85,20 +85,45 @@ Branch `wo/tvi-1317-refusal-wall`, at `/scratch/forge/tviburi-1317`, with main `
 
 **(b), the guard-free repro: the 60 minutes were spent and the mechanism is not named.** `spike/1317/stock-timer/` (a bare Cortex-M7 with the stock `STM32_Timer`, replaying the guest's TIM1 writes) ran its first case only. The script's stdin pipe held its container, and the suite lock, from 06:36Z to 15:05Z, blocking tvi1314's gate7. Disclosed on the bus; the script is fixed but not rerun. The one case measured, a WFI loop, executed 1 instruction, which says nothing about the cost.
 
-## Next: (a), per the 06:35Z ruling
+## (a), step 0 (after #135; for the second PR)
 
-1. **Step 0's storms (P6) and floor (P7),** posted on the bus before building, as R3 asks.
-   - The good storm's refusals leave the stock timer cheap.
-   - The mutant storm leaves TIM1 at PSC 0xC7, ARR 7.
-   - So the case catches the class: a refusal that leaves a stock model costly.
-2. **The build:**
-   - `firmware/storm.rs`;
-   - `tests/1317/storm.sh`, enforcing, which fails under the refusals-per-wall-second floor, printing the count, the wall and the floor;
-   - its `SUITES` row;
-   - mutants from 1317-08;
-   - `tests/ci/times.tsv`.
-3. **Then:** the adversarial pass, the reduction pass, and this file's full form (P1-P7 scored; "For the next release's notes").
+**The ruling, 2026-12-26 19:20Z:** "(a) lands as a second PR, built on main after the first merges, not stacked on its branch." (#135's header line, "(a) is next, on this branch", predated that ruling; it is corrected above.)
 
-**For the next release's notes** (draft, to be completed with (a)):
-- A refused write can leave a stock Renode model in a state that is much costlier to emulate. Sentinel-03's dropped `TIMx_PSC` = 0x29 left stock TIM1 at PSC 0xC7, ARR 7, and the run took about 45x the wall per virtual second. It is Renode's cost, not the guard's: the 1.25x exit line was struck by the architect's 06:35Z ruling, "the cost isn't ours to fix under R1".
+**The bare storm, `firmware/storm.rs`, 19:54Z, load 15-19.** TIM1 is set as Sentinel-03 sets it, with PSC the variable. A refused PSC = 0x10 is written about every 2 ms. 3,000 quanta of 100 us:
+
+| storm | refusals | Renode wall | refusals per wall s |
+|---|---|---|---|
+| PSC 0x29 | 150 | 37.6 s | 4.0 |
+| PSC 0xC7 | 150 | 11.9 s | 12.6 |
+
+- **P6 missed:** 0xC7 is about 3.2x cheaper, not at least 10x dearer. On a bare board the stock timer's cost follows its update-event rate, which is 4.8x higher at 0x29. So the stock TIM1 state is necessary for the 45x but not sufficient. Posted as a stop; the architect scored P6 as missed at 20:12Z.
+
+**Option (1), ruled 20:12Z: executed instructions per virtual second,** 570e848 against 570e848 + `psc-29` (20:10-20:24Z, load 6.2-10.1; `log "R-IC"` and `cpu ExecutedInstructions` after each `RunFor` from nominal 5.80 s; `spike/1317/icount.py`):
+
+| virtual window | 570e848 (bad) | + `psc-29` (good) |
+|---|---|---|
+| 5.800-5.831 s | 39.3 M per virtual s | 39.3 M |
+| 5.900-5.914 s | 66.1 M | 66.2 M |
+| 5.914-5.998 s | 41.4 M | 41.4 M |
+| 5.900-5.998 s | 45.0 M | 45.0 M |
+
+- **The spin hypothesis is refuted.** The guest executes the same instructions per virtual second on both sides, and it made the same bus accesses (block c). So on the bad side each guest instruction costs Renode about 45x the host time, in the guest CPU thread (block d).
+- **What that leaves, unmeasured:** a Renode-internal cost per instruction or per execution slice. One possibility is that the stock TIM1's clock entry, in that state, bounds how far the CPU may run before it syncs (`BaseClockSource` `NearestLimitIn`). That would cut execution into many more slices. The bare storm shows the state alone doesn't do it, so it would need some other clock entry or interrupt that ArduPilot keeps live. This is outside the fence.
+- **So, per the ruling, (3): (a) stops here,** recorded for the second PR. No storm reproduces the cost, so R3-R6 are not built.
+- **The ruling, 20:40Z:** "(a) stops." `firmware/storm.rs` moved to `spike/1317/storm.rs` "as the record of the storm that was tried, so `firmware/` stays the bench's".
+
+## Findings
+
+- **F1. Open cause, outside the fence: a Renode-internal cost per guest instruction, about 45x, under ArduPilot's state.**
+  - Sentinel-03's HSE replay, with stock TIM1 left at PSC 0xC7, ARR 7, CEN 1 by a refused `TIMx_PSC` = 0x29, runs the same guest instructions per virtual second as with 0x29 taken (45.0 M against 45.0 M) and makes the same bus accesses (blocks c and e). Yet Renode's guest CPU thread spends about 45x the host time per virtual second, in user time (block d).
+  - The state alone doesn't do it: a bare board in that state is cheaper than at 0x29 (the storm).
+  - The candidate, **unmeasured:** the stock TIM1's clock entry in that state bounding how far the CPU runs between syncs (`BaseClockSource` `NearestLimitIn`, Renode v1.17.0 infrastructure 066a7f13), together with some other clock entry or interrupt that ArduPilot keeps live.
+  - The architect adds it as a `docs/roadmap.md` §7.1 row.
+
+## Reduction pass (diff)
+Reduction pass (diff): nothing to remove. This PR adds spike records and FEEDBACK only. `storm.rs` was moved, not copied, so it has one home.
+
+## For the next release's notes
+- A refused write can leave a stock Renode model in a state that is much costlier to emulate. Sentinel-03's dropped `TIMx_PSC` = 0x29 left stock TIM1 at PSC 0xC7, ARR 7, and the run took about 45x the wall per virtual second, with the same guest instructions and bus accesses. It is Renode's cost, not the guard's. The 1.25x exit line was struck by the architect's 06:35Z ruling ("the cost isn't ours to fix under R1"), and the cause is open (F1).
+- No CI case guards a refusing run's wall: no planted storm reproduced the cost, so TVI-WO-1317's R3-R6 were not built (ruled 20:12Z and 20:40Z).
 - F16: a boot with no whole-boot VmHWM is now a failed boot, and the budget ceiling holds the largest of the four memory readings.
