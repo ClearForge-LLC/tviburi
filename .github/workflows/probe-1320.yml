@@ -1,43 +1,49 @@
-# TVI-WO-1320 step 0 only, on the probe branch `probe/tvi-1320` (never main; this file never reaches main): spike/1320/probe.sh on
-# a GitHub runner, as CI's shards run (ubuntu-24.04, TVIBURI_CI=1, plain podman). It runs on a push to that branch: the
-# builders' token cannot dispatch (contents only). Diagnostic only.
+# TVI-WO-1320 only, on the probe branch `probe/tvi-1320` (never main; this file never reaches the PR or main; ruled
+# 2026-12-26T21:35Z Q3). On a push to that branch (the builders' token cannot dispatch):
+#   - shard 10 of 11 as ci.yml's shard runs it (tests/ci/shard.sh 10 11, TVIBURI_CI=1, ubuntu-24.04), on five fresh runners;
+#   - spike/1320/plants.sh 10: mutverdict's oom and oomrt rows, 10 each, through tests/mutants.sh, on the CI branch.
 name: probe-1320
 on:
   push:
     branches: [probe/tvi-1320]
-  workflow_dispatch:
 permissions:
   contents: read
 defaults:
   run:
     shell: bash
 jobs:
-  probe:
+  shard10:
+    name: shard 10 of 11, run ${{ matrix.run }}
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [1, 2, 3, 4, 5]
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 60
     env:
       TVIBURI_CI: "1"
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - name: The runner
-        run: |
-          uname -a; nproc; free -m
-          stat -fc %T /sys/fs/cgroup; cat /proc/self/cgroup
-          podman version --format '{{.Client.Version}}'; podman info --format 'cgroupManager={{.Host.CgroupManager}} cgroupVersion={{.Host.CgroupsVersion}} rootless={{.Host.Security.Rootless}}'
-          awk '$1 == "oom_kill"' /proc/vmstat
       - name: Pull the pinned tools image, by digest
         run: podman pull "$(sed -n 's/^IMAGE=//p' tests/spike.sh)"
-      - name: "Plant B: 200M, the runtime's heap limit above the cap (a kernel kill), 10 runs"
-        run: PROBE_ENV=DOTNET_GCHeapHardLimit=0x40000000 bash spike/1320/probe.sh 10 "$RUNNER_TEMP/B"
-      - name: "Plant C: 8G, the runtime's heap limit 32 MiB (its own OutOfMemoryException), 10 runs"
-        if: always()
-        run: PROBE_MEM=8G PROBE_ENV=DOTNET_GCHeapHardLimit=0x2000000 bash spike/1320/probe.sh 10 "$RUNNER_TEMP/C"
-      - name: The user journal's OOM lines
-        if: always()
+      - name: Cases, then mutants (each mutant must be killed)
         run: |
-          journalctl --user --no-pager 2>&1 | grep -iE 'oom|libpod-[0-9a-f]*\.scope: (Failed|A process)' | tail -n 60 || true
-      - name: The kernel's OOM lines
-        if: always()
-        run: sudo dmesg 2>/dev/null | grep -iE 'oom|killed process' | tail -n 40 || journalctl -k --no-pager 2>/dev/null | grep -iE 'oom|killed process' | tail -n 40 || true
+          t0=$(date +%s)
+          rc=0; TVIBURI_SCRATCH="$RUNNER_TEMP/tviburi" TVIBURI_RAN="$RUNNER_TEMP/ran.txt" tests/ci/shard.sh 10 11 || rc=$?
+          echo "PROBE shard 10 rc=$rc wall=$(( $(date +%s) - t0 ))s"
+          exit $rc
+  plants:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      TVIBURI_CI: "1"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Pull the pinned tools image, by digest
+        run: podman pull "$(sed -n 's/^IMAGE=//p' tests/spike.sh)"
+      - name: mutverdict's oom and oomrt rows, 10 each
+        run: bash spike/1320/plants.sh 10 "$RUNNER_TEMP/plants"
