@@ -31,17 +31,31 @@ Branch `wo/tvi-1317-refusal-wall` at `/scratch/forge/tviburi-1317`. It is local 
 | 570e848 | 269 | 985 ms | 2,685 | PSC = 0x29 |
 | 7c3399c + `psc-narrow` | 398 | 669 ms | 2,176 | PSC = 0x29 |
 
-- **P1 holds** (49x).
+- **P1: the ratio holds (49x), but the ranges missed.** I predicted 9,000-10,700 refusals for 7c3399c and 280-350 for 570e848, at 10-15 ms and 0.3-0.5 s per refusal. The runs gave 13,222 and 269, at 19.9 ms and 985 ms. The miss was posted on the bus at 04:3xZ on 12-26.
 - **P4's main half holds:** the PSC row alone puts the cost back on 7c3399c.
 - **The stretch's refusals are identical on both sides.** Over virtual 5.90-5.99 s there are 89 each of `TIMx_DCR.DBL`, `DMA_SxFCR.DMDIS` and `DMAREQ_ID`, one triplet per DShot frame. The guest's console lines match to within 0.03 µs of virtual time.
 - **The bad side spends about 45x the wall per virtual second:** about 3 s per frame, against about 60 ms.
 - **Not yet separable:** with equal refusal density, wall per refusal and wall per virtual second move together (P2 open).
 - **Checked and rejected as the mechanism:** the stock timer with ARR under its count. Renode v1.17.0, infrastructure 066a7f13, `BaseClockSource.cs:315-319`, resets the count once. The good side's TIM1 also counts 4.8x faster.
 
+**Step 0, block b** (back to back, 04:04-04:30Z on 12-26, load 9.7-13.9, cut at 300 wall s):
+
+| probe | refusals (or would-refuse) by 300 s | virtual s reached |
+|---|---|---|
+| 570e848 + `psc-29` | 12,751 | 10.25 |
+| b3b452e, enforcing | 296 | 6.00 |
+| 7c3399c recorded | 355,343 would-refuse | 9.65 |
+| 570e848 recorded | 329,163 would-refuse | 9.50 |
+| 7c3399c + `ug-narrow` | 10,912 | 9.65 |
+
+- **R2 holds:** pre-#124 main is bad.
+- **P3 holds.**
+- **P4 holds:** the PSC row's value alone carries the cost. `psc-29` stands in for `psc-any`, which cannot be built on 570e848.
+- **P2 is still open.** `sample.sh` read 0 CPU ticks on every run except `bl-b3b`, so the probe needs fixing.
+- **Posted on the bus as a pending flag-and-stop,** with options (a)-(c). The next step is the mechanism search, which is measurement only.
+
 ## Next
 
-1. **Block b** (`/scratch/forge/tvi-1317/step0b.sh`, queued under the suite lock; log `step0b.log`, outputs `kit/p17/`). It runs `psc29-570`, `bl-b3b`, `rec-7c3`, `rec-570` and `ugnarrow-7c3`, with CPU ticks in each `.series`.
-   - Busy CPU on the bad side means guest or model work.
-   - Idle CPU means a wait in the pause or resume path.
-2. **If `psc29-570` is good, the cause sits behind the PSC row's value.** Find the mechanism (P5's split) before building anything. A cause in a `Fields` value is the work order's flag-and-stop: post it, with the options, for a ruling.
+1. **Fix `sample.sh`'s Renode lookup.** Busy CPU means guest or model work; idle CPU means a wait in the pause or resume path.
+2. **The cause sits behind the PSC row's value.** Find the mechanism (P5's split) before building anything. A cause in a `Fields` value is the work order's flag-and-stop: post it, with the options, for a ruling.
 3. Then the storms (P6), the floor (P7), the build, and this file's full form.
