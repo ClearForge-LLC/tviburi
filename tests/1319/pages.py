@@ -38,7 +38,11 @@ def regen(held, model):
         m = re.search(r'(?:^|\s)(\d+)/3329(?:\s|$)', l)
         if m: end[int(m.group(1))] = i
     ends = sorted(end.items(), key=lambda kv: kv[1])
-    def page_of(i): return next(k for k, v in ends if v >= i)
+    def page_of(i):
+        # a heading between two footers more than one page apart (the held text has none for p105 and p354-356) has no page
+        j = next(j for j, (k, v) in enumerate(ends) if v >= i)
+        if j and ends[j][0] - ends[j - 1][0] != 1: sys.exit('pages: held line %d lies where footers p%d to p%d skip a page' % (i + 1, ends[j - 1][0], ends[j][0]))
+        return ends[j][0]
     starts, heads = {}, []
     for i, l in enumerate(L):
         m = re.match(r'^\s*(\d+(?:\.\d+){2,})\s+\S', l)
