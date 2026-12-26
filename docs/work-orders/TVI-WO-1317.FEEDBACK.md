@@ -74,6 +74,10 @@ Branch `wo/tvi-1317-refusal-wall` at `/scratch/forge/tviburi-1317`. It is local 
 - **The wall goes to Renode's guest CPU thread, in user time,** with the guest's bus accesses unchanged (block c). Stock TIM1 at PSC = 0xC7, ARR = 7, CEN = 1 costs about 45x the wall per virtual second of PSC = 0x29 at the same ARR. Why Renode's timer or clock source costs more in that state is not found; that code is outside the fence.
 - **That is the flag-and-stop "the cause is outside the fence: in Renode or the stock models"** (and "the only fix that works moves a refusal or an allow-list value"). Nothing is built. Options are posted on the bus for a ruling.
 
+**The ruling (architect, 06:35Z on 12-26):** "1317's stop, ruled (b), then (a)". "(c) is refused." "The exit gate's 'fixed pre-#124 replay at 1.25×' is struck by this ruling: the cost isn't ours to fix under R1." "F16 (c947e11) stays on this branch and ships with 1317's PR."
+
+**(b), the guard-free repro: the 60 minutes were spent and the mechanism is not named.** `spike/1317/stock-timer/` (a bare Cortex-M7 with the stock `STM32_Timer`, replaying the guest's TIM1 writes) ran its first case only. The script's stdin pipe held its container, and the suite lock, from 06:36Z to 15:05Z, blocking tvi1314's gate7. Disclosed on the bus; the script is fixed but not rerun. The one case measured, a WFI loop, executed 1 instruction, which says nothing about the cost.
+
 ## Next
 
 1. **Make `sample.sh` read whole-process utime+stime** (`/proc/PID/stat`), not live threads. Busy CPU means guest or model work; idle CPU means a wait in the pause or resume path.
