@@ -1,7 +1,7 @@
 # TVI-WO-1320 only, on the probe branch `probe/tvi-1320` (never main; this file never reaches the PR or main; ruled
-# 2026-12-26T21:35Z Q3). On a push to that branch (the builders' token cannot dispatch):
-#   - (run 52018473364: shard 10 on five runners, and plants.sh 10, are recorded in FEEDBACK)
-#   - spike/1320/rt-tail.sh: why oomrt read killed on the CI branch, every output kept.
+# 2026-12-26T21:35Z Q3). On a push to that branch (the builders' token cannot dispatch), on the final code:
+#   - shard 10 of 11 as ci.yml's shard runs it (tests/ci/shard.sh 10 11, TVIBURI_CI=1, ubuntu-24.04), on five fresh runners;
+#   - spike/1320/plants.sh 10: mutverdict's oom and oomrt rows, 10 each, through tests/mutants.sh, on the CI branch.
 name: probe-1320
 on:
   push:
@@ -12,7 +12,12 @@ defaults:
   run:
     shell: bash
 jobs:
-  rt-tail:
+  shard10:
+    name: shard 10 of 11, run ${{ matrix.run }}
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [1, 2, 3, 4, 5]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -23,5 +28,24 @@ jobs:
           persist-credentials: false
       - name: Pull the pinned tools image, by digest
         run: podman pull "$(sed -n 's/^IMAGE=//p' tests/spike.sh)"
-      - name: "plants.sh 10 with every row's outputs kept (KEEP=1): why oomrt read killed 8 of 10 in run 52018473364, through spike.sh it read 10 of 10 (run 52024004804)"
-        run: KEEP=1 bash spike/1320/plants.sh 10 "$RUNNER_TEMP/plants"
+      - name: Cases, then mutants (each mutant must be killed)
+        run: |
+          t0=$(date +%s)
+          rc=0; TVIBURI_SCRATCH="$RUNNER_TEMP/tviburi" TVIBURI_RAN="$RUNNER_TEMP/ran.txt" tests/ci/shard.sh 10 11 || rc=$?
+          echo "PROBE shard 10 rc=$rc wall=$(( $(date +%s) - t0 ))s"
+          exit $rc
+  plants:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      TVIBURI_CI: "1"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Pull the pinned tools image, by digest
+        run: podman pull "$(sed -n 's/^IMAGE=//p' tests/spike.sh)"
+      - name: mutverdict's oom and oomrt rows, 10 each
+        run: |
+          sed -n 's/^model name[[:space:]]*: //p;T;q' /proc/cpuinfo
+          bash spike/1320/plants.sh 10 "$RUNNER_TEMP/plants"
