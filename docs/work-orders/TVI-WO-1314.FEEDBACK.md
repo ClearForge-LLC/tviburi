@@ -41,8 +41,10 @@ PR. Everything else in item 5 goes to TVI-WO-1314b (the section at the end).
     tree, and its plants are now on a copy of the committed file (R14's read-back, the file's bytes, an unpinned file). The
     new case `sitting pinned` runs it on the committed tree and on one byte changed in R14's read-back (mutant BS25);
   - **the plants that used R1, R12 and R14 as empty rows moved,** since those rows now hold results: sitting's `ruled-r1r12`
-    and `ruled-r12r1` became `ruled-b1b2` and `ruled-b2b1`, and `ruled-pair` uses B1 and B2 beside the committed P4 and R12;
-    spike's `adv-bench` anchors on R15 (`(HSION)`) instead of R14 (`(MCO2)`).
+    and `ruled-r12r1` became `ruled-b1b2` and `ruled-b2b1`. `ruled-pair` gives R1 its ruling beside the committed P4 and R12,
+    so R1's ruling must still not count for R12, whose id it begins. gate7's fast mutants caught a first version on B1 and B2,
+    which has no such prefix: BS15-wholeField went ALIVE. Spike's `adv-bench` anchors on R15 (`(HSION)`) instead of R14
+    (`(MCO2)`).
 - **The twin's log race (ruled 21:30Z, the fence widened to `bench/twin.sh` and the self-test plant).** A defect in my
   TVI-WO-1313 kit (#114). The twin's script switched `logFile` from `run-log.txt` to `read-log.txt` right after `RunFor`.
   Renode logs asynchronously, so records still queued at the switch went to the second file, and the judge reads rules only

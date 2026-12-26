@@ -83,12 +83,12 @@ for c in ${TVIBURI_TESTS:-$CASES}; do
     check "ruled-other: a ruling for R14, which confirms: the release refuses" \
       "refused $c 'R14: a ruling for a row that is not .refuted, ruled.'" ;;
   ruled-pair)
-    result $c B1 'refuted, ruled'; result $c B2 'refuted, ruled'; ruling $c B1; ruling $c B2; build $c
-    check "ruled-pair: B1 and B2 refuted, ruled, each with its one ruling (B1's does not count for B2), beside the committed P4 and R12: the release builds, the four ledger rows say refuted, ruled, and the MANIFEST names bench-rulings.tsv by its sha256" \
+    result $c R1 'refuted, ruled'; ruling $c R1; build $c
+    check "ruled-pair: R1 refuted, ruled with its one ruling, beside the committed P4 and R12 (R1's ruling does not count for R12, whose id it begins): the release builds, the three ledger rows say refuted, ruled, and the MANIFEST names bench-rulings.tsv by its sha256" \
       "[ \$rc = 0 ] && python3 -I -c 'import json, sys
 r = [json.loads(l) for l in open(sys.argv[1])][1:]
-b = sorted((x[\"field\"], x[\"verdict\"]) for x in r if x[\"row\"] == \"bench\" and x[\"field\"] in (\"B1\", \"B2\", \"P4\", \"R12\"))
-sys.exit(0 if b == [(f, \"refuted, ruled\") for f in (\"B1\", \"B2\", \"P4\", \"R12\")] else 1)' '$work/$c/release/LEDGER.jsonl' \
+b = sorted((x[\"field\"], x[\"verdict\"]) for x in r if x[\"row\"] == \"bench\" and x[\"field\"] in (\"P4\", \"R1\", \"R12\"))
+sys.exit(0 if b == [(f, \"refuted, ruled\") for f in (\"P4\", \"R1\", \"R12\")] else 1)' '$work/$c/release/LEDGER.jsonl' \
        && grep -qx \"source \$(sha256sum <'$work/$c.tree/model/bench-rulings.tsv' | cut -d' ' -f1) model/bench-rulings.tsv\" '$work/$c/release/MANIFEST'" ;;
   pinned)
     # Item 5's pin check (bench/pincheck.sh) on the committed tree, then on a copy with one byte changed in R14's recorded
