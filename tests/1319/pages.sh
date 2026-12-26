@@ -30,15 +30,15 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
     check "table: every guard field row cites the page that heads its field, as tests/1319/pages.tsv records (RM0433 Rev 9)" \
       "[ $rc = 0 ] && grep -qx 'pages: 1834 rows, 0 differences' '$work/table.out'" ;;
   plant)
-    rc=$(run 'cp -r /repo/model /w/model && sed -i "s/\"CTCIF0\", 0, 0, \(.*\), 661),\$/\"CTCIF0\", 0, 0, \1, 660),/" /w/model/GuardedSTM32DMA.cs \
-      && grep -q "\"CTCIF0\", 0, 0, .*, 660),\$" /w/model/GuardedSTM32DMA.cs && python3 -I /repo/tests/1319/pages.py check /repo/tests/1319/pages.tsv /w/model' plant)
+    rc=$(run 'cp -r /repo/model /w/model && sed -i "s/\"CTCIF0\", 5, 5, \(.*\), 661),\$/\"CTCIF0\", 5, 5, \1, 660),/" /w/model/GuardedSTM32DMA.cs \
+      && grep -q "\"CTCIF0\", 5, 5, .*, 660),\$" /w/model/GuardedSTM32DMA.cs && python3 -I /repo/tests/1319/pages.py check /repo/tests/1319/pages.tsv /w/model' plant)
     check "plant: DMA_LIFCR CTCIF0 planted at p660 fails the check, naming the row and the page that heads it (p661)" \
-      "[ $rc = 1 ] && grep -q 'DMA_LIFCR/CTCIF0/0: cites p660, its field is headed on p661\$' '$work/plant.out' && grep -qx 'pages: 1834 rows, 1 differences' '$work/plant.out'" ;;
+      "[ $rc = 1 ] && grep -q 'DMA_LIFCR/CTCIF0/5: cites p660, its field is headed on p661\$' '$work/plant.out' && grep -qx 'pages: 1834 rows, 1 differences' '$work/plant.out'" ;;
   width)
     rc=$(run 'awk -F"\t" -v OFS="\t" "\$2 == \"DMA_LIFCR\" && \$3 == \"CTCIF0\" { \$6 = \"width\"; \$7 = \$8 = \"\" } { print }" /repo/tests/1319/pages.tsv > /w/pages.tsv \
-      && grep -q "	CTCIF0	0	661	width" /w/pages.tsv && python3 -I /repo/tests/1319/pages.py check /w/pages.tsv /repo/model' width)
+      && grep -q "	CTCIF0	5	661	width" /w/pages.tsv && python3 -I /repo/tests/1319/pages.py check /w/pages.tsv /repo/model' width)
     check "width: a row not ruled beyond the drawn width (DMA_LIFCR CTCIF0) marked so fails the check, naming it (Amendment 1, Q2)" \
-      "[ $rc = 1 ] && grep -q 'DMA_LIFCR/CTCIF0/0: width, but not a ruled key\$' '$work/width.out'" ;;
+      "[ $rc = 1 ] && grep -q 'DMA_LIFCR/CTCIF0/5: width, but not a ruled key\$' '$work/width.out'" ;;
   *) echo "unknown case: $t" >&2; exit 2 ;;
   esac
 done
