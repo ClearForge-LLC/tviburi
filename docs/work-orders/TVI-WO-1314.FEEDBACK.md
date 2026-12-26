@@ -14,7 +14,8 @@ PR. Everything else in item 5 goes to TVI-WO-1314b (the section at the end).
   equal the read-back's counts as unchanged, in both the once-only test and the locked test.
 - **Item 3 (P1), the VOSRDY band.** After a Scale 3 to Scale 1 write, with the LDO on and sys_ck on the 64 MHz HSI, VOSRDY
   reads 0 and the old scale stays in force for 20.5 µs of virtual time (RULING 6). The 08:40Z fence widening: the VOSRDY poll
-  in `firmware/flash.rs` `vos1()`, the 21 µs wait in `tests/1309/supply.resc` and `scale1.resc`, and case 34 re-pointed.
+  in `firmware/flash.rs` `vos1()`, the 21 µs wait in `tests/1309/scale1.resc` (which `supply.resc` includes; `supply.resc`
+  itself is unchanged), and case 34 re-pointed.
 - **Item 4, `refuted, ruled`.** The release reader takes the verdict when `model/bench-rulings.tsv` holds exactly one ruling
   for the row, with a date and the closed disposition set (`kind-stays`). A ruling for a row that is not `refuted, ruled` is
   refused. `bench-rulings.tsv` is a release source (MANIFEST `source` line).
@@ -27,7 +28,21 @@ PR. Everything else in item 5 goes to TVI-WO-1314b (the section at the end).
     USB33DEN, a safe bit, and reads it back. Listed beside P2's restatement;
   - the `rows.tsv` sha refresh (only `bench-p6` and `bench-s001` are new; every other ELF's sha is unchanged);
   - the results pin check and its plants;
-  - the twin verdicts re-pinned.
+  - the twin verdicts re-pinned;
+  - **the results file and the ledger (06:20Z, 2026-12-26).** `bench/results/2026-12-25.tsv` is committed as relayed: 13,322
+    bytes, sha256 `d38c3a358224a272eb97d870fa539c9ac5daa48d5724d45919a10aa1764c1166`, pinned in `bench/selftest.sh`. Each run
+    row's result columns in `bench-checks.tsv` are its line, verdict as written:
+    - confirms: R1, B6, R4-R8, U3, I2, R11, R14 and G3. U3's read-back ends `; TX probed at Zio D1 = PB6 (CN12 has no header
+      pins fitted)`, and G3's `; PA8 reached by a jumper in the CN12 pin 23 hole` (1313 FEEDBACK lines 220-221);
+    - `refuted, ruled`: P4 and R12, each with its row in `model/bench-rulings.tsv` (below);
+    - `unrun`: the re-pointed rows (R2, B7, P1, P2, P5), the unclear ones (P2, G1, F1), and every row the sitting did not run.
+      Their lines stay in the file. Every firmware sha256 in the file equals `rows.tsv`'s;
+  - **the pin check moved to `bench/pincheck.sh`,** so a spike case can run it. `bench/selftest.sh` runs it on the committed
+    tree, and its plants are now on a copy of the committed file (R14's read-back, the file's bytes, an unpinned file). The
+    new case `sitting pinned` runs it on the committed tree and on one byte changed in R14's read-back (mutant BS25);
+  - **the plants that used R1, R12 and R14 as empty rows moved,** since those rows now hold results: sitting's `ruled-r1r12`
+    and `ruled-r12r1` became `ruled-b1b2` and `ruled-b2b1`, and `ruled-pair` uses B1 and B2 beside the committed P4 and R12;
+    spike's `adv-bench` anchors on R15 (`(HSION)`) instead of R14 (`(MCO2)`).
 - **The twin's log race (ruled 21:30Z, the fence widened to `bench/twin.sh` and the self-test plant).** A defect in my
   TVI-WO-1313 kit (#114). The twin's script switched `logFile` from `run-log.txt` to `read-log.txt` right after `RunFor`.
   Renode logs asynchronously, so records still queued at the switch went to the second file, and the judge reads rules only
@@ -103,7 +118,9 @@ below.
 `usart.sh:302` with U6. P6 is §5's "lock after the pair", built rather than `unrun`. Miss: the conditions tuple in
 `tests/spike.sh` had to follow case 34. Your 11:10Z list carries it.
 
-**The questions that need the results file:** none can be scored. Neither results file has arrived (below).
+**The questions that need the results file:** the 12-25 file arrived on 2026-12-26 at 06:20Z. Its verdicts are the ones the
+WO names: line 193's twelve confirms, P4 and R12 refuted (line 185), and P2, G1 and F1 unclear (line 196). So no prediction
+moves. The ACTVOSRDY questions are decoded below.
 
 ## The evidence, as it stands
 
@@ -113,13 +130,23 @@ below.
   read-back one, which is P2.
 - **`vos1()`:** the committed firmware raised the clock before VOSRDY. No silicon ELF took that path: of the kit's ELFs, only
   `flash-lockedcr` is built from `firmware/flash.rs`, and it never calls `vos1()`.
-- **The results files.** `bench/results/2026-12-25.tsv` (sha256 `d38c3a358224a272eb97d870fa539c9ac5daa48d5724d45919a10aa1764c1166`)
-  and the 12-24 file are relayed as verdicts only, never as files.
-  - So the ledger's result columns, P4's and R12's `refuted, ruled`, and their `bench-rulings.tsv` rows are not filled.
-    `bench-rulings.tsv` is a header only.
-  - The pin check passes on nothing in today's tree: no `bench/results/`, no pins. Its plants prove it on a synthetic tree.
-  - The guards' comments cite the file by that sha.
+- **The results file** (06:20Z, 2026-12-26): committed and pinned (What this PR carries, item 5). The pin check passes on the
+  committed tree, and its plants are on the committed file.
   - WO line 274 gave `…1164`; line 24 and the bus give `…1166`. Ruled 12:20Z: …1166. #126 corrected line 274.
+  - **ACTVOSRDY's count is shown:** P1's ten runs each record `ACT=0x0000002B`, 43 cycles at 64 MHz, within the kit's 511-cycle
+    confirm line. So its "at once" stands (WO line 138), as P1's row says.
+  - **ACTVOSRDY's power-on value is not captured:** no run reads PWR_CSR1 before a write (P1 reads it after CR3 = 0x02; P2 and
+    P5 after their writes). It stays as modeled, and its row is 1314b's (WO line 157).
+- **The 12-24 file is not admitted in this PR** (06:20Z). RULING 5 stays conditional and goes to TVI-WO-1314b, with the file's
+  sha256 `c1ce8239…ae5f`. So F2 stays `unrun`.
+- **The rulings, quoted:**
+  - **(R-e) P4 and R12:** "Architect, 2026-12-26T06:20Z: P4 and R12 are `refuted, ruled`, disposition `kind-stays`. The rule
+    and its kind stand, and the result is recorded (TVI-WO-1314 (R-e))." Their two `model/bench-rulings.tsv` rows carry it.
+  - **(R-d) R10:** the 12-25 sitting did not run R10, and the 12-24 file is not admitted here. So `TVI-RCC-OSC` is unchanged
+    (`unmodeled`), and R10 stays `unrun`.
+  - **(R-h) RMVF surviving `machine Reset`:** already on `main` (#104), and `rcc-rmvf` still passes. CI on 7a914c9 (run
+    51902267705): shard 1, `ok   rmvf: …` then `RAN rcc-rmvf`; S6b-18-rccRmvf, S6b-19-rccRmvfCover, S6b-20-rccRmvfTrack and
+    S7-10-rmvfReset each `killed … by: rcc-rmvf` (shards 4, 5, 7 and 3).
 
 ## Consumer effects
 
@@ -185,6 +212,8 @@ main equals this branch's, and every mutant row is anchored once.
 Before the gate, on 0e1d2f8-ec98582:
 - the adversarial pass's cases (21 checks) pass;
 - these 17 mutants are killed, each by its named check: BS01-03, BS14-18, BS21-24, and S7-06/08/16/17/18.
+- BS25 (bench/pincheck.sh's read-back compare made `True`): `sitting pinned` passes and `pinned-plant` fails, on the host
+  (before the 92ea53f commit, on the same tree).
 Earlier, the pin check's three hand mutants were each killed by its plant on the host (sha, read-back, unpinned).
 
 ## Adversarial pass (a fresh Opus, read-only, on origin/main..222a3c4)
@@ -225,11 +254,14 @@ S7-16's anchor, and the `ruled:` whitelist I drafted was dropped rather than add
   `bench-rulings.tsv` (or to a RULING id) would close that.
 - **The pin check takes anything after `"; "` in a ledger read-back** as matching. It should state what may follow.
 - **A shared `container()` helper** for the `tests/13xx` suites' per-case recipe (reduction finding, out of this diff).
+- **P1's kit leaves 1313-1535 cycles as "neither"** (06:20Z, a finding). `bench/rows.tsv` P1 confirms at 0x520 (1312 cycles,
+  the band) and refutes at 0x600 (1536, 24 µs); a count between them is unclear. A count past the 1312-cycle band arguably
+  refutes, since the twin would then read ready before silicon. Silicon's 1039-1050 cycles sit well inside, so no verdict moves.
+  Moving the refute line to 0x521 is the next sitting's kit change (1314b), with its fed-value case in the self-test.
 
 ## Deferred
 
-- The ledger's results, P4's and R12's `refuted, ruled`, and their `bench-rulings.tsv` rows: they need the results files.
-- The 12-24 file: a follow-up when it arrives.
+- The 12-24 file (sha256 `c1ce8239…ae5f`) and RULING 5: TVI-WO-1314b (06:20Z). F2 and R10 stay `unrun` until then.
 - Everything in the TVI-WO-1314b section below.
 
 ## TVI-WO-1314b: the kit for the next sitting (ruled 2026-12-25T11:10Z)
@@ -268,6 +300,20 @@ source and what is known about building it. Nothing below is built in this PR.
   mid-row (`stty`), and its stand-in in `bench/selftest.sh`.
 - **U6** (RULING 3): `RXINV` by a loopback between two of the board's USARTs, one jumper, `TXINV = 1` on the sender, the
   sender's inversion proven first by the scope. With it, `tests/1305/usart.sh:302` gains U6.
-- **Not placed by the ruling, raised here:** the PWR `unrun` rows for the other VOS transitions (the band's reach is Scale 3
-  to Scale 1 only, item 2). ACTVOSRDY's count and its power-on value wait on the results file's decode (WO item 2, item 3).
+- **Two `NeverRanSwitch` terms have no mutant: no existing case kills them** (06:20Z item 6). Run on 92ea53f, 06:13-06:36Z,
+  load 14-23: all of rcc.sh (98 lines) and spike's `conditions`, each on a copy with one term removed, passed.
+  - **`m.Def.Sources[m.Current] == "pll1_q_ck"`:** no case has SPI123SEL sitting on another never-run input (pll2_p_ck or
+    pll3_p_ck) when per_ck is selected. The case that kills it: PLL2 started and SPI123SEL = 001 taken, PLL2 stopped, then 100
+    with pll1_q_ck never run. The mux must stay on pll2_p_ck.
+  - **`m.Def.Sources[m.Selector] == "per_ck"`:** no case switches from a never-run pll1_q_ck to a running pll2_p_ck or
+    pll3_p_ck. These are the twin entries of the SPI123SEL rows above: PLL2 (or PLL3) started with DIVP, then 001 (010). The
+    mux must stay on pll1_q_ck, and SPI1's start refuses. With those cases built, both terms get their rows.
+- **The PWR kit rows for items 2 and 3** (06:20Z: under the 11:10Z split they are the next sitting's, not this PR's):
+  - **every VOS transition but Scale 3 to Scale 1** (WO line 133): Scale 3 to 2, 2 to 1, 1 to 3, and VOS 00 (Scale 0's
+    selection path). The twin keeps today's VOSRDY at once for them (`pwr bandreach`);
+  - **ACTVOSRDY's count:** shown, 43 cycles in each of P1's ten runs (above). No row (WO line 138);
+  - **ACTVOSRDY's power-on value** (WO line 157): not captured, so it stays as modeled. A row that reads PWR_CSR1 first thing
+    from power-on;
+  - **the lock after the illegal pair** (WO line 158): this is P6, which the 11:45Z ruling kept in this PR (built, `unrun`, a
+    twin entry). Listed here so 1314b doesn't build it twice.
 
