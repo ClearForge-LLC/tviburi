@@ -1,4 +1,4 @@
-# TVI-WO-1319: each guard field row's page, from RM0433 Rev 9 as held (sha256 8e02c0c01d35d22a...), by tests/1319/pages.py regen.
+# TVI-WO-1319: each guard field row's page, from RM0433 Rev 9 as held (sha256 8e02c0c01d35d22a69e41325a382170d03ad17ff3c36a756f5e1c77fb659cfb4), by tests/1319/pages.py regen.
 # file	register	field	bits	page	how	held-line	held-line-sha256 (no held text)
 GuardedSTM32DMA.cs	DMA_LISR	Res31_28	31:28	659	name	25586	5bb2a84bfa2e0f11a47a5caced7dd1993ce77e83c45cbb636f2746ff2f1b8baa
 GuardedSTM32DMA.cs	DMA_LISR	TCIF3	27	659	name	25587	4fe94d0b03d4ff2f375d58f536be03faa8b808df2b32fcc93ba0c98d64f37ae6

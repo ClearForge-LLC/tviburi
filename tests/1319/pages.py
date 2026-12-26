@@ -89,7 +89,8 @@ def regen(held, model):
             got = (p, 'width', '', '')
         out.append(key + got)
     if {k[:4] for k in out if k[5] == 'width'} != WIDTH: sys.exit('pages: WIDTH lists a key no row has')
-    print('# TVI-WO-1319: each guard field row\'s page, from RM0433 Rev 9 as held (sha256 8e02c0c01d35d22a...), by tests/1319/pages.py regen.')
+    print('# TVI-WO-1319: each guard field row\'s page, from RM0433 Rev 9 as held (sha256 %s), by tests/1319/pages.py regen.'
+          % hashlib.sha256(open(held, 'rb').read()).hexdigest())
     print('# file\tregister\tfield\tbits\tpage\thow\theld-line\theld-line-sha256 (no held text)')
     for r in out: print('\t'.join(map(str, r)))
 
