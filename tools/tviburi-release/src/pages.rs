@@ -24,7 +24,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
-/// The held texts: document, pages, the sha256 of the text on Furnace (RM0433 Rev 9 as tests/1203/rm0433-p2184.sh pins it;
+/// The held texts: document, pages, the sha256 of the text on Furnace (RM0433 Rev 9 as tests/1203's held-text check pins it;
 /// DS12117 Rev 10, `~/.cache/aet-held/ds12117-rev10.txt`), and whether page markers bound its pages (cites::pages).
 pub const HELD: [(&str, u32, &str, bool); 2] = [
     ("RM0433", 3329, "8e02c0c01d35d22a69e41325a382170d03ad17ff3c36a756f5e1c77fb659cfb4", false),
@@ -644,7 +644,7 @@ mod tests {
         let (_, errs) = resolve(&[src("a.cs", &format!("RM0433 {}", p(3)))], &parse_hand("default\ta.cs\tRM0433\n").unwrap());
         assert_eq!(errs, [format!("{HAND}: the default row for a.cs is not needed: no citation of it names no document")]);
         let (_, errs) = resolve(&[src("a.cs", &format!("DS12117 {}", p(400)))], &Hand::default());
-        assert_eq!(errs, ["a.cs:1: citation 0, p400-400, is past DS12117's 357 pages"]);
+        assert_eq!(errs, [format!("a.cs:1: citation 0, {}-400, is past DS12117's 357 pages", p(400))]);
     }
 
     #[test]
@@ -658,7 +658,8 @@ mod tests {
         assert!(!names("EN", "ENX") && !names("OCxM", "OCM") && !names("OCxM", "OC3MX") && !names("Reserved", "RES") && !names("TXCRC", "RXCRC"));
     }
 
-    // Three pages: p2 holds section 1.2's title, a reserved heading and EN's; p3 a quoted line.
+    // Three pages: page 2 holds section 1.2's title, a reserved heading and EN's; page 3 a quoted line. (This file is
+    // a release source, so its tests write no page citation: `p` builds them at run time.)
     const HELD_TEXT: &str = "intro\r\n1/3 X\r\n1.2 Some register (R_A)\r\nBits 31:1 Reserved, must\r\nBit 0 EN: enable\r\nmore\r\nX 2/3\r\n1.3 Next (R_B)\r\na quoted line here\r\n3/3 X\r\n";
 
     fn row(kind: &str, f: &str, cited: u32) -> LedgerRow {
@@ -690,7 +691,7 @@ mod tests {
         let out = built(&rows, &Hand::default()).unwrap();
         // EN on its cited page: its heading through the line before the footer, 1-based.
         assert_eq!(excerpt(&out, "EN")[7..], ["2", "5", "6", &cites::hash(&cites::lines(HELD_TEXT.as_bytes()), 4, 5), "-"]);
-        // Reserved bits cited on p3: their section's title is the last one before p3's end, so the heading on p2 is
+        // Reserved bits cited on page 3: their section's title is the last one before page 3's end, so the heading on page 2 is
         // found, and marked off-page.
         assert_eq!(excerpt(&out, "Res31_1")[7..10], ["2", "4", "4"]);
         assert_eq!(excerpt(&out, "Res31_1")[11], "off-page");
@@ -702,13 +703,13 @@ mod tests {
     fn a_range_row_is_needed_exactly_where_no_rule_finds_one() {
         let lone = LedgerRow { section: Some("9.9".into()), ..row("field", "EN", 2) };
         let errs = built(std::slice::from_ref(&lone), &Hand::default()).unwrap_err();
-        assert_eq!(errs, [format!("field P R_A EN: no rule finds its excerpt on p2: give {HAND} a range row")]);
+        assert_eq!(errs, [format!("field P R_A EN: no rule finds its excerpt on {}: give {HAND} a range row", p(2))]);
         let hand = parse_hand("range\tfield\tP\tR_A\tEN\tRM0433\t2\t5\t5\tby hand\n").unwrap();
         let out = built(std::slice::from_ref(&lone), &hand).unwrap();
         assert_eq!(excerpt(&out, "EN")[7..10], ["2", "5", "5"]);
         assert_eq!(excerpt(&out, "EN")[11], "no-heading");
         let errs = built(&[row("field", "EN", 2)], &hand).unwrap_err();
-        assert_eq!(errs, [format!("{HAND}: the range row for field P R_A EN is not needed: the rule finds it, p2 lines 5-6")]);
+        assert_eq!(errs, [format!("{HAND}: the range row for field P R_A EN is not needed: the rule finds it, {} lines 5-6", p(2))]);
     }
 
     fn checked(index: &str, hand: &Hand, hand_text: &str, edit_log: impl Fn(String) -> String) -> Vec<String> {
@@ -730,16 +731,16 @@ mod tests {
         let edit = |from: &str, to: &str| good.replacen(from, to, 1);
         let en = excerpt(&good, "EN").join("\t");
         let cases = [
-            (edit(&en, &en.replace("\t-", "\toff-page")), "is marked \"off-page\", where its cited page makes it \"-\""),
-            (edit(&en, &en.replace("\t2\t5\t6\t", "\t2\t5\t9\t")), "lines 5-9 are outside RM0433 p2's, 3-7"),
-            (edit(&en, &en.replace("\t2\t2\t5", "\t3\t2\t5")), "cites p2, not p3"),
-            (good.lines().filter(|l| !l.starts_with("page\tRM0433\t3\t")).map(|l| l.to_string() + "\n").collect(), "has no page row"),
-            (good.replace("excerpt\tbench", "#"), "bench P - B1: no excerpt row"),
-            (good.clone() + "page\tRM0433\t1\t1\t2\tx\t-\n", "RM0433 p1, which nothing cites"),
+            (edit(&en, &en.replace("\t-", "\toff-page")), "is marked \"off-page\", where its cited page makes it \"-\"".to_string()),
+            (edit(&en, &en.replace("\t2\t5\t6\t", "\t2\t5\t9\t")), format!("lines 5-9 are outside RM0433 {}'s, 3-7", p(2))),
+            (edit(&en, &en.replace("\t2\t2\t5", "\t3\t2\t5")), format!("cites {}, not {}", p(2), p(3))),
+            (good.lines().filter(|l| !l.starts_with("page\tRM0433\t3\t")).map(|l| l.to_string() + "\n").collect(), "has no page row".to_string()),
+            (good.replace("excerpt\tbench", "#"), "bench P - B1: no excerpt row".to_string()),
+            (good.clone() + "page\tRM0433\t1\t1\t2\tx\t-\n", format!("RM0433 {}, which nothing cites", p(1))),
         ];
         for (index, want) in cases {
             let errs = checked(&index, &hand, "", |l| l);
-            assert!(errs.iter().any(|e| e.contains(want)), "{want}: {errs:?}");
+            assert!(errs.iter().any(|e| e.contains(want.as_str())), "{want}: {errs:?}");
         }
         // An off-page excerpt unmarked, and a no-heading mark with no range row: both directions of each mark.
         let res = built(&[row("field", "Res31_1", 3)], &hand).unwrap();

@@ -3,6 +3,7 @@
 default	docs/work-orders/TVI-WO-0100b.rm0433.md	RM0433
 default	docs/work-orders/TVI-WO-1206.rm0433.md	RM0433
 default	docs/work-orders/TVI-WO-1300.rm0433.md	RM0433
+default	model/acknowledged.tsv	RM0433
 default	model/bench-checks.tsv	RM0433
 default	model/ds12117-rev10-lqfp144.tsv	DS12117
 default	model/GuardedSTM32DMA.cs	RM0433
