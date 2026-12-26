@@ -14,7 +14,7 @@ git -C "$here" archive HEAD | tar -x -C "$src"
 p=$src/tests/1308/pwr.sh
 edit() { python3 -I -c 'import sys; f,a,b=sys.argv[1:]; s=open(f).read(); assert s.count(a)==1, (f, a); open(f,"w").write(s.replace(a,b))' "$@"; }
 edit "$p" '  container() { podman run --rm --network none "$@"; }' \
-  '  container() { local c=p1320-$$-$RANDOM r=0; podman run --name "$c" --network none --memory ${PROBE_MEM:-200M} --memory-swap ${PROBE_MEM:-200M} "$@" || r=$?; podman inspect "$c" --format "PROBE podman OOMKilled={{.State.OOMKilled}} exit={{.State.ExitCode}} id={{.Id}}" >>"$PROBE_DIAG" 2>&1 || true; podman rm -f "$c" >/dev/null 2>&1 || true; return $r; }'
+  '  container() { local c=p1320-$$-$RANDOM r=0; podman run --name "$c" --network none --memory ${PROBE_MEM:-200M} --memory-swap ${PROBE_MEM:-200M} "$@" || r=$?; podman inspect "$c" --format "PROBE podman OOMKilled={{.State.OOMKilled}} exit={{.State.ExitCode}} id={{.Id}}" >>"$PROBE_DIAG" 2>&1 || true; echo "PROBE podman events: $(podman events --stream=false --since 30m --filter container=$c --format "{{.Status}}" 2>&1 | sort | uniq -c | tr -s " \n" " ")" >>"$PROBE_DIAG"; podman rm -f "$c" >/dev/null 2>&1 || true; return $r; }'
 edit "$p" '  container() { nice -n 10 "$HOME/bin/capped-run" --mem 8G -- --rm --network none "$@"; }' \
   '  container() { nice -n 10 "$HOME/bin/capped-run" --mem ${PROBE_MEM:-200M} -- --rm --network none "$@"; }'
 edit "$p" '    export PATH=/opt/cargo/bin:$PATH RUSTUP_HOME=/opt/rustup CARGO_HOME=/out/cargo-home
