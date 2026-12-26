@@ -25,6 +25,9 @@ case $diag in
     edit $T 'read for 0x0,0x3f,0xc7 (' 'read for 0x0,0x29,0x3f,0xc7 (' ;;
   psc-narrow) edit $T '"PSC[15:0]", 15, 0, Any' '"PSC[15:0]", 15, 0, new uint[] { 0, 0x3f, 0xc7 }' ;;
   ug-narrow) edit $T '"UG", 0, 0, Any' '"UG", 0, 0, new uint[] { 1 }' ;;
+  # psc-pass (on 570e848): a refused write is still refused, recorded and paused, but a refused PSC word also reaches the
+  # stock timer; it tells the stock timer's state after the refusal (fast) from the guard's (slow).
+  psc-pass) edit $T $'else if(RefusedDmar(offset, b, word, width) || RefusedLock(offset, b, word, width) || RefusedField(offset, b, word, width))\n            {\n                return;' $'else if(RefusedDmar(offset, b, word, width) || RefusedLock(offset, b, word, width) || RefusedField(offset, b, word, width))\n            {\n                if(b == 0x28) { Pass(b, word); }\n                return;' ;;
   *) echo "unknown DIAG $diag"; exit 2 ;;
 esac
 # The kit's replay script for the tree: a commit that still has spike/2100/consumer-verify.sh (7c3399c, 570e848) verifies with
