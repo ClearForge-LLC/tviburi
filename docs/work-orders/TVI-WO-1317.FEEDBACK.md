@@ -51,11 +51,11 @@ Branch `wo/tvi-1317-refusal-wall` at `/scratch/forge/tviburi-1317`. It is local 
 - **R2 holds:** pre-#124 main is bad.
 - **P3 holds.**
 - **P4 holds:** the PSC row's value alone carries the cost. `psc-29` stands in for `psc-any`, which cannot be built on 570e848.
-- **P2 is still open.** `sample.sh` read 0 CPU ticks on every run except `bl-b3b`, so the probe needs fixing.
+- **P2 leans true.** On `bl-b3b`, the busiest thread runs at about 78% of a core, so the bad side is busy, not waiting. The good side is not comparable yet: `sample.sh` sums live threads only, so whole-process `stat` is next. (The 0s at each series end are after Renode exited.)
 - **Posted on the bus as a pending flag-and-stop,** with options (a)-(c). The next step is the mechanism search, which is measurement only.
 
 ## Next
 
-1. **Fix `sample.sh`'s Renode lookup.** Busy CPU means guest or model work; idle CPU means a wait in the pause or resume path.
+1. **Make `sample.sh` read whole-process utime+stime** (`/proc/PID/stat`), not live threads. Busy CPU means guest or model work; idle CPU means a wait in the pause or resume path.
 2. **The cause sits behind the PSC row's value.** Find the mechanism (P5's split) before building anything. A cause in a `Fields` value is the work order's flag-and-stop: post it, with the options, for a ruling.
 3. Then the storms (P6), the floor (P7), the build, and this file's full form.
