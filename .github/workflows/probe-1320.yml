@@ -1,0 +1,36 @@
+# TVI-WO-1320 step 0 only, on the probe branch `probe/tvi-1320` (never main; this file never reaches main): spike/1320/probe.sh on
+# a GitHub runner, as CI's shards run (ubuntu-24.04, TVIBURI_CI=1, plain podman). It runs on a push to that branch: the
+# builders' token cannot dispatch (contents only). Diagnostic only.
+name: probe-1320
+on:
+  push:
+    branches: [probe/tvi-1320]
+  workflow_dispatch:
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      TVIBURI_CI: "1"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: The runner
+        run: |
+          uname -a; nproc; free -m
+          stat -fc %T /sys/fs/cgroup; cat /proc/self/cgroup
+          podman version --format '{{.Client.Version}}'; podman info --format 'cgroupManager={{.Host.CgroupManager}} cgroupVersion={{.Host.CgroupsVersion}} rootless={{.Host.Security.Rootless}}'
+          awk '$1 == "oom_kill"' /proc/vmstat
+      - name: Pull the pinned tools image, by digest
+        run: podman pull "$(sed -n 's/^IMAGE=//p' tests/spike.sh)"
+      - name: The probe, 10 runs
+        run: bash spike/1320/probe.sh 10 "$RUNNER_TEMP/p1320"
+      - name: The kernel's OOM lines
+        if: always()
+        run: sudo dmesg 2>/dev/null | grep -iE 'oom|killed process' | tail -n 40 || journalctl -k --no-pager 2>/dev/null | grep -iE 'oom|killed process' | tail -n 40 || true
