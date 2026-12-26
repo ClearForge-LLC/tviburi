@@ -241,6 +241,11 @@ main equals this branch's, and every mutant row is anchored once.
   - every rcc case through spike (94, `nrsfrom` and `nrsto` included): ALL PASS;
   - BS01-27: ALL MUTANTS KILLED (BS26 by `rcc-nrsfrom`, BS27 by `rcc-nrsto`).
   - Only `tests/1300/rcc.sh`, `tests/mutants.tsv` and this file changed since gate8.
+- **64fbc9b, after 4fe8f68 (#135).** `tests/mutants.tsv` is main's file with the branch's rows appended (1071 rows, each
+  anchored once). Gate10, 20:43-20:48Z, load 14.0-17.5:
+  - route 738/138/0 failures;
+  - `mutverdict`, `budgetrow` (#135's spike change), `rcc-nrsfrom` and `rcc-nrsto`: ALL PASS;
+  - BS01-27 and 1317-01..07: ALL MUTANTS KILLED (34).
 
 Before the gate, on 0e1d2f8-ec98582:
 - the adversarial pass's cases (21 checks) pass;
