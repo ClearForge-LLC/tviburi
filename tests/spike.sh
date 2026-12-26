@@ -57,7 +57,7 @@ mkdir -p "$scratch"
 work=$(mktemp -d "$scratch/spike.XXXXXX")
 
 if [ "${TVIBURI_CI:-}" = 1 ]; then
-  container() { podman run --rm --network none "$@"; }
+  . "$here/tests/ci/container.sh"   # container(): the one CI definition (TVI-WO-1320)
 else
   [ -x "$HOME/bin/capped-run" ] || { echo "no ~/bin/capped-run; TVIBURI_CI=1 is for CI runners only" >&2; exit 2; }
   container() { nice -n 10 "$HOME/bin/capped-run" --mem 8G -- --rm --network none "$@"; }
@@ -948,12 +948,14 @@ t_mutverdict() { # TVI-WO-1312 F24 (ruled 2026-12-24T14:48Z Q3): a mutant is kil
     # (10 of 10 on each host); its container named, and removed after, as a kernel kill under capped-run can leave it running.
     # oomrt: the runtime allowed 32 MiB under the usual cap, so Renode throws System.OutOfMemoryException and nothing is killed
     # (10 of 10 on each host). DOTNET_GCHeapHardLimit is hex.
-    local cr='; }   # TVI-WO-1320\nelse\n  [ -x "$HOME/bin/capped-run" ] || { echo "no ~/bin/capped-run; TVIBURI_CI=1 is for CI runners only" >&2; exit 2; }\n  container() { nice -n 10 "$HOME/bin/capped-run" --mem'
-    local ep='--entrypoint /tviburi-oom-sign' oc=tviburi-oom-$$ g=DOTNET_GCHeapHardLimit
-    printf 'oom\ttests/1308/pwr.sh\t%s\t%s\tpwr-second\tpwr-second\n' "$ep \"\$@\"$cr 8G -- --rm --network none \"\$@\"" \
-      "$ep --memory 200m --memory-swap 200m -e $g=0x40000000 --name $oc \"\$@\"$cr 200M -- --rm --network none -e $g=0x40000000 --name $oc \"\$@\""
-    printf 'oomrt\ttests/1308/pwr.sh\t%s\t%s\tpwr-second\tpwr-second\n' "$ep \"\$@\"$cr 8G -- --rm --network none \"\$@\"" \
-      "$ep -e $g=0x2000000 \"\$@\"$cr 8G -- --rm --network none -e $g=0x2000000 \"\$@\""
+    # Each wraps the one CI container() (tests/ci/container.sh), never a copy of it: options before the harness's own.
+    local cr='\nelse\n  [ -x "$HOME/bin/capped-run" ] || { echo "no ~/bin/capped-run; TVIBURI_CI=1 is for CI runners only" >&2; exit 2; }\n  container() { nice -n 10 "$HOME/bin/capped-run" --mem'
+    local cs='container.sh"' one='   # container(): the one CI definition (TVI-WO-1320)' wrap='; eval "ci_$(declare -f container)"; container() { ci_container'
+    local oc=tviburi-oom-$$ g=DOTNET_GCHeapHardLimit
+    printf 'oom\ttests/1308/pwr.sh\t%s\t%s\tpwr-second\tpwr-second\n' "$cs$one$cr 8G -- --rm --network none \"\$@\"" \
+      "$cs$wrap --memory 200m --memory-swap 200m -e $g=0x40000000 --name $oc \"\$@\"; }$cr 200M -- --rm --network none -e $g=0x40000000 --name $oc \"\$@\""
+    printf 'oomrt\ttests/1308/pwr.sh\t%s\t%s\tpwr-second\tpwr-second\n' "$cs$one$cr 8G -- --rm --network none \"\$@\"" \
+      "$cs$wrap -e $g=0x2000000 \"\$@\"; }$cr 8G -- --rm --network none -e $g=0x2000000 \"\$@\""
     # A nested run's verdict text is not a sign (main 269365b, shard 3): pwr.sh's planted `quoted` case writes one, "it does
     # not build: error: could not compile", to a .verdicts file and passes. Failed, it is killed; with its text moved to a
     # .out file (where this case kept the nested run's verdicts before), the same failure is BROKEN.
