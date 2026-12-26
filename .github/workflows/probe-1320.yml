@@ -29,8 +29,15 @@ jobs:
           awk '$1 == "oom_kill"' /proc/vmstat
       - name: Pull the pinned tools image, by digest
         run: podman pull "$(sed -n 's/^IMAGE=//p' tests/spike.sh)"
-      - name: The probe, 10 runs
-        run: bash spike/1320/probe.sh 10 "$RUNNER_TEMP/p1320"
+      - name: "Plant B: 200M, the runtime's heap limit above the cap (a kernel kill), 10 runs"
+        run: PROBE_ENV=DOTNET_GCHeapHardLimit=0x40000000 bash spike/1320/probe.sh 10 "$RUNNER_TEMP/B"
+      - name: "Plant C: 8G, the runtime's heap limit 32 MiB (its own OutOfMemoryException), 10 runs"
+        if: always()
+        run: PROBE_MEM=8G PROBE_ENV=DOTNET_GCHeapHardLimit=0x2000000 bash spike/1320/probe.sh 10 "$RUNNER_TEMP/C"
+      - name: The user journal's OOM lines
+        if: always()
+        run: |
+          journalctl --user --no-pager 2>&1 | grep -iE 'oom|libpod-[0-9a-f]*\.scope: (Failed|A process)' | tail -n 60 || true
       - name: The kernel's OOM lines
         if: always()
         run: sudo dmesg 2>/dev/null | grep -iE 'oom|killed process' | tail -n 40 || journalctl -k --no-pager 2>/dev/null | grep -iE 'oom|killed process' | tail -n 40 || true
