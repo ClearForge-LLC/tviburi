@@ -22,6 +22,10 @@ edit "$p" '    export PATH=/opt/cargo/bin:$PATH RUSTUP_HOME=/opt/rustup CARGO_HO
   '    export PATH=/opt/cargo/bin:$PATH RUSTUP_HOME=/opt/rustup CARGO_HOME=/out/cargo-home
     probe() { for f in memory.max memory.events memory.peak; do echo "PROBE $f: $(tr "\n" " " < /sys/fs/cgroup/$f 2>&1)"; done; echo "PROBE cgroup: $(tr "\n" " " < /proc/self/cgroup)"; }; trap probe EXIT
     v=$(/repo/scripts/build-release) || exit 92'
+# Stage marks, in a file on the mount (it survives a kill): the step that was running when the container ended.
+edit "$p" '    v=$(/repo/scripts/build-release) || exit 92' '    echo build-release >/out/stage; v=$(/repo/scripts/build-release) || exit 92'
+edit "$p" '    cargo build --quiet --offline --locked --manifest-path /repo/tools/tviburi-check/Cargo.toml' '    echo check-build >/out/stage; cargo build --quiet --offline --locked --manifest-path /repo/tools/tviburi-check/Cargo.toml'
+edit "$p" '    /repo/scripts/renode-held 120 renode' '    echo renode >/out/stage; /repo/scripts/renode-held 120 renode'
 # PROBE_JOBS: cargo's jobs inside the container (a 4-vCPU runner's default), where Furnace's would be its 20 cores.
 if [ -n "${PROBE_JOBS:-}" ]; then
   edit "$p" '    probe() { for f' "    export CARGO_BUILD_JOBS=$PROBE_JOBS
@@ -35,6 +39,7 @@ for i in $(seq "$n"); do
   b=$(vm); t1=$(date +%s)
   echo "== run $i: rc=$rc vmstat_oom_kill $a->$b wall=$((t1 - t0))s $(grep -h '^\(ok\|FAIL\) ' "$w/pwr.txt" | head -1 | cut -c1-80)"
   cat "$w/podman.txt" 2>/dev/null || true
+  for g in "$w"/pwr.*/second/stage; do [ -f "$g" ] && echo "stage at the end: $(cat "$g")"; done
   grep -rh '^PROBE \|renode-exit=' "$w" --include='*.stdout' 2>/dev/null | cut -c1-220 || true
   for r in "$w"/pwr.*/second/renode.out; do [ -f "$r" ] && { echo "renode.out: $(wc -l < "$r") lines; last:"; tail -n 4 "$r" | cut -c1-200; }; done
   grep -rhoiE 'OutOfMemory[A-Za-z]*|out of memory[^"]{0,60}|^Killed|memory allocation of [0-9]+ bytes failed|signal: 9|SIGKILL|exit code 137|GC heap hard limit[^"]{0,40}' "$w" 2>/dev/null | sort | uniq -c | head -5 || true
