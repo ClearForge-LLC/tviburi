@@ -61,8 +61,21 @@ Branch `wo/tvi-1317-refusal-wall` at `/scratch/forge/tviburi-1317`. It is local 
 - **The bad side's CPU is one long-lived thread** at about a full core (`acc-570`: about 104 ticks/s, process-wide). The good side's CPU runs in threads that exit.
 - **Next:** block d, which is `psc-pass` (the refused PSC word still reaches the stock timer) and `bl2-570` with the busiest thread named. If `psc-pass` is fast, the stock timer's state carries the cost, which is outside the fence. If it is slow, the cause is the guard's own state, which is inside it.
 
+**Step 0, block d** (05:47-05:57Z on 12-26, load 12.2-17.1, cut at 300 wall s):
+
+| probe | refusals by 300 s | virtual s reached | busiest thread |
+|---|---|---|---|
+| 570e848 + `psc-pass` (PSC = 0x29 still refused, recorded and paused; the word also reaches the stock timer) | 9,725 | 8.66 | `Shell_thread` |
+| 570e848 (`bl2-570`, rerun) | 311 | 5.99 | `machine-0.cpu[0`: 17,535 user ticks, 13 system |
+
+- **The cause is the stock timer's state after the refused write, not the guard and not the pause.** With the refusal, its record and its pause all kept, letting the stock model take PSC = 0x29 makes the run good. Dropping that one word makes it bad.
+  - Put back alone makes it bad: `bl-570`, `bl2-570`, `acc-570`, and `psc-narrow` on 7c3399c.
+  - Taken out alone makes it good: `psc-29`, `psc-pass`, and recorded 570e848.
+- **The wall goes to Renode's guest CPU thread, in user time,** with the guest's bus accesses unchanged (block c). Stock TIM1 at PSC = 0xC7, ARR = 7, CEN = 1 costs about 45x the wall per virtual second of PSC = 0x29 at the same ARR. Why Renode's timer or clock source costs more in that state is not found; that code is outside the fence.
+- **That is the flag-and-stop "the cause is outside the fence: in Renode or the stock models"** (and "the only fix that works moves a refusal or an allow-list value"). Nothing is built. Options are posted on the bus for a ruling.
+
 ## Next
 
 1. **Make `sample.sh` read whole-process utime+stime** (`/proc/PID/stat`), not live threads. Busy CPU means guest or model work; idle CPU means a wait in the pause or resume path.
-2. **The cause sits behind the PSC row's value.** Find the mechanism (P5's split) before building anything. A cause in a `Fields` value is the work order's flag-and-stop: post it, with the options, for a ruling.
+2. **(Done: the stock timer's state, block d; a stop.)** Find the mechanism (P5's split) before building anything. A cause in a `Fields` value is the work order's flag-and-stop: post it, with the options, for a ruling.
 3. Then the storms (P6), the floor (P7), the build, and this file's full form.
