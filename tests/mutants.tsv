@@ -907,11 +907,6 @@ RS04-routeSelfFirst	.github/workflows/ci.yml	tests/ci/route.sh $ALL | tee "$RUNN
 RS05-routeSelfClosed	.github/workflows/ci.yml	HEAD^1 HEAD) || { echo "route: cannot read	HEAD^1 HEAD) || true || { echo "route: cannot read	routeself	routeself:shallow
 RS06-routeSelfQuote	.github/workflows/ci.yml	git -c core.quotePath=false diff	git diff	routeself	routeself:quoted
 RS07-routeSelfJobFiles	.github/workflows/ci.yml	env -u GITHUB_OUTPUT -u GITHUB_ENV -u GITHUB_PATH TVIBURI_SCRATCH	TVIBURI_SCRATCH	routeself	routeself:jobfiles
-T10-01-peakOnly	tools/tviburi-budget/src/main.rs	self.peak_kib.max(self.vmhwm_kib)	self.peak_kib	unit	unit
-T10-03-smallerNotLarger	tools/tviburi-budget/src/main.rs	self.peak_kib.max(self.vmhwm_kib)	self.peak_kib.min(self.vmhwm_kib)	unit	unit
-T10-02-noVmhwmUnnamed	tools/tviburi-budget/src/main.rs	.filter(|b| b.vmhwm_kib.unwrap_or(0) == 0 && b.faults().is_empty())	.filter(|_| false)	unit	unit
-T10-04-vmhwmAlone	tools/tviburi-budget/src/main.rs	self.peak_kib.max(self.vmhwm_kib)	self.vmhwm_kib.filter(|&h| h > 0).or(self.peak_kib)	unit	unit
-T10-05-noVmhwmAnyBoot	tools/tviburi-budget/src/main.rs	 && b.faults().is_empty()).map(	).map(	unit	unit
 T10-06-medianOfAll	tools/tviburi-budget/src/main.rs	med[k] = median(window.iter().map(|c| c.1).collect());	med[k] = median(counted.iter().map(|c| c.1).collect());	unit	unit
 T10-07-noMajority	tools/tviburi-budget/src/main.rs	if 2 * window.len() <= counted.len() && !counted.is_empty()	if window.is_empty() && !counted.is_empty()	unit	unit
 T10-08-lowestWindow	tools/tviburi-budget/src/main.rs	let lo = starts.iter().fold((0, min), |best, &s| if size(s) > best.0 { (size(s), s) } else { best }).1;	let lo = min;	unit	unit
@@ -1058,5 +1053,12 @@ T10-46-listRefilled	tools/tviburi-budget/not-judged.txt	So no class is listed no
 T10-47-zeroWindowCounts	tools/tviburi-budget/src/main.rs	let w = |h: Option<u64>| h.filter(|&h| h > 0);	let w = |h: Option<u64>| h;	unit	unit
 T10-48-marksShifted	tests/1301/ci-memory.sh	for (j = 1; j <= 4; j++) printf "%s\\t", v[m[j], "hwm"]	for (j = 1; j <= 4; j++) printf "%s\\t", v[m[j % 4 + 1], "hwm"]	budgetrow	budgetrow:budgetrow-marks
 1318-01-dblLeft	model/GuardedSTM32_Timer.cs	else if(b == DcrOffset && burst != BurstTransfers)	else if(false)	dshot-partial	dshot-partial:partial-dbl
+1317-01-noWholeVmhwmCounts	tools/tviburi-budget/src/main.rs	if self.vmhwm_kib.unwrap_or(0) == 0 {	if false {	unit	unit
+1317-02-ceilingSampleOnly	tools/tviburi-budget/src/main.rs	[self.peak_kib, self.vmhwm_kib, self.hwm_re, self.hwm_ez]	[self.peak_kib]	unit	unit
+1317-03-ceilingNoVmhwm	tools/tviburi-budget/src/main.rs	[self.peak_kib, self.vmhwm_kib, self.hwm_re, self.hwm_ez]	[self.peak_kib, self.hwm_re, self.hwm_ez]	unit	unit
+1317-04-ceilingNoSample	tools/tviburi-budget/src/main.rs	[self.peak_kib, self.vmhwm_kib, self.hwm_re, self.hwm_ez]	[self.vmhwm_kib, self.hwm_re, self.hwm_ez]	unit	unit
+1317-05-ceilingNoRunFor	tools/tviburi-budget/src/main.rs	[self.peak_kib, self.vmhwm_kib, self.hwm_re, self.hwm_ez]	[self.peak_kib, self.vmhwm_kib, self.hwm_ez]	unit	unit
+1317-06-ceilingNoEnd	tools/tviburi-budget/src/main.rs	[self.peak_kib, self.vmhwm_kib, self.hwm_re, self.hwm_ez]	[self.peak_kib, self.vmhwm_kib, self.hwm_re]	unit	unit
+1317-07-ceilingSmallest	tools/tviburi-budget/src/main.rs	.max().flatten()	.min().flatten()	unit	unit
 1319-01-pageCompare	tests/1319/pages.py	        if p != page: bad.append(	        if False: bad.append(	pages-plant	pages-plant
 1319-02-widthKey	tests/1319/pages.py	        if how == 'width' and key not in WIDTH: bad.append(	        if False: bad.append(	pages-width	pages-width

@@ -29,11 +29,11 @@
 //! and +245.9. Its two-level step split 3/2 against 2/3 into a false `budget`, +44.6 MiB on an EPYC 9V74, which a-R reads as +6.8
 //! (TVI-WO-1310d FEEDBACK F10 and the measured draws; each draw is committed in draws/, judged after R by the unit tests). After R the
 //! step's echo is about 17 to 27 MiB on that class, under the budget. A boot without both windows' VmHWM does not count.
-//! The ceiling stays on the whole boot: a branch boot is held to it at the larger of `peak_kib`, the sampled peak (the matched
-//! processes' VmRSS summed, every 0.1 s), and `vmhwm_kib`, the whole boot's VmHWM (one process's own kernel high-water mark, the
-//! largest any mark or the sampler read). The larger, not VmHWM alone: with more than one process, the sum may exceed it (TVI-WO-1310).
-//! A counted boot with no whole-boot VmHWM is held to the ceiling at its sampled peak, and the report names it (`NOTE no-vmhwm`).
-//! A boot counts only if a peak was sampled, both windows after R have a VmHWM, Renode reached the boot's end exactly once, at least one witness
+//! The ceiling stays on the whole boot: a branch boot is held to it at the largest of `peak_kib`, the sampled peak (the matched
+//! processes' VmRSS summed, every 0.1 s), `vmhwm_kib`, the whole boot's VmHWM (one process's own kernel high-water mark, the
+//! largest any mark or the sampler read), and the two windows' after R. Not VmHWM alone: with more than one process, the sum may
+//! exceed it (TVI-WO-1310); the windows, so that no number the judge reads goes unheld (TVI-WO-1310d F16, ruled fail closed).
+//! A boot counts only if a peak was sampled, the whole boot and both windows after R have a VmHWM, Renode reached the boot's end exactly once, at least one witness
 //! reports the release of the boot's own side and none another, and, on the branch, no GPIO would-refuse.
 //! Usage: `tviburi-budget RUNS.tsv MODEL`, MODEL being the runner's CPU, /proc/cpuinfo's first `model name`. On a model
 //! that not-judged.txt lists (TVI-WO-1310c, ruled 2026-12-25T02:15Z; empty since TVI-WO-1310d, whose a-R judges every class), the judge judges nothing: it prints only
@@ -84,9 +84,9 @@ struct Boot {
 }
 
 impl Boot {
-    /// What the ceiling holds: the whole boot's sampled peak or VmHWM, whichever is larger.
+    /// What the ceiling holds: the largest number read, the sampled peak, the whole boot's VmHWM or a window's after R.
     fn peak(&self) -> Option<u64> {
-        self.peak_kib.max(self.vmhwm_kib)
+        [self.peak_kib, self.vmhwm_kib, self.hwm_re, self.hwm_ez].into_iter().max().flatten()
     }
     /// What the budget weighs (a-R): the larger of the two windows' VmHWM after mark R; None unless both printed one above 0.
     fn late(&self) -> Option<u64> {
@@ -98,6 +98,9 @@ impl Boot {
         let mut f = Vec::new();
         if self.peak_kib.unwrap_or(0) == 0 {
             f.push("no peak sampled".to_string());
+        }
+        if self.vmhwm_kib.unwrap_or(0) == 0 {
+            f.push("no whole-boot VmHWM".to_string());
         }
         if self.late().is_none() {
             f.push("no VmHWM after R".to_string());
@@ -177,8 +180,6 @@ struct Verdict {
     /// (refusal name, its line), in the order found.
     refusals: Vec<(&'static str, String)>,
     medians: Option<(u64, u64)>,
-    /// The counted boots held to the ceiling at their sampled peak, having no whole-boot VmHWM.
-    no_vmhwm: Vec<String>,
     /// The counted boots outside their side's window.
     outside: Vec<String>,
 }
@@ -228,13 +229,11 @@ fn judge(boots: &[Boot]) -> Verdict {
             refusals.push(("budget", format!("the branch's median is {d} KiB over main's, more than {BUDGET_KIB} KiB (32 MiB)")));
         }
     }
-    let no_vmhwm = boots.iter().filter(|b| b.vmhwm_kib.unwrap_or(0) == 0 && b.faults().is_empty()).map(|b| format!("{} boot {}", b.side.name(), b.run)).collect();
-    Verdict { refusals, medians, no_vmhwm, outside }
+    Verdict { refusals, medians, outside }
 }
 
 fn report(v: &Verdict) -> Vec<String> {
-    let mut out: Vec<String> = v.no_vmhwm.iter().map(|b| format!("NOTE no-vmhwm: {b} has no whole-boot VmHWM, held to the ceiling at its sampled peak")).collect();
-    out.extend(v.outside.iter().map(|b| format!("NOTE outside-window: {b}")));
+    let mut out: Vec<String> = v.outside.iter().map(|b| format!("NOTE outside-window: {b}")).collect();
     out.extend(v.refusals.iter().map(|(name, line)| format!("REFUSE {name}: {line}")));
     if let Some((m, b)) = v.medians {
         let d = b as i64 - m as i64;
@@ -542,24 +541,35 @@ mod tests {
         assert_eq!(names(&b), ["ceiling"]);
     }
     #[test]
-    fn a_boot_with_no_vmhwm_is_held_to_the_ceiling_at_its_peak_and_named() {
+    fn a_boot_with_no_whole_boot_vmhwm_does_not_count() {
         for h in [None, Some(0)] {
-            let mut b = both(1_550_000, 1_550_000);
-            for x in b.iter_mut().filter(|x| x.side == Side::Branch) {
-                x.peak_kib = Some(1_572_865);
-                x.vmhwm_kib = h;
-            }
-            let v = judge(&b);
-            assert_eq!(names(&b), ["ceiling"]);
-            assert_eq!(v.no_vmhwm, ["branch boot 1", "branch boot 2", "branch boot 3", "branch boot 4", "branch boot 5"]);
-            assert_eq!(report(&v)[0], "NOTE no-vmhwm: branch boot 1 has no whole-boot VmHWM, held to the ceiling at its sampled peak");
+            let mut b = both(1_000_000, 1_000_000);
+            b[0].vmhwm_kib = h;
+            assert_eq!(names(&b), ["failed-boot"]);
+            assert_eq!(judge(&b).refusals[0].1, "main boot 1 does not count (no whole-boot VmHWM)");
         }
+    }
+    #[test]
+    fn the_ceiling_holds_each_window_after_r() {
+        // The whole boot's numbers stay under the ceiling; one window after R is over it.
+        let over: [fn(&mut Boot); 2] = [|x| x.hwm_re = Some(1_572_865), |x| x.hwm_ez = Some(1_572_865)];
+        for up in over {
+            let mut b = both(1_550_000, 1_550_000);
+            up(&mut b[9]);
+            assert_eq!(names(&b), ["ceiling"]);
+        }
+    }
+    #[test]
+    fn f16_the_reviewers_probe_refuses() {
+        // TVI-WO-1310d F16's probe, rebuilt: every boot with no whole-boot VmHWM and 1,600,000 KiB in R to E. Before F16 it
+        // passed: the ceiling read only the sampled peak, and the sides' numbers after R matched.
         let mut b = both(1_000_000, 1_000_000);
-        b[0].vmhwm_kib = None;   // main boot 1, counted: named
-        b[1].vmhwm_kib = None;   // main boot 2, not counted: not judged, so not named
-        b[1].boot_end = 0;
-        assert_eq!(judge(&b).no_vmhwm, ["main boot 1"]);
-        assert!(judge(&both(1_000_000, 1_000_000)).no_vmhwm.is_empty());
+        for x in b.iter_mut() {
+            (x.vmhwm_kib, x.hwm_re) = (None, Some(1_600_000));
+        }
+        let n = names(&b);
+        assert!(n.contains(&"failed-boot") && n.contains(&"ceiling"), "{n:?}");
+        assert!(!report(&judge(&b)).iter().any(|l| l.starts_with("PASS")));
     }
     #[test]
     fn a_spread_after_r_is_refused_whatever_the_whole_boot() {
@@ -692,7 +702,7 @@ mod tests {
         assert_eq!(b[0].late(), Some(650_000));
         assert_eq!(b[1].peak_kib, None);
         assert_eq!(b[1].vmhwm_kib, None);
-        assert_eq!(b[1].faults(), ["no peak sampled", "no VmHWM after R", "boot end 0", "no witness of its release"]);
+        assert_eq!(b[1].faults(), ["no peak sampled", "no whole-boot VmHWM", "no VmHWM after R", "boot end 0", "no witness of its release"]);
     }
     #[test]
     fn unreadable_tables_are_errors() {

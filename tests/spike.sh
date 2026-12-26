@@ -263,7 +263,7 @@ t_budgetrow() { # #122's review (11:15Z): tests/1301/ci-memory.sh's row of a boo
   pod budgetrow-judge "$src" -v "$d:/d:ro,Z" -- sh -c 'export PATH=/opt/cargo/bin:$PATH RUSTUP_HOME=/opt/rustup CARGO_HOME=/out/cargo-home;
     cargo run --quiet --offline --locked --manifest-path /repo/tools/tviburi-budget/Cargo.toml --target-dir /out/target -- /d/runs.tsv unlisted'
   check "budgetrow-judged: the judge refuses that boot by name, failed-boot, and nothing else (exit 1)" \
-    '[ $rc = 1 ] && [ "$(grep "^REFUSE" "$work/budgetrow-judge.stdout")" = "REFUSE failed-boot: branch boot 6 does not count (no peak sampled; no VmHWM after R; boot end 0; no witness of its release)" ]'
+    '[ $rc = 1 ] && [ "$(grep "^REFUSE" "$work/budgetrow-judge.stdout")" = "REFUSE failed-boot: branch boot 6 does not count (no peak sampled; no whole-boot VmHWM; no VmHWM after R; boot end 0; no witness of its release)" ]'
 }
 
 t_afcheck() { # TVI-WO-1301 (1): its unit tests (each a planted change it must catch), then the committed data
