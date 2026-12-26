@@ -1,7 +1,7 @@
 # TVI-WO-1320 only, on the probe branch `probe/tvi-1320` (never main; this file never reaches the PR or main; ruled
 # 2026-12-26T21:35Z Q3). On a push to that branch (the builders' token cannot dispatch):
-#   - shard 10 of 11 as ci.yml's shard runs it (tests/ci/shard.sh 10 11, TVIBURI_CI=1, ubuntu-24.04), on five fresh runners;
-#   - spike/1320/plants.sh 10: mutverdict's oom and oomrt rows, 10 each, through tests/mutants.sh, on the CI branch.
+#   - (run 52018473364: shard 10 on five runners, and plants.sh 10, are recorded in FEEDBACK)
+#   - spike/1320/rt-tail.sh: why oomrt read killed on the CI branch, every output kept.
 name: probe-1320
 on:
   push:
@@ -12,12 +12,7 @@ defaults:
   run:
     shell: bash
 jobs:
-  shard10:
-    name: shard 10 of 11, run ${{ matrix.run }}
-    strategy:
-      fail-fast: false
-      matrix:
-        run: [1, 2, 3, 4, 5]
+  rt-tail:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -28,22 +23,8 @@ jobs:
           persist-credentials: false
       - name: Pull the pinned tools image, by digest
         run: podman pull "$(sed -n 's/^IMAGE=//p' tests/spike.sh)"
-      - name: Cases, then mutants (each mutant must be killed)
-        run: |
-          t0=$(date +%s)
-          rc=0; TVIBURI_SCRATCH="$RUNNER_TEMP/tviburi" TVIBURI_RAN="$RUNNER_TEMP/ran.txt" tests/ci/shard.sh 10 11 || rc=$?
-          echo "PROBE shard 10 rc=$rc wall=$(( $(date +%s) - t0 ))s"
-          exit $rc
-  plants:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env:
-      TVIBURI_CI: "1"
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-      - name: Pull the pinned tools image, by digest
-        run: podman pull "$(sed -n 's/^IMAGE=//p' tests/spike.sh)"
-      - name: mutverdict's oom and oomrt rows, 10 each
-        run: bash spike/1320/plants.sh 10 "$RUNNER_TEMP/plants"
+      - name: "oomrt's pwr.sh, 10 runs, every output kept (plants read 8 of 10 killed in run 52018473364)"
+        run: bash spike/1320/rt-tail.sh oomrt 10 "$RUNNER_TEMP/rt"
+      - name: "oom's, 3 runs"
+        if: always()
+        run: bash spike/1320/rt-tail.sh oom 3 "$RUNNER_TEMP/oom"
