@@ -88,7 +88,8 @@ outs() { (cd "$work" && grep -rhoE --exclude-dir='*.tree' --exclude-dir=src --ex
 # every other job's kill on a shared host). First, the kernel killed a process in one of its containers:
 #   - on a CI runner, a sign file scripts/oom-sign wrote from inside the container (its cgroup's memory.events oom_kill; the
 #     runner journals no unit for it and podman reports none, runs 52009741178 and 52012041456);
-#   - on Furnace, a capped-run scope the user manager keeps failed with result oom-kill, among those with a mount in this run's
+#   - on Furnace, a capped-run scope whose result the user manager holds as oom-kill (set as it stops the scope, which can still
+#     be deactivating when the run ends: 3 of 10 plants read killed on --failed alone; kept loaded once failed), among those with a mount in this run's
 #     own tree or outputs ($work/ID, and the spike.* it left: an earlier row's are removed), a nested run's (spike.*/mutants.*)
 #     excepted. In-container readers die there, as systemd stops the scope on its OOM (1 of 9 read); the journal loses lines
 #     under the suite's load (mutverdict 2026-12-26 22:04Z: one oom row's scope journaled its failure but not its start).
@@ -98,7 +99,7 @@ oomed() {
   local x= j u
   if [ "${TVIBURI_CI:-}" = 1 ]; then
     x=$(outs --include='*.oom' '^oom_kill [1-9][0-9]*')
-  elif ! j=$(systemctl --user list-units --failed --plain --no-legend --full 'run-p*.scope' 2>/dev/null); then
+  elif ! j=$(systemctl --user list-units --all --plain --no-legend --full 'run-p*.scope' 2>/dev/null); then
     x="its scopes could not be listed"
   else
     for u in $(awk -v own="$(printf '%s\n' "$work/$1" "$work"/spike.*)" '
