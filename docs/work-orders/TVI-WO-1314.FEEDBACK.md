@@ -119,8 +119,7 @@ below.
     `bench-rulings.tsv` is a header only.
   - The pin check passes on nothing in today's tree: no `bench/results/`, no pins. Its plants prove it on a synthetic tree.
   - The guards' comments cite the file by that sha.
-  - WO line 274 gives `…1164`; line 24 and the bus give `…1166`. Ruled 12:20Z: …1166. The architect corrects line 274 in
-    the next docs PR.
+  - WO line 274 gave `…1164`; line 24 and the bus give `…1166`. Ruled 12:20Z: …1166. #126 corrected line 274.
 
 ## Consumer effects
 
@@ -162,6 +161,26 @@ The gate found three regressions of mine, fixed in efe029e:
 
 Rerun on efe029e, 15:46-15:51Z, load 14-18: rcc-ledger, pwr-flashvos3, pwr-second and mutverdict: ALL PASS. PW21 killed by
 pwr-flashvos3. ci-memory: PASS, medians +0.8 MiB.
+
+Main moved four times before the push. Each time I merged and ran the gate again. Every merge's conflicts were appends
+(tests/mutants.tsv, model/bench-checks.tsv), resolved as main's lines then this branch's. Each changed file's delta against
+main equals this branch's, and every mutant row is anchored once.
+- **de0ece7**, after b3b452e (#123). Gate3, 15:55-20:03Z, load 10.5-18.6: route 707/131/0 failures; shard 1 of 1, ALL
+  MUTANTS KILLED, 1618 of 1618 recorded; test-budget ALL PASS; ci-memory PASS (−0.1 MiB); ENFORCING PASS
+  (sha256:4e168afb…9d44); selftest 0 failures.
+- **5ded88e**, after 5e4ae0e (#124-#127, image pin 7db85923). Gate4: route 715/134/0 and 164 suite cases (harness, dshot, rcc,
+  pwr, sitting, mutverdict) passed. The selftest then failed F2 on the twin's log race (What this PR carries, last item).
+  Fixed in b350098 (ruled 21:30Z).
+- **d5775f5**, after f6fd92f (#122). Gate5 on b62153c: route 726/135/0; selftest 0 failures with the late-record plant;
+  the 68 1315 and BS mutants ALL KILLED. Stopped in its shard at 23:18Z, when main's pin moved again.
+- **1fcdd68**, after 269365b (#128, image pin 8fa6db49; #129). Gate6, 23:32Z-04:04Z, load 8.5-19.7, green:
+  - route 729/136/0 failures;
+  - the selftest (with the late-record plant), then the 68 fast mutants;
+  - shard 1 of 1: cases exit 0, ALL MUTANTS KILLED, 1685 of 1685 recorded;
+  - test-budget ALL PASS;
+  - ci-memory PASS (+0.8 MiB);
+  - ENFORCING PASS (release sha256:6fd9ee9dcc50a86842063fa781665c8defbe8e1bb2ce0662281f07a67dd29731);
+  - selftest 0 failures, the plant ok.
 
 Before the gate, on 0e1d2f8-ec98582:
 - the adversarial pass's cases (21 checks) pass;
