@@ -93,8 +93,9 @@ outs() { (cd "$work" && grep -rhoE --exclude-dir='*.tree' --exclude-dir=src --ex
 #     own tree or outputs ($work/ID, and the spike.* it left: an earlier row's are removed), a nested run's (spike.*/mutants.*)
 #     excepted. In-container readers die there, as systemd stops the scope on its OOM (1 of 9 read); the journal loses lines
 #     under the suite's load (mutverdict 2026-12-26 22:04Z: one oom row's scope journaled its failure but not its start).
-# Then Renode's own runtime ran out (System.OutOfMemoryException, in its renode.out), which kills no process: 8 of 10 of the
-# runner's 200M runs (run 52009741178).
+# Then Renode's own runtime ran out, which kills no process (8 of 10 of the runner's 200M runs, run 52009741178): in its renode.out,
+# the exception, or the runtime's bare `Out of memory.` when it cannot make one (2 of 10 of oomrt's pwr.sh on a runner, run
+# 52023594449). Neither is in any of 3,633 earlier renode.out on Furnace's /scratch.
 oomed() {
   local x= j u
   if [ "${TVIBURI_CI:-}" = 1 ]; then
@@ -111,7 +112,7 @@ oomed() {
     done
   fi
   [ -z "$x" ] || { echo "the kernel OOM-killed a process in its container ($x)"; return; }
-  x=$(outs --include=renode.out 'System\.OutOfMemoryException')
+  x=$(outs --include=renode.out 'System\.OutOfMemoryException|^Out of memory\.$')
   [ -z "$x" ] || echo "Renode ran out of memory in its runtime ($x in its renode.out)"
 }
 
