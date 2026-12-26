@@ -1,8 +1,15 @@
-# TVI-WO-1317 FEEDBACK (in progress)
+# TVI-WO-1317 FEEDBACK (in progress: this PR carries F16, step 0 and (b); (a) is next)
 
-## Where it stands (parked 2026-12-25 about 23:55Z, when the phone window closed)
+**What this PR is** (architect, 2026-12-26 16:00Z: "If (a) isn't built yet, push (b)'s record and F16 as the PR, say (a) is next, and park"):
+- F16, fail closed (c947e11), with its gate;
+- step 0's predictions, probes and four measured blocks, which name the cause;
+- (b)'s guard-free repro script, whose time box was spent without naming Renode's mechanism.
 
-Branch `wo/tvi-1317-refusal-wall` at `/scratch/forge/tviburi-1317`. It is local only, not pushed.
+It does not carry R3-R6: the storm firmware, `tests/1317/storm.sh`, the floor, or their mutants and `times.tsv` rows. **(a) is next**, on this branch. The adversarial and reduction passes, P6 and P7 scored, and the "For the next release's notes" list come with it.
+
+## Where it stands
+
+Branch `wo/tvi-1317-refusal-wall`, at `/scratch/forge/tviburi-1317`, with main `004066d5` merged.
 
 **Commits:**
 - **c947e11, F16 (TVI-WO-1310d), ruled fail closed.**
@@ -78,8 +85,20 @@ Branch `wo/tvi-1317-refusal-wall` at `/scratch/forge/tviburi-1317`. It is local 
 
 **(b), the guard-free repro: the 60 minutes were spent and the mechanism is not named.** `spike/1317/stock-timer/` (a bare Cortex-M7 with the stock `STM32_Timer`, replaying the guest's TIM1 writes) ran its first case only. The script's stdin pipe held its container, and the suite lock, from 06:36Z to 15:05Z, blocking tvi1314's gate7. Disclosed on the bus; the script is fixed but not rerun. The one case measured, a WFI loop, executed 1 instruction, which says nothing about the cost.
 
-## Next
+## Next: (a), per the 06:35Z ruling
 
-1. **Make `sample.sh` read whole-process utime+stime** (`/proc/PID/stat`), not live threads. Busy CPU means guest or model work; idle CPU means a wait in the pause or resume path.
-2. **(Done: the stock timer's state, block d; a stop.)** Find the mechanism (P5's split) before building anything. A cause in a `Fields` value is the work order's flag-and-stop: post it, with the options, for a ruling.
-3. Then the storms (P6), the floor (P7), the build, and this file's full form.
+1. **Step 0's storms (P6) and floor (P7),** posted on the bus before building, as R3 asks.
+   - The good storm's refusals leave the stock timer cheap.
+   - The mutant storm leaves TIM1 at PSC 0xC7, ARR 7.
+   - So the case catches the class: a refusal that leaves a stock model costly.
+2. **The build:**
+   - `firmware/storm.rs`;
+   - `tests/1317/storm.sh`, enforcing, which fails under the refusals-per-wall-second floor, printing the count, the wall and the floor;
+   - its `SUITES` row;
+   - mutants from 1317-08;
+   - `tests/ci/times.tsv`.
+3. **Then:** the adversarial pass, the reduction pass, and this file's full form (P1-P7 scored; "For the next release's notes").
+
+**For the next release's notes** (draft, to be completed with (a)):
+- A refused write can leave a stock Renode model in a state that is much costlier to emulate. Sentinel-03's dropped `TIMx_PSC` = 0x29 left stock TIM1 at PSC 0xC7, ARR 7, and the run took about 45x the wall per virtual second. It is Renode's cost, not the guard's: the 1.25x exit line was struck by the architect's 06:35Z ruling, "the cost isn't ours to fix under R1".
+- F16: a boot with no whole-boot VmHWM is now a failed boot, and the budget ceiling holds the largest of the four memory readings.
