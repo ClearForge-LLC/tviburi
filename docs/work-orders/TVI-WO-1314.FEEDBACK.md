@@ -8,13 +8,21 @@ PR. Everything else in item 5 goes to TVI-WO-1314b (the section at the end).
 - **Item 1 (R-c), SPI123SEL's never-ran switch.** On revision V, with the PWR guard present, the mux leaves a `pll1_q_ck` that
   has never run since power-on for `per_ck` on `hsi_ker_ck` once `per_ck` runs. `pll1qRan` is kept across `machine Reset`, and
   the what-if never sets it. Every other mux, input and target keeps p371-372's rule. The adversarial pass narrowed it to
-  `hsi_ker_ck`, the measured source (below).
+  `hsi_ker_ck`, the measured source (below). Each of `NeverRanSwitch`'s terms now has a case that kills its mutant (review
+  2026-12-26T20:45Z). rcc `nrsfrom` covers the input: SPI123SEL leaves a never-run `pll1_q_ck` for `per_ck`, moves to a running
+  `pll2_p_ck`, PLL2 stops, then 100 again, and the mux stays on `pll2_p_ck` (BS26). rcc `nrsto` covers the target: with
+  `pll1_q_ck` never run and PLL2 running, 001 leaves the mux on `pll1_q_ck` (BS27).
 - **Item 2 (P5/P2), the rev V CR3 read-back.** Bit 6 reads 1; SCUEN reads 0 once the lower byte is written; ACTVOSRDY reads 1
-  after the illegal pair. The guard judges the bytes as written. The 10:22Z ruling adds `Shown`: on rev V, a write whose bits
-  equal the read-back's counts as unchanged, in both the once-only test and the locked test.
+  after the illegal pair. The guard judges the bytes as written. The 10:22Z ruling (2026-12-25) adds `Shown`
+  (`model/GuardedSTM32H7_PWR.cs:585-588`). The ruling: "On rev V, a write whose lower byte equals the read-back's lower byte
+  counts as unchanged. Compare against `ReadBack(Cr3Offset)` as well as the stored value, in one helper used by the once-only
+  test and the locked test. Writing back what silicon shows is not a new supply configuration (RM0433 p308: bit 6 reads 1,
+  SCUEN 0)." And: "Still refused: a byte that is neither the first-written nor the read-back one (P2's case)."
 - **Item 3 (P1), the VOSRDY band.** After a Scale 3 to Scale 1 write, with the LDO on and sys_ck on the 64 MHz HSI, VOSRDY
-  reads 0 and the old scale stays in force for 20.5 µs of virtual time (RULING 6). The 08:40Z fence widening: the VOSRDY poll
-  in `firmware/flash.rs` `vos1()`, the 21 µs wait in `tests/1309/scale1.resc` (which `supply.resc` includes; `supply.resc`
+  reads 0 and the old scale stays in force for 20.5 µs of virtual time (RULING 6). The 08:40Z fence widening (2026-12-25, ruled
+  (a)): "`firmware/flash.rs` `vos1()`: add the VOSRDY poll after the VOS write and before any clock raise. Cite RM0433's page
+  for the VOSRDY wait (the same page the band rule cites)." The ruling also says: "This is a firmware defect the twin found."
+  The poll is at `firmware/flash.rs:91-92`. Also widened: the 21 µs wait in `tests/1309/scale1.resc` (which `supply.resc` includes; `supply.resc`
   itself is unchanged), and case 34 re-pointed.
 - **Item 4, `refuted, ruled`.** The release reader takes the verdict when `model/bench-rulings.tsv` holds exactly one ruling
   for the row, with a date and the closed disposition set (`kind-stays`). A ruling for a row that is not `refuted, ruled` is
@@ -228,6 +236,11 @@ main equals this branch's, and every mutant row is anchored once.
     200 tries. regdiag's lines never reach the shard log, because `t_sub` keeps only a suite's ok and FAIL lines. Rerun on 8361df1,
     19:29Z: `timer-registrations` passes. This PR does not touch `tests/1302` or the timer guard. A fix (`grep -q` reading a
     variable, not a pipe, wherever pipefail is set) is a main row, not this WO's.
+- **The review round (2026-12-26T20:45Z), gate9 on 7bf64d7, 20:24-20:36Z, load 6.2-16.1:**
+  - route 732/137/0 failures;
+  - every rcc case through spike (94, `nrsfrom` and `nrsto` included): ALL PASS;
+  - BS01-27: ALL MUTANTS KILLED (BS26 by `rcc-nrsfrom`, BS27 by `rcc-nrsto`).
+  - Only `tests/1300/rcc.sh`, `tests/mutants.tsv` and this file changed since gate8.
 
 Before the gate, on 0e1d2f8-ec98582:
 - the adversarial pass's cases (21 checks) pass;
@@ -278,6 +291,11 @@ S7-16's anchor, and the `ruled:` whitelist I drafted was dropped rather than add
   the band) and refutes at 0x600 (1536, 24 µs); a count between them is unclear. A count past the 1312-cycle band arguably
   refutes, since the twin would then read ready before silicon. Silicon's 1039-1050 cycles sit well inside, so no verdict moves.
   Moving the refute line to 0x521 is the next sitting's kit change (1314b), with its fed-value case in the self-test.
+- **The pin check doesn't check that bench ids are unique** (review 2026-12-26T20:45Z). Two results lines or two ledger rows
+  with the same id are both read.
+- **A pin can name a file outside `bench/results`** (same review). The check hashes whatever path the selftest line names.
+- **Any results line for an id counts** (same review). This matters once the 12-24 file is admitted: RULING 5 excluded its
+  B4 and B5 lines, and the check would still match a ledger row against them.
 
 ## Deferred
 
@@ -320,14 +338,9 @@ source and what is known about building it. Nothing below is built in this PR.
   mid-row (`stty`), and its stand-in in `bench/selftest.sh`.
 - **U6** (RULING 3): `RXINV` by a loopback between two of the board's USARTs, one jumper, `TXINV = 1` on the sender, the
   sender's inversion proven first by the scope. With it, `tests/1305/usart.sh:302` gains U6.
-- **Two `NeverRanSwitch` terms have no mutant: no existing case kills them** (06:20Z item 6). Run on 92ea53f, 06:13-06:36Z,
-  load 14-23: all of rcc.sh (98 lines) and spike's `conditions`, each on a copy with one term removed, passed.
-  - **`m.Def.Sources[m.Current] == "pll1_q_ck"`:** no case has SPI123SEL sitting on another never-run input (pll2_p_ck or
-    pll3_p_ck) when per_ck is selected. The case that kills it: PLL2 started and SPI123SEL = 001 taken, PLL2 stopped, then 100
-    with pll1_q_ck never run. The mux must stay on pll2_p_ck.
-  - **`m.Def.Sources[m.Selector] == "per_ck"`:** no case switches from a never-run pll1_q_ck to a running pll2_p_ck or
-    pll3_p_ck. These are the twin entries of the SPI123SEL rows above: PLL2 (or PLL3) started with DIVP, then 001 (010). The
-    mux must stay on pll1_q_ck, and SPI1's start refuses. With those cases built, both terms get their rows.
+- **`NeverRanSwitch`'s two unkilled terms are no longer a 1314b row.** The review (2026-12-26T20:45Z) made them blocking, and
+  this PR built them: rcc `nrsfrom` and `nrsto`, mutants BS26 and BS27 (What this PR carries, item 1). Before that, every case
+  in rcc.sh and spike's `conditions` passed with either term removed (run on 92ea53f, 06:13-06:36Z, load 14-23).
 - **The PWR kit rows for items 2 and 3** (06:20Z: under the 11:10Z split they are the next sitting's, not this PR's):
   - **every VOS transition but Scale 3 to Scale 1** (WO line 133): Scale 3 to 2, 2 to 1, 1 to 3, and VOS 00 (Scale 0's
     selection path). The twin keeps today's VOSRDY at once for them (`pwr bandreach`);
