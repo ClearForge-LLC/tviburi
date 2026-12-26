@@ -11,7 +11,9 @@ t=$out/tree; rm -rf "$t"; mkdir -p "$t"; git -C "$here" archive HEAD | tar -x -C
 rows=$(awk '/^t_mutverdict\(\)/ { f = 1 } f && /^    local (cr|ep)=/ { print }
             f && /^    printf .(oom|oomrt)\\t/ { p = 1 } p { print; if ($0 !~ /\\$/) p = 0 } f && /^}/ { exit }' "$here/tests/spike.sh")
 grep -c '^    printf' <<<"$rows" | grep -qx 2 || { echo "found not two rows in t_mutverdict" >&2; exit 2; }
-two=$(bash -c "$rows")
+two=$(bash -c "f() {
+$rows
+}; f")
 for i in $(seq "$n"); do sed -E "s/^(oom|oomrt)\t/\1$i\t/" <<<"$two"; done >"$t/tests/mutants.tsv"
 oc=$(sed -n 's/.*--name \(tviburi-oom-[0-9]*\) .*/\1/p' <<<"$two" | head -1)
 echo "rows: $(wc -l <"$t/tests/mutants.tsv"); oom container name $oc"
