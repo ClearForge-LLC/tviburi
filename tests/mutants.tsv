@@ -1083,3 +1083,5 @@ BS22-bandEpoch	model/GuardedSTM32H7_PWR.cs	if(e == bandEpoch) bandFrom = null;	i
 BS23-bandFrom3	model/GuardedSTM32H7_PWR.cs	ScaleOf(before) != 3 || ScaleOf(vos) != 1 ||	ScaleOf(vos) != 1 ||	pwr-bandreach	pwr-bandreach
 BS24-bandTo1	model/GuardedSTM32H7_PWR.cs	if(ScaleOf(before) != 3 || ScaleOf(vos) != 1 || !LdoOn	if(ScaleOf(before) != 3 || !LdoOn	pwr-bandreach	pwr-bandreach
 BS25-pinReadBack	bench/pincheck.sh	(f[11] == x[4] or f[11].startswith(x[4] + '; '))	True	sitting-pinned	sitting-pinned:pinned-plant
+BS26-nrsFromPll1q	model/GuardedSTM32H7_RCC.cs	m.Def.Sources[m.Current] == "pll1_q_ck" && !pll1qRan	!pll1qRan	rcc-nrsfrom	rcc-nrsfrom
+BS27-nrsToPer	model/GuardedSTM32H7_RCC.cs	!pll1qRan && m.Def.Sources[m.Selector] == "per_ck"	!pll1qRan	rcc-nrsto	rcc-nrsto

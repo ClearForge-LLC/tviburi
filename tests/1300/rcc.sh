@@ -13,7 +13,7 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
 IMAGE=$(sed -n 's/^IMAGE=//p' "$here/tests/spike.sh")
-CASES="scar switch stuck stuck-nopwr ranstop percsi othermux clocked switched alias field pll divq pllref divm0 sw width read usart2 uncovered fields reset resetfwd spi1rst alias17c registrations hse16 recorded recordedfield recordedtwo hsesw ardupilot gen-s03 gen-hc16 oscclear oscsys rsrbyte misaligned ledger unenabled tim2 lost-pll lost-sel lost-en lost-osc lost-ckper stopped ckper-live blocked cfg2same sel5 divr pll1src kernelq spi1off cstart dma lost-alias adc3 unheld relost-sel relost-pll divr2rmw usart-lost usart-stopped usart-lost-en usart-othersel usart-unheld hse-none hse-declared adc rtcen rtcen-reset hse-zero onehome mco pllsrcon divmon f3 f3mux rangeonce f2spi f2spixfer pinsorder pinsorderrec pinsnoport pinsspe0 ackonce ackgate baselines hsidivf rmvf"
+CASES="scar switch stuck stuck-nopwr ranstop percsi nrsfrom nrsto othermux clocked switched alias field pll divq pllref divm0 sw width read usart2 uncovered fields reset resetfwd spi1rst alias17c registrations hse16 recorded recordedfield recordedtwo hsesw ardupilot gen-s03 gen-hc16 oscclear oscsys rsrbyte misaligned ledger unenabled tim2 lost-pll lost-sel lost-en lost-osc lost-ckper stopped ckper-live blocked cfg2same sel5 divr pll1src kernelq spi1off cstart dma lost-alias adc3 unheld relost-sel relost-pll divr2rmw usart-lost usart-stopped usart-lost-en usart-othersel usart-unheld hse-none hse-declared adc rtcen rtcen-reset hse-zero onehome mco pllsrcon divmon f3 f3mux rangeonce f2spi f2spixfer pinsorder pinsorderrec pinsnoport pinsspe0 ackonce ackgate baselines hsidivf rmvf"
 scratch=${TVIBURI_SCRATCH:-$HOME/.cache/tviburi}
 mkdir -p "$scratch"
 work=$(mktemp -d "$scratch/rcc.XXXXXX")
@@ -159,6 +159,22 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
       'sysbus WriteDoubleWord 0x58024450 0x00004000' 'sysbus WriteDoubleWord 0x580244F0 0x00001000' "$qspi"
     check "percsi (TVI-WO-1314 R-c): per_ck on csi_ker_ck, then SPI123SEL = 100 with pll1_q_ck never run, revision V: the mux has not switched (p371-372; only per_ck on hsi_ker_ck was measured)" \
       "[ \$rc = 0 ] && console percsi | grep -q '^Q spi1: NOT running; the mux has not switched from pll1_q_ck'" ;;
+  nrsfrom)
+    # TVI-WO-1314 (R-c; review 2026-12-26T20:45Z): the exception is for a mux leaving pll1_q_ck, not any never-run input. With
+    # pll1_q_ck never run, SPI123SEL = 100 switches (the measured order), 001 then switches to a running pll2_p_ck, PLL2 stops,
+    # and 100 again: the mux has not switched from pll2_p_ck (p371-372). Monitor only; each step's query read by marker.
+    run_case nrsfrom - 'sysbus WriteDoubleWord 0x580244F0 0x00001000' 'sysbus WriteDoubleWord 0x58024450 0x00004000' 'echo "R-PER"' "$qspi" \
+      'sysbus WriteDoubleWord 0x58024400 0x04000001' 'sysbus WriteDoubleWord 0x58024450 0x00001000' 'echo "R-PLL2"' "$qspi" \
+      'sysbus WriteDoubleWord 0x58024400 0x00000001' 'sysbus WriteDoubleWord 0x58024450 0x00004000' 'echo "R-BACK"' "$qspi"
+    check "nrsfrom (TVI-WO-1314 R-c): pll1_q_ck never run, SPI123SEL to per_ck (switches), to a running pll2_p_ck (switches), PLL2 stopped, then to per_ck again, revision V: the mux has not switched from pll2_p_ck (p371-372; the exception leaves pll1_q_ck only)" \
+      "[ \$rc = 0 ] && c=\$(console nrsfrom) && [[ \$(grep -A1 -x R-PER <<<\"\$c\" | tail -n1) == 'Q spi1: running; per_ck: '* ]] && [[ \$(grep -A1 -x R-PLL2 <<<\"\$c\" | tail -n1) == 'Q spi1: running; pll2_p_ck: '* ]] && [[ \$(grep -A1 -x R-BACK <<<\"\$c\" | tail -n1) == 'Q spi1: NOT running; the mux has not switched from pll2_p_ck '* ]]" ;;
+  nrsto)
+    # TVI-WO-1314 (R-c; review 2026-12-26T20:45Z): the exception is for the switch to per_ck only. With pll1_q_ck never run and
+    # PLL2 running (DIVP2EN is set at reset), SPI123SEL = 001: the mux has not switched from pll1_q_ck to pll2_p_ck (p371-372).
+    run_case nrsto - 'sysbus WriteDoubleWord 0x580244F0 0x00001000' 'sysbus WriteDoubleWord 0x58024400 0x04000001' \
+      'sysbus WriteDoubleWord 0x58024450 0x00001000' 'echo "R-PLL2"' "$qspi"
+    check "nrsto (TVI-WO-1314 R-c): pll1_q_ck never run, PLL2 running, SPI123SEL to pll2_p_ck, revision V: the mux has not switched from pll1_q_ck (p371-372; the exception is to per_ck only)" \
+      "[ \$rc = 0 ] && c=\$(console nrsto) && [[ \$(grep -A1 -x R-PLL2 <<<\"\$c\" | tail -n1) == 'Q spi1: NOT running; the mux has not switched from pll1_q_ck ('*') to pll2_p_ck ('* ]]" ;;
   ranstop)
     # TVI-WO-1314 (R-c): pll1_q_ck ran (PLL1 on, DIVQ1EN set at reset), then stopped, before the per_ck write: the exception is for
     # an input that never ran; a run before a machine Reset counts too (the flag is kept, as RMVF is). Unmeasured: the old rule.
