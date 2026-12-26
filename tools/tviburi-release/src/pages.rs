@@ -710,6 +710,12 @@ mod tests {
         assert_eq!(excerpt(&out, "EN")[11], "no-heading");
         let errs = built(&[row("field", "EN", 2)], &hand).unwrap_err();
         assert_eq!(errs, [format!("{HAND}: the range row for field P R_A EN is not needed: the rule finds it, {} lines 5-6", p(2))]);
+        // CI holds a ranged excerpt to its range row, line for line.
+        let moved = parse_hand("range\tfield\tP\tR_A\tEN\tRM0433\t2\t5\t6\tby hand\n").unwrap();
+        let cited = vec![Resolved { path: "a.cs".into(), line: 1, doc: "RM0433".into(), first: 2, last: 2 }];
+        let errs = check(&cited, std::slice::from_ref(&lone), &moved, "", &out, "", "");
+        assert!(errs.iter().any(|e| e.contains(&format!("field P R_A EN's excerpt is not its range row's (RM0433 {} lines 5-6)", p(2)))), "{errs:?}");
+        assert!(!check(&cited, std::slice::from_ref(&lone), &hand, "", &out, "", "").iter().any(|e| e.contains("range row")));
     }
 
     fn checked(index: &str, hand: &Hand, hand_text: &str, edit_log: impl Fn(String) -> String) -> Vec<String> {
@@ -737,6 +743,9 @@ mod tests {
             (good.lines().filter(|l| !l.starts_with("page\tRM0433\t3\t")).map(|l| l.to_string() + "\n").collect(), "has no page row".to_string()),
             (good.replace("excerpt\tbench", "#"), "bench P - B1: no excerpt row".to_string()),
             (good.clone() + "page\tRM0433\t1\t1\t2\tx\t-\n", format!("RM0433 {}, which nothing cites", p(1))),
+            (good.clone() + &en.replace("\tEN\t", "\tZZ\t") + "\n", "field P R_A ZZ, which is no ledger row".to_string()),
+            (good.lines().filter(|l| !l.starts_with("held\tRM0433\t")).map(|l| l.to_string() + "\n").collect(), "does not name each held text".to_string()),
+            (good.lines().filter(|l| !l.starts_with("page\tRM0433\t2\t")).map(|l| l.to_string() + "\n").collect(), format!("a.cs:1: RM0433 {} has no page row", p(2))),
         ];
         for (index, want) in cases {
             let errs = checked(&index, &hand, "", |l| l);
@@ -757,12 +766,28 @@ mod tests {
         let has = |errs: Vec<String>, want: &str| assert!(errs.iter().any(|e| e.contains(want)), "{want}: {errs:?}");
         has(checked(&good, &hand, "x", |l| l), "does not cover tests/ci/pages-hand.tsv");
         has(checked(&good, &hand, "", |l| l.replace("PASS", "FAIL x")), "not a passed run");
+        has(checked(&good, &hand, "", |l| l.replace("held RM0433 sha256:", "held RM0433 sha256:0")), "does not name RM0433's held text");
         let h = Held::paged("RM0433", HELD_TEXT.as_bytes(), 3, false).unwrap();
         let cited = vec![Resolved { path: "a.cs".into(), line: 1, doc: "RM0433".into(), first: 2, last: 2 }];
         let l = log(&[h], "", &good, &good);
         let rows = [row("field", "EN", 2), row("bench", "B1", 3)];
         has(check(&cited, &rows, &hand, "", &good, &l, "0"), "its sha256 is not");
         has(check(&cited, &rows, &hand, "", &(good.clone() + "#\n"), &l, &sha256::hex(l.as_bytes())), "does not cover tests/ci/pages.tsv");
+    }
+
+    #[test]
+    fn a_held_text_and_a_release_are_held_to_their_sha256() {
+        assert!(Held::new("RM0433", HELD_TEXT.as_bytes()).err().is_some_and(|e| e.contains("is not the held one")));
+        let dir = std::env::temp_dir().join(format!("tviburi-pages-inputs-{}", std::process::id()));
+        fs::create_dir_all(dir.join("tests/ci")).unwrap();
+        fs::write(dir.join("a.cs"), "x\n").unwrap();
+        fs::write(dir.join(HAND), "").unwrap();
+        fs::write(dir.join("LEDGER.jsonl"), "").unwrap();
+        fs::write(dir.join("MANIFEST"), format!("source {} a.cs\n", sha256::hex(b"x\n"))).unwrap();
+        assert!(inputs(&dir, &dir).is_ok());
+        fs::write(dir.join("a.cs"), "y\n").unwrap();
+        assert!(inputs(&dir, &dir).err().is_some_and(|e| e == "a.cs: its sha256 is not the MANIFEST's: the release is not this tree's"));
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

@@ -204,6 +204,7 @@ mod tests {
         assert_eq!(docs(format!("RM0433 Rev 9 \u{a7}8.5.10 {}; {} DS12117 Rev 10 Table 8 {}", p("373"), p("2"), p("64-88"))), [rm, None, ds.clone()]);
         assert_eq!(docs(format!("CAN2 {}, xDS12117 {}, AN4899 {}. {}", p("1"), p("2"), p("3"), p("4"))), [None, None, Some("AN4899".into()), None]);
         assert_eq!(docs(format!("DS12117: {}", p("9"))), [None]);
+        assert_eq!(docs(format!("DS121170 {}", p("5"))), [None], "a name is a whole word");
     }
 
     #[test]

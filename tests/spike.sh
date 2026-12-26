@@ -919,10 +919,12 @@ t_mutverdict() { # TVI-WO-1312 F24 (ruled 2026-12-24T14:48Z Q3): a mutant is kil
   # though its expected check fails (F28): Renode stopped at a 1 s limit (only renode-held saying so), a container on an image that does not exist, a
   # fields.py that does not parse, a board platform that does not load. Then a test whose checks share a label fails, and a
   # top-level test that makes no check fails as no verdict, while a guard's case beside it, whose checks t_sub counts, passes (F30).
+  # A case whose checks have no label a row can name (a planted `twice`, two checks sharing the plain label `plain one`) is
+  # WRONG on a row that expects it, though it failed (TVI-WO-1316 F9).
   local t=$work/mutverdict.tree rc=0 c='# tests/1308/pwr.sh [SRC]' r="# grep -q 'Q x' 'w/renode.out' [SRC]"
   mkdir "$t"
   tar -C "$src" --exclude=.git -cf - . | tar -C "$t" -xf -
-  sed -i 's/^CASES="second /CASES="zero second /; s/^  \*) echo "unknown case: $t" >&2; exit 2 ;;$/  zero) ;;\n&/' "$t/tests/1308/pwr.sh"
+  sed -i 's/^CASES="second /CASES="zero twice second /; s/^  \*) echo "unknown case: $t" >&2; exit 2 ;;$/  zero) ;;\n  twice) check "plain one: x" true; check "plain one: y" true ;;\n&/' "$t/tests/1308/pwr.sh"
   { printf 'right\ttests/1308/pwr.sh\t%s\t%s\tsplitline\tsplitline:raw\n' "$c" "$r"
     printf 'wrong\ttests/1308/pwr.sh\t%s\t%s\tsplitline\tsplitline:through\n' "$c" "$r"
     printf 'unnamed\ttests/1308/pwr.sh\t%s\t%s\tsplitline\tsplitline\n' "$c" "$r"
@@ -945,11 +947,13 @@ t_mutverdict() { # TVI-WO-1312 F24 (ruled 2026-12-24T14:48Z Q3): a mutant is kil
     # F33: pwr.sh's container held to 200M on both branches, CI's podman and Furnace's capped-run, so the kernel kills Renode
     local cr='; }\nelse\n  [ -x "$HOME/bin/capped-run" ] || { echo "no ~/bin/capped-run; TVIBURI_CI=1 is for CI runners only" >&2; exit 2; }\n  container() { nice -n 10 "$HOME/bin/capped-run" --mem'
     printf 'oom\ttests/1308/pwr.sh\t%s\t%s\tpwr-second\tpwr-second\n' "--network none \"\$@\"$cr 8G" "--network none --memory 200m --memory-swap 200m \"\$@\"$cr 200M"
+    # TVI-WO-1316 F9: a case whose two checks share a plain label (no label a row can name), failed and expected unlabelled
+    printf 'plainrow\ttests/1308/pwr.sh\t%s\t%s\tpwr-twice\tpwr-twice\n' 'check "plain one: y" true' 'check "plain one: y" false'
   } >"$t/tests/mutants.tsv"
   env -u TVIBURI_MUTANTS TVIBURI_SCRATCH="$work" "$t/tests/mutants.sh" "$t" >"$work/mutverdict.out" 2>&1 || rc=$?
   check "mutverdict: each row by its expected check: right killed, wrong, unnamed and cross WRONG, broken BROKEN (it does not build), silent BROKEN (no verdict); exit 1" \
     "[ $rc = 1 ] && grep -E '^(killed|ALIVE|STALE|WRONG|BROKEN) ' '$work/mutverdict.out' | tr -s ' ' | cut -d' ' -f1-4 | tr '\n' '|' \
-       | grep -qx 'killed right by: splitline:raw|WRONG wrong (expects splitline:through;|WRONG unnamed (expects splitline,|WRONG cross (expects verify;|BROKEN broken (it does|BROKEN silent (pwr-zero gave|BROKEN hang (Renode reached|BROKEN nocontainer (its container|BROKEN pysyntax (a Python|BROKEN platform (its platform|BROKEN parsecond (a script|BROKEN awkparse (a script|BROKEN parselate (a script|killed arithonly by: pwr-second|BROKEN regenbox (its container|BROKEN oom (the kernel|' \
+       | grep -qx 'killed right by: splitline:raw|WRONG wrong (expects splitline:through;|WRONG unnamed (expects splitline,|WRONG cross (expects verify;|BROKEN broken (it does|BROKEN silent (pwr-zero gave|BROKEN hang (Renode reached|BROKEN nocontainer (its container|BROKEN pysyntax (a Python|BROKEN platform (its platform|BROKEN parsecond (a script|BROKEN awkparse (a script|BROKEN parselate (a script|killed arithonly by: pwr-second|BROKEN regenbox (its container|BROKEN oom (the kernel|WRONG plainrow (expects pwr-twice,|' \
        && grep -q '^BROKEN broken (it does not build: error CS1061' '$work/mutverdict.out'"
   sed -i 's/check "through: splitline:/check "plant: splitline:/' "$t/tests/spike.sh"
   rc=0; TVIBURI_TESTS=splitline TVIBURI_SCRATCH="$work" "$t/tests/spike.sh" "$t" >"$work/mutverdict-labels.out" 2>&1 || rc=$?
@@ -969,13 +973,15 @@ t_labelrecord() { # TVI-WO-1312 F29 (ruled 2026-12-25T03:35Z Q-B (i)): a row's e
   local d=$work/labelrecord rc=0
   mkdir -p "$d/tests"; cp "$src/tests/mutants.sh" "$d/tests/"
   printf 'ok   a: x\nFAIL b: y\nRAN two\nok   a: x\nok   a: y\nRAN plain\nok   one: x\nRAN single\n' >"$d/cases.log"
-  printf 'r1\tf\to\tn\ttwo\ttwo\nr2\tf\to\tn\ttwo\ttwo:a\nr3\tf\to\tn\tplain\tplain\n' >"$d/tests/mutants.tsv"
+  printf 'r1\tf\to\tn\ttwo\ttwo\nr2\tf\to\tn\ttwo\ttwo:a\nr3\tf\to\tn\tplain\tplain\nr4\tf\to\tn\tplain\tplain:a\nr5\tf\to\tn\tsingle\tsingle\n' >"$d/tests/mutants.tsv"
   { echo 'case two'; "$d/tests/mutants.sh" --labelled "$d/cases.log"; } >"$d/ran.txt"
   check "record: a test with two distinctly labelled checks is recorded labelled; one whose labels repeat, or with one check, is not" \
     "[ \"\$(grep '^labelled ' '$d/ran.txt' | paste -sd' ')\" = 'labelled two' ]"
+  check "record-plain: the test whose labels repeat is recorded plain (TVI-WO-1316 F9); the one with one check is not" \
+    "[ \"\$(grep '^plain ' '$d/ran.txt' | paste -sd' ')\" = 'plain plain' ]"
   "$d/tests/mutants.sh" --unlabelled "$d/ran.txt" >"$d/out" 2>&1 || rc=$?
-  check "refuse: the aggregate refuses the unlabelled row on that test (exit 1), not its labelled row, nor a row on the other" \
-    "[ $rc = 1 ] && [ \"\$(cut -d' ' -f1-3 '$d/out' | paste -sd'|')\" = 'r1 expects two,' ]"
+  check "refuse: the aggregate refuses the unlabelled row on that test (exit 1), not its labelled row; every row on the plain test, labelled or not (F9); not the row on the single check" \
+    "[ $rc = 1 ] && [ \"\$(cut -d' ' -f1-3 '$d/out' | paste -sd'|')\" = 'r1 expects two,|r3 expects plain,|r4 expects plain:a,' ]"
   rc=0; printf 'case two\nlabelled-record\n' >"$d/bare.txt"; "$d/tests/mutants.sh" --unlabelled "$d/bare.txt" >/dev/null 2>&1 || rc=$?
   check "unrecorded: records with no labelled line (a shard that recorded no checks) are refused (exit 2)" "[ $rc = 2 ]"
   rc=0; "$d/tests/mutants.sh" --labelled "$d/none.log" >"$d/none.txt" 2>/dev/null || rc=$?

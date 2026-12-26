@@ -1058,3 +1058,38 @@ T10-46-listRefilled	tools/tviburi-budget/not-judged.txt	So no class is listed no
 T10-47-zeroWindowCounts	tools/tviburi-budget/src/main.rs	let w = |h: Option<u64>| h.filter(|&h| h > 0);	let w = |h: Option<u64>| h;	unit	unit
 T10-48-marksShifted	tests/1301/ci-memory.sh	for (j = 1; j <= 4; j++) printf "%s\\t", v[m[j], "hwm"]	for (j = 1; j <= 4; j++) printf "%s\\t", v[m[j % 4 + 1], "hwm"]	budgetrow	budgetrow:budgetrow-marks
 1318-01-dblLeft	model/GuardedSTM32_Timer.cs	else if(b == DcrOffset && burst != BurstTransfers)	else if(false)	dshot-partial	dshot-partial:partial-dbl
+1316-21-citeLead	tools/tviburi-release/src/cites.rs	if chars[i] != 'p' || (i > 0 && word_char(chars[i - 1])) {	if chars[i] != 'p' {	unit	unit
+1316-22-citeTrail	tools/tviburi-release/src/cites.rs	if !chars.get(j).copied().is_some_and(word_char) {	if true {	unit	unit
+1316-23-citeDotSpace	tools/tviburi-release/src/cites.rs	if chars.get(j + 1) != Some(&' ') {	if false {	unit	unit
+1316-24-nameGap	tools/tviburi-release/src/cites.rs	(!(gap.contains(['(', ')', ';']) || gap.contains(": ") || gap.contains(". "))).then_some(d)	Some(d)	unit	unit
+1316-25-nameWord	tools/tviburi-release/src/cites.rs	Some(d) if !line.get(i + d.chars().count()).copied().is_some_and(word_char) =>	Some(d) =>	unit	unit
+1316-26-markerOrder	tools/tviburi-release/src/cites.rs	if n.parse::<u32>().ok() != Some(at.len() as u32 + 1) {	if false {	unit	unit
+1316-27-markerCount	tools/tviburi-release/src/cites.rs	if at.len() != total as usize {	if false {	unit	unit
+1316-28-footerOrder	tools/tviburi-release/src/cites.rs	if page == 0 || page > total || page <= last {	if page == 0 || page > total {	unit	unit
+1316-29-lastFooter	tools/tviburi-release/src/cites.rs	let end = footer[total as usize].ok_or(format!("page {total}, the last, has no footer"))?;	let end = footer[total as usize].unwrap_or(lines.len() - 1);	unit	unit
+1316-30-attrNeeded	tools/tviburi-release/src/pages.rs	if rule.as_deref() == Some(d.as_str()) {	if false {	unit	unit
+1316-31-noDefault	tools/tviburi-release/src/pages.rs	errs.push(format!("{at}: citation {ord} names no document	drop(format!("{at}: citation {ord} names no document	unit	unit
+1316-32-pastPages	tools/tviburi-release/src/pages.rs	Some(total) if first == 0 || last > total =>	Some(total) if first == 0 && last > total =>	unit	unit
+1316-33-staleAttr	tools/tviburi-release/src/pages.rs	for k in hand.attrs.keys().filter(|k| !used_attrs.contains(*k)) {	for k in hand.attrs.keys().filter(|_| false) {	unit	unit
+1316-34-defaultNeeded	tools/tviburi-release/src/pages.rs	for p in hand.defaults.keys().filter(|p| !used_defaults.contains(*p)) {	for p in hand.defaults.keys().filter(|_| false) {	unit	unit
+1316-35-heldSha	tools/tviburi-release/src/pages.rs	if sha256::hex(bytes) != *sha {	if false {	unit	unit
+1316-36-rangeNeeded	tools/tviburi-release/src/pages.rs	errs.push(format!("{HAND}: the range row for {name} is not needed	drop(format!("{HAND}: the range row for {name} is not needed	unit	unit
+1316-37-noRange	tools/tviburi-release/src/pages.rs	errs.push(format!("{name}: no rule finds its excerpt	drop(format!("{name}: no rule finds its excerpt	unit	unit
+1316-38-pageRow	tools/tviburi-release/src/pages.rs	if !pages.contains_key(&(r.doc.clone(), p)) {	if false {	unit	unit
+1316-39-noExcerpt	tools/tviburi-release/src/pages.rs	errs.push(format!("{name}: no excerpt row in {INDEX}"));	drop(format!("{name}: no excerpt row in {INDEX}"));	unit	unit
+1316-40-citedCol	tools/tviburi-release/src/pages.rs	if *cited != want {	if false {	unit	unit
+1316-41-outside	tools/tviburi-release/src/pages.rs	Some(&(pa, pb)) if a >= pa && b <= pb && a <= b => {}	Some(_) => {}	unit	unit
+1316-42-mark	tools/tviburi-release/src/pages.rs	if mark != must {	if false {	unit	unit
+1316-43-rangeMatch	tools/tviburi-release/src/pages.rs	if (rd, *rp, *ra, *rb) != (&d, p, a, b) {	if false {	unit	unit
+1316-44-orphan	tools/tviburi-release/src/pages.rs	for (k, (n, _)) in &excerpts {	for (k, (n, _)) in excerpts.iter().filter(|_| false) {	unit	unit
+1316-45-uncited	tools/tviburi-release/src/pages.rs	for (d, p) in pages.keys().filter(|k| !need.contains(*k)) {	for (d, p) in pages.keys().filter(|_| false) {	unit	unit
+1316-46-logPin	tools/tviburi-release/src/pages.rs	if pinned != sha256::hex(log.as_bytes()) {	if false {	unit	unit
+1316-47-logPass	tools/tviburi-release/src/pages.rs	log.lines().last() != Some("PASS") {	false {	unit	unit
+1316-48-logIndex	tools/tviburi-release/src/pages.rs	if !names(format!("index sha256:{}", sha256::hex(index.as_bytes()))) {	if false {	unit	unit
+1316-49-logHand	tools/tviburi-release/src/pages.rs	if !names(format!("hand sha256:{}", sha256::hex(hand_text.as_bytes()))) {	if false {	unit	unit
+1316-50-logHeld	tools/tviburi-release/src/pages.rs	if !names(format!("held {d} sha256:{sha}")) {	if false {	unit	unit
+1316-51-heldRows	tools/tviburi-release/src/pages.rs	if HELD.iter().any(|h| !helds.contains_key(h.0)) {	if false {	unit	unit
+1316-52-sourceSha	tools/tviburi-release/src/pages.rs	if sha256::hex(&bytes) != sha {	if false {	unit	unit
+1316-53-plainVerdict	tests/mutants.sh	(c > 1 && plain) ? "needlabel" : 	(empty)	mutverdict	mutverdict:mutverdict
+1316-54-plainRecord	tests/mutants.sh	else if (c > 1) print "plain " substr($0, 5)	(empty)	labelrecord	labelrecord:record-plain
+1316-55-plainRefused	tests/mutants.sh	$1 !~ /^(#|$)/ && (t in p) {	$1 !~ /^(#|$)/ && (t in p) && 0 {	labelrecord	labelrecord:refuse
