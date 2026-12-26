@@ -54,6 +54,13 @@ Branch `wo/tvi-1317-refusal-wall` at `/scratch/forge/tviburi-1317`. It is local 
 - **P2 leans true.** On `bl-b3b`, the busiest thread runs at about 78% of a core, so the bad side is busy, not waiting. The good side is not comparable yet: `sample.sh` sums live threads only, so whole-process `stat` is next. (The 0s at each series end are after Renode exited.)
 - **Posted on the bus as a pending flag-and-stop,** with options (a)-(c). The next step is the mechanism search, which is measurement only.
 
+**Step 0, block c** (05:21-05:41Z on 12-26, load 6.9-14.5): 570e848 against 570e848 + `psc-29`, one value apart, with every peripheral access logged (`PEXTRA="sysbus LogAllPeripheralsAccess true"`, WALLCAP 600).
+- **P5's guess is refuted.** It guessed more guarded accesses per virtual second on the bad side, from a poll that waits longer. Over virtual 5.95-6.10 s the logs have 157,119 lines against 156,631, with the same top entries: `timer5.Counter` reads 15,566 against 15,459, and the `spi2`, `nvic` and `adcM1S2` counts all within 1%. The guest makes the same accesses on both sides. Posted on the bus.
+- **The only difference in state:** after the refused write, timer1 keeps PSC = 0xC7 with ARR = 7, CCER = 0x1111 and CR1 = 0x85. The good side runs PSC = 0x29 with the same ARR, at about 4.8x the tick rate.
+- **P2 holds.** On every bad run (`bl-570`, `acc-570`, `bl-b3b`) the 2 s samples gain 0 or 3 refusals, with one 2. Each frame's triplet lands within 0.2 us of virtual time, and frames are 1 ms apart. So the wall goes between frames, not into each pause.
+- **The bad side's CPU is one long-lived thread** at about a full core (`acc-570`: about 104 ticks/s, process-wide). The good side's CPU runs in threads that exit.
+- **Next:** block d, which is `psc-pass` (the refused PSC word still reaches the stock timer) and `bl2-570` with the busiest thread named. If `psc-pass` is fast, the stock timer's state carries the cost, which is outside the fence. If it is slow, the cause is the guard's own state, which is inside it.
+
 ## Next
 
 1. **Make `sample.sh` read whole-process utime+stime** (`/proc/PID/stat`), not live threads. Busy CPU means guest or model work; idle CPU means a wait in the pause or resume path.
