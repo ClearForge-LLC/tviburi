@@ -12,15 +12,15 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
 IMAGE=$(sed -n 's/^IMAGE=//p' "$here/tests/spike.sh")
-CASES="second same ap gen order clockfirst invalid vosearly voslow cr2dbp bdcr bdcrok flashvos3 apbvos3 vos0 revy200 hse400 hse400v3 hse25 bothrec flashlow clockearly vos0byp bdcrbyte noclock pllrge nopwr notjudged reset recorded locked nibble norev revy byte misaligned read addr norcc registrations fields ledger regen"
-MONITOR="pllrge reset recorded locked nibble norev revy byte misaligned read addr norcc registrations fields ledger regen"
+CASES="second band bandreach bandbyp twice rmw rmwlocked revyread same ap gen order clockfirst invalid vosearly voslow cr2dbp bdcr bdcrok flashvos3 apbvos3 vos0 revy200 hse400 hse400v3 hse25 bothrec flashlow clockearly vos0byp bdcrbyte noclock pllrge nopwr notjudged reset recorded locked nibble norev revy byte misaligned read addr norcc registrations fields ledger regen"
+MONITOR="band bandreach bandbyp twice rmw rmwlocked revyread pllrge reset recorded locked nibble norev revy byte misaligned read addr norcc registrations fields ledger regen"
 PATHS=$(for c in $CASES; do case " $MONITOR " in *" $c "*) ;; *) printf '"%s",' "$c" ;; esac; done | sed 's/,$//')
 scratch=${TVIBURI_SCRATCH:-$HOME/.cache/tviburi}
 mkdir -p "$scratch"
 work=$(mktemp -d "$scratch/pwr.XXXXXX")
 
 if [ "${TVIBURI_CI:-}" = 1 ]; then
-  container() { podman run --rm --network none "$@"; }
+  container() { local o; o=$(mktemp -d "$work/oom.XXXXXX"); podman run --rm --network none -v "$here/scripts/oom-sign:/tviburi-oom-sign:ro" -v "$o:/tviburi-oom" --entrypoint /tviburi-oom-sign "$@"; }   # TVI-WO-1320
 else
   [ -x "$HOME/bin/capped-run" ] || { echo "no ~/bin/capped-run; TVIBURI_CI=1 is for CI runners only" >&2; exit 2; }
   container() { nice -n 10 "$HOME/bin/capped-run" --mem 8G -- --rm --network none "$@"; }
@@ -138,10 +138,10 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
     fi
   fi
   case $t in
-  second) check "second (WO acceptance 2): CR3 = 0x02, then 0x06, which changes the lower byte after its first write, refuses TVI-PWR-SUPPLY, predicted-fault, located, and is ignored as silicon ignores it (CR3 reads 0x02; p308)" \
-      "refuses second TVI-PWR-SUPPLY predicted-fault 'r[\"register\"] == \"PWR_CR3\" and r[\"bit\"] == \"lower byte = 0x06\" and \"written once after POR\" in r[\"condition\"] and \"p307-308\" in r[\"citation\"]' && [ \"\$(readout second CR3)\" = 0x00000002 ]" ;;
-  same) check "same (WO acceptance 2): ArduPilot's CR3 = 0x02 then 0x01000002 (the lower byte unchanged, USB33DEN set) passes; CR3 reads 0x05000002 (USB33RDY at once, ruled Q5)" \
-      "passes same && [ \"\$(readout same READ)\" = 0x05000002 ]" ;;
+  second) check "second (WO acceptance 2): CR3 = 0x02, then 0x06, which changes the lower byte after its first write, refuses TVI-PWR-SUPPLY, predicted-fault, located, and is ignored as silicon ignores it (CR3 reads 0x42: what was written, 0x02, read back as revision V does, bit 6 1 and SCUEN 0; p308; TVI-WO-1314 rows P5, P2)" \
+      "refuses second TVI-PWR-SUPPLY predicted-fault 'r[\"register\"] == \"PWR_CR3\" and r[\"bit\"] == \"lower byte = 0x06\" and \"written once after POR\" in r[\"condition\"] and \"p307-308\" in r[\"citation\"]' && [ \"\$(readout second CR3)\" = 0x00000042 ]" ;;
+  same) check "same (WO acceptance 2): ArduPilot's CR3 = 0x02 then 0x01000002 (the lower byte unchanged, USB33DEN set) passes; CR3 reads 0x05000042 (USB33RDY at once, ruled Q5; bit 6 1 and SCUEN 0 as revision V reads back, TVI-WO-1314 rows P5, P2)" \
+      "passes same && [ \"\$(readout same READ)\" = 0x05000042 ]" ;;
   ap) check "ap: ArduPilot's PWR sequence exactly (CR3 0x2, ACTVOSRDY, CR1 0xF000C000, CR2 0x1 with DBP 0, CR3 0x1000002, CPUCR 0, VOS 11, VOSRDY, CR1 with DBP), its RCC to 400/200/100 MHz at Scale 1's limits, and RCC_BDCR with DBP 1, pass on revision V; CR2 reads 0 (BREN not taken, ruled Q12), D3CR 0xE000" \
       "passes ap && [ \"\$(readout ap READ)\" = 0x00000000 ] && [ \"\$(readout ap READ2)\" = 0x0000E000 ]" ;;
   gen) check "gen: the 14 generated boots' PWR sequence (CR3 read 0x46, CR3 = 0x42, read 0x42, ACTVOSRDY, VOS 10, VOSRDY) and hse-crystal-16's RCC to 64 MHz pass (inside Scale 2, p210)" \
@@ -150,8 +150,8 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
       "passes order && [ \"\$(readout order READ)\" = 0x0000E000 ] && [ \"\$(readout order READ2)\" = 0x00006000 ]" ;;
   clockfirst) check "clockfirst (WO acceptance 3): sys_ck raised to 400 MHz at Scale 3 refuses TVI-RCC-VOS, predicted-fault, at RCC_CFGR, located, naming the CPU clock, VOS3's 200 MHz and p210" \
       "refuses clockfirst TVI-RCC-VOS predicted-fault 'r[\"register\"] == \"RCC_CFGR\" and r[\"bit\"] == \"CPU (rcc_c_ck) above VOS3\" and \"400000000 Hz, above 200 MHz at VOS3\" in r[\"condition\"] and \"p210\" in r[\"citation\"] and \"p310\" in r[\"citation\"]' rcc" ;;
-  invalid) check "invalid: CR3 = 0x03 (LDOEN = BYPASS = 1, illegal, Table 34 p261) refuses TVI-PWR-SUPPLY, predicted-fault, and is ignored: CR3 keeps 0x46, ACTVOSRDY stays 0 (CSR1 0x4000; p308)" \
-      "refuses invalid TVI-PWR-SUPPLY predicted-fault 'r[\"bit\"] == \"PWR_CR3 = 0x00000003\" and \"illegal combination\" in r[\"condition\"]' && [ \"\$(readout invalid CR3)\" = 0x00000046 ] && [ \"\$(readout invalid CSR1)\" = 0x00004000 ]" ;;
+  invalid) check "invalid: CR3 = 0x03 (LDOEN = BYPASS = 1, illegal, Table 34 p261) refuses TVI-PWR-SUPPLY, predicted-fault, and is ignored: CR3 keeps 0x46 and reads 0x42 (SCUEN 0 once written, revision V), ACTVOSRDY reads 1 (CSR1 0x6000), as silicon read back (TVI-WO-1314 row P5)" \
+      "refuses invalid TVI-PWR-SUPPLY predicted-fault 'r[\"bit\"] == \"PWR_CR3 = 0x00000003\" and \"illegal combination\" in r[\"condition\"]' && [ \"\$(readout invalid CR3)\" = 0x00000042 ] && [ \"\$(readout invalid CSR1)\" = 0x00006000 ]" ;;
   vosearly) check "vosearly: VOS = 11 before any supply configuration (ACTVOSRDY 0) refuses TVI-PWR-VOS, unmodeled (p262); D3CR keeps 0x6000" \
       "refuses vosearly TVI-PWR-VOS unmodeled 'r[\"bit\"] == \"VOS (15:14) = 11\" and \"p262\" in r[\"citation\"]' && [ \"\$(readout vosearly D3CR)\" = 0x00006000 ]" ;;
   voslow) check "voslow: VOS lowered from Scale 1 to Scale 3 under 400 MHz refuses TVI-PWR-VOS, predicted-fault (p310's second sentence, p286, p210); D3CR keeps 0xE000" \
@@ -163,7 +163,13 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
   bdcrok) check "bdcrok: DBP = 1, then RCC_BDCR.RTCEN = 1 passes; BDCR reads 0x8000" \
       "passes bdcrok && [ \"\$(readout bdcrok READ)\" = 0x00008000 ]" ;;
   flashvos3) check "flashvos3 (ruled Q21): with VOS 00 (Scale 3, p310) the flash guard asks the PWR guard: LATENCY 1 at an AXI clock of 100 MHz (enough at VOS1) refuses TVI-FLASH-WAIT, predicted-fault, at RCC_CFGR, naming VOS3 (Table 17 p160 needs 2); the clocks are within VOS3's limits, so no TVI-RCC-VOS" \
-      "refuses flashvos3 TVI-FLASH-WAIT predicted-fault '\"100000000 Hz at VOS3: Table 17 needs 2\" in r[\"condition\"] and r[\"access\"][\"space\"] == \"sysbus.rcc\" and r[\"access\"][\"offset\"] == \"0x10\"' flashController" ;;
+      "refuses flashvos3 TVI-FLASH-WAIT predicted-fault '\"100000000 Hz at VOS3: Table 17 needs 2\" in r[\"condition\"] and r[\"access\"][\"space\"] == \"sysbus.rcc\" and r[\"access\"][\"offset\"] == \"0x10\"' flashController"
+    # TVI-WO-1314 (P1): VOS 00 is Scale 3, so writing it from Scale 3 starts no band: D3CR reads VOSRDY 1 at once. The firmware run
+    # above cannot show it, since a band would hold Scale 3 through its clock raise (mutant PW21's reading of 00 as Scale 1).
+    run_case flashvos3-at - 'cpu IsHalted true' 'sysbus WriteDoubleWord 0x5802480C 0x2' 'sysbus WriteDoubleWord 0x58024818 0x0' \
+      'echo "R-V00"' 'sysbus ReadDoubleWord 0x58024818'
+    check "flashvos3-at (TVI-WO-1314 P1): VOS 00 from Scale 3 (Scale 3 to Scale 3): D3CR reads 0x2000 at once, no band" \
+      "[ \$rc = 0 ] && [ \"\$(readout flashvos3-at V00)\" = 0x00002000 ]" ;;
   apbvos3) check "apbvos3: at Scale 3, APB4 (RTCAPBEN enabled from reset, p471) brought to 32 MHz by D3PPRE (passes), APB1 at 64 MHz with no APB1 peripheral enabled (not judged), then USART3EN refuses TVI-RCC-VOS, predicted-fault, at RCC_APB1LENR: VOS3's 50 MHz holds \"when at least one peripheral is enabled\" (DS12117 p210 note 6)" \
       "refuses apbvos3 TVI-RCC-VOS predicted-fault 'r[\"register\"] == \"RCC_APB1LENR\" and r[\"bit\"] == \"APB1 (rcc_pclk1) above VOS3\"' rcc" ;;
   vos0) check "vos0: at Scale 1, 480 MHz, AHB 240 and every APB 120 (above VOS1's limits, within VOS0's, p210) refuse TVI-RCC-VOS, unmodeled, at RCC_CFGR: VOS0 is VOS1 with SYSCFG_PWRCR.ODEN (p280-281, p561), which the twin cannot read" \
@@ -203,18 +209,76 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
       "$(r 0 0x01000001)" "$(r 0x10 0x3)" "$(r 0x2C 0x01FF0004)"
     check "pllrge: (rcc recorded) sys_ck on PLL1 at 129 MHz inside Scale 3, then PLL1RGE changed while PLL1 runs records TVI-RCC-VOS, unmodeled, at RCC_PLLCFGR, the clocks no longer computable (p347), and nothing else" \
       "logged pllrge '[(r[\"tviburi\"], r[\"rule\"], r[\"kind\"], r[\"access\"][\"offset\"]) for r in recs] == [(\"would-refuse\", \"TVI-RCC-VOS\", \"unmodeled\", \"0x2C\")] and \"written while it ran\" in recs[0][\"condition\"]' rcc" ;;
+  band)
+    # TVI-WO-1314 (P1; RULING 6): after CR3 = 0x2 (LDO) and a Scale 3 to Scale 1 write with sys_ck on the 64 MHz HSI, VOSRDY reads 0
+    # and the old scale stays in force (ACTVOS 01) for 20.5 us of virtual time (the CPU halted: the monitor stands still), then 1
+    # (bench/results/2026-12-25.tsv row P1: 16.2-16.4 us measured, plus 25 %). After a machine Reset each time: sys_ck at 32 MHz
+    # (HSIDIV /2), sys_ck on PLL1 at 129 MHz inside Scale 3 (as pllrge), and on PLL1 at 64 MHz (DIVN1 128, DIVP1 /4: the HSI's
+# frequency off another source, unmeasured), keep "at once"; a band that ends lets PLL1 to 129 MHz
+    # with AHB undivided and every APB /2 (64.5 MHz) pass; the same raise inside the band refuses TVI-RCC-VOS, predicted-fault: AHB
+    # 129 MHz above Scale 3's 100.
+    r() { printf 'sysbus WriteDoubleWord 0x%08X %s' $((0x58024400 + $1)) "$2"; }
+    d3='sysbus ReadDoubleWord 0x58024818'; c1='sysbus ReadDoubleWord 0x58024804'
+    run_case band - 'cpu IsHalted true' 'sysbus WriteDoubleWord 0x5802480C 0x2' 'sysbus WriteDoubleWord 0x58024818 0xC000' \
+      'echo "R-B0"' "$d3" 'echo "R-B0C"' "$c1" 'emulation RunFor "0.0000200"' 'echo "R-B1"' "$d3" 'emulation RunFor "0.0000010"' 'echo "R-B2"' "$d3" 'echo "R-B2C"' "$c1" \
+      'machine Reset' 'cpu IsHalted true' "$(r 0 0x00000009)" 'sysbus WriteDoubleWord 0x58024818 0xC000' 'echo "R-DIV"' "$d3" \
+      'machine Reset' 'cpu IsHalted true' "$(r 0x18 0x48)" "$(r 0x1C 0x440)" "$(r 0x20 0x40)" "$(r 0 0x01000001)" "$(r 0x10 0x3)" 'sysbus WriteDoubleWord 0x58024818 0xC000' 'echo "R-PLL"' "$d3" \
+      'machine Reset' 'cpu IsHalted true' "$(r 0x18 0x48)" "$(r 0x1C 0x440)" "$(r 0x20 0x40)" "$(r 0x30 0x0101067F)" "$(r 0 0x01000001)" "$(r 0x10 0x3)" 'sysbus WriteDoubleWord 0x58024818 0xC000' 'echo "R-P64"' "$d3" \
+      'machine Reset' 'cpu IsHalted true' 'sysbus WriteDoubleWord 0x58024818 0xC000' 'emulation RunFor "0.0000210"' "$(r 0x18 0x40)" "$(r 0x1C 0x440)" "$(r 0x20 0x40)" "$(r 0 0x01000001)" "$(r 0x10 0x3)" \
+      'machine Reset' 'cpu IsHalted true' 'sysbus WriteDoubleWord 0x58024818 0xC000' "$(r 0x18 0x40)" "$(r 0x1C 0x440)" "$(r 0x20 0x40)" "$(r 0 0x01000001)" "$(r 0x10 0x3)" 'echo "R-IN"' "$d3"
+    check "band (TVI-WO-1314 P1, RULING 6): VOS 11 from Scale 3 (LDO, sys_ck HSI 64 MHz): D3CR reads 0xC000 (VOSRDY 0) and CSR1 0x6000 (ACTVOS 01) at once and at 20 us, 0xE000 and 0xE000 at 21 us; at once with HSIDIV /2 and with sys_ck on PLL1 (129 MHz, and 64 MHz); after the band PLL1 at 129 MHz passes; inside it the raise refuses TVI-RCC-VOS, predicted-fault, at RCC_CFGR, naming Scale 3 in force until VOSRDY" \
+      "[ \$rc = 3 ] && [ \"\$(readout band B0)\" = 0x0000C000 ] && [ \"\$(readout band B0C)\" = 0x00006000 ] && [ \"\$(readout band B1)\" = 0x0000C000 ] && [ \"\$(readout band B2)\" = 0x0000E000 ] && [ \"\$(readout band B2C)\" = 0x0000E000 ] && [ \"\$(readout band DIV)\" = 0x0000E000 ] && [ \"\$(readout band PLL)\" = 0x0000E000 ] && [ \"\$(readout band P64)\" = 0x0000E000 ] && [ \"\$(readout band IN)\" = 0x0000C000 ] && records band 'len(recs) == 1 and recs[0][\"rule\"] == \"TVI-RCC-VOS\" and recs[0][\"kind\"] == \"predicted-fault\" and recs[0][\"peripheral\"] == \"sysbus.rcc\" and recs[0][\"access\"][\"offset\"] == \"0x10\" and \"Scale 3 in force until VOSRDY\" in recs[0][\"citation\"] + recs[0][\"condition\"]'" ;;
+  bandreach)
+    # TVI-WO-1314 (P1): the band's reach is Scale 3 to Scale 1 only; and a band cut short by another VOS write, then restarted,
+    # ends 20.5 us after its own write: the first band's end, still scheduled after the machine Reset that cut it short, does not end
+    # the second (the epoch).
+    d3='sysbus ReadDoubleWord 0x58024818'
+    run_case bandreach - 'cpu IsHalted true' 'sysbus WriteDoubleWord 0x5802480C 0x2' 'sysbus WriteDoubleWord 0x58024818 0x8000' 'echo "R-S32"' "$d3" \
+      'sysbus WriteDoubleWord 0x58024818 0xC000' 'echo "R-S21"' "$d3" \
+      'machine Reset' 'cpu IsHalted true' 'sysbus WriteDoubleWord 0x58024818 0xC000' 'emulation RunFor "0.0000100"' 'machine Reset' 'cpu IsHalted true' \
+      'sysbus WriteDoubleWord 0x58024818 0xC000' 'emulation RunFor "0.0000150"' 'echo "R-EP"' "$d3" 'emulation RunFor "0.0000100"' 'echo "R-EP2"' "$d3"
+    check "bandreach (TVI-WO-1314 P1): Scale 3 to 2 reads 0xA000 at once and Scale 2 to 1 0xE000 at once (no band off the measured transition); a band cut short by a machine Reset at 10 us and restarted reads 0xC000 at 25 us (past the first band's end) and 0xE000 at 35 us" \
+      "[ \$rc = 0 ] && [ \"\$(readout bandreach S32)\" = 0x0000A000 ] && [ \"\$(readout bandreach S21)\" = 0x0000E000 ] && [ \"\$(readout bandreach EP)\" = 0x0000C000 ] && [ \"\$(readout bandreach EP2)\" = 0x0000E000 ]" ;;
+  bandbyp)
+    # TVI-WO-1314 (P1): the band's reach is the measured transition, with the LDO on; with it bypassed (CR3 = 0x1) VOSRDY is 1 at once.
+    run_case bandbyp - 'sysbus WriteDoubleWord 0x5802480C 0x1' 'sysbus WriteDoubleWord 0x58024818 0xC000' 'echo "R-D3CR"' 'sysbus ReadDoubleWord 0x58024818'
+    check "bandbyp (TVI-WO-1314 P1): CR3 = 0x1 (LDO bypassed), then VOS 11 from Scale 3: D3CR reads 0xE000 at once (no band off the measured transition)" \
+      "passed bandbyp && [ \"\$(readout bandbyp D3CR)\" = 0x0000E000 ]" ;;
+  twice)
+    # TVI-WO-1314 (P5, P2): the once-only comparison is against what was written, not the read-back: 0x06 twice changes nothing.
+    run_case twice - 'sysbus WriteDoubleWord 0x5802480C 0x6' 'sysbus WriteDoubleWord 0x5802480C 0x6' "${reads[@]}"
+    check "twice (TVI-WO-1314 P5, P2): CR3 = 0x06 then 0x06 again passes (the lower byte as written, RUL-18 as amended); CR3 reads 0x42 (bit 6 1, SCUEN 0: revision V's read-back)" \
+      "passed twice && [ \"\$(readout twice CR3)\" = 0x00000042 ]" ;;
+  rmw)
+    # TVI-WO-1314 (ruled 10:22Z): a read-modify-write writes back what CR3 reads (0x42 after 0x02), with USB33DEN set: unchanged.
+    PLATFORM_SED=$rec run_case rmw - 'sysbus WriteDoubleWord 0x5802480C 0x2' 'sysbus WriteDoubleWord 0x5802480C 0x01000042' 'echo "R-RMW"' \
+      'sysbus ReadDoubleWord 0x5802480C' 'sysbus WriteDoubleWord 0x5802480C 0x01000006' "${reads[@]}"
+    check "rmw (TVI-WO-1314, ruled 10:22Z): pwr recorded: CR3 = 0x02, then 0x01000042 (what it reads, USB33DEN set: bench P3's read-modify-write) records nothing and takes (CR3 reads 0x05000042); then 0x01000006, neither the first-written byte nor the read-back's, records TVI-PWR-SUPPLY alone (P2's case)" \
+      "[ \$rc = 1 ] && logged rmw '[(r[\"rule\"], r[\"bit\"]) for r in recs] == [(\"TVI-PWR-SUPPLY\", \"lower byte = 0x06\")]' && [ \"\$(readout rmw RMW)\" = 0x05000042 ] && [ \"\$(readout rmw CR3)\" = 0x05000042 ]" ;;
+  rmwlocked)
+    # TVI-WO-1314 (ruled 10:22Z): after the lock, writing back what CR3 reads (0x42; it keeps 0x46) is no further write access.
+    PLATFORM_SED=$rec run_case rmwlocked - 'sysbus WriteDoubleWord 0x5802480C 0x3' 'sysbus WriteDoubleWord 0x5802480C 0x42' 'sysbus WriteDoubleWord 0x5802480C 0x46' "${reads[@]}"
+    check "rmwlocked (TVI-WO-1314, ruled 10:22Z): pwr recorded: CR3 = 0x03 (illegal) records TVI-PWR-SUPPLY; 0x42 written back (what it reads) records nothing; 0x46 (the kept value) records nothing; CR3 reads 0x42" \
+      "[ \$rc = 1 ] && logged rmwlocked '[r[\"rule\"] for r in recs] == [\"TVI-PWR-SUPPLY\"]' && [ \"\$(readout rmwlocked CR3)\" = 0x00000042 ]" ;;
+  revyread)
+    # TVI-WO-1314: revision Y is not measured: CR3 reads as written.
+    PLATFORM_SED='/^tviburiPwr:$/,${s/^    revision: "V"$/    revision: "Y"/}' run_case revyread - 'sysbus WriteDoubleWord 0x5802480C 0x6' "${reads[@]}"
+    check "revyread (TVI-WO-1314): on revision Y, CR3 = 0x06 reads 0x06 (SCUEN kept: rev Y's read-back is not measured)" \
+      "passed revyread && [ \"\$(readout revyread CR3)\" = 0x00000006 ]" ;;
   reset)
     run_case reset - 'sysbus WriteDoubleWord 0x5802480C 0x2' 'machine Reset' "${reads[@]}" 'sysbus WriteDoubleWord 0x5802480C 0x6' 'echo "R-AFTER"' 'sysbus ReadDoubleWord 0x5802480C'
-    check "reset (ruled Q6): CR3 = 0x02, then machine Reset: CR3 still 0x02 and ACTVOSRDY 1 (\"reset only by POR\", p307), D3CR back to Scale 3 (0x6000, p280); CR3 = 0x06 then refuses TVI-PWR-SUPPLY, predicted-fault, and CR3 stays 0x02" \
-      "[ \$rc = 3 ] && records reset 'len(recs) == 1 and recs[0][\"rule\"] == \"TVI-PWR-SUPPLY\" and recs[0][\"kind\"] == \"predicted-fault\" and recs[0][\"bit\"] == \"lower byte = 0x06\"' && [ \"\$(readout reset CR3)\" = 0x00000002 ] && [ \"\$(readout reset CSR1)\" = 0x00006000 ] && [ \"\$(readout reset D3CR)\" = 0x00006000 ] && [ \"\$(readout reset AFTER)\" = 0x00000002 ]" ;;
+    check "reset (ruled Q6): CR3 = 0x02, then machine Reset: CR3 still 0x02 (reads 0x42 on revision V, TVI-WO-1314) and ACTVOSRDY 1 (\"reset only by POR\", p307), D3CR back to Scale 3 (0x6000, p280); CR3 = 0x06 then refuses TVI-PWR-SUPPLY, predicted-fault, and CR3 stays 0x02 (reads 0x42)" \
+      "[ \$rc = 3 ] && records reset 'len(recs) == 1 and recs[0][\"rule\"] == \"TVI-PWR-SUPPLY\" and recs[0][\"kind\"] == \"predicted-fault\" and recs[0][\"bit\"] == \"lower byte = 0x06\"' && [ \"\$(readout reset CR3)\" = 0x00000042 ] && [ \"\$(readout reset CSR1)\" = 0x00006000 ] && [ \"\$(readout reset D3CR)\" = 0x00006000 ] && [ \"\$(readout reset AFTER)\" = 0x00000042 ]" ;;
   recorded)
-    PLATFORM_SED=$rec run_case recorded - 'sysbus WriteDoubleWord 0x5802480C 0x2' 'sysbus WriteDoubleWord 0x5802480C 0x1000006' "${reads[@]}"
-    check "recorded (ruled Q6): pwr recorded: CR3 = 0x02, then 0x01000006 records one would-refuse (TVI-PWR-SUPPLY) and the lower byte is still ignored, the upper byte taken: CR3 reads 0x05000002; never a pass at the check" \
-      "[ \$rc = 1 ] && logged recorded 'len(recs) == 1 and recs[0][\"tviburi\"] == \"would-refuse\" and recs[0][\"rule\"] == \"TVI-PWR-SUPPLY\"' && [ \"\$(readout recorded CR3)\" = 0x05000002 ]" ;;
+    # TVI-WO-1314: revision V reads SCUEN 0, so 0x02 and 0x06 read alike; the third write (0x02 again, the byte kept) passes only
+    # if the guard kept 0x02 (mutant PW04).
+    PLATFORM_SED=$rec run_case recorded - 'sysbus WriteDoubleWord 0x5802480C 0x2' 'sysbus WriteDoubleWord 0x5802480C 0x1000006' 'sysbus WriteDoubleWord 0x5802480C 0x1000002' "${reads[@]}"
+    check "recorded (ruled Q6): pwr recorded: CR3 = 0x02, then 0x01000006 records one would-refuse (TVI-PWR-SUPPLY) and the lower byte is still ignored, the upper byte taken; 0x01000002 then records nothing (the byte kept is 0x02): CR3 reads 0x05000042 (revision V's read-back, TVI-WO-1314); never a pass at the check" \
+      "[ \$rc = 1 ] && logged recorded 'len(recs) == 1 and recs[0][\"tviburi\"] == \"would-refuse\" and recs[0][\"rule\"] == \"TVI-PWR-SUPPLY\"' && [ \"\$(readout recorded CR3)\" = 0x05000042 ]" ;;
   locked)
     PLATFORM_SED=$rec run_case locked - 'sysbus WriteDoubleWord 0x5802480C 0x3' 'sysbus WriteDoubleWord 0x5802480C 0x2' "${reads[@]}" 'sysbus WriteDoubleWord 0x58024818 0xC000'
-    check "locked (p308): pwr recorded: CR3 = 0x03 (illegal) then 0x02: two would-refuses (TVI-PWR-SUPPLY), CR3 keeps 0x46, ACTVOSRDY 0 (CSR1 0x4000); a VOS write then records TVI-PWR-VOS (ACTVOSRDY 0)" \
-      "[ \$rc = 1 ] && logged locked '[r[\"rule\"] for r in recs] == [\"TVI-PWR-SUPPLY\", \"TVI-PWR-SUPPLY\", \"TVI-PWR-VOS\"] and \"after an invalid LDOEN/BYPASS pair locked it\" in recs[1][\"condition\"]' && [ \"\$(readout locked CR3)\" = 0x00000046 ] && [ \"\$(readout locked CSR1)\" = 0x00004000 ]" ;;
+    check "locked (p308): pwr recorded: CR3 = 0x03 (illegal) then 0x02: two would-refuses (TVI-PWR-SUPPLY), CR3 keeps 0x46 and reads 0x42, ACTVOSRDY reads 1 (CSR1 0x6000, as silicon read back: TVI-WO-1314 row P5); a VOS write then records TVI-PWR-VOS (the guard's own ACTVOSRDY 0: whether silicon takes it is not measured)" \
+      "[ \$rc = 1 ] && logged locked '[r[\"rule\"] for r in recs] == [\"TVI-PWR-SUPPLY\", \"TVI-PWR-SUPPLY\", \"TVI-PWR-VOS\"] and \"after an invalid LDOEN/BYPASS pair locked it\" in recs[1][\"condition\"]' && [ \"\$(readout locked CR3)\" = 0x00000042 ] && [ \"\$(readout locked CSR1)\" = 0x00006000 ]" ;;
   nibble)
     run_case nibble - 'sysbus WriteDoubleWord 0x58024800 0xF000C000' 'echo "R-F"' 'sysbus ReadDoubleWord 0x58024800' 'sysbus WriteDoubleWord 0x58024800 0x0000C100' 'echo "R-0"' 'sysbus ReadDoubleWord 0x58024800' \
       'sysbus WriteDoubleWord 0x58024800 0x5000C000' 'echo "R-5"' 'sysbus ReadDoubleWord 0x58024800'
@@ -230,8 +294,8 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
       "[ \$rc = 3 ] && [ \"\$(readout revy CR3)\" = 0x00000006 ] && records revy 'len(recs) == 1 and recs[0][\"rule\"] == \"TVI-PWR-FIELD\" and recs[0][\"bit\"] == \"Res6 (bit 6) = 1\"'" ;;
   byte)
     run_case byte - 'sysbus WriteByte 0x5802480C 0x2' 'sysbus WriteByte 0x5802480F 0x1' 'sysbus WriteWord 0x58024818 0x8000' "${reads[@]}"
-    check "byte (p304): a byte write of the lower byte (0x02, the supply configuration), a byte write of USB33DEN and a half-word write of VOS 10 are taken: CR3 reads 0x05000002, D3CR 0xA000, ACTVOSRDY 1" \
-      "passed byte && [ \"\$(readout byte CR3)\" = 0x05000002 ] && [ \"\$(readout byte D3CR)\" = 0x0000A000 ] && [ \"\$(readout byte CSR1)\" = 0x0000A000 ]" ;;
+    check "byte (p304): a byte write of the lower byte (0x02, the supply configuration), a byte write of USB33DEN and a half-word write of VOS 10 are taken: CR3 reads 0x05000042 (revision V's read-back, TVI-WO-1314), D3CR 0xA000, ACTVOSRDY 1" \
+      "passed byte && [ \"\$(readout byte CR3)\" = 0x05000042 ] && [ \"\$(readout byte D3CR)\" = 0x0000A000 ] && [ \"\$(readout byte CSR1)\" = 0x0000A000 ]" ;;
   misaligned)
     run_case misaligned - 'sysbus WriteWord 0x5802480D 0x100' "${reads[@]}"
     check "misaligned: a half-word write at offset 0xD refuses TVI-PWR-WIDTH, unmodeled, and changes nothing (CR3 0x46)" \

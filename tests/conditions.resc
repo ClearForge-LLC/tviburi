@@ -406,9 +406,9 @@ include @/repo/tests/1309/pins-spi1.resc
 sysbus WriteDoubleWord 0x40013000 0x1001
 machine Reset
 include @/repo/tests/1309/scale1.resc
-# 34 (TVI-SPI-KERNEL). SPI123SEL = 100 (per_ck on hsi_ker_ck, which runs) while the mux's input pll1_q_ck is off: the switch
-# does not take place (p371-372), so the start refuses (the generated per_ck boards' order)
-sysbus WriteDoubleWord 0x58024450 0x00004000
+# 34 (TVI-SPI-KERNEL). SPI123SEL = 001 (pll2_p_ck, PLL2 off) while the mux's input pll1_q_ck is off: the switch does not take
+# place (p371-372), so the start refuses (bench rows R2 and B7, re-pointed by TVI-WO-1314 item 1: silicon switched to per_ck)
+sysbus WriteDoubleWord 0x58024450 0x00001000
 sysbus WriteDoubleWord 0x580244F0 0x00001000
 sysbus WriteDoubleWord 0x40013000 0x1000
 sysbus WriteDoubleWord 0x4001300C 0x04400000

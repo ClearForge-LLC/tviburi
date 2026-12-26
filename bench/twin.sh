@@ -3,7 +3,11 @@
 # output). Builds every ELF bench/rows.tsv names (bench/elf.sh), the release (scripts/build-release), then boots each step of
 # each row with a twin (column 13 not "-") on the guarded board with every guard recorded (RUL-19): the ELF loaded as
 # the tests load firmware, virtual time run, then the step's reads by the monitor. Per step, /out/twin/<id>-<step>/:
-# run-log.txt (the records while the firmware ran), read-log.txt (those of the monitor's reads), renode.out (the console).
+# log.txt (one logFile for the whole run), split at the first R- marker the monitor logs into run-log.txt (the records while
+# the firmware ran) and read-log.txt (those of the monitor's reads), and renode.out (the console). One file, not a second
+# logFile after the run: Renode logs asynchronously, so records still queued at a switch landed in the second file
+# (TVI-WO-1314, ruled 21:30Z: F2's two would-refuses lost from run-log.txt). The logger keeps their order, so a record made
+# while the firmware ran precedes the marker logged after RunFor returns.
 # Then /out/twin.tsv: id, step, elf, the would-refuse rules while the firmware ran (comma-separated, "-" for none), the guards'
 # witnesses there, and the reads, NAME=0xVALUE comma-separated.
 set -euo pipefail
@@ -23,7 +27,7 @@ awk -F'\t' '!/^#/ && NF > 1 && $13 != "-" { print $1 "\t" $2 "\t" $4 "\t" $9 "\t
   d=/out/twin/$id-$step
   mkdir -p "$d"
   {
-    echo "logFile @$d/run-log.txt"
+    echo "logFile @$d/log.txt"
     echo "include @/out/release/Tviburi.cs"
     echo "emulation SetSeed 1"
     echo "mach create"
@@ -31,14 +35,16 @@ awk -F'\t' '!/^#/ && NF > 1 && $13 != "-" { print $1 "\t" $2 "\t" $4 "\t" $9 "\t
     echo "sysbus LoadELF @/out/elf/$elf"
     echo "cpu VectorTableOffset 0x08000000"
     echo "emulation RunFor \"$t\""
-    echo "logFile @$d/read-log.txt"
-    for nv in ${reads//,/ }; do echo "echo \"R-${nv%%=*}\""; echo "sysbus ReadDoubleWord ${nv#*=}"; done
+    for nv in ${reads//,/ }; do echo "log \"R-${nv%%=*}\""; echo "echo \"R-${nv%%=*}\""; echo "sysbus ReadDoubleWord ${nv#*=}"; done
+    echo 'log "TVIBURI-END"'
     echo 'echo "TVIBURI-END"'
     echo "quit"
   } >"$d/run.resc"
   s=$(date +%s)
   /repo/scripts/renode-held 300 renode --disable-gui --console --plain "$d/run.resc" >"$d/renode.out" 2>&1 || echo "twin: $id-$step renode exit $?" >&2
   /repo/scripts/monitor-output "$d/renode.out" >"$d/monitor.txt"
+  awk -v run="$d/run-log.txt" -v rd="$d/read-log.txt" '/\] Script: (R-|TVIBURI-END$)/ { f = 1 } { print > (f ? rd : run) }' "$d/log.txt" 2>/dev/null || true
+  touch "$d/run-log.txt" "$d/read-log.txt"
   vals=
   for nv in ${reads//,/ }; do
     v=$(grep -A1 -x "R-${nv%%=*}" "$d/monitor.txt" | sed -n 2p)
@@ -46,7 +52,7 @@ awk -F'\t' '!/^#/ && NF > 1 && $13 != "-" { print $1 "\t" $2 "\t" $4 "\t" $9 "\t
   done
   rules=$(grep -o '"tviburi":"would-refuse".*' "$d/run-log.txt" 2>/dev/null | grep -o '"rule":"[^"]*"' | cut -d'"' -f4 | paste -sd, -) || true
   wit=$(grep -c '"tviburi":"witness"' "$d/run-log.txt" 2>/dev/null || true)
-  grep -qx TVIBURI-END "$d/monitor.txt" || vals="$vals${vals:+,}END=missing"
+  grep -qx TVIBURI-END "$d/monitor.txt" && grep -q '\] Script: TVIBURI-END$' "$d/read-log.txt" || vals="$vals${vals:+,}END=missing"
   printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$step" "$elf" "${rules:--}" "$wit" "$vals" >>/out/twin.tsv
   echo "twin: $id-$step $elf $(( $(date +%s) - s ))s rules=${rules:--} witnesses=$wit" >&2
 done

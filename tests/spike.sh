@@ -38,6 +38,7 @@ pwr     1308/pwr.sh      TVI-WO-1308: the PWR guard
 enable  1311/enable.sh   TVI-WO-1311: the clock-off rule
 dshot   1315/dshot.sh    TVI-WO-1315: DShot, a timer update DMA request pacing DMA
 harness 1316/harness.sh  TVI-WO-1316: the mutation harness and the suite table
+sitting 1314/sitting.sh  TVI-WO-1314: the release reader takes refuted, ruled
 '
 while read -r suite file _; do
   [ -n "$suite" ] || continue
@@ -519,7 +520,7 @@ t_conditions() {
  (\"TVI-SPI-ORDER\", \"unmodeled\", \"CR1.CSUSP (bit 10) = 1 with SPE = 0\", \"0x0\", 32),
  (\"TVI-SPI-ENABLE\", \"predicted-fault\", \"RCC_APB2ENR.SPI1EN = 0\", \"0xC\", 32),
  (\"TVI-SPI-KERNEL\", \"predicted-fault\", \"RCC_D2CCIP1R.SPI123SEL = 000\", \"0x0\", 32),
- (\"TVI-SPI-KERNEL\", \"predicted-fault\", \"RCC_D2CCIP1R.SPI123SEL = 100\", \"0x0\", 32),
+ (\"TVI-SPI-KERNEL\", \"predicted-fault\", \"RCC_D2CCIP1R.SPI123SEL = 001\", \"0x0\", 32),
  (\"TVI-SPI-EOTC\", \"unmodeled\", \"SPI_IFCR.EOTC = 1 with CR1.CSTART = 1\", \"0x18\", 32),
  (\"TVI-SPI-EOTC\", \"unmodeled\", \"SR.CTSIZE after EOTC with TSIZE = 4\", \"0x14\", 32)]' \
       && grep -qx 'CHECK REFUSED' '$work/conditions.stdout'"
@@ -942,9 +943,17 @@ t_mutverdict() { # TVI-WO-1312 F24 (ruled 2026-12-24T14:48Z Q3): a mutant is kil
     # and the arithmetic error alone, before a check that fails on its own: a kill, since that error is no sign
     printf 'arithonly\ttests/1308/pwr.sh\t%s\t%s\tpwr-second\tpwr-second\n' '      "refuses second TVI-PWR-SUPPLY' "      \"bash -c '(( 1 + ))'; false && refuses second TVI-PWR-SUPPLY"
     printf 'regenbox\ttests/1303/dma.sh\t%s\t%s\tdma-regen\tdma-regen\n' '"$IMAGE" python3 -I /repo/tests/1303/fields.py' '"$IMAGE-none" python3 -I /repo/tests/1303/fields.py'
-    # F33: pwr.sh's container held to 200M on both branches, CI's podman and Furnace's capped-run, so the kernel kills Renode
-    local cr='; }\nelse\n  [ -x "$HOME/bin/capped-run" ] || { echo "no ~/bin/capped-run; TVIBURI_CI=1 is for CI runners only" >&2; exit 2; }\n  container() { nice -n 10 "$HOME/bin/capped-run" --mem'
-    printf 'oom\ttests/1308/pwr.sh\t%s\t%s\tpwr-second\tpwr-second\n' "--network none \"\$@\"$cr 8G" "--network none --memory 200m --memory-swap 200m \"\$@\"$cr 200M"
+    # F33, TVI-WO-1320 (ruled 2026-12-26T21:35Z Q1): a run that ran out of memory, each way, on both branches (CI's podman and
+    # Furnace's capped-run). oom: pwr.sh's container held to 200M, with Renode's runtime allowed 1 GiB, so the kernel kills
+    # (10 of 10 on each host); its container named, and removed after, as a kernel kill under capped-run can leave it running.
+    # oomrt: the runtime allowed 32 MiB under the usual cap, so Renode throws System.OutOfMemoryException and nothing is killed
+    # (10 of 10 on each host). DOTNET_GCHeapHardLimit is hex.
+    local cr='; }   # TVI-WO-1320\nelse\n  [ -x "$HOME/bin/capped-run" ] || { echo "no ~/bin/capped-run; TVIBURI_CI=1 is for CI runners only" >&2; exit 2; }\n  container() { nice -n 10 "$HOME/bin/capped-run" --mem'
+    local ep='--entrypoint /tviburi-oom-sign' oc=tviburi-oom-$$ g=DOTNET_GCHeapHardLimit
+    printf 'oom\ttests/1308/pwr.sh\t%s\t%s\tpwr-second\tpwr-second\n' "$ep \"\$@\"$cr 8G -- --rm --network none \"\$@\"" \
+      "$ep --memory 200m --memory-swap 200m -e $g=0x40000000 --name $oc \"\$@\"$cr 200M -- --rm --network none -e $g=0x40000000 --name $oc \"\$@\""
+    printf 'oomrt\ttests/1308/pwr.sh\t%s\t%s\tpwr-second\tpwr-second\n' "$ep \"\$@\"$cr 8G -- --rm --network none \"\$@\"" \
+      "$ep -e $g=0x2000000 \"\$@\"$cr 8G -- --rm --network none -e $g=0x2000000 \"\$@\""
     # A nested run's verdict text is not a sign (main 269365b, shard 3): pwr.sh's planted `quoted` case writes one, "it does
     # not build: error: could not compile", to a .verdicts file and passes. Failed, it is killed; with its text moved to a
     # .out file (where this case kept the nested run's verdicts before), the same failure is BROKEN.
@@ -957,10 +966,13 @@ t_mutverdict() { # TVI-WO-1312 F24 (ruled 2026-12-24T14:48Z Q3): a mutant is kil
   # stderr, where a planted mutants.sh's own parse error or a router that does not build would show, is still read.
   local f0=$fails
   env -u TVIBURI_MUTANTS TVIBURI_SCRATCH="$work" "$t/tests/mutants.sh" "$t" >"$work/mutverdict.verdicts" 2>"$work/mutverdict.stderr.txt" || rc=$?
+  podman rm -f "$oc" >/dev/null 2>&1 || true   # the oom row's own container, if the kill left it (TVI-WO-1320; by its name only)
   check "mutverdict: each row by its expected check: right killed, wrong, unnamed and cross WRONG, broken BROKEN (it does not build), silent BROKEN (no verdict); a nested verdict's text read as a sign only from a .out file; exit 1" \
     "[ $rc = 1 ] && grep -E '^(killed|ALIVE|STALE|WRONG|BROKEN) ' '$work/mutverdict.verdicts' | tr -s ' ' | cut -d' ' -f1-4 | tr '\n' '|' \
-       | grep -qx 'killed right by: splitline:raw|WRONG wrong (expects splitline:through;|WRONG unnamed (expects splitline,|WRONG cross (expects verify;|BROKEN broken (it does|BROKEN silent (pwr-zero gave|BROKEN hang (Renode reached|BROKEN nocontainer (its container|BROKEN pysyntax (a Python|BROKEN platform (its platform|BROKEN parsecond (a script|BROKEN awkparse (a script|BROKEN parselate (a script|killed arithonly by: pwr-second|BROKEN regenbox (its container|BROKEN oom (the kernel|killed verdicts by: pwr-quoted|BROKEN outfile (it does|' \
-       && grep -q '^BROKEN broken (it does not build: error CS1061' '$work/mutverdict.verdicts'"
+       | grep -qx 'killed right by: splitline:raw|WRONG wrong (expects splitline:through;|WRONG unnamed (expects splitline,|WRONG cross (expects verify;|BROKEN broken (it does|BROKEN silent (pwr-zero gave|BROKEN hang (Renode reached|BROKEN nocontainer (its container|BROKEN pysyntax (a Python|BROKEN platform (its platform|BROKEN parsecond (a script|BROKEN awkparse (a script|BROKEN parselate (a script|killed arithonly by: pwr-second|BROKEN regenbox (its container|BROKEN oom (the kernel|BROKEN oomrt (Renode ran|killed verdicts by: pwr-quoted|BROKEN outfile (it does|' \
+       && grep -q '^BROKEN broken (it does not build: error CS1061' '$work/mutverdict.verdicts' \
+       && grep -q '^BROKEN oom (the kernel OOM-killed a process in its container (' '$work/mutverdict.verdicts' \
+       && grep -q '^BROKEN oomrt (Renode ran out of memory in its runtime (System.OutOfMemoryException in its renode.out);' '$work/mutverdict.verdicts'"
   # Diagnostics only: on a failure, each nested verdict (rc and the reason), indented so none reads as a check or a verdict.
   [ "$fails" = "$f0" ] || { echo "  mutverdict rc=$rc"; sed 's/^/  mutverdict stderr: /' "$work/mutverdict.stderr.txt" | tail -n 5 | cut -c1-300; sed -nE 's/^(killed|ALIVE|STALE|WRONG|BROKEN) +/  mutverdict verdict: &/p' "$work/mutverdict.verdicts" | cut -c1-300; }
   sed -i 's/check "through: splitline:/check "plant: splitline:/' "$t/tests/spike.sh"
@@ -1300,31 +1312,31 @@ t_adv-bench() {
   # date, board, read-back) or refuted result, never a row with no result; a
   # well-formed confirming result builds. And a rule refused as predicted-fault that its guard does not declare is refused
   # unmodeled, saying so (Records): SPI's table without TVI-SPI-CFG2-SPE, on the conditions.
-  local tail=$'(MCO2)\t-\t-\t-\t-\tunrun' sha=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+  local tail=$'(HSION)\t-\t-\t-\t-\tunrun' sha=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
   fixture bench-norow model/bench-checks.tsv "$(grep -P '^Tviburi.GuardedSTM32DMA\tD3\t' "$src/model/bench-checks.tsv")"$'\n' ''
   fixture bench-table model/GuardedSTM32H7_SPI.cs '"TVI-SPI-ENABLE", "TVI-SPI-KERNEL" }' '"TVI-SPI-ENABLE", "TVI-SPI-KERNAL" }'
-  fixture bench-unrun model/bench-checks.tsv "$tail" $'(MCO2)\tNUCLEO-H753ZI\t-\t-\t-\tunrun'
-  fixture bench-malformed model/bench-checks.tsv "$tail" $'(MCO2)\tNUCLEO-H753ZI\t2026-12-24\tnot-a-sha\tDIVM2 reads 32\tconfirms'
-  fixture bench-date model/bench-checks.tsv "$tail" $'(MCO2)\tNUCLEO-H753ZI\t24-12-2026\t'$sha$'\tDIVM2 reads 32\tconfirms'
-  fixture bench-noboard model/bench-checks.tsv "$tail" $'(MCO2)\t-\t2026-12-24\t'$sha$'\tDIVM2 reads 32\tconfirms'
-  fixture bench-noread model/bench-checks.tsv "$tail" $'(MCO2)\tNUCLEO-H753ZI\t2026-12-24\t'$sha$'\t-\tconfirms'
+  fixture bench-unrun model/bench-checks.tsv "$tail" $'(HSION)\tNUCLEO-H753ZI\t-\t-\t-\tunrun'
+  fixture bench-malformed model/bench-checks.tsv "$tail" $'(HSION)\tNUCLEO-H753ZI\t2026-12-24\tnot-a-sha\tDIVM2 reads 32\tconfirms'
+  fixture bench-date model/bench-checks.tsv "$tail" $'(HSION)\tNUCLEO-H753ZI\t24-12-2026\t'$sha$'\tDIVM2 reads 32\tconfirms'
+  fixture bench-noboard model/bench-checks.tsv "$tail" $'(HSION)\t-\t2026-12-24\t'$sha$'\tDIVM2 reads 32\tconfirms'
+  fixture bench-noread model/bench-checks.tsv "$tail" $'(HSION)\tNUCLEO-H753ZI\t2026-12-24\t'$sha$'\t-\tconfirms'
   fixture bench-nodecl model/GuardedSTM32H7_SPI.cs 'string[] PredictedFaults = {' 'string[] PredictedFaultz = {'
   fixture bench-unquoted model/GuardedSTM32H7_SPI.cs '"TVI-SPI-ENABLE", "TVI-SPI-KERNEL" }' '"TVI-SPI-ENABLE", TVI-SPI-KERNEL }'
-  fixture bench-refutes model/bench-checks.tsv "$tail" $'(MCO2)\tNUCLEO-H753ZI\t2026-12-24\t'$sha$'\tDIVM2 reads 16\trefutes'
-  fixture bench-confirms model/bench-checks.tsv "$tail" $'(MCO2)\tNUCLEO-H753ZI\t2026-12-24\t'$sha$'\tDIVM2 reads 32\tconfirms'
+  fixture bench-refutes model/bench-checks.tsv "$tail" $'(HSION)\tNUCLEO-H753ZI\t2026-12-24\t'$sha$'\tDIVM2 reads 16\trefutes'
+  fixture bench-confirms model/bench-checks.tsv "$tail" $'(HSION)\tNUCLEO-H753ZI\t2026-12-24\t'$sha$'\tDIVM2 reads 32\tconfirms'
   local f why
   for f in bench-norow:'with no row in model/bench-checks.tsv (RUL-18): Tviburi.GuardedSTM32DMA TVI-DMA-ROUTE$' \
       bench-table:'with no row in model/bench-checks.tsv (RUL-18): Tviburi.GuardedSTM32H7_SPI TVI-SPI-KERNAL$' \
       bench-nodecl:'GuardedSTM32H7_SPI.cs: declares .* 0 times, not once' bench-unquoted:'PredictedFaults holds TVI-SPI-KERNEL, not a rule' \
-      bench-unrun:'R14: not a result' bench-malformed:'R14: not a result' bench-date:'R14: not a result' bench-noboard:'R14: not a result' \
-      bench-noread:'R14: not a result' bench-refutes:'R14: refuted on silicon'; do
+      bench-unrun:'R15: not a result' bench-malformed:'R15: not a result' bench-date:'R15: not a result' bench-noboard:'R15: not a result' \
+      bench-noread:'R15: not a result' bench-refutes:'R15: refuted on silicon'; do
     why=${f#*:}; f=${f%%:*}
     pod "$f" "$work/$f.tree" -- /repo/scripts/build-release
     check "$f: the release refuses ($f): $why" "[ \$rc -ne 0 ] && grep -q 'REFUSED: .*$why' '$work/$f.stdout' && [ ! -e '$work/$f/release/MANIFEST' ]"
   done
   pod bench-confirms "$work/bench-confirms.tree" -- /repo/scripts/build-release
   check "bench-confirms: a row with a board, a date, a firmware sha256, a read-back and confirms builds, and its ledger row carries the five" \
-    "[ \$rc = 0 ] && python3 -I -c 'import json, sys; r = [json.loads(l) for l in open(sys.argv[1])][1:]; b = [x for x in r if x[\"row\"] == \"bench\" and x[\"field\"] == \"R14\"]; sys.exit(0 if len(b) == 1 and (b[0][\"board\"], b[0][\"date\"], b[0][\"firmware_sha256\"], b[0][\"read_back\"], b[0][\"verdict\"]) == (\"NUCLEO-H753ZI\", \"2026-12-24\", \"$sha\", \"DIVM2 reads 32\", \"confirms\") and \"result\" not in b[0] else 1)' '$work/bench-confirms/release/LEDGER.jsonl'"
+    "[ \$rc = 0 ] && python3 -I -c 'import json, sys; r = [json.loads(l) for l in open(sys.argv[1])][1:]; b = [x for x in r if x[\"row\"] == \"bench\" and x[\"field\"] == \"R15\"]; sys.exit(0 if len(b) == 1 and (b[0][\"board\"], b[0][\"date\"], b[0][\"firmware_sha256\"], b[0][\"read_back\"], b[0][\"verdict\"]) == (\"NUCLEO-H753ZI\", \"2026-12-24\", \"$sha\", \"DIVM2 reads 32\", \"confirms\") and \"result\" not in b[0] else 1)' '$work/bench-confirms/release/LEDGER.jsonl'"
   need_check
   fixture bench-undeclared model/GuardedSTM32H7_SPI.cs '"TVI-SPI-IOLOCK", "TVI-SPI-CFG2-SPE", ' '"TVI-SPI-IOLOCK", '
   renode_in bench-undeclared "$work/bench-undeclared.tree" /repo/tests/conditions.resc
