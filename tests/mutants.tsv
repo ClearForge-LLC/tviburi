@@ -1082,3 +1082,4 @@ BS21-perHsi	model/GuardedSTM32H7_RCC.cs	"per_ck"\n                && PerMux.Sour
 BS22-bandEpoch	model/GuardedSTM32H7_PWR.cs	if(e == bandEpoch) bandFrom = null;	if(true) bandFrom = null;	pwr-bandreach	pwr-bandreach
 BS23-bandFrom3	model/GuardedSTM32H7_PWR.cs	ScaleOf(before) != 3 || ScaleOf(vos) != 1 ||	ScaleOf(vos) != 1 ||	pwr-bandreach	pwr-bandreach
 BS24-bandTo1	model/GuardedSTM32H7_PWR.cs	if(ScaleOf(before) != 3 || ScaleOf(vos) != 1 || !LdoOn	if(ScaleOf(before) != 3 || !LdoOn	pwr-bandreach	pwr-bandreach
+BS25-pinReadBack	bench/pincheck.sh	(f[11] == x[4] or f[11].startswith(x[4] + '; '))	True	sitting-pinned	sitting-pinned:pinned-plant

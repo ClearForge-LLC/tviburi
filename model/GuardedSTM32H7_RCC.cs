@@ -1548,6 +1548,8 @@ namespace Antmicro.Renode.Peripherals.Tviburi
         // modeled: the allow-list refuses the selector values that name them.
         private static readonly MuxDef PerMux = new MuxDef("RCC_D1CCIPR", 0x04C, "CKPERSEL", 28, 2, 412,
             "hsi_ker_ck", "csi_ker_ck", "hse_ck", "disabled");
+        // SPI123SEL keeps p371-372's rule but for one measured switch, pll1_q_ck never run to per_ck on hsi_ker_ck on revision V
+        // (`NeverRanSwitch`; TVI-WO-1314 R-c; bench/results/2026-12-25.tsv sha256 d38c3a35... rows R2, B7).
         private static readonly MuxDef SpiMux = new MuxDef("RCC_D2CCIP1R", 0x050, "SPI123SEL", 12, 3, 414,
             "pll1_q_ck", "pll2_p_ck", "pll3_p_ck", "I2S_CKIN", "per_ck", "disabled", "disabled", "disabled");
         private static readonly MuxDef I2cMux = new MuxDef("RCC_D2CCIP2R", 0x054, "I2C123SEL", 12, 2, 416,

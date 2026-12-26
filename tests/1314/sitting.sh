@@ -13,7 +13,7 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")/../.." && pwd)
 IMAGE=$(sed -n 's/^IMAGE=//p' "$here/tests/spike.sh")
-CASES="ruled-none ruled-r1r12 ruled-r12r1 ruled-disp ruled-twice ruled-other ruled-pair"
+CASES="ruled-none ruled-b1b2 ruled-b2b1 ruled-disp ruled-twice ruled-other ruled-pair pinned"
 scratch=${TVIBURI_SCRATCH:-$HOME/.cache/tviburi}
 mkdir -p "$scratch"
 work=$(mktemp -d "$scratch/sitting.XXXXXX")
@@ -62,14 +62,14 @@ for c in ${TVIBURI_TESTS:-$CASES}; do
     result $c R14 'refuted, ruled'; build $c
     check "ruled-none: R14 refuted, ruled with no ruling: the release refuses, naming the count" \
       "refused $c 'R14: refuted, ruled with 0 rulings in model/bench-rulings.tsv, not one'" ;;
-  ruled-r1r12)
-    result $c R12 'refuted, ruled'; ruling $c R1; build $c
-    check "ruled-r1r12: R12 refuted, ruled with a ruling for R1 only: R1's ruling names a row that is not refuted, ruled, and the release refuses" \
-      "refused $c 'R1: a ruling for a row that is not .refuted, ruled.'" ;;
-  ruled-r12r1)
-    result $c R1 'refuted, ruled'; ruling $c R12; build $c
-    check "ruled-r12r1: R1 refuted, ruled with a ruling for R12 only: R12's ruling names a row that is not refuted, ruled, and the release refuses" \
-      "refused $c 'R12: a ruling for a row that is not .refuted, ruled.'" ;;
+  ruled-b1b2)
+    result $c B2 'refuted, ruled'; ruling $c B1; build $c
+    check "ruled-b1b2: B2 refuted, ruled with a ruling for B1 only: B1's ruling names a row that is not refuted, ruled, and the release refuses" \
+      "refused $c 'B1: a ruling for a row that is not .refuted, ruled.'" ;;
+  ruled-b2b1)
+    result $c B1 'refuted, ruled'; ruling $c B2; build $c
+    check "ruled-b2b1: B1 refuted, ruled with a ruling for B2 only: B2's ruling names a row that is not refuted, ruled, and the release refuses" \
+      "refused $c 'B2: a ruling for a row that is not .refuted, ruled.'" ;;
   ruled-disp)
     result $c R14 'refuted, ruled'; ruling $c R14 relaxed; build $c
     check "ruled-disp: R14's ruling with the disposition relaxed: the release refuses it by name" \
@@ -83,13 +83,21 @@ for c in ${TVIBURI_TESTS:-$CASES}; do
     check "ruled-other: a ruling for R14, which confirms: the release refuses" \
       "refused $c 'R14: a ruling for a row that is not .refuted, ruled.'" ;;
   ruled-pair)
-    result $c R1 'refuted, ruled'; result $c R12 'refuted, ruled'; ruling $c R1; ruling $c R12; build $c
-    check "ruled-pair: R1 and R12 refuted, ruled, each with its one ruling (R1's does not count for R12): the release builds, both ledger rows say refuted, ruled, and the MANIFEST names bench-rulings.tsv by its sha256" \
+    result $c B1 'refuted, ruled'; result $c B2 'refuted, ruled'; ruling $c B1; ruling $c B2; build $c
+    check "ruled-pair: B1 and B2 refuted, ruled, each with its one ruling (B1's does not count for B2), beside the committed P4 and R12: the release builds, the four ledger rows say refuted, ruled, and the MANIFEST names bench-rulings.tsv by its sha256" \
       "[ \$rc = 0 ] && python3 -I -c 'import json, sys
 r = [json.loads(l) for l in open(sys.argv[1])][1:]
-b = sorted((x[\"field\"], x[\"verdict\"]) for x in r if x[\"row\"] == \"bench\" and x[\"field\"] in (\"R1\", \"R12\"))
-sys.exit(0 if b == [(\"R1\", \"refuted, ruled\"), (\"R12\", \"refuted, ruled\")] else 1)' '$work/$c/release/LEDGER.jsonl' \
+b = sorted((x[\"field\"], x[\"verdict\"]) for x in r if x[\"row\"] == \"bench\" and x[\"field\"] in (\"B1\", \"B2\", \"P4\", \"R12\"))
+sys.exit(0 if b == [(f, \"refuted, ruled\") for f in (\"B1\", \"B2\", \"P4\", \"R12\")] else 1)' '$work/$c/release/LEDGER.jsonl' \
        && grep -qx \"source \$(sha256sum <'$work/$c.tree/model/bench-rulings.tsv' | cut -d' ' -f1) model/bench-rulings.tsv\" '$work/$c/release/MANIFEST'" ;;
+  pinned)
+    # Item 5's pin check (bench/pincheck.sh) on the committed tree, then on a copy with one byte changed in R14's recorded
+    # read-back. No container: the check is python on the host, as bench/selftest.sh runs it.
+    out=$("$src/bench/pincheck.sh" "$work/$c.tree" 2>&1) && rc=0 || rc=$?
+    check "pinned: bench/results/2026-12-25.tsv matches its pin and every run row of model/bench-checks.tsv is a line of it" "[ \$rc = 0 ] && [ -z \"\$out\" ]"
+    sed -i 's/CKSEL_AFTER=0x02020200/CKSEL_AFTER=0x02020201/' "$work/$c.tree/model/bench-checks.tsv"
+    out=$("$src/bench/pincheck.sh" "$work/$c.tree" 2>&1) && rc=0 || rc=$?
+    check "pinned-plant: one byte changed in R14's recorded read-back fails the pin check, naming R14" "[ \$rc = 1 ] && [ \"\$out\" = 'R14: its result is no line of a pinned results file' ]" ;;
   *) echo "FAIL $c: no such case"; fails=$((fails + 1)) ;;
   esac
 done

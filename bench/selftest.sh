@@ -38,49 +38,20 @@ fail() { echo "FAIL $*"; fails=$((fails + 1)); }
 # "# results pinned: <sha256> <path>" lines) and matches its pin, every pin's file is there, and every run row of
 # model/bench-checks.tsv (not unrun) is a line of a pinned file: board, date, firmware sha256 and verdict as written ("refuted,
 # ruled" for the file's "refutes"), the read-back the line's, or the line's then "; " and the ledger's note (a probe point).
-pincheck() { # pincheck <tree>: prints what fails, exit 1; nothing, exit 0
-  python3 -I - "$1" <<'PY'
-import hashlib, os, sys
-t = sys.argv[1]
-pins = dict(reversed(l[18:].split()) for l in open(os.path.join(t, 'bench/selftest.sh')) if l.startswith('# results pinned: '))
-d = os.path.join(t, 'bench/results')
-bad = ['bench/results/' + f + ': not pinned' for f in sorted(os.listdir(d)) if 'bench/results/' + f not in pins] if os.path.isdir(d) else []
-lines = set()
-for f, sha in sorted(pins.items()):
-    p = os.path.join(t, f)
-    got = hashlib.sha256(open(p, 'rb').read()).hexdigest() if os.path.isfile(p) else 'missing'
-    if got != sha:
-        bad.append(f + ': sha256 ' + got + ', pinned ' + sha)
-        continue
-    lines |= {tuple(x.split('\t')) for x in open(p).read().splitlines() if x and not x.startswith('#')}
-for f in (l.split('\t') for l in open(os.path.join(t, 'model/bench-checks.tsv')).read().splitlines() if not l.startswith('#')):
-    if len(f) != 13 or f[12] == 'unrun':
-        continue
-    v = 'refutes' if f[12] == 'refuted, ruled' else f[12]
-    if not any(len(x) == 6 and x[0] == f[1] and list(x[1:4]) == f[8:11] and x[5] == v and (f[11] == x[4] or f[11].startswith(x[4] + '; ')) for x in lines):
-        bad.append(f[1] + ': its result is no line of a pinned results file')
-print('; '.join(bad))
-sys.exit(1 if bad else 0)
-PY
-}
+# results pinned: d38c3a358224a272eb97d870fa539c9ac5daa48d5724d45919a10aa1764c1166 bench/results/2026-12-25.tsv
+pincheck() { "$src/bench/pincheck.sh" "$1"; }   # pincheck <tree>: prints what fails, exit 1; nothing, exit 0
 out=$(pincheck "$src") && ok "results pin: every results file pinned and matching, every run row a pinned line" || fail "results pin: $out"
-# Its plants: a tree with one results file pinned and R14's result recorded from it, then one byte changed in each place.
-pt=$work/pin; mkdir -p "$pt/bench/results" "$pt/model"
-printf 'R14\tNUCLEO-H753ZI\t2026-12-25\t%s\tDIVM2 reads 32\tconfirms\n' "$(printf 'a%.0s' $(seq 64))" >"$pt/bench/results/2026-12-25.tsv"
-python3 -I -c 'import sys
-L = open(sys.argv[1]).read().split("\n"); r = open(sys.argv[2]).read().split("\t")
-for k, l in enumerate(L):
-    f = l.split("\t")
-    if len(f) == 13 and f[1] == "R14": f[8:13] = r[1:5] + ["confirms"]; f[11] = f[11] + "; MCO2 on PC9"; L[k] = "\t".join(f)
-open(sys.argv[3], "w").write("\n".join(L))' "$src/model/bench-checks.tsv" "$pt/bench/results/2026-12-25.tsv" "$pt/model/bench-checks.tsv"
-echo "# results pinned: $(sha256sum <"$pt/bench/results/2026-12-25.tsv" | cut -d' ' -f1) bench/results/2026-12-25.tsv" >"$pt/bench/selftest.sh"
-out=$(pincheck "$pt") && ok "results pin plant: R14 recorded from its pinned line (a probe note after it) passes" || fail "results pin plant, clean: $out"
-sed -i 's/DIVM2 reads 32; MCO2/DIVM2 reads 33; MCO2/' "$pt/model/bench-checks.tsv"
+# Its plants, on a copy of the committed pins, results and ledger: one byte changed in R14's recorded read-back, in the results
+# file, and an unpinned results file, each fail by name.
+pt=$work/pin; mkdir -p "$pt/bench" "$pt/model"
+cp -a "$src/bench/results" "$pt/bench/"; cp "$src/bench/selftest.sh" "$pt/bench/"; cp "$src/model/bench-checks.tsv" "$pt/model/"
+out=$(pincheck "$pt") && ok "results pin plant: the copy, unchanged, passes" || fail "results pin plant, clean: $out"
+sed -i 's/CKSEL_AFTER=0x02020200/CKSEL_AFTER=0x02020201/' "$pt/model/bench-checks.tsv"
 planted() { ! out=$(pincheck "$pt") && grep -q "$1" <<<"$out"; }   # planted <what the failure says>
 planted '^R14: its result is no line of a pinned results file$' && ok "results pin plant: one byte changed in R14's recorded read-back fails" || fail "results pin plant: a changed read-back: '$out'"
-sed -i 's/DIVM2 reads 33; MCO2/DIVM2 reads 32; MCO2/' "$pt/model/bench-checks.tsv"; sed -i 's/reads 32/reads 33/' "$pt/bench/results/2026-12-25.tsv"
+cp "$src/model/bench-checks.tsv" "$pt/model/"; sed -i 's/CKSEL_AFTER=0x02020200/CKSEL_AFTER=0x02020201/' "$pt/bench/results/2026-12-25.tsv"
 planted '^bench/results/2026-12-25.tsv: sha256 [0-9a-f]*, pinned ' && ok "results pin plant: one byte changed in the results file fails its pin" || fail "results pin plant: a changed results file: '$out'"
-: >"$pt/bench/results/2026-12-26.tsv"
+cp "$src/bench/results/2026-12-25.tsv" "$pt/bench/results/"; : >"$pt/bench/results/2026-12-26.tsv"
 planted 'bench/results/2026-12-26.tsv: not pinned' && ok "results pin plant: an unpinned results file fails" || fail "results pin plant: an unpinned file: '$out'"
 
 mkdir -p "$work/out"
