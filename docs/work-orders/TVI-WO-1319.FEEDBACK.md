@@ -127,6 +127,15 @@ Reduction pass (diff): −1 net · 2 duplicates removed · 0 dead paths removed 
 
 **After the adversarial fixes and the reduction:** `pages` 3 ok, both mutants killed again, `pages-held.sh` match. The main merge (26f1899) is docs only.
 
+**#136's first CI (b7da890, run 52000281827):** red on shard 10, `mutverdict`, because its nested `oom` row read `killed oom by: pwr-second` where the case expects `BROKEN oom (the kernel…`. The cause is not this WO:
+- Main's own push run 51924356315 (a1aeb76, shard 10) failed with the identical row.
+- Locally, `mutverdict` passes on b7da890 and on main 26f1899, and the kernel's OOM count moves once in each.
+- 1319 does not touch `mutants.sh`, `tests/1308/pwr.sh` or the case.
+
+**Finding, out of scope:** under CI's 200M cap, pwr-second sometimes fails without the runner's `/proc/vmstat oom_kill` moving, so the row reads killed and shard 10 goes red on any head. Why the counter stays still is not shown. This is the shard-10 cause left open on 12-26 06:25Z.
+
+After main's #135 (4fe8f685) merged, I merged it in (`tests/mutants.tsv`: main's rows, then 1319-01 and 1319-02). On da29ec8, route, the stale scan, `pages-held.sh`, `pages` (3 ok) and both mutants passed.
+
 **Cost:** step 0 and its stop, 18:50-18:53Z; the build, 19:20-20:05Z; one gate, 32 min under the lock. One adversarial subagent.
 
 ## For the next release's notes
