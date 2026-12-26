@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# spike/1320/probe.sh N OUT — TVI-WO-1320 step 0 (spike/1320/PREDICTIONS.md): tests/1308/pwr.sh's `second` case, N times, with
+# its container capped at 200M as mutverdict's `oom` row caps it. It runs on Furnace (capped-run) and on a CI runner
+# (TVIBURI_CI=1, plain podman). The tree is a `git archive HEAD` copy with pwr.sh edited, as the row edits it, plus:
+#   - in the CI branch, the container is named and kept until podman's OOMKilled and exit code are read, then removed;
+#   - inside the container, an EXIT trap prints its own cgroup's memory.max, memory.events and memory.peak, and /proc/self/cgroup.
+# Per run it prints /proc/vmstat oom_kill before and after, pwr.sh's rc, the PROBE lines, and the first OOM-like line of
+# each output. Diagnostic only; nothing here is a test.
+set -euo pipefail
+n=$1; out=$(mkdir -p "$2" && cd "$2" && pwd)
+here=$(cd "$(dirname "$0")/../.." && pwd)
+src=$out/src; rm -rf "$src"; mkdir -p "$src"
+git -C "$here" archive HEAD | tar -x -C "$src"
+p=$src/tests/1308/pwr.sh
+edit() { python3 -I -c 'import sys; f,a,b=sys.argv[1:]; s=open(f).read(); assert s.count(a)==1, (f, a); open(f,"w").write(s.replace(a,b))' "$@"; }
+edit "$p" '  container() { podman run --rm --network none "$@"; }' \
+  '  container() { local c=p1320-$$-$RANDOM r=0; podman run --name "$c" --network none --memory 200m --memory-swap 200m "$@" || r=$?; podman inspect "$c" --format "PROBE podman OOMKilled={{.State.OOMKilled}} exit={{.State.ExitCode}}" >>"$PROBE_DIAG" 2>&1 || true; podman rm -f "$c" >/dev/null 2>&1 || true; return $r; }'
+edit "$p" '  container() { nice -n 10 "$HOME/bin/capped-run" --mem 8G -- --rm --network none "$@"; }' \
+  '  container() { nice -n 10 "$HOME/bin/capped-run" --mem 200M -- --rm --network none "$@"; }'
+edit "$p" '    export PATH=/opt/cargo/bin:$PATH RUSTUP_HOME=/opt/rustup CARGO_HOME=/out/cargo-home
+    v=$(/repo/scripts/build-release) || exit 92' \
+  '    export PATH=/opt/cargo/bin:$PATH RUSTUP_HOME=/opt/rustup CARGO_HOME=/out/cargo-home
+    probe() { for f in memory.max memory.events memory.peak; do echo "PROBE $f: $(tr "\n" " " < /sys/fs/cgroup/$f 2>&1)"; done; echo "PROBE cgroup: $(tr "\n" " " < /proc/self/cgroup)"; }; trap probe EXIT
+    v=$(/repo/scripts/build-release) || exit 92'
+vm() { awk '$1 == "oom_kill" { print $2 }' /proc/vmstat; }
+for i in $(seq "$n"); do
+  w=$out/run$i; rm -rf "$w"; mkdir -p "$w"
+  a=$(vm); t0=$(date +%s); rc=0
+  PROBE_DIAG=$w/podman.txt TVIBURI_TESTS=second TVIBURI_SCRATCH=$w bash "$p" "$src" >"$w/pwr.txt" 2>&1 || rc=$?
+  b=$(vm); t1=$(date +%s)
+  echo "== run $i: rc=$rc vmstat_oom_kill $a->$b wall=$((t1 - t0))s $(grep -h '^\(ok\|FAIL\) ' "$w/pwr.txt" | head -1 | cut -c1-80)"
+  cat "$w/podman.txt" 2>/dev/null || true
+  grep -rh '^PROBE \|renode-exit=' "$w" --include='*.stdout' 2>/dev/null | cut -c1-220 || true
+  grep -rhoiE 'OutOfMemory[A-Za-z]*|out of memory[^"]{0,60}|^Killed|memory allocation of [0-9]+ bytes failed|signal: 9|SIGKILL|exit code 137|GC heap hard limit[^"]{0,40}' "$w" 2>/dev/null | sort | uniq -c | head -5 || true
+done
