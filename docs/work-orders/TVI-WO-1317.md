@@ -88,10 +88,20 @@ None of this is a finding yet. It is where step 0 looks first.
 > - a memory budget (`TVI-WO-1310d`'s);
 > - a re-run of 1315's DShot work.
 
+## Amended 2026-12-26T06:35Z (architect, ruling step 0's flag-and-stop)
+
+- **The cause is named, and it is outside the fence.** A refused PSC write is dropped (`RUL-08`), which leaves Renode's stock TIM1 at PSC 0xC7, ARR 7, CEN 1. In that state Renode's guest CPU thread costs about 45× per virtual second, in user time. The guard, the pause after a refusal and `Unchanged` are clear: the guest's bus accesses are the same on both sides (block c), and P2 holds. Evidence: the builder's local commit `7380221`, its blocks c and d.
+- **Option (c) is refused:** letting a refused word still reach the stock model (`psc-pass`) measures fast, but it changes what an enforcing refusal is. It hides the refusal rather than fixing anything.
+- **Ruled: (b), then (a).**
+  - **(b) first, at most 60 minutes, read-only:** a guard-free Renode script (the stock STM32 timer at PSC 0xC7 against 0x29, ARR 7, with a CPU loop), committed with its numbers under `spike/1317/` and written up in FEEDBACK as a draft upstream report. The architect decides whether it goes upstream. If 60 minutes doesn't name the mechanism, say so and go on.
+  - **Then (a):** R3 to R6 as written. The good storm leaves the timer cheap, and the mutant leaves it at PSC 0xC7, ARR 7, so the case catches the class: a refusal that leaves a stock model costly. Post step 0's storm numbers on the bus before building, as R3 asks.
+- **The exit gate's second line ("on a pre-#124 base with the fix applied … at or below 1.25 times `7c3399c`'s wall") is struck:** the cost isn't this repository's to fix under R1. FEEDBACK and the release notes record the cause, quoting this amendment. The first line (the cause named) is met by step 0.
+- **F16 (`c947e11`, built as this work order's first commit by the 2026-12-25 ruling on #122) stays on this branch** and ships with 1317's PR.
+
 ## Exit gate
 
 - **The cause is named,** with the lines it is in and the measurement that shows it: on `570e848`, the cause's line put back alone makes the wall per refusal bad, and taken out alone makes it good.
-- **On a pre-#124 base with the fix applied,** Sentinel-03's HSE replay, enforcing, runs at or below 1.25 times `7c3399c`'s wall over the stretch, measured back to back. Its records match `main`'s, as R1 says.
+- ~~**On a pre-#124 base with the fix applied,** Sentinel-03's HSE replay, enforcing, runs at or below 1.25 times `7c3399c`'s wall over the stretch, measured back to back. Its records match `main`'s, as R1 says.~~ Struck 2026-12-26T06:35Z (amendment above).
 - **The storm's enforcing case passes on the branch and fails with the mutant.** Its recorded case and its records check pass.
 - **The enforcing ArduPilot boots (HSI and HSE, `tests/1301/ci-enforcing.sh`) still pass,** with no new record. The armed run's wall, before and after, is in FEEDBACK.
 - **Every new check has a killed mutant,** each killed by the check its row names.

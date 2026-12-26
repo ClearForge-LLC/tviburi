@@ -923,7 +923,7 @@ t_mutverdict() { # TVI-WO-1312 F24 (ruled 2026-12-24T14:48Z Q3): a mutant is kil
   local t=$work/mutverdict.tree rc=0 c='# tests/1308/pwr.sh [SRC]' r="# grep -q 'Q x' 'w/renode.out' [SRC]"
   mkdir "$t"
   tar -C "$src" --exclude=.git -cf - . | tar -C "$t" -xf -
-  sed -i 's/^CASES="second /CASES="zero second /; s/^  \*) echo "unknown case: $t" >&2; exit 2 ;;$/  zero) ;;\n&/' "$t/tests/1308/pwr.sh"
+  sed -i 's/^CASES="second /CASES="zero quoted second /; s/^  \*) echo "unknown case: $t" >&2; exit 2 ;;$/  zero) ;;\n  quoted) echo "BROKEN q (it does not build: error: could not compile)" >"$work\/quoted.verdicts"; check "quoted: it passes" true ;;\n&/' "$t/tests/1308/pwr.sh"
   { printf 'right\ttests/1308/pwr.sh\t%s\t%s\tsplitline\tsplitline:raw\n' "$c" "$r"
     printf 'wrong\ttests/1308/pwr.sh\t%s\t%s\tsplitline\tsplitline:through\n' "$c" "$r"
     printf 'unnamed\ttests/1308/pwr.sh\t%s\t%s\tsplitline\tsplitline\n' "$c" "$r"
@@ -946,12 +946,24 @@ t_mutverdict() { # TVI-WO-1312 F24 (ruled 2026-12-24T14:48Z Q3): a mutant is kil
     # F33: pwr.sh's container held to 200M on both branches, CI's podman and Furnace's capped-run, so the kernel kills Renode
     local cr='; }\nelse\n  [ -x "$HOME/bin/capped-run" ] || { echo "no ~/bin/capped-run; TVIBURI_CI=1 is for CI runners only" >&2; exit 2; }\n  container() { nice -n 10 "$HOME/bin/capped-run" --mem'
     printf 'oom\ttests/1308/pwr.sh\t%s\t%s\tpwr-second\tpwr-second\n' "--network none \"\$@\"$cr 8G" "--network none --memory 200m --memory-swap 200m \"\$@\"$cr 200M"
+    # A nested run's verdict text is not a sign (main 269365b, shard 3): pwr.sh's planted `quoted` case writes one, "it does
+    # not build: error: could not compile", to a .verdicts file and passes. Failed, it is killed; with its text moved to a
+    # .out file (where this case kept the nested run's verdicts before), the same failure is BROKEN.
+    printf 'verdicts\ttests/1308/pwr.sh\t%s\t%s\tpwr-quoted\tpwr-quoted\n' 'check "quoted: it passes" true' 'check "quoted: it passes" false'
+    printf 'outfile\ttests/1308/pwr.sh\t%s\t%s\tpwr-quoted\tpwr-quoted\n' '>"$work/quoted.verdicts"; check "quoted: it passes" true' '>"$work/quoted.out"; check "quoted: it passes" false'
   } >"$t/tests/mutants.tsv"
-  env -u TVIBURI_MUTANTS TVIBURI_SCRATCH="$work" "$t/tests/mutants.sh" "$t" >"$work/mutverdict.out" 2>&1 || rc=$?
-  check "mutverdict: each row by its expected check: right killed, wrong, unnamed and cross WRONG, broken BROKEN (it does not build), silent BROKEN (no verdict); exit 1" \
-    "[ $rc = 1 ] && grep -E '^(killed|ALIVE|STALE|WRONG|BROKEN) ' '$work/mutverdict.out' | tr -s ' ' | cut -d' ' -f1-4 | tr '\n' '|' \
-       | grep -qx 'killed right by: splitline:raw|WRONG wrong (expects splitline:through;|WRONG unnamed (expects splitline,|WRONG cross (expects verify;|BROKEN broken (it does|BROKEN silent (pwr-zero gave|BROKEN hang (Renode reached|BROKEN nocontainer (its container|BROKEN pysyntax (a Python|BROKEN platform (its platform|BROKEN parsecond (a script|BROKEN awkparse (a script|BROKEN parselate (a script|killed arithonly by: pwr-second|BROKEN regenbox (its container|BROKEN oom (the kernel|' \
-       && grep -q '^BROKEN broken (it does not build: error CS1061' '$work/mutverdict.out'"
+  # Its verdicts (stdout) go to a file no sign search reads (tests/mutants.sh `outs` takes *.out, *.txt, *.log, *.stdout): a
+  # nested row's BROKEN reason, such as "it does not build: error: could not compile", is that run's verdict, not an outer
+  # run's sign (main 269365b, shard 3: 1316-10-oomSign read BROKEN so when the OOM-capped pwr.sh lost rustc, not Renode). Its
+  # stderr, where a planted mutants.sh's own parse error or a router that does not build would show, is still read.
+  local f0=$fails
+  env -u TVIBURI_MUTANTS TVIBURI_SCRATCH="$work" "$t/tests/mutants.sh" "$t" >"$work/mutverdict.verdicts" 2>"$work/mutverdict.stderr.txt" || rc=$?
+  check "mutverdict: each row by its expected check: right killed, wrong, unnamed and cross WRONG, broken BROKEN (it does not build), silent BROKEN (no verdict); a nested verdict's text read as a sign only from a .out file; exit 1" \
+    "[ $rc = 1 ] && grep -E '^(killed|ALIVE|STALE|WRONG|BROKEN) ' '$work/mutverdict.verdicts' | tr -s ' ' | cut -d' ' -f1-4 | tr '\n' '|' \
+       | grep -qx 'killed right by: splitline:raw|WRONG wrong (expects splitline:through;|WRONG unnamed (expects splitline,|WRONG cross (expects verify;|BROKEN broken (it does|BROKEN silent (pwr-zero gave|BROKEN hang (Renode reached|BROKEN nocontainer (its container|BROKEN pysyntax (a Python|BROKEN platform (its platform|BROKEN parsecond (a script|BROKEN awkparse (a script|BROKEN parselate (a script|killed arithonly by: pwr-second|BROKEN regenbox (its container|BROKEN oom (the kernel|killed verdicts by: pwr-quoted|BROKEN outfile (it does|' \
+       && grep -q '^BROKEN broken (it does not build: error CS1061' '$work/mutverdict.verdicts'"
+  # Diagnostics only: on a failure, each nested verdict (rc and the reason), indented so none reads as a check or a verdict.
+  [ "$fails" = "$f0" ] || { echo "  mutverdict rc=$rc"; sed 's/^/  mutverdict stderr: /' "$work/mutverdict.stderr.txt" | tail -n 5 | cut -c1-300; sed -nE 's/^(killed|ALIVE|STALE|WRONG|BROKEN) +/  mutverdict verdict: &/p' "$work/mutverdict.verdicts" | cut -c1-300; }
   sed -i 's/check "through: splitline:/check "plant: splitline:/' "$t/tests/spike.sh"
   rc=0; TVIBURI_TESTS=splitline TVIBURI_SCRATCH="$work" "$t/tests/spike.sh" "$t" >"$work/mutverdict-labels.out" 2>&1 || rc=$?
   check "mutverdict-labels: a test whose checks share a label (splitline's plant, twice) fails, naming the label" \
