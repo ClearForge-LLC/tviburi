@@ -1,0 +1,11 @@
+#!/bin/sh
+# oom-sign CMD...: a CI container's entrypoint (TVI-WO-1320; a harness's TVIBURI_CI=1 container()). It runs CMD, then, if the
+# kernel OOM-killed a process in this container's own cgroup (memory.events oom_kill, which the cgroup namespace makes its own),
+# writes `oom_kill N` to /tviburi-oom/kernel.oom, a directory of the harness's outputs, for tests/mutants.sh (oomed). It exits
+# as CMD did. Its own shell outlives the kill (12 of 12 on a runner, run 52012041456); on Furnace systemd stops a capped-run scope on its OOM,
+# so this is CI's reader only.
+"$@"
+r=$?
+k=$(sed -n 's/^oom_kill //p' /sys/fs/cgroup/memory.events 2>/dev/null)
+[ "${k:-0}" = 0 ] || echo "oom_kill $k" >/tviburi-oom/kernel.oom
+exit $r

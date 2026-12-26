@@ -63,8 +63,8 @@ if [ -n "${TVIBURI_MUTANTS+set}" ]; then
   done
 fi
 
-oom_kills() { awk '$1 == "oom_kill" { print $2; f = 1 } END { exit !f }' /proc/vmstat || { echo "no oom_kill count in /proc/vmstat" >&2; exit 2; }; }
-oom_kills >/dev/null
+# TVI-WO-1320: Furnace's kernel-kill sign is in the user journal (oomed, below); a host where it cannot be read runs no mutant.
+[ "${TVIBURI_CI:-}" = 1 ] || journalctl --user -n 0 --no-pager >/dev/null 2>&1 || { echo "the user journal cannot be read (journalctl --user)" >&2; exit 2; }
 # The stale scan and each mutant's edit are tools/tviburi-route's (TVI-WO-1316 S1; they were inline Python, and RUL-14 as
 # amended (b) keeps a mutant's kill out of Python), built from this checkout, never a mutated tree, and run in the image.
 . "$here/tests/ci/common.sh"   # IMAGE, container(), cargo_route, and $ci for the router's build
@@ -75,6 +75,41 @@ rt() { # rt TREE ro|rw ARGS...: the router on TREE; its stderr (capped-run's sco
   container -v "$ci:/w:ro,Z" -v "$tree:/t:$mode,Z" -w /t "$IMAGE" /w/target/debug/tviburi-route "$@" 2>"$ci/rt.err" || { cat "$ci/rt.err" >&2; return 1; }
 }
 rt "$src" ro stale tests/mutants.tsv >"$work/stale" || { echo "the stale scan failed" >&2; exit 2; }
+
+# Why a run is no verdict on its mutant (TVI-WO-1312 F24, F28), its first sign, or nothing. Each is a line no clean run
+# prints (measured on the full suite); a platform's load error only on a row that edits one, as adv-removed plants them.
+# From the run's own outputs: not the source trees it copies, nor a nested mutants.sh's (mutverdict plants these). From
+# $work, because grep matches --exclude-dir against a command-line directory's whole path too.
+# A sign's first line, after any line naming `not` is dropped (before head: a filtered line never hides a later one, #123 review, 3)
+outs() { (cd "$work" && grep -rhoE --exclude-dir='*.tree' --exclude-dir=src --exclude-dir='mutants.*' "$@" spike.*) \
+  | { grep -v "${not:-^\$}" || true; } | head -1 || true; }
+# oomed T0: why the run since T0 (epoch seconds) is no verdict for lack of memory (TVI-WO-1320, ruled 2026-12-26T21:35Z Q1), or
+# nothing. Both are the run's own containers' signs, never the host's count (/proc/vmstat moved for none of the runner's managed
+# OOMs, and for every other job's kill on a shared host). First, the kernel killed a process in one of its containers:
+#   - on a CI runner, a sign file scripts/oom-sign wrote from inside the container (its cgroup's memory.events oom_kill; the
+#     runner journals no unit for it, measured in run 52012041456);
+#   - on Furnace, a capped-run scope the journal says the kernel OOM-killed in, among those started since T0 with a mount under
+#     this run's $work, a nested run's (spike.*/mutants.*) excepted. In-container readers die there: systemd stops the scope on
+#     its OOM (1 of 9 read, against the journal's 39 of 39).
+# Then Renode's own runtime ran out (System.OutOfMemoryException, in its renode.out), which kills no process: 8 of 10 of the
+# runner's 200M runs (run 52009741178).
+oomed() {
+  local x j
+  if [ "${TVIBURI_CI:-}" = 1 ]; then
+    x=$(outs --include='*.oom' '^oom_kill [1-9][0-9]*')
+  elif ! j=$(journalctl --user --no-pager -o cat --since "@$(($1 - 1))" 2>/dev/null); then
+    x="its journal could not be read"
+  else   # read whole first: awk's early exit would end a pipe from journalctl with SIGPIPE, under pipefail
+    x=$(awk -v w="$work/" '
+      $1 == "Started" && $2 ~ /^run-p[0-9]+-i[0-9]+\.scope$/ {
+        s = $0; while ((i = index(s, w)) > 0) { s = substr(s, i + length(w)); if (s !~ /^spike\.[^\/]*\/mutants\./) ours[$2] = 1 } next }
+      /^run-p[0-9]+-i[0-9]+\.scope: The kernel OOM killer killed some processes in this unit\.$/ && (substr($1, 1, length($1) - 1) in ours) {
+        print substr($1, 1, length($1) - 1); exit }' <<<"$j")
+  fi
+  [ -z "$x" ] || { echo "the kernel OOM-killed a process in its container ($x)"; return; }
+  x=$(outs --include=renode.out 'System\.OutOfMemoryException')
+  [ -z "$x" ] || echo "Renode ran out of memory in its runtime ($x in its renode.out)"
+}
 
 alive=0
 while IFS=$'\t' read -r id file old new tests expect extra; do
@@ -91,11 +126,9 @@ while IFS=$'\t' read -r id file old new tests expect extra; do
   mkdir "$tree"
   tar -C "$src" --exclude=.git -cf - . | tar -C "$tree" -xf -
   rt "$tree" rw apply tests/mutants.tsv "$id" || { echo "$id: its edit could not be applied, though its old text is once in $file" >&2; exit 2; }
-  rc=0
-  oom=$(oom_kills)
+  rc=0 t0=$(date +%s)
   TVIBURI_TESTS="$tests" TVIBURI_SCRATCH="$work" "$here/tests/spike.sh" "$tree" >"$work/$id.log" 2>&1 || rc=$?
-  oom="$oom $(oom_kills)"
-  echo $((${oom#* } - ${oom% *})) >>"$work/oom-counted"   # this run's own rows' kills, which an outer run (mutverdict's) subtracts
+  mem=$(oomed "$t0")
   # The expected test's block: its lines before its `RAN` line, after the previous one.
   got=$(awk -v t="${expect%%:*}" -v l="${expect#*:}" -v labelled="$([ "$expect" != "${expect#*:}" ] && echo 1)" '
     /^RAN / { if (substr($0, 5) == t) for (i = 0; i < n; i++) {
@@ -105,24 +138,11 @@ while IFS=$'\t' read -r id file old new tests expect extra; do
               n = 0; next }
     { b[n++] = $0 }
     END { print nv ? "noverdict" : (!labelled && c > 1 && !plain) ? "needlabel" : hit ? "hit" : "miss" }' "$work/$id.log")
-  # Why the run is no verdict on the mutant (TVI-WO-1312 F24, F28), its first sign, or nothing. Each is a line no clean run
-  # prints (measured on the full suite); a platform's load error only on a row that edits one, as adv-removed plants them.
-  # From the run's own outputs: not the source trees it copies, nor a nested mutants.sh's (mutverdict plants these). From
-  # $work, because grep matches --exclude-dir against a command-line directory's whole path too.
-  # A sign's first line, after any line naming `not` is dropped (before head: a filtered line never hides a later one, #123 review, 3)
-  outs() { (cd "$work" && grep -rhoE --exclude-dir='*.tree' --exclude-dir=src --exclude-dir='mutants.*' "$@" spike.*) \
-    | { grep -v "${not:-^\$}" || true; } | head -1 || true; }
   invalid() {
     local x
-    # TVI-WO-1316 F33: a process the kernel killed for memory, in the run's container or beside it, is no verdict. Its clean
-    # runs' `Killed` and renode-exit=137 are on purpose (crash, crash-console, crash-runner), so the sign is the kernel's own
-    # count of OOM kills, which moves for a cgroup's limit and for the host's alike (measured on Furnace 2026-12-25: a 200M
-    # capped-run scope, 9 to 10). Another job's OOM on a shared host reads BROKEN too: not a kill, so it fails safe. A nested
-    # tests/mutants.sh's own rows (mutverdict plants one OOM) are its to judge: their count, which it records, is not this run's.
-    local nested=0 counted=("$work"/spike.*/mutants.*/oom-counted)
-    [ ! -e "${counted[0]}" ] || nested=$(awk '{ s += $1 } END { print s + 0 }' "${counted[@]}")
-    [ $((${oom#* } - ${oom% *} - nested)) -le 0 ] \
-      || { echo "the kernel OOM-killed a process during its run (/proc/vmstat oom_kill ${oom% *} to ${oom#* }, $nested of them a nested run's)"; return; }
+    # TVI-WO-1316 F33, TVI-WO-1320: a run that ran out of memory is no verdict (oomed, above); first, since a killed rustc
+    # prints `could not compile`. Its clean runs' `Killed` and renode-exit=137 are on purpose (crash, crash-console, crash-runner).
+    [ -z "$mem" ] || { echo "$mem"; return; }
     x=$(outs --include='*.stdout' --include='*.out' --include='*.txt' --include='*.log' \
       'Tviburi\.cs\([0-9]+,[0-9]+\): error CS[0-9]{4}|error\[E[0-9]{4}\]|error: could not compile')
     [ -z "$x" ] || { echo "it does not build: $(sed -E 's/^.*(error CS[0-9]{4}|error\[E[0-9]{4}\]|error: could not compile).*$/\1/' <<<"$x")"; return; }

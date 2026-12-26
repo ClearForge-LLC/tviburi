@@ -988,7 +988,7 @@ OM11-prBase	.github/workflows/release.yml	COMMIT=$(git merge-base HEAD refs/remo
 1316-07-applyWrite	tools/tviburi-route/src/main.rs	std::fs::write(f[1], new)	std::fs::write(f[1], "")	mutstale	mutstale:scan
 1316-08-staleNew	tools/tviburi-route/src/main.rs	(_, _, Err(e)) => format!("its new text cannot be read ({e})"),	(_, _, Err(_)) => continue,	mutstale	mutstale:escapes
 1316-09-parseSign	tests/mutants.sh	[ -z "$x" ] || { echo "a script does not parse: $x"; return; }	[ -z "$x" ] || true	mutverdict	mutverdict:mutverdict
-1316-10-oomSign	tests/mutants.sh	[ $((${oom#* } - ${oom% *} - nested)) -le 0 ] \\\n      || { echo "the kernel OOM-killed	true \\\n      || { echo "the kernel OOM-killed	mutverdict	mutverdict:mutverdict
+1316-10-oomSign	tests/mutants.sh	[ -z "$mem" ] || { echo "$mem"; return; }	true || { echo "$mem"; return; }	mutverdict	mutverdict:mutverdict
 1316-11-suiteStop	tests/spike.sh	|| { echo "SUITES: $suite's $file holds no CASES line" >&2; exit 2; }	|| true	harness-suites	harness-suites
 1316-12-parseEOF	tests/mutants.sh	|unexpected EOF while looking for matching)	)	harness-parse	harness-parse:bash
 1316-13-notParse	tests/mutants.sh	local notparse='error token is'	local notparse='@@'	harness-parse	harness-parse:runtime
@@ -1060,3 +1060,5 @@ T10-48-marksShifted	tests/1301/ci-memory.sh	for (j = 1; j <= 4; j++) printf "%s\
 1317-05-ceilingNoRunFor	tools/tviburi-budget/src/main.rs	[self.peak_kib, self.vmhwm_kib, self.hwm_re, self.hwm_ez]	[self.peak_kib, self.vmhwm_kib, self.hwm_ez]	unit	unit
 1317-06-ceilingNoEnd	tools/tviburi-budget/src/main.rs	[self.peak_kib, self.vmhwm_kib, self.hwm_re, self.hwm_ez]	[self.peak_kib, self.vmhwm_kib, self.hwm_re]	unit	unit
 1317-07-ceilingSmallest	tools/tviburi-budget/src/main.rs	.max().flatten()	.min().flatten()	unit	unit
+1320-01-vmstat	tests/mutants.sh	rc=0 t0=$(date +%s)\n  TVIBURI_TESTS="$tests" TVIBURI_SCRATCH="$work" "$here/tests/spike.sh" "$tree" >"$work/$id.log" 2>&1 || rc=$?\n  mem=$(oomed "$t0")	rc=0 oom=$(awk '$1 == "oom_kill" { print $2 }' /proc/vmstat)\n  TVIBURI_TESTS="$tests" TVIBURI_SCRATCH="$work" "$here/tests/spike.sh" "$tree" >"$work/$id.log" 2>&1 || rc=$?\n  oom="$oom $(awk '$1 == "oom_kill" { print $2 }' /proc/vmstat)" mem=\n  [ $((${oom#* } - ${oom% *})) -le 0 ] || mem="the kernel OOM-killed a process during its run (/proc/vmstat oom_kill ${oom% *} to ${oom#* })"	mutverdict	mutverdict:mutverdict
+1320-02-rtSign	tests/mutants.sh	x=$(outs --include=renode.out 'System\\.OutOfMemoryException')	x=$(outs --include=renode.out 'System\\.OutOfMemoryExceptions')	mutverdict	mutverdict:mutverdict
