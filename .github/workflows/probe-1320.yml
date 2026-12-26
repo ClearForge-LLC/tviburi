@@ -23,5 +23,5 @@ jobs:
           persist-credentials: false
       - name: Pull the pinned tools image, by digest
         run: podman pull "$(sed -n 's/^IMAGE=//p' tests/spike.sh)"
-      - name: "oom and oomrt interleaved through spike.sh, as mutants.sh runs them, 10 rounds (plants read oomrt killed 8 of 10 in run 52018473364; pwr.sh alone read its exception 8 of 10 in run 52023594449)"
-        run: bash spike/1320/rt-tail.sh oom,oomrt 10 "$RUNNER_TEMP/rt"
+      - name: "plants.sh 10 with every row's outputs kept (KEEP=1): why oomrt read killed 8 of 10 in run 52018473364, through spike.sh it read 10 of 10 (run 52024004804)"
+        run: KEEP=1 bash spike/1320/plants.sh 10 "$RUNNER_TEMP/plants"
