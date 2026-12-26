@@ -5,3 +5,5 @@
 # dispositions are a closed set of one: kind-stays (the rule and its kind stand, and the result is recorded). A
 # "refuted, ruled" row needs exactly one row here; a row here for any other bench row stops the release. The builder adds
 # a row only for a ruling the architect gave on the bus.
+P4	2026-12-26	TVI-WO-1314	Architect, 2026-12-26T06:20Z: P4 and R12 are `refuted, ruled`, disposition `kind-stays`. The rule and its kind stand, and the result is recorded (TVI-WO-1314 (R-e)).	kind-stays
+R12	2026-12-26	TVI-WO-1314	Architect, 2026-12-26T06:20Z: P4 and R12 are `refuted, ruled`, disposition `kind-stays`. The rule and its kind stand, and the result is recorded (TVI-WO-1314 (R-e)).	kind-stays
