@@ -31,7 +31,7 @@ grep -E '^(killed|ALIVE|STALE|WRONG|BROKEN) ' "$out/verdicts.txt" | sed -E 's/; 
 tail -n 3 "$out/stderr.txt"
 [ -z "${KEEP:-}" ] || for d in "$out"/mutants.*/keep/*/; do
   id=$(basename "$d"); echo "== $id: $(grep -hE "^(killed|BROKEN|WRONG|ALIVE) +$id " "$out/verdicts.txt" | sed -E 's/; log .*//' | cut -c1-120)"
-  for f in "$d"spike.*/pwr.*/second/renode.out; do [ -f "$f" ] && tail -n 4 "$f" | cut -c1-160 | sed 's/^/     renode.out: /'; done
-  for f in "$d"spike.*/pwr.*/second.stdout; do [ -f "$f" ] && tail -n 3 "$f" | cut -c1-160 | sed 's/^/     stdout: /'; done
-  ls "$d"spike.*/pwr.*/oom.*/ 2>/dev/null | grep -c . | sed 's/^/     sign files: /'
+  for f in "$d"spike.*/pwr.*/second/renode.out; do [ -f "$f" ] && tail -n 4 "$f" | cut -c1-160 | sed 's/^/     renode.out: /'; done || true
+  for f in "$d"spike.*/pwr.*/second.stdout; do [ -f "$f" ] && tail -n 3 "$f" | cut -c1-160 | sed 's/^/     stdout: /'; done || true
+  ls "$d"spike.*/pwr.*/oom.*/ 2>/dev/null | grep -c . | sed 's/^/     sign files: /' || true
 done
