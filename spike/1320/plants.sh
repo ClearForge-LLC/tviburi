@@ -8,7 +8,7 @@ n=$1; out=$(mkdir -p "$2" && cd "$2" && pwd)
 here=$(cd "$(dirname "$0")/../.." && pwd)
 t=$out/tree; rm -rf "$t"; mkdir -p "$t"; git -C "$here" archive HEAD | tar -x -C "$t"
 # The two rows, from t_mutverdict's own lines: its `local cr=`, `local ep=` and the two printf commands.
-rows=$(awk '/^t_mutverdict\(\)/ { f = 1 } f && /^    local (cr|ep)=/ { print }
+rows=$(awk '/^t_mutverdict\(\)/ { f = 1 } f && /^    local (cr|cs|oc)=/ { print }
             f && /^    printf .(oom|oomrt)\\t/ { p = 1 } p { print; if ($0 !~ /\\$/) p = 0 } f && /^}/ { exit }' "$here/tests/spike.sh")
 grep -c '^    printf' <<<"$rows" | grep -qx 2 || { echo "found not two rows in t_mutverdict" >&2; exit 2; }
 two=$(bash -c "f() {
