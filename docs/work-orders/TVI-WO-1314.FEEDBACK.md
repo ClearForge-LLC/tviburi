@@ -210,6 +210,24 @@ main equals this branch's, and every mutant row is anchored once.
   - ci-memory PASS (+0.8 MiB);
   - ENFORCING PASS (release sha256:6fd9ee9dcc50a86842063fa781665c8defbe8e1bb2ce0662281f07a67dd29731);
   - selftest 0 failures, the plant ok.
+- **The 06:20Z review round** (2026-12-26: the results file, the ledger, BS25), then **7fae9fb** after 004066d (#131, #132).
+  - Gate7 on 7fae9fb, 15:03-15:15Z: route, the sitting cases plus `adv-bench` and `mutverdict`, and the selftest passed. Of
+    the 25 BS mutants, 24 were killed and BS15 was ALIVE (What this PR carries, item 5). Fixed in 8361df1.
+  - **Gate8 on 8361df1, 15:16-19:18Z, load 7.8-19.9:**
+    - route 731/136/0 failures;
+    - the fast pass (the sitting cases plus `adv-bench` and `mutverdict`; the selftest; BS01-25 ALL KILLED);
+    - shard 1 of 1: ALL MUTANTS KILLED, 1687 of 1687 recorded, but cases exit 1 on one case, `timer-registrations` (below);
+    - test-budget ALL PASS;
+    - ci-memory PASS (+3.0 MiB);
+    - ENFORCING PASS (release sha256:a79e7146641f094af4401d5b14c2a46e9d5de5842148d032e5dc1f825537e74a);
+    - selftest 0 failures.
+  - **`timer-registrations` is main's flake (roadmap: "cause unknown"), and this is its cause.** The case's own files passed
+    (renode-exit=0, CHECK PASS, all three console lines). The check pipes `console registrations` into `grep -q` under
+    `set -o pipefail`. When `grep -q` exits at its first match, `monitor-output`'s `tr | sed` can still be writing, takes SIGPIPE
+    and exits 141, and pipefail fails the check. On this run's own console file (12,991 bytes), the pipeline exited 141 in 16 of
+    200 tries. regdiag's lines never reach the shard log, because `t_sub` keeps only a suite's ok and FAIL lines. Rerun on 8361df1,
+    19:29Z: `timer-registrations` passes. This PR does not touch `tests/1302` or the timer guard. A fix (`grep -q` reading a
+    variable, not a pipe, wherever pipefail is set) is a main row, not this WO's.
 
 Before the gate, on 0e1d2f8-ec98582:
 - the adversarial pass's cases (21 checks) pass;
@@ -317,5 +335,5 @@ source and what is known about building it. Nothing below is built in this PR.
   - **ACTVOSRDY's power-on value** (WO line 157): not captured, so it stays as modeled. A row that reads PWR_CSR1 first thing
     from power-on;
   - **the lock after the illegal pair** (WO line 158): this is P6, which the 11:45Z ruling kept in this PR (built, `unrun`, a
-    twin entry). Listed here so 1314b doesn't build it twice.
+    twin entry), confirmed 2026-12-26T06:55Z. Listed here so 1314b doesn't build it twice.
 
