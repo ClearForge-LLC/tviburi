@@ -27,3 +27,16 @@ Every flagged row is corrected or named as unresolvable with why. The check pass
 - A row whose field appears on no page of RM0433 Rev 9.
 - A correction that would change what a rule says, not only where it cites.
 - About 1,500 changed lines, generated tables apart.
+
+## Amendment 1 (2026-12-26, the architect, on tvi1311's 18:53Z stop)
+
+- **The band is re-set; the stop was right.** The 80–140 band was taken from `TVI-WO-1316`'s ±1-page window rule. That rule credited 12 rows to a neighbouring register's heading and could not reach 6 rows three pages out. The section-bounded rule (a row's own section, from its body heading to the next section heading) is the measure this work order uses. Its count is **152**: 148 on another page, plus 4 of the 43 headed under another form.
+- **Q1, yes:**
+  - Build to the section rule's 152, each new page read against RM0433 Rev 9.
+  - Table each row by old page, new page, and the heading's line number and sha256. The table holds no text.
+  - The check is the same rule. A CI test compares each guard row's page with the committed, text-free table, and a Furnace script regenerates the table from the held text.
+- **Q2, yes:**
+  - The 12 `TIMx` `Res31_16` rows keep their page. The manual draws those registers 16 bits wide, so their upper half has no heading.
+  - The table lists them as "no heading: bits beyond the register's drawn width (16 bits)". The check accepts exactly those 12, by key.
+  - FEEDBACK names them as unresolvable by heading, with why.
+- **Score P2 and P3 as missed,** with the cause above.
