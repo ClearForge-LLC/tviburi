@@ -136,6 +136,8 @@ Reduction pass (diff): −1 net · 2 duplicates removed · 0 dead paths removed 
 
 After main's #135 (4fe8f685) merged, I merged it in (`tests/mutants.tsv`: main's rows, then 1319-01 and 1319-02). On da29ec8, route, the stale scan, `pages-held.sh`, `pages` (3 ok) and both mutants passed.
 
+After #130 (TVI-WO-1314, f21c121f) merged, I merged it in. `tests/spike.sh` keeps both suite lines, `sitting` then `pages`, and `tests/mutants.tsv` takes main's rows, then 1319-01 and 1319-02. The table needed no regeneration: `pages-held.sh` regenerated it from the held text and it matches byte for byte, with #130's PWR and RCC rows included. On 6c49ddf, route, the stale scan, `pages` (3 ok), `sitting` (9 ok) and both mutants passed.
+
 **Cost:** step 0 and its stop, 18:50-18:53Z; the build, 19:20-20:05Z; one gate, 32 min under the lock. One adversarial subagent.
 
 ## For the next release's notes
