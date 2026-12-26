@@ -83,14 +83,15 @@ rt "$src" ro stale tests/mutants.tsv >"$work/stale" || { echo "the stale scan fa
 # A sign's first line, after any line naming `not` is dropped (before head: a filtered line never hides a later one, #123 review, 3)
 outs() { (cd "$work" && grep -rhoE --exclude-dir='*.tree' --exclude-dir=src --exclude-dir='mutants.*' "$@" spike.*) \
   | { grep -v "${not:-^\$}" || true; } | head -1 || true; }
-# oomed T0: why the run since T0 (epoch seconds) is no verdict for lack of memory (TVI-WO-1320, ruled 2026-12-26T21:35Z Q1), or
+# oomed T0 ID: why row ID's run since T0 (epoch seconds) is no verdict for lack of memory (TVI-WO-1320, ruled 2026-12-26T21:35Z Q1), or
 # nothing. Both are the run's own containers' signs, never the host's count (/proc/vmstat moved for none of the runner's managed
 # OOMs, and for every other job's kill on a shared host). First, the kernel killed a process in one of its containers:
 #   - on a CI runner, a sign file scripts/oom-sign wrote from inside the container (its cgroup's memory.events oom_kill; the
 #     runner journals no unit for it, measured in run 52012041456);
-#   - on Furnace, a capped-run scope the journal says the kernel OOM-killed in, among those started since T0 with a mount under
-#     this run's $work, a nested run's (spike.*/mutants.*) excepted. In-container readers die there: systemd stops the scope on
-#     its OOM (1 of 9 read, against the journal's 39 of 39).
+#   - on Furnace, a capped-run scope the journal says the kernel OOM-killed in, among those started since T0 with a mount in
+#     this run's own tree or outputs ($work/<id>, and the spike.* the run left: an earlier row's are removed, and its scopes
+#     can start within T0's second), a nested run's (spike.*/mutants.*) excepted. In-container readers die there: systemd stops
+#     the scope on its OOM (1 of 9 read, against the journal's 39 of 39).
 # Then Renode's own runtime ran out (System.OutOfMemoryException, in its renode.out), which kills no process: 8 of 10 of the
 # runner's 200M runs (run 52009741178).
 oomed() {
@@ -100,9 +101,12 @@ oomed() {
   elif ! j=$(journalctl --user --no-pager -o cat --since "@$(($1 - 1))" 2>/dev/null); then
     x="its journal could not be read"
   else   # read whole first: awk's early exit would end a pipe from journalctl with SIGPIPE, under pipefail
-    x=$(awk -v w="$work/" '
-      $1 == "Started" && $2 ~ /^run-p[0-9]+-i[0-9]+\.scope$/ {
-        s = $0; while ((i = index(s, w)) > 0) { s = substr(s, i + length(w)); if (s !~ /^spike\.[^\/]*\/mutants\./) ours[$2] = 1 } next }
+    x=$(awk -v own="$(printf '%s\n' "$work/$2" "$work"/spike.*)" '
+      BEGIN { n = split(own, P, "\n") }
+      $1 == "Started" && $2 ~ /^run-p[0-9]+-i[0-9]+\.scope$/ {   # each mount source (-v SRC:...) in its capped-run command
+        s = $0; while (match(s, / -v [^: ]+:/)) { m = substr(s, RSTART + 4, RLENGTH - 5); s = substr(s, RSTART + RLENGTH)
+          for (k = 1; k <= n; k++) if (P[k] != "" && index(m "/", P[k] "/") == 1 && index(m, P[k] "/mutants.") != 1) ours[$2] = 1 }
+        next }
       /^run-p[0-9]+-i[0-9]+\.scope: The kernel OOM killer killed some processes in this unit\.$/ && (substr($1, 1, length($1) - 1) in ours) {
         print substr($1, 1, length($1) - 1); exit }' <<<"$j")
   fi
@@ -128,7 +132,7 @@ while IFS=$'\t' read -r id file old new tests expect extra; do
   rt "$tree" rw apply tests/mutants.tsv "$id" || { echo "$id: its edit could not be applied, though its old text is once in $file" >&2; exit 2; }
   rc=0 t0=$(date +%s)
   TVIBURI_TESTS="$tests" TVIBURI_SCRATCH="$work" "$here/tests/spike.sh" "$tree" >"$work/$id.log" 2>&1 || rc=$?
-  mem=$(oomed "$t0")
+  mem=$(oomed "$t0" "$id")
   # The expected test's block: its lines before its `RAN` line, after the previous one.
   got=$(awk -v t="${expect%%:*}" -v l="${expect#*:}" -v labelled="$([ "$expect" != "${expect#*:}" ] && echo 1)" '
     /^RAN / { if (substr($0, 5) == t) for (i = 0; i < n; i++) {
