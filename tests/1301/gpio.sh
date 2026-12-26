@@ -306,8 +306,8 @@ tviburiGpioA: @ {\
       "passes afenterhigh && [ $obs = True ] && [ \$(bit $m 8) = 1 ]" ;;
     afout) check "afout: PA8 on AF1 with TIM1 low and ODR8 = 1; output reads 1, AF again reads 0, and the observer ends low" \
       "passes afout && [ $obs = False ] && [ $m = 0x00000002 ]" ;;
-    afentern) check "afentern: PA7 an output, low, then AF1 (TIM1_CH1N, p89) with CH1 low: the pin takes CH1N, CH1 inverted as Renode routes it" \
-      "passes afentern && [ \"\$(readout afentern PINA7)\" = True ] && [ \$(bit $m 7) = 1 ]" ;;
+    afentern) check "afentern: PA7 an output, low, then AF1 (TIM1_CH1N, p89) with CH1 low: CH1N is not driven with CCxNE = 0 (Table 337 p1608), so the pin reads the not-driven level, low (TVI-WO-1315, ruled 2026-12-25T14:30Z Q3 (a))" \
+      "passes afentern && [ \"\$(readout afentern PINA7)\" = False ] && [ \$(bit $m 7) = 0 ]" ;;
     esac ;;
   inputidr)
     PLATFORM_SED='$a\

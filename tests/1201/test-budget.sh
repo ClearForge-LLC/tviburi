@@ -37,7 +37,8 @@
 set -uo pipefail
 here=$(cd "$(dirname "$0")/../.." && pwd)
 step=$here/tests/1301/ci-memory.sh
-. "$here/tests/1201/runner-class.sh"
+# Not loaded, every runner would read as unlisted (#116's review): a failure, never a guess.
+. "$here/tests/1201/runner-class.sh" || { echo "FAIL runner-class.sh did not load"; exit 1; }
 scratch=${TVIBURI_SCRATCH:-$HOME/.cache/tviburi}
 mkdir -p "$scratch"
 work=$(mktemp -d "$scratch/budget-test.XXXXXX")

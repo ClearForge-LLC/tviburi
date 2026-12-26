@@ -20,6 +20,12 @@ set -u
 n=$1
 [ "${2:-}" = accept ] || { echo "replay-1301: usage: replay-1301.sh N accept" >&2; exit 2; }
 mode=accept
+# mark NAME RESET: one monitor command that prints `TVIBURI-MARK NAME t=EPOCH hwm=KIB rss=KIB gc=G0/G1/G2 heap=KIB committed=KIB`
+# for the Renode process, then (RESET=1) writes 5 to /proc/self/clear_refs (TVI-WO-1310d (1)).
+mark() {
+  local reset=; [ "$2" = 1 ] && reset="File.WriteAllText('/proc/self/clear_refs', '5'); "
+  printf '%s' "python \"from System import DateTime, GC; from System.IO import File; v = dict((l.split(':')[0], l.split()[1]) for l in File.ReadAllText('/proc/self/status').splitlines() if l.startswith('Vm')); g = GC.GetGCMemoryInfo(); ${reset}print('TVIBURI-MARK $1 t=%.3f hwm=%s rss=%s gc=%d/%d/%d heap=%d committed=%d' % ((DateTime.UtcNow - DateTime(1970, 1, 1)).TotalSeconds, v['VmHWM'], v['VmRSS'], GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2), g.HeapSizeBytes >> 10, g.TotalCommittedBytes >> 10))\""
+}
 rm -rf /var/lib/aethelgard; cp -r /cap/$n/varlib /var/lib/aethelgard
 mapfile -d '' args < /cap/$n/argv.bin
 args=("${args[@]:1}")
@@ -167,7 +173,17 @@ for i in "${!args[@]}"; do
   [ -z "${ACCEPT_PLANT:-}" ] || args[$((i + 1))]=${args[$((i + 1))]/'sysbus LoadELF'/"$ACCEPT_PLANT; sysbus LoadELF"}
   # TVI-WO-1309 (ruled 2026-12-07T01:07Z): after the boot, before its `quit`, the GC mode Renode runs and whether DOTNET_gcConcurrent
   # reached it, from inside Renode, so ci-memory.sh shows its boots pinned and ci-enforcing.sh shows its own unpinned.
-  args[$((i + 1))]="${args[$((i + 1))]%quit}python \"from System import GC, Environment; print('TVIBURI-GC concurrent=' + str(GC.GetConfigurationVariables()['ConcurrentGC']) + ' DOTNET_gcConcurrent=' + (Environment.GetEnvironmentVariable('DOTNET_gcConcurrent') or 'unset'))\"; quit"
+  args[$((i + 1))]="${args[$((i + 1))]%quit}python \"from System import GC, Environment; print('TVIBURI-GC concurrent=' + str(GC.GetConfigurationVariables()['ConcurrentGC']) + ' DOTNET_gcConcurrent=' + (Environment.GetEnvironmentVariable('DOTNET_gcConcurrent') or 'unset'))\"; $(mark Z 0); quit"
+  # TVI-WO-1310d (1), measurement: marks in the boot's own monitor sequence, both sides alike. Each prints the Renode process's
+  # VmHWM since the previous mark (the kernel's high-water mark of that window), its VmRSS, the time and the GC's state, then
+  # resets the high-water mark to the current RSS (`5` to /proc/self/clear_refs), so the next window's is its own:
+  #   P after the platform loads (the guards, and so a planted allocation, exist); R just before `emulation RunFor`;
+  #   E just after it; Z at the end, no reset.
+  c=${args[$((i + 1))]}
+  c=${c/'sysbus LoadELF'/"$(mark P 1); sysbus LoadELF"}
+  c=${c/'emulation RunFor'/"$(mark R 1); emulation RunFor"}
+  c=${c/'echo "AETHELGARD-BOOT-BEGIN"'/"$(mark E 1); echo \"AETHELGARD-BOOT-BEGIN\""}
+  args[$((i + 1))]=$c
 done
 printf '%s\n' "${args[@]}" > /out/$n-$mode.argv.txt
 cp "$plat" /out/$n-$mode.platform-booted.repl
@@ -187,12 +203,14 @@ gc=(); [ "${DOTNET_gcConcurrent:-}" = 0 ] && gc=(DOTNET_gcConcurrent=0)
 env -i HOME="$d" TMPDIR="$d" "${gc[@]}" DOTNET_EnableDiagnostics=0 DOTNET_EnableWriteXorExecute=0 /opt/renode/renode "${args[@]}" < "$held" > /out/$n-$mode.console.txt 2>&1 &
 sleep 0.05
 peak=0; hwm=0
+: > /out/$n-$mode.series.txt   # TVI-WO-1310d (1): each sample, `epoch_ms tree_vmrss_kib`
 while kill -0 $! 2>/dev/null; do
   s=0; k=0; top=0; topr=0
   for p in $(pgrep -f 'enode'); do r=$(awk '/^VmRSS:/{print $2}' /proc/$p/status 2>/dev/null); s=$((s + ${r:-0})); k=$((k + 1)); [ "${r:-0}" -gt $topr ] && { topr=$r; top=$p; }; h=$(awk '/^VmHWM:/{print $2}' /proc/$p/status 2>/dev/null); [ "${h:-0}" -gt $hwm ] && hwm=$h; done
   # At each new peak, the breakdown of the largest matched process, Renode (TVI-WO-1201 (4)): its status and
   # smaps_rollup. Kept only if it has RssAnon: a peak sampled as Renode exits finds its memory already gone (no Rss
   # lines, 2 threads; seen in CI run 45286469273 and on Furnace), so the last whole snapshot stays, with its own sum.
+  echo "$(date +%s%3N) $s" >> /out/$n-$mode.series.txt
   if [ $s -gt $peak ]; then
     peak=$s
     { echo "pid $top of $k matched; rss_sum_kib $s"; cat /proc/$top/status /proc/$top/smaps_rollup 2>/dev/null; } > /tmp/peak-proc.new
@@ -202,4 +220,7 @@ while kill -0 $! 2>/dev/null; do
 done
 wait $!
 cp /tmp/peak-proc.txt /out/$n-$mode.peak-proc.txt 2>/dev/null
-echo "mode=$mode wall_s=$(awk -v a=$start -v b=$(date +%s.%N) 'BEGIN{printf "%.2f", b-a}') peak_tree_vmrss_kib=$peak vmhwm_kib=$hwm load=$(cut -d' ' -f1-3 /proc/loadavg)" | tee /out/$n-$mode.cost.txt
+# A reset lowers VmHWM, so a high between the sampler's last read and the reset would be lost: the whole boot's VmHWM is
+# the larger of the sampler's and every window's, as each mark reported it (TVI-WO-1310d (1)).
+for h in $(tr -d '\r' < /out/$n-$mode.console.txt | sed -n 's/^TVIBURI-MARK [A-Z] .* hwm=\([0-9]*\) .*/\1/p'); do [ "$h" -gt $hwm ] && hwm=$h; done
+echo "mode=$mode start_epoch=$start wall_s=$(awk -v a=$start -v b=$(date +%s.%N) 'BEGIN{printf "%.2f", b-a}') peak_tree_vmrss_kib=$peak vmhwm_kib=$hwm load=$(cut -d' ' -f1-3 /proc/loadavg)" | tee /out/$n-$mode.cost.txt

@@ -271,8 +271,8 @@ EOF" ;;
   pairs)
     # Ruled Q3: the guard holds a data register for exactly the requests the DMA guard raises or acknowledges, each in its
     # direction; a request it does not hold would refuse at its EN (TVI-DMAMUX-PAIR), and one the DMA guard drops would never
-    # be judged.
-    check "pairs: the guard's Pairs are exactly the DMA guard's RaisedToMemory (to memory) and RaisedFromMemory (from memory)" \
+    # be judged. TVI-WO-1315 (ruled 2026-12-25T14:30Z Q2 (a)): the paced requests, PacedFromMemory, are from memory too.
+    check "pairs: the guard's Pairs are exactly the DMA guard's RaisedToMemory (to memory) and RaisedFromMemory with PacedFromMemory (from memory)" \
       "python3 -I - '$src/model/GuardedSTM32DMA.cs' '$src/model/GuardedSTM32H7_DMAMUX.cs' <<'EOF'
 import re, sys
 dma, mux = open(sys.argv[1]).read(), open(sys.argv[2]).read()
@@ -280,8 +280,8 @@ ids = lambda name: sorted(int(x) for x in re.search(r'uint\[\] ' + name + r' = \
 pairs = re.findall(r'new Pair\((\d+), \"[^\"]+\", (true|false), (0x[0-9A-F]{8}),', mux)
 to = sorted(int(i) for i, d, _ in pairs if d == 'true')
 fr = sorted(int(i) for i, d, _ in pairs if d == 'false')
-print('to', to, ids('RaisedToMemory'), 'from', fr, ids('RaisedFromMemory'))
-sys.exit(0 if to == ids('RaisedToMemory') and fr == ids('RaisedFromMemory') and len(pairs) == 15 else 1)
+print('to', to, ids('RaisedToMemory'), 'from', fr, ids('RaisedFromMemory'), ids('PacedFromMemory'))
+sys.exit(0 if to == ids('RaisedToMemory') and fr == sorted(ids('RaisedFromMemory') + ids('PacedFromMemory')) and len(pairs) == 17 else 1)
 EOF" ;;
   ledger)
     mkdir -p "$work/ledger"

@@ -85,6 +85,14 @@ print(" ".join(r["rule"] + "/" + r["kind"] for r in recs if r["tviburi"] == "wou
 ' "$work/$1/renode-log.txt"
 }
 console() { "$src/scripts/monitor-output" "$work/$1/renode.out"; }
+# TVI-WO-1318 (the roadmap's registrations row): on a failed `registrations`, what the console printed for timer1, timer8 and
+# OUT0, or that it printed none; diagnostics only, the check's condition is unchanged.
+regdiag() {
+  local c p; c=$(console registrations 2>/dev/null)
+  for p in ' timer1 (' ' timer8 (' 'OUT0 '; do
+    printf '%s\n' "$c" | grep -F -- "$p" | sed 's/^/  registrations printed: /' | grep . || echo "  registrations printed no line with '$p'"
+  done
+}
 after() { console "$1" | grep -A1 -x 'TVIBURI-MARK-AFTER' | tail -n1 | grep -qx '0xAF7E0002'; }
 readout() { console "$1" | grep -A1 -x "R-$2" | tail -n1; }
 rises() { grep -c "${2:-pa8obs}: LED state changed to True" "$work/$1/renode.out" || true; }
@@ -219,13 +227,13 @@ ok = ok and by[(\"TIMx_ARR\", \"ARR[15:0]\")][\"state\"] == \"stock-wrong\" and 
 ok = ok and by[(\"TIMx_CR1\", \"CEN\")][\"state\"] == \"stock-wrong\" and \"p1558\" in by[(\"TIMx_CR1\", \"CEN\")][\"detail\"]
 ok = ok and \"driven low\" in by[(\"TIMx_CCER\", \"CC1E\")][\"behaves_as\"] and by[(\"TIMx_CCER\", \"CC1NE\")][\"allowed\"] == [0]
 bench = sorted((r[\"field\"], r[\"rule\"], r[\"bit\"]) for r in rows if r.get(\"peripheral\") == \"Tviburi.GuardedSTM32_Timer\" and r[\"row\"] == \"bench\")
-ok = ok and bench == [(\"T1\", \"TVI-TIM-LOCK\", \"TIMx_CCER bits 0x00000002 under LOCK level 2\"), (\"T2\", \"TVI-TIM-LOCK\", \"TIMx_BDTR bits 0x00000100 under LOCK level 0\"), (\"T3\", \"TVI-TIM-ENABLE\", \"RCC_APB2ENR.TIM1EN = 0\"), (\"T4\", \"TVI-TIM-ENABLE\", \"RCC_APB2ENR.TIM1EN = 0, read\")]
+ok = ok and bench == [(\"1315-1\", \"TVI-TIM-FIELD\", \"TIMx_PSC.PSC[15:0] (15:0) = 0x29\"), (\"T1\", \"TVI-TIM-LOCK\", \"TIMx_CCER bits 0x00000002 under LOCK level 2\"), (\"T2\", \"TVI-TIM-LOCK\", \"TIMx_BDTR bits 0x00000100 under LOCK level 0\"), (\"T3\", \"TVI-TIM-ENABLE\", \"RCC_APB2ENR.TIM1EN = 0\"), (\"T4\", \"TVI-TIM-ENABLE\", \"RCC_APB2ENR.TIM1EN = 0, read\")]
 sys.exit(0 if ok else 1)
 ' '$work/ledger/release/LEDGER.jsonl'" ;;
   registrations)
     run_case registrations - "$clk" 'peripherals' 'python "g = self.Machine[\"sysbus.timer1\"]; print(\"OUT0 \" + str(g.Connections[0].Endpoints.Count) + \" STOCK0 \" + str(g.GetType().BaseType.GetProperty(\"Connections\").GetValue(g)[0].Endpoints.Count))"'
     check "registrations: peripherals lists timer1 and timer8 as the guard; TIM1 CH1's 7 routes (stm32h7.repl L584) and the observer's are on the guard's output, and the stock line feeds only the guard's tap" \
-      "passed registrations && console registrations | grep -q 'timer1 (GuardedSTM32_Timer)' && console registrations | grep -q 'timer8 (GuardedSTM32_Timer)' && console registrations | grep -qx 'OUT0 7 STOCK0 1'" ;;
+      "passed registrations && console registrations | grep -q 'timer1 (GuardedSTM32_Timer)' && console registrations | grep -q 'timer8 (GuardedSTM32_Timer)' && console registrations | grep -qx 'OUT0 7 STOCK0 1' || { regdiag; false; }" ;;
   config)
     PLATFORM_SED='$a\
 tviburiTimer8:\
