@@ -5,6 +5,7 @@
 # diagnostic edit at most (DIAG); a diagnostic tree may change a refusal and never reaches the fix (R1).
 # A sampler beside Renode (sample.sh, beside this script) writes TAG.series: every 2 s the wall, the records so far, the
 # console's last virtual stamp, and Renode's CPU ticks (sample.sh's header).
+# PEXTRA: more monitor commands for a diagnostic run (e.g. `sysbus LogAllPeripheralsAccess true`), after the kit's own.
 # Usage: probe.sh TAG COMMIT enforcing|recorded [DIAG]
 set -u
 tag=$1 commit=$2 mode=$3 diag=${4:-}
@@ -30,7 +31,7 @@ esac
 # it, as the bisect did (the kit's replay-br.sh.pre-verify, its script at 15:36-15:41Z); a later one with its own
 # tviburi-release verify, which takes the Renode root (the kit's replay-br.sh).
 rb=replay-br.sh; [ -f $K/tvi-br/spike/2100/consumer-verify.sh ] && rb=replay-br.sh.pre-verify
-echo "tag=$tag commit=$(git -C $R rev-parse --short $commit) mode=$mode diag=${diag:-none} script=$rb" | tee $P/$tag.txt
+echo "tag=$tag commit=$(git -C $R rev-parse --short $commit) mode=$mode diag=${diag:-none} script=$rb pextra=${PEXTRA:-none}" | tee $P/$tag.txt
 cd $K
 cp "$(dirname "$0")/sample.sh" $K/p17-sample.sh
 wait_mem
@@ -41,7 +42,7 @@ bash img.sh 'cd /cache/tvi-br/tools/tviburi-check && CARGO_TARGET_DIR=/cache/tvi
 wait_mem
 echo "load before $(cut -d' ' -f1-3 /proc/loadavg) $(date -u +%T)" | tee -a $P/$tag.txt
 bash img.sh "O=/cache/rep/br-r5-1-$tag; rm -rf \$O
-  MODE=$mode UDR=0 WALLCAP=${WALLCAP:-300} RETYPE=drop HSE=16000000 ADC_LEVELS=\"adcM1S2:10:1.40\" EXTRA=\"sysbus.usart6 CreateFileBackend @/cache/scr/r5/aethelgard-7432-1795971826153591103/tool/capture-input/usart6.bin true\" bash /cache/$rb r5 1 guarded $tag > /cache/p17/$tag.log 2>&1 &
+  MODE=$mode UDR=0 WALLCAP=${WALLCAP:-300} RETYPE=drop HSE=16000000 ADC_LEVELS=\"adcM1S2:10:1.40\" EXTRA=\"sysbus.usart6 CreateFileBackend @/cache/scr/r5/aethelgard-7432-1795971826153591103/tool/capture-input/usart6.bin true${PEXTRA:+; $PEXTRA}\" bash /cache/$rb r5 1 guarded $tag > /cache/p17/$tag.log 2>&1 &
   p=\$!
   bash /cache/p17-sample.sh \$p \$O > /cache/p17/$tag.series
   wait \$p; cp \$O/console.txt /cache/p17/$tag.console.txt; cp \$O/cost.txt /cache/p17/$tag.cost 2>/dev/null; true" >> $P/$tag.txt 2>&1
