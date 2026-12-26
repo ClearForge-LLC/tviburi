@@ -38,6 +38,7 @@ pwr     1308/pwr.sh      TVI-WO-1308: the PWR guard
 enable  1311/enable.sh   TVI-WO-1311: the clock-off rule
 dshot   1315/dshot.sh    TVI-WO-1315: DShot, a timer update DMA request pacing DMA
 harness 1316/harness.sh  TVI-WO-1316: the mutation harness and the suite table
+sitting 1314/sitting.sh  TVI-WO-1314: the release reader takes refuted, ruled
 '
 while read -r suite file _; do
   [ -n "$suite" ] || continue
@@ -519,7 +520,7 @@ t_conditions() {
  (\"TVI-SPI-ORDER\", \"unmodeled\", \"CR1.CSUSP (bit 10) = 1 with SPE = 0\", \"0x0\", 32),
  (\"TVI-SPI-ENABLE\", \"predicted-fault\", \"RCC_APB2ENR.SPI1EN = 0\", \"0xC\", 32),
  (\"TVI-SPI-KERNEL\", \"predicted-fault\", \"RCC_D2CCIP1R.SPI123SEL = 000\", \"0x0\", 32),
- (\"TVI-SPI-KERNEL\", \"predicted-fault\", \"RCC_D2CCIP1R.SPI123SEL = 100\", \"0x0\", 32),
+ (\"TVI-SPI-KERNEL\", \"predicted-fault\", \"RCC_D2CCIP1R.SPI123SEL = 001\", \"0x0\", 32),
  (\"TVI-SPI-EOTC\", \"unmodeled\", \"SPI_IFCR.EOTC = 1 with CR1.CSTART = 1\", \"0x18\", 32),
  (\"TVI-SPI-EOTC\", \"unmodeled\", \"SR.CTSIZE after EOTC with TSIZE = 4\", \"0x14\", 32)]' \
       && grep -qx 'CHECK REFUSED' '$work/conditions.stdout'"
@@ -1300,31 +1301,31 @@ t_adv-bench() {
   # date, board, read-back) or refuted result, never a row with no result; a
   # well-formed confirming result builds. And a rule refused as predicted-fault that its guard does not declare is refused
   # unmodeled, saying so (Records): SPI's table without TVI-SPI-CFG2-SPE, on the conditions.
-  local tail=$'(MCO2)\t-\t-\t-\t-\tunrun' sha=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+  local tail=$'(HSION)\t-\t-\t-\t-\tunrun' sha=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
   fixture bench-norow model/bench-checks.tsv "$(grep -P '^Tviburi.GuardedSTM32DMA\tD3\t' "$src/model/bench-checks.tsv")"$'\n' ''
   fixture bench-table model/GuardedSTM32H7_SPI.cs '"TVI-SPI-ENABLE", "TVI-SPI-KERNEL" }' '"TVI-SPI-ENABLE", "TVI-SPI-KERNAL" }'
-  fixture bench-unrun model/bench-checks.tsv "$tail" $'(MCO2)\tNUCLEO-H753ZI\t-\t-\t-\tunrun'
-  fixture bench-malformed model/bench-checks.tsv "$tail" $'(MCO2)\tNUCLEO-H753ZI\t2026-12-24\tnot-a-sha\tDIVM2 reads 32\tconfirms'
-  fixture bench-date model/bench-checks.tsv "$tail" $'(MCO2)\tNUCLEO-H753ZI\t24-12-2026\t'$sha$'\tDIVM2 reads 32\tconfirms'
-  fixture bench-noboard model/bench-checks.tsv "$tail" $'(MCO2)\t-\t2026-12-24\t'$sha$'\tDIVM2 reads 32\tconfirms'
-  fixture bench-noread model/bench-checks.tsv "$tail" $'(MCO2)\tNUCLEO-H753ZI\t2026-12-24\t'$sha$'\t-\tconfirms'
+  fixture bench-unrun model/bench-checks.tsv "$tail" $'(HSION)\tNUCLEO-H753ZI\t-\t-\t-\tunrun'
+  fixture bench-malformed model/bench-checks.tsv "$tail" $'(HSION)\tNUCLEO-H753ZI\t2026-12-24\tnot-a-sha\tDIVM2 reads 32\tconfirms'
+  fixture bench-date model/bench-checks.tsv "$tail" $'(HSION)\tNUCLEO-H753ZI\t24-12-2026\t'$sha$'\tDIVM2 reads 32\tconfirms'
+  fixture bench-noboard model/bench-checks.tsv "$tail" $'(HSION)\t-\t2026-12-24\t'$sha$'\tDIVM2 reads 32\tconfirms'
+  fixture bench-noread model/bench-checks.tsv "$tail" $'(HSION)\tNUCLEO-H753ZI\t2026-12-24\t'$sha$'\t-\tconfirms'
   fixture bench-nodecl model/GuardedSTM32H7_SPI.cs 'string[] PredictedFaults = {' 'string[] PredictedFaultz = {'
   fixture bench-unquoted model/GuardedSTM32H7_SPI.cs '"TVI-SPI-ENABLE", "TVI-SPI-KERNEL" }' '"TVI-SPI-ENABLE", TVI-SPI-KERNEL }'
-  fixture bench-refutes model/bench-checks.tsv "$tail" $'(MCO2)\tNUCLEO-H753ZI\t2026-12-24\t'$sha$'\tDIVM2 reads 16\trefutes'
-  fixture bench-confirms model/bench-checks.tsv "$tail" $'(MCO2)\tNUCLEO-H753ZI\t2026-12-24\t'$sha$'\tDIVM2 reads 32\tconfirms'
+  fixture bench-refutes model/bench-checks.tsv "$tail" $'(HSION)\tNUCLEO-H753ZI\t2026-12-24\t'$sha$'\tDIVM2 reads 16\trefutes'
+  fixture bench-confirms model/bench-checks.tsv "$tail" $'(HSION)\tNUCLEO-H753ZI\t2026-12-24\t'$sha$'\tDIVM2 reads 32\tconfirms'
   local f why
   for f in bench-norow:'with no row in model/bench-checks.tsv (RUL-18): Tviburi.GuardedSTM32DMA TVI-DMA-ROUTE$' \
       bench-table:'with no row in model/bench-checks.tsv (RUL-18): Tviburi.GuardedSTM32H7_SPI TVI-SPI-KERNAL$' \
       bench-nodecl:'GuardedSTM32H7_SPI.cs: declares .* 0 times, not once' bench-unquoted:'PredictedFaults holds TVI-SPI-KERNEL, not a rule' \
-      bench-unrun:'R14: not a result' bench-malformed:'R14: not a result' bench-date:'R14: not a result' bench-noboard:'R14: not a result' \
-      bench-noread:'R14: not a result' bench-refutes:'R14: refuted on silicon'; do
+      bench-unrun:'R15: not a result' bench-malformed:'R15: not a result' bench-date:'R15: not a result' bench-noboard:'R15: not a result' \
+      bench-noread:'R15: not a result' bench-refutes:'R15: refuted on silicon'; do
     why=${f#*:}; f=${f%%:*}
     pod "$f" "$work/$f.tree" -- /repo/scripts/build-release
     check "$f: the release refuses ($f): $why" "[ \$rc -ne 0 ] && grep -q 'REFUSED: .*$why' '$work/$f.stdout' && [ ! -e '$work/$f/release/MANIFEST' ]"
   done
   pod bench-confirms "$work/bench-confirms.tree" -- /repo/scripts/build-release
   check "bench-confirms: a row with a board, a date, a firmware sha256, a read-back and confirms builds, and its ledger row carries the five" \
-    "[ \$rc = 0 ] && python3 -I -c 'import json, sys; r = [json.loads(l) for l in open(sys.argv[1])][1:]; b = [x for x in r if x[\"row\"] == \"bench\" and x[\"field\"] == \"R14\"]; sys.exit(0 if len(b) == 1 and (b[0][\"board\"], b[0][\"date\"], b[0][\"firmware_sha256\"], b[0][\"read_back\"], b[0][\"verdict\"]) == (\"NUCLEO-H753ZI\", \"2026-12-24\", \"$sha\", \"DIVM2 reads 32\", \"confirms\") and \"result\" not in b[0] else 1)' '$work/bench-confirms/release/LEDGER.jsonl'"
+    "[ \$rc = 0 ] && python3 -I -c 'import json, sys; r = [json.loads(l) for l in open(sys.argv[1])][1:]; b = [x for x in r if x[\"row\"] == \"bench\" and x[\"field\"] == \"R15\"]; sys.exit(0 if len(b) == 1 and (b[0][\"board\"], b[0][\"date\"], b[0][\"firmware_sha256\"], b[0][\"read_back\"], b[0][\"verdict\"]) == (\"NUCLEO-H753ZI\", \"2026-12-24\", \"$sha\", \"DIVM2 reads 32\", \"confirms\") and \"result\" not in b[0] else 1)' '$work/bench-confirms/release/LEDGER.jsonl'"
   need_check
   fixture bench-undeclared model/GuardedSTM32H7_SPI.cs '"TVI-SPI-IOLOCK", "TVI-SPI-CFG2-SPE", ' '"TVI-SPI-IOLOCK", '
   renode_in bench-undeclared "$work/bench-undeclared.tree" /repo/tests/conditions.resc
