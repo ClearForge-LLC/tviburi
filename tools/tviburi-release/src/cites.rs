@@ -2,6 +2,7 @@
 //!
 //! A citation is `p` or `pp`, then an optional `.` followed by a space, an optional space, and a page number, then an
 //! optional range: `-` or an en dash, and the last page. It stands alone: no letter, digit or `_` touches it on either side.
+//! After a `pp` citation, each `, ` and a page or range is a citation too, of the same document (`pp. 202-206, 226-229`).
 //! So `p.0` (a Rust closure's field) and `p2a` are not citations. This is step 0's counter (`spike/1316/measure/citations.sh`)
 //! with the `.` made to need its space, which removes exactly its two `p.N` matches, both in `props.rs`.
 //!
@@ -71,6 +72,7 @@ pub fn scan(text: &str) -> Vec<Cite> {
                 i += 1;
                 continue;
             }
+            let plural = chars.get(i + 1) == Some(&'p');
             let mut j = i + 1;
             if chars.get(j) == Some(&'p') {
                 j += 1;
@@ -92,21 +94,37 @@ pub fn scan(text: &str) -> Vec<Cite> {
                 }
                 (*at > s).then(|| chars[s..*at].iter().collect::<String>().parse::<u32>().ok()).flatten()
             };
-            let Some(first) = number(&mut j) else {
+            let range = |at: &mut usize| {
+                let first = number(at)?;
+                let mut last = first;
+                if matches!(chars.get(*at), Some('-') | Some('\u{2013}')) {
+                    let mut k = *at + 1;
+                    if let Some(l) = number(&mut k) {
+                        last = l.max(first);
+                        *at = k;
+                    }
+                }
+                Some((first, last))
+            };
+            let Some((first, last)) = range(&mut j) else {
                 i += 1;
                 continue;
             };
-            let mut last = first;
-            if matches!(chars.get(j), Some('-') | Some('\u{2013}')) {
-                let mut k = j + 1;
-                if let Some(l) = number(&mut k) {
-                    last = l.max(first);
+            if !chars.get(j).copied().is_some_and(word_char) {
+                let doc = named(&chars, i);
+                let mut push = |first, last| {
+                    let ord = out.iter().filter(|c: &&Cite| c.line == n + 1).count();
+                    out.push(Cite { line: n + 1, ord, first, last, named: doc.clone() });
+                };
+                push(first, last);
+                while plural && chars.get(j) == Some(&',') && chars.get(j + 1) == Some(&' ') {
+                    let mut k = j + 2;
+                    match range(&mut k) {
+                        Some((f, l)) if !chars.get(k).copied().is_some_and(word_char) => push(f, l),
+                        _ => break,
+                    }
                     j = k;
                 }
-            }
-            if !chars.get(j).copied().is_some_and(word_char) {
-                let ord = out.iter().filter(|c: &&Cite| c.line == n + 1).count();
-                out.push(Cite { line: n + 1, ord, first, last, named: named(&chars, i) });
             }
             i = j.max(i + 1);
         }
@@ -194,6 +212,12 @@ mod tests {
         );
         let got: Vec<(usize, usize, u32, u32)> = scan(&text).iter().map(|c| (c.line, c.ord, c.first, c.last)).collect();
         assert_eq!(got, [(1, 0, 373, 373), (1, 1, 661, 661), (1, 2, 662, 664), (1, 3, 371, 372), (1, 4, 12, 14), (2, 0, 9, 9), (2, 1, 5, 5), (2, 2, 4, 4)]);
+        // a pp list: each item its own citation of the first's document; a single p, a word after, or no space ends it
+        let text = format!("RM0433 {}, 226-229, 300 x\n{}, 7 {}, 8a {},9", pp(". 202-206"), p("5"), pp("6"), pp("10"));
+        let got: Vec<(usize, usize, u32, u32, Option<String>)> =
+            scan(&text).into_iter().map(|c| (c.line, c.ord, c.first, c.last, c.named)).collect();
+        let r = Some("RM0433".to_string());
+        assert_eq!(got, [(1, 0, 202, 206, r.clone()), (1, 1, 226, 229, r.clone()), (1, 2, 300, 300, r), (2, 0, 5, 5, None), (2, 1, 6, 6, None), (2, 2, 10, 10, None)]);
     }
 
     #[test]

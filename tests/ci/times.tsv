@@ -1272,3 +1272,5 @@ mutant	1316-52-sourceSha	1.7
 mutant	1316-53-plainVerdict	26.0
 mutant	1316-54-plainRecord	0.3
 mutant	1316-55-plainRefused	0.3
+mutant	1316-62-ppList	1.7
+mutant	1316-63-ppListWord	1.7

@@ -1093,3 +1093,5 @@ T10-48-marksShifted	tests/1301/ci-memory.sh	for (j = 1; j <= 4; j++) printf "%s\
 1316-53-plainVerdict	tests/mutants.sh	(c > 1 && plain) ? "needlabel" : 	(empty)	mutverdict	mutverdict:mutverdict
 1316-54-plainRecord	tests/mutants.sh	else if (c > 1) print "plain " substr($0, 5)	(empty)	labelrecord	labelrecord:record-plain
 1316-55-plainRefused	tests/mutants.sh	$1 !~ /^(#|$)/ && (t in p) {	$1 !~ /^(#|$)/ && (t in p) && 0 {	labelrecord	labelrecord:refuse
+1316-62-ppList	tools/tviburi-release/src/cites.rs	while plural && chars.get(j) == Some(&',')	while false && chars.get(j) == Some(&',')	unit	unit
+1316-63-ppListWord	tools/tviburi-release/src/cites.rs	Some((f, l)) if !chars.get(k).copied().is_some_and(word_char) => push(f, l),	Some((f, l)) => push(f, l),	unit	unit
