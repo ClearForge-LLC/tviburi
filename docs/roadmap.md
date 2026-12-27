@@ -364,6 +364,7 @@ Not planned until Phase 4 has run once. *(Amended 2026-11-23: was "until Phase 2
 | 2026-12-26 | Phase 2 | `TVI-WO-1319` written: the guards' citation pages corrected against RM0433 Rev 9, with a check that fails on a row whose cited page lacks its field's heading | the architect, from `TVI-WO-1316` stage 2's citation index; the owner's direction to use the week's remaining usage on real work |
 | 2026-12-26 | Phase 2 | `TVI-WO-1317` closes (#135, #137): F16 fails closed, and (b) is recorded. (a) stopped at step 0, because the spin was refuted (equal instructions per virtual second). Still open: Renode costs about 45x host time per guest instruction under ArduPilot's state at PSC 0xC7, and a bare storm doesn't reproduce it; the candidate is a clock entry bounding the CPU's slice (`NearestLimitIn`), unmeasured. `TVI-WO-1320` written: shard 10's intermittent `mutverdict` `oom` row, root-caused and held | the architect, from tvi1309's and tvi1311's findings |
 | 2026-12-27 | §7.1 | `TVI-WO-1321` written: `bench/pincheck.sh` refuses duplicate ids, pins outside `bench/results`, and lines a ruling excludes (the review of #130) | the architect |
+| 2026-12-27 | §7.1 | `TVI-WO-1322` written: main's `tr | grep -q` race under `pipefail` (`ci-enforcing.sh:115`, `ci-memory.sh:174`; both fail closed, 941 of 1,000 when pinned to one CPU) is fixed by grepping a captured variable, with a pinned plant and a mutant per site (`TVI-WO-1320` F11) | the architect |
 
 ## Provenance
 
