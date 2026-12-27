@@ -988,7 +988,7 @@ OM11-prBase	.github/workflows/release.yml	COMMIT=$(git merge-base HEAD refs/remo
 1316-07-applyWrite	tools/tviburi-route/src/main.rs	std::fs::write(f[1], new)	std::fs::write(f[1], "")	mutstale	mutstale:scan
 1316-08-staleNew	tools/tviburi-route/src/main.rs	(_, _, Err(e)) => format!("its new text cannot be read ({e})"),	(_, _, Err(_)) => continue,	mutstale	mutstale:escapes
 1316-09-parseSign	tests/mutants.sh	[ -z "$x" ] || { echo "a script does not parse: $x"; return; }	[ -z "$x" ] || true	mutverdict	mutverdict:mutverdict
-1316-10-oomSign	tests/mutants.sh	[ $((${oom#* } - ${oom% *} - nested)) -le 0 ] \\\n      || { echo "the kernel OOM-killed	true \\\n      || { echo "the kernel OOM-killed	mutverdict	mutverdict:mutverdict
+1316-10-oomSign	tests/mutants.sh	[ -z "$mem" ] || { echo "$mem"; return; }	true || { echo "$mem"; return; }	mutverdict	mutverdict:mutverdict
 1316-11-suiteStop	tests/spike.sh	|| { echo "SUITES: $suite's $file holds no CASES line" >&2; exit 2; }	|| true	harness-suites	harness-suites
 1316-12-parseEOF	tests/mutants.sh	|unexpected EOF while looking for matching)	)	harness-parse	harness-parse:bash
 1316-13-notParse	tests/mutants.sh	local notparse='error token is'	local notparse='@@'	harness-parse	harness-parse:runtime
@@ -1095,3 +1095,9 @@ BS27-nrsToPer	model/GuardedSTM32H7_RCC.cs	!pll1qRan && m.Def.Sources[m.Selector]
 1321-06-excludedCounted	bench/pincheck.sh	mine += [] if out else [x[0]]	mine += [x[0]]	sitting-pinned	sitting-pinned:pin-excl
 1321-07-strayDir	bench/pincheck.sh	 or (os.path.exists(p) and not os.path.isfile(p)):	:	sitting-pinned	sitting-pinned:pin-stray
 1321-08-straySub	bench/pincheck.sh	'/' in n or 	(empty)	sitting-pinned	sitting-pinned:pin-stray
+1320-01-vmstat	tests/mutants.sh	rc=0\n  TVIBURI_TESTS="$tests" TVIBURI_SCRATCH="$work" "$here/tests/spike.sh" "$tree" >"$work/$id.log" 2>&1 || rc=$?\n  mem=$(oomed "$id")	rc=0 oom=$(awk '$1 == "oom_kill" { print $2 }' /proc/vmstat)\n  TVIBURI_TESTS="$tests" TVIBURI_SCRATCH="$work" "$here/tests/spike.sh" "$tree" >"$work/$id.log" 2>&1 || rc=$?\n  oom="$oom $(awk '$1 == "oom_kill" { print $2 }' /proc/vmstat)" mem=\n  [ $((${oom#* } - ${oom% *})) -le 0 ] || mem="the kernel OOM-killed a process during its run (/proc/vmstat oom_kill ${oom% *} to ${oom#* })"	mutverdict	mutverdict:mutverdict
+1320-02-rtExc	tests/mutants.sh	x=$(outs --include=renode.out 'System\\.OutOfMemoryException|^Out of memory\\.$')	x=$(outs --include=renode.out '^Out of memory\\.$')	mutverdict	mutverdict:mutverdict
+1320-03-rtBare	tests/mutants.sh	x=$(outs --include=renode.out 'System\\.OutOfMemoryException|^Out of memory\\.$')	x=$(outs --include=renode.out 'System\\.OutOfMemoryException')	mutverdict	mutverdict:mutverdict
+1320-04-rtAnchors	tests/mutants.sh	x=$(outs --include=renode.out 'System\\.OutOfMemoryException|^Out of memory\\.$')	x=$(outs --include=renode.out 'System\\.OutOfMemoryException|Out of memory\\.')	mutverdict	mutverdict:mutverdict
+1320-05-unreadWrite	tests/ci/container.sh	[ -s "$o/kernel.oom" ] || case $r in	true || case $r in	mutverdict	mutverdict:mutverdict-unread
+1320-06-unreadRead	tests/mutants.sh	[ -z "$n" ] || echo "its OOM counter could not be read ($n)"	true || echo "its OOM counter could not be read ($n)"	mutverdict	mutverdict:mutverdict
