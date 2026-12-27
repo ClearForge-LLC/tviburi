@@ -3,8 +3,8 @@
 # is pinned by its sha256 (bench/selftest.sh's "# results pinned: <sha256> <path>" lines) and matches its pin, every pin's file
 # is there, and every run row of model/bench-checks.tsv (not unrun) is a line of a pinned file: board, date, firmware sha256 and
 # verdict as written ("refuted, ruled" for the file's "refutes"), the read-back the line's, or the line's then "; " and the
-# ledger's note (a probe point). TVI-WO-1321: a pin names a regular file directly under bench/results/ (no link, no directory, no
-# other path); an id is on one counted line of a results file, one row of model/bench-checks.tsv and one of
+# ledger's note (a probe point). TVI-WO-1321: a pin names a regular file directly under bench/results/ (no link on
+# its path, bench/ and bench/results/ included; no directory; no other path); an id is on one counted line of a results file, one row of model/bench-checks.tsv and one of
 # model/bench-rulings.tsv; and a ruling's exclusion ("# results excluded: <path> <id> <firmware sha256> <ruling>", in
 # bench/selftest.sh) takes the lines of a pinned file with that id and firmware out of the count: it must match one, and a run
 # row whose only matching lines are excluded fails. Prints what fails and exits 1; prints nothing and exits 0.
@@ -22,7 +22,8 @@ lines, used = [], set()
 for f, sha in sorted(pins.items()):
     p = os.path.join(t, f)
     n = f[len('bench/results/'):] if f.startswith('bench/results/') else ''
-    if not n or '/' in n or n in ('.', '..') or os.path.islink(p) or (os.path.exists(p) and not os.path.isfile(p)):
+    # resolved, it is bench/results/<n> itself: no link on its way, and no .., absolute path or / in n (the join is not normalized)
+    if os.path.realpath(p) != os.path.join(os.path.realpath(t), 'bench/results', n) or (os.path.exists(p) and not os.path.isfile(p)):
         bad.append(f + ': a pin names a regular file directly under bench/results/, and this is not one')
         continue
     got = hashlib.sha256(open(p, 'rb').read()).hexdigest() if os.path.isfile(p) else 'missing'

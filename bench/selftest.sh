@@ -40,8 +40,10 @@ fail() { echo "FAIL $*"; fails=$((fails + 1)); }
 # ruled" for the file's "refutes"), the read-back the line's, or the line's then "; " and the ledger's note (a probe point).
 # TVI-WO-1321: and no stray pin, duplicate id or excluded-only match (bench/pincheck.sh's header). A ruling's exclusion is a
 # "# results excluded: <path> <id> <firmware sha256> <ruling>" line here. RULING 5's, for TVI-WO-1314b once it pins the
-# 2026-12-24 file (1313 FEEDBACK line 102: B4's and B5's 242c7b3 confirms are not recorded), is one such line for each, with
-# the firmware sha256 of that id's 242c7b3 line: `bench/results/2026-12-24.tsv B4 <sha256> TVI-WO-1314 RULING 5`, and B5's.
+# 2026-12-24 file, is one such line for each line it does not count, with that line's firmware sha256: B4's and B5's 242c7b3
+# confirms (1313 FEEDBACK line 102), and B3's and B5's 6d55870 lines (B3 and B5 count only from their fbc2047 lines), e.g.
+# `bench/results/2026-12-24.tsv B4 <sha256> TVI-WO-1314 RULING 5`. Without B3's and B5's, those ids are on two lines and fail.
+# One exclusion takes every line of its id and firmware, so a firmware run twice in one file is excluded or counted whole.
 # BENCH_PINS_ONLY=1: this section (0) alone, then exit (tests/1314/sitting.sh's pinned case runs its plants).
 # results pinned: d38c3a358224a272eb97d870fa539c9ac5daa48d5724d45919a10aa1764c1166 bench/results/2026-12-25.tsv
 pincheck() { "$src/bench/pincheck.sh" "$1"; }   # pincheck <tree>: prints what fails, exit 1; nothing, exit 0
@@ -59,7 +61,7 @@ planted '^bench/results/2026-12-25.tsv: sha256 [0-9a-f]*, pinned ' && ok "result
 cp "$src/bench/results/2026-12-25.tsv" "$pt/bench/results/"; : >"$pt/bench/results/2026-12-26.tsv"
 planted 'bench/results/2026-12-26.tsv: not pinned' && ok "results pin plant: an unpinned results file fails" || fail "results pin plant: an unpinned file: '$out'"
 # TVI-WO-1321's plants, each on the clean copy: a duplicate id (in a results file, then each ledger), a stray pin (outside
-# bench/results by .., by an absolute path, and a link), and a ruling's exclusion (the only match excluded; an exclusion that
+# bench/results by .., by an absolute path, a pinned link, a pin through a linked bench/results, and a directory), and a ruling's exclusion (the only match excluded; an exclusion that
 # matches nothing; a second line for an id under another firmware, excluded, which passes). A results file changed is repinned.
 r=bench/results/2026-12-25.tsv
 clean() { rm -rf "$pt/bench/results"; cp -a "$src/bench/results" "$pt/bench/"; cp "$src/bench/selftest.sh" "$pt/bench/"
@@ -82,6 +84,13 @@ planted "^$work/abs.tsv: a pin names a regular file directly under bench/results
 clean; ln -s 2026-12-25.tsv "$pt/bench/results/link.tsv"; pin bench/results/link.tsv $r
 planted '^bench/results/link.tsv: a pin names a regular file directly under bench/results/, and this is not one$' \
   && ok "stray: a pinned link fails, naming it" || fail "stray: a pinned link: '$out'"
+clean; mv "$pt/bench/results" "$pt/real"; ln -s ../real "$pt/bench/results"
+planted "^$r: a pin names a regular file directly under bench/results/, and this is not one; " \
+  && ok "stray: a pin through a linked bench/results fails, naming it" || fail "stray: a linked bench/results: '$out'"
+rm "$pt/bench/results"; mv "$pt/real" "$pt/bench/results"
+clean; mkdir "$pt/bench/results/sub"; echo "# results pinned: $(printf %064d 0) bench/results/sub" >>"$pt/bench/selftest.sh"
+planted '^bench/results/sub: a pin names a regular file directly under bench/results/, and this is not one$' \
+  && ok "stray: a pinned directory fails, naming it" || fail "stray: a pinned directory: '$out'"
 clean; echo "# results excluded: $r R14 $fw RULING X" >>"$pt/bench/selftest.sh"
 planted '^R14: its only matching results lines are excluded (RULING X)$' && ok "excl: R14's only line excluded fails, naming R14 and the ruling" || fail "excl: R14 excluded: '$out'"
 clean; echo "# results excluded: $r R14 ${fw/4/5} RULING X" >>"$pt/bench/selftest.sh"
