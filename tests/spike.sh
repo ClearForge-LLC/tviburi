@@ -1207,16 +1207,22 @@ t_pipes() { # TVI-WO-1322: no check pipes into `grep -q` a writer that can outli
     "grep -q 'TVIBURI-GC concurrent=True' <<<\"\$enf\" && [ \"\$(pinned 50 enfplant '$d')\" = 50 ] && mkdir -p '$d/m2' && ln -sfn '$d/miss' '$d/m2/hsi' && ln -sfn '$d/hse' '$d/m2/hse' && ! ( enfplant '$d/m2' )"
   check "memory: ci-memory.sh's GC-pin line finds the pin in a planted console with the line 1.2 MiB from the end (no unpinned), 50 of 50 pinned to one CPU; one without it is unpinned" \
     "[ \"\$(wc -l <<<\"\$mem\")\" = 1 ] && [ \"\$(pinned 50 memplant '$d/mem.txt')\" = 50 ] && ! memplant '$d/miss/2-accept.console.txt'"
-  # The lint: the bare forms step 0 found (a console, monitor-output, tr -d, starts or an ls -l piped into grep -q), nowhere in
+  # C, found by the adversarial pass: rcc.sh's notswitched, from its own text, with a has that takes a moment and always misses
+  # (so the loop writes again after grep's exit), refused 50 of 50 pinned; with one that always finds, passed.
+  local ns; ns=$(grep -E '^notswitched\(\) \{' "$src/tests/1300/rcc.sh")
+  nsplant() { eval "$ns"; has() { sleep 0.01; [ "$1" = found ]; }; notswitched "$@"; }
+  check "notswitched: rcc.sh's notswitched refuses a case whose five muxes all miss (its has slow), 50 of 50 pinned to one CPU, and passes one where all are found" \
+    "[ -n \"\$ns\" ] && [ \"\$(pinned 50 eval '! nsplant missing rng adc12 i2c1 usart1 usart2')\" = 50 ] && ( nsplant found rng adc12 )"
+  # The lint: the bare forms step 0 and the passes found (a console, monitor-output, tr -d, starts, an ls -l or a loop piped into grep -q), nowhere in
   # scripts/, tests/ or bench/ (mutants.tsv, whose rows restore them, aside). Its plant holds each form once and the safe readout.
-  bare() { grep -rnE --exclude='*.tsv' '(console [^|]*|monitor-output[^|]*|tr -d [^|]*|starts[^|]*|ls -l [^|]*)\|[[:space:]]*grep( -[A-Za-z0-9]+)* -[A-Za-z]*q' "$@"; }
+  bare() { grep -rnE --exclude='*.tsv' '(console [^|]*|monitor-output[^|]*|tr -d [^|]*|starts[^|]*|ls -l [^|]*|done[[:space:]]*)\|[[:space:]]*grep( -[A-Za-z0-9]+)* -[A-Za-z]*q' "$@"; }
   local own; own=$(grep -E '^  bare\(\) \{' "$src/tests/spike.sh"); eval "$own"   # the tree's own, as t_held's
   printf '%s\n' "x=\$(has registrations -q 'a') $p grep -c a" "console registrations $p grep -q 'gpioPortA'" "\"\$src/scripts/monitor-output\" f $p grep -qx TVIBURI-END" \
-    "tr -d '\\r' <f $p grep -a -qx 'TVIBURI-GC'" "! starts $p grep -q /dev/null" "ls -l \"\$q/fd\" $p grep -qF held." "console x $p grep -A1 -x M $p tail -n1 $p grep -qx V" >"$d/bare.sh"
-  check "lint: no line in scripts/, tests/ or bench/ pipes a console, monitor-output, tr -d, starts or an ls -l into grep -q (has, or a captured variable)" \
+    "tr -d '\\r' <f $p grep -a -qx 'TVIBURI-GC'" "! starts $p grep -q /dev/null" "ls -l \"\$q/fd\" $p grep -qF held." "for p in a b; do echo miss; done $p grep -q miss" "console x $p grep -A1 -x M $p tail -n1 $p grep -qx V" >"$d/bare.sh"
+  check "lint: no line in scripts/, tests/ or bench/ pipes a console, monitor-output, tr -d, starts, an ls -l or a loop into grep -q (has, or a captured variable)" \
     "bare '$src/scripts' '$src/tests' '$src/bench'; [ \$? = 1 ]"
-  check "lintplant: the lint finds each of the five bare forms in its plant, and neither a captured read nor the readout form" \
-    "[ \"\$(wc -l <<<\"\$own\")\" = 1 ] && [ \"\$(bare '$d/bare.sh' | cut -d: -f1 | paste -sd' ')\" = '2 3 4 5 6' ]"
+  check "lintplant: the lint finds each of the six bare forms in its plant, and neither a captured read nor the readout form" \
+    "[ -n \"\$own\" ] && [ \"\$(wc -l <<<\"\$own\")\" = 1 ] && [ \"\$(bare '$d/bare.sh' | cut -d: -f1 | paste -sd' ')\" = '2 3 4 5 6 7' ]"
 }
 
 t_witnessed() {

@@ -80,7 +80,7 @@ sys.exit(0 if eval(sys.argv[2]) else 1)
 ' "$work/$1.stdout" "$2"
 }
 first() { records "$1" "len(recs) >= 1 and (lambda r: $2)(recs[0])"; }
-. "$src/tests/console.sh"   # console, and has (TVI-WO-1322)
+. "$src/tests/console.sh"   # console, has and readout (TVI-WO-1322)
 after() { console "$1" | grep -A1 -x 'TVIBURI-MARK-AFTER' | tail -n1 | grep -qx '0xAF7E0002'; }
 run='emulation RunFor "0.001"'
 # The eleven ports' clocks (RCC_AHB4ENR = 0x7FF, GPIOAEN..GPIOKEN, RM0433 Rev 9 p461): since TVI-WO-1300a the RCC guard
@@ -91,7 +91,6 @@ marks=('echo "TVIBURI-MARK-AFTER"' 'sysbus ReadDoubleWord 0x20000104' 'echo "TVI
 readmark() { console "$1" | grep -A1 -x 'TVIBURI-MARK-READ' | tail -n1; }
 # TVI-WO-1301a: readouts after the firmware's marks. `R-<tag>` then a value; `pin P n` prints what port P's pin n carries.
 marks2=('echo "TVIBURI-MARK-READ2"' 'sysbus ReadDoubleWord 0x2000010C')
-readout() { console "$1" | grep -A1 -x "R-$2" | tail -n1; }
 readmark2() { console "$1" | grep -A1 -x 'TVIBURI-MARK-READ2' | tail -n1; }
 pin() { echo "python \"print('R-PIN$1$2${3:-}'); print(self.Machine['sysbus.gpioPort$1'].Connections[$2].IsSet)\""; }
 bit() { [[ ${1:-} =~ ^0x[0-9A-Fa-f]{8}$ ]] || { echo none; return; }; (( ($1 >> $2) & 1 )) && echo 1 || echo 0; }  # a missing readout is neither 0 nor 1

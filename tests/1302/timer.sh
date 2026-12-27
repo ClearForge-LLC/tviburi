@@ -84,7 +84,7 @@ recs = [json.loads(l[l.index("{\"tviburi\""):]) for l in open(sys.argv[1]) if "{
 print(" ".join(r["rule"] + "/" + r["kind"] for r in recs if r["tviburi"] == "would-refuse"))
 ' "$work/$1/renode-log.txt"
 }
-. "$src/tests/console.sh"   # console, and has (TVI-WO-1322)
+. "$src/tests/console.sh"   # console, has and readout (TVI-WO-1322)
 # TVI-WO-1318 (the roadmap's registrations row): on a failed `registrations`, what the console printed for timer1, timer8 and
 # OUT0, or that it printed none; diagnostics only, the check's condition is unchanged.
 regdiag() {
@@ -94,7 +94,6 @@ regdiag() {
   done
 }
 after() { console "$1" | grep -A1 -x 'TVIBURI-MARK-AFTER' | tail -n1 | grep -qx '0xAF7E0002'; }
-readout() { console "$1" | grep -A1 -x "R-$2" | tail -n1; }
 rises() { grep -c "${2:-pa8obs}: LED state changed to True" "$work/$1/renode.out" || true; }
 passed() { [ "$rc" = 0 ] && grep -qx 'CHECK PASS' "$work/$1.stdout"; }
 passes() { passed "$1" && after "$1"; }
