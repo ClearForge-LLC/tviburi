@@ -123,6 +123,12 @@ Then again on the final code, run 52025918872 (a0eab17), every run green and mut
   - Nothing forces the order of the two OOMs, and F1 (why the runner's runtime gives out first) is still open.
   - A runner where the runtime still throws first would read `oom` BROKEN with the runtime's reason, and mutverdict would fail on its exact grep. Read that as F1, not as a reader fault.
 - **F10. `OutOfMemoryException` is not only a heap exhausted (#141 review, N6).** .NET also throws it for an array dimension past its limit. No model array is sized by input today, so in a Renode run the text means memory. A model that sizes an array by input would make that a false BROKEN, a no-verdict, never a false kill.
+- **F11. Main's two `tr | grep -q` checks under `pipefail` race, and one went red in this WO's gate** (ruled 2026-12-27T09:15Z (a): FEEDBACK, not fixed here; the architect writes it as its own WO).
+  - Sites: `tests/1301/ci-enforcing.sh:115` (the TVIBURI-GC line, from 7c3399cc on 12-07) and `tests/1301/ci-memory.sh:174` (`! tr … | grep -q`, the pinned-GC test).
+  - `grep -q` exits on its match, `tr` takes SIGPIPE on its next write (exit 141), and `pipefail` makes the pipeline fail. Both sites can only go falsely red, never falsely green: at :115 a FAIL with the line present; at :174 a false "unpinned".
+  - Seen on 2834c65's gate: `FAIL hsi: the budget's pin … does not reach Renode`. The line `TVIBURI-GC concurrent=True DOTNET_gcConcurrent=unset` was present, at byte 16737655 of the 16746469-byte console (enforcing.8Veqnv/hsi).
+  - Measured on that file: 0 of 200 failed idle; 941 of 1000 failed pinned to one CPU (`taskset -c 3`), `PIPESTATUS` `141 0` each time. The captured-variable form passed. The box's load was about 37.
+  - The fix: grep a captured variable (`c=$(tr -d '\r' <f); grep -a -qx … <<<"$c"`), or drop `-q`.
 
 ## Adversarial pass
 
@@ -157,7 +163,30 @@ The rest, with what was done:
 
 **#141's first CI run, on 7435772 (before the review fix):** run 52053681815, every job green, ci-memory included. On a Xeon 6975P-C it gave MEDIANS main 664812 KiB, branch 670932 KiB, +6.0 MiB: PASS. That is the CI judgment ruled at 03:50Z on the local refusal.
 
-REVIEWGATE
+**A miss of mine in the review fix, caught locally before any push.** On 95e380f, 6 of the 7 OOM mutants read BROKEN, "its OOM counter could not be read (unread: podman exit 0, …)".
+- `mutverdict-unread` writes a real `unread` sign, and it wrote it into the run's own outputs, which an outer mutant run's `outs` reads.
+- Fixed in 2834c65: the check's files go in a `.tree`, which `outs` excludes.
+- The lesson: a check that plants a sign must keep it where no outer run's sign search can read it.
+
+**On 2834c65, under the lock:** route rc 0; mutverdict and mutverdict-unread ok. MV01, 1316-10, 1320-01 and 1320-02 to 06 were all killed, each by its own plant, read from the nested verdicts:
+- `rtExc` flips `oomexc` (and `oomrt`, whose renode.out on Furnace has the exception only);
+- `rtBare` flips `oombare`;
+- `rtAnchors` turns `oommid` BROKEN;
+- `unreadRead` flips `unread`;
+- `unreadWrite` is killed by `mutverdict-unread`.
+
+Both images run as root, so every CI container can write its sign into the mode-0700 `oom.*`.
+
+**The full gate on 2834c65**, on Furnace under one lock (2026-12-27 05:03:33Z to 08:56:04Z):
+
+| step | result |
+|---|---|
+| `tests/ci/route.sh origin/main` | rc 0: 751 tracked files, 0 failures |
+| `tests/ci/shard.sh 1 1` | rc 0 in 13253 s: 622 cases, 1085 mutants, 1707 of 1707 recorded |
+| `tests/1201/test-budget.sh` | ALL PASS |
+| `tests/1301/ci-memory.sh origin/main HEAD` | PASS: MEDIANS main 759188 KiB, branch 754212 KiB, -4.9 MiB (one branch boot outside its window, left out); release `sha256:a79e7146…`, unchanged |
+| build-release, then `tests/1301/ci-enforcing.sh` | rc 1, one FAIL: `hsi: the budget's pin … does not reach Renode`, with the line present. That is main's pipefail race (F11), posted as a STOP |
+| `tests/1301/ci-enforcing.sh` alone, re-run once as ruled 09:15Z (a) | ENFORCING PASS (09:15:32Z to 09:20:53Z, the same tarball and hash) |
 
 ## Gates
 
