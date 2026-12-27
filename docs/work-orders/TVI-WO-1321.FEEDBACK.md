@@ -99,4 +99,18 @@ On Furnace, from a shared clone, one container at a time under the lock:
   - `tests/ci/route.sh origin/main`: inventory 0 failures (742 tracked files), `class=code`.
   - The mutants BS25 and 1321-01..06: ALL MUTANTS KILLED, each by its named check.
   - `tests/1314/sitting.sh`, every case: 0 failed.
-- **The final head:** see below.
+- **7e46e3a (the final code; this file's handoff commit changes nothing else):**
+  - `tests/ci/route.sh origin/main`: the router's 17 tests pass, inventory 0 failures (743 tracked files), `class=code`.
+  - BS25 and 1321-01..07: ALL MUTANTS KILLED, each by its named check.
+  - `tests/1314/sitting.sh`, every case: 0 failed.
+  - `bench/selftest.sh` in full: 148 ok, 0 failures (the FLAG lines are its standing notes). On 3e3ed79: 146 ok, 0 failures.
+
+## Handoff (parked 2026-12-27T00:4xZ, the owner's cut to three builders)
+
+- **Local head:** the commit that adds this section, on `wo/tvi-1321-pincheck` in `/scratch/forge/tviburi-1321`. Not pushed;
+  no token held.
+- **Done:** the build, both passes, FEEDBACK, and the gates above. The PR body is drafted in
+  `/scratch/forge/tvi1312-work/w1321/pr-body.md`.
+- **Next:** push once (builder push token, `workflows=false`), revoke, open the PR with `s25_builder_open_pr`, and post the
+  head. Then TVI-WO-1316 stage 2 (its own handoff is in `TVI-WO-1316.FEEDBACK.md`).
+- **Open question:** none.
