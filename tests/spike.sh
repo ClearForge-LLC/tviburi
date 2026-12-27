@@ -81,7 +81,8 @@ pinned() { # pinned <n> <command...>: the command n times, each in a subshell pi
   # from Cpus_allowed_list, never a literal: a runner may have fewer), under this suite's pipefail; prints how many passed. A
   # pipe into `grep -q` whose writer outlives the match fails there every time (TVI-WO-1322 step 0: 200 of 200 at 1.2 MiB).
   local n=$1 i ok=0 cpu; shift; cpu=$(sed -n 's/^Cpus_allowed_list:[[:space:]]*//p' /proc/self/status); cpu=${cpu%%[,-]*}
-  for ((i = 0; i < n; i++)); do ( taskset -cp "$cpu" "$BASHPID" >/dev/null && "$@" ) && ok=$((ok + 1)); done; echo "$ok"; }
+  for ((i = 0; i < n; i++)); do ( taskset -cp "$cpu" "$BASHPID" >/dev/null && "$@" ) && ok=$((ok + 1)); done
+  echo "pinned: $ok of $n passed on CPU $cpu: $*" >&2; echo "$ok"; }   # the count in the log, a mutant's kill included
 labelled() { # labelled <test>: a test made a check (TVI-WO-1312 F30; t_sub counts its case's), and one that made more than one
   # gave each a distinct label, a lower-case word. No check is "no verdict", which tests/mutants.sh never counts as a kill.
   [ ${#labels[@]} -gt 0 ] || { echo "FAIL $1: no verdict (it made no check)"; fails=$((fails + 1)); return 0; }
