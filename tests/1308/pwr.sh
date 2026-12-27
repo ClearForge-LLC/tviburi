@@ -91,9 +91,8 @@ sys.exit(0 if eval(sys.argv[2]) else 1)
 ' "$work/$1.stdout" "$2"
 }
 first() { records "$1" "len(recs) >= 1 and (lambda r: $2)(recs[0])"; }
-console() { "$src/scripts/monitor-output" "$work/$1/renode.out"; }
+. "$src/tests/console.sh"   # console, has and readout (TVI-WO-1322)
 after() { console "$1" | grep -A1 -x 'TVIBURI-MARK-AFTER' | tail -n1 | grep -qx '0xAF7E0002'; }
-readout() { console "$1" | grep -A1 -x "R-$2" | tail -n1; }
 passed() { [ "$rc" = 0 ] && grep -qx 'CHECK PASS' "$work/$1.stdout"; }
 passes() { passed "$1" && after "$1"; }
 refuses() { # refuses <name> <rule> <kind> <python expr over r> [peripheral]: the first record, located (a PC), and the only one
@@ -315,7 +314,7 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
   registrations)
     run_case registrations - 'peripherals'
     check "registrations (ruled Q13): peripherals lists pwr once, as the guard; its witness names revision V" \
-      "passed registrations && [ \$(console registrations | grep -c '(GuardedSTM32H7_PWR)') = 1 ] && console registrations | grep -q ' pwr (GuardedSTM32H7_PWR)' \
+      "passed registrations && [ \$(console registrations | grep -c '(GuardedSTM32H7_PWR)') = 1 ] && has registrations -q ' pwr (GuardedSTM32H7_PWR)' \
        && grep -q 'pwr: {\"tviburi\":\"witness\".*\"guard\":\"GuardedSTM32H7_PWR\".*\"revision\":\"V\"' '$work/registrations/renode-log.txt'" ;;
   fields)
     # Gate clause 6 (RUL-17), the cases generated from the release's ledger, pwr recorded (every rule evaluated): each field row's

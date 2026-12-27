@@ -15,7 +15,7 @@
 set -euo pipefail
 
 IMAGE=ghcr.io/clearforge-llc/aethelgard-tools@sha256:8fa6db499afb6997d318c8ea3433fc5dcce5521933227794209dca140e0b44d3
-ACCEPTANCE="unit modf modeled ardupilot generated field stable cfg2first iolock rmw forge stock-forge stock-modf modf-page removed-console crash-console crash-runner nomark conditions fields load crash identity verify reproducible manifest lognames guards teardown witnessed recorded allowlist held splitline mutstale mutverdict routeself labelrecord onmain"
+ACCEPTANCE="unit modf modeled ardupilot generated field stable cfg2first iolock rmw forge stock-forge stock-modf modf-page removed-console crash-console crash-runner nomark conditions fields load crash identity verify reproducible manifest lognames guards teardown witnessed recorded allowlist held pipes splitline mutstale mutverdict routeself labelrecord onmain"
 ADVERSARIAL="adv-removed adv-extra-arg adv-bad-variant adv-hook adv-loglevel adv-spray adv-noend adv-version adv-recorded adv-noname adv-release adv-cache adv-bench"
 ACCEPTANCE="$ACCEPTANCE imagepin"   # TVI-WO-1312 F26: the one image pin, held to Aethelgard's
 ACCEPTANCE="$ACCEPTANCE budgetlisted"   # TVI-WO-1310c: budget-tests' runner class and its verdicts on a listed one
@@ -77,6 +77,12 @@ mapfile -t pins_spi1 < <(pin_lines spi1)
 fails=0
 # A check's label is its text up to the first ": " (TVI-WO-1312 F24): a mutant row's expect, <test>:<label>, names one.
 check() { labels+=("${1%%: *}"); if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails + 1)); fi; }
+pinned() { # pinned <n> <command...>: the command n times, each in a subshell pinned to this process's first allowed CPU (read
+  # from Cpus_allowed_list, never a literal: a runner may have fewer), under this suite's pipefail; prints how many passed. A
+  # pipe into `grep -q` whose writer outlives the match fails there every time (TVI-WO-1322 step 0: 200 of 200 at 1.2 MiB).
+  local n=$1 i ok=0 cpu; shift; cpu=$(sed -n 's/^Cpus_allowed_list:[[:space:]]*//p' /proc/self/status); cpu=${cpu%%[,-]*}
+  for ((i = 0; i < n; i++)); do ( taskset -cp "$cpu" "$BASHPID" >/dev/null && "$@" ) && ok=$((ok + 1)); done
+  echo "pinned: $ok of $n passed on CPU $cpu: $*" >&2; echo "$ok"; }   # the count in the log, a mutant's kill included
 labelled() { # labelled <test>: a test made a check (TVI-WO-1312 F30; t_sub counts its case's), and one that made more than one
   # gave each a distinct label, a lower-case word. No check is "no verdict", which tests/mutants.sh never counts as a kill.
   [ ${#labels[@]} -gt 0 ] || { echo "FAIL $1: no verdict (it made no check)"; fails=$((fails + 1)); return 0; }
@@ -872,7 +878,7 @@ t_splitline() { # TVI-WO-1309 S6b+S8 (ruled 2026-12-07T00:06Z): Renode logs from
   # REGISTERED, and the hse16 print (HSE guard=).
   raw() { local fs=("$@"); [ $# -gt 0 ] || fs=("$src"/tests/13*/*.sh); grep -nE "grep -[a-z]+ '(\^?Q[^']*|[^']*\(\w+\)|REGISTERED[^']*|HSE guard=[^']*|TVICHK[^']*)' '[^']*renode\.out'|tr -d '\\\\r' < '[^']*renode\.out'" "${fs[@]}"; }
   check "plant: splitline: in the plant, a raw read of renode.out misses the query line the log entry split" "! grep -q '$q' '$f'"
-  check "through: splitline: read through scripts/monitor-output, the same line is whole" "'$src/scripts/monitor-output' '$f' | grep -q '$q'"
+  check "through: splitline: read through scripts/monitor-output, the same line is whole" "c=\$('$src/scripts/monitor-output' '$f') && grep -q '$q' <<<\"\$c\""
   # The lint is not vacuous: it finds the raw reads the suites made before this stage (usart.sh's registrations at main 38d4753).
   local old=$work/splitline-raw.sh
   printf '%s\n' "\"passed registrations && grep -q 'usart1 (GuardedSTM32F7_USART)' '\$work/registrations/renode.out'\"" > "$old"
@@ -1135,13 +1141,31 @@ echo "$COMMIT"'; done 2>&1 | paste -sd'|'); }
 
 t_held() { # TVI-WO-1300d F14: every line in scripts/ and tests/ that starts Renode gives it the held pipe, never /dev/null
   starts() { grep -rnE --exclude='*.tsv' '(^|[ ;(/])renode +(--[a-z]|"\$\{args)' "$src/scripts" "$src/tests" 2>/dev/null | grep -vE '^[^:]*:[0-9]+:\s*#|renode --version' ; }
-  check "pipe: held: every Renode started by a harness or the runner reads a held pipe carrying quit (scripts/renode-held, or its --fifo, or the replays' own), none /dev/null ($(starts | wc -l) sites)" \
-    '[ "$(starts | wc -l)" -ge 20 ] && ! starts | grep -q "/dev/null" && ! starts | grep -vqE "renode-held|<\"\\\$held\"|< \"\\\$held\""'
+  # TVI-WO-1322 (C): the lint greps one captured listing. Piped into `grep -q` under pipefail, a listing past one pipe block (4170
+  # bytes at step 0) takes SIGPIPE when grep exits at a bad line, and the `!` then passes it. `[$]` is `\$`, without the escapes.
+  held_lint() { local s; s=$(starts); [ "$(wc -l <<<"$s")" -ge 20 ] && ! grep -q /dev/null <<<"$s" && ! grep -vqE 'renode-held|<"[$]held"|< "[$]held"' <<<"$s"; }
+  # holders [root]: the pids under root (/proc) holding one of the run's pipes open. Each fd listing is captured before the grep
+  # (TVI-WO-1322 (C)): piped, a listing past one pipe block takes SIGPIPE at the match, its holder is dropped, and holders=0 passes.
+  holders() { local q l; for q in "${1:-/proc}"/[0-9]*; do l=$(ls -l "$q/fd" 2>/dev/null) || true; grep -qF "$h/held." <<<"$l" && echo "${q##*/}"; done; true; }
+  # These three from the tree's own text: tests/mutants.sh runs this harness's spike.sh on a mutated tree, so a mutant of them
+  # reaches the checks only through $src's copy (TVI-WO-1322; mutverdict's nested runs reach the rest). A run of HEAD reads HEAD's.
+  local own; own=$(grep -E '^  (starts|held_lint|holders)\(\) \{' "$src/tests/spike.sh"); eval "$own"
+  check "own: held: starts, held_lint and holders are this tree's, one line each" "[ \"\$(wc -l <<<\"\$own\")\" = 3 ]"
+  check "pipe: held: every Renode started by a harness or the runner reads a held pipe carrying quit (scripts/renode-held, or its --fifo, or the replays' own), none /dev/null ($(starts | wc -l) sites)" held_lint
+  # Its plants: a listing whose first line breaks one half (on /dev/null, though held; or not held), then 1.2 MiB of held starts,
+  # each refused 50 of 50 pinned to one CPU, where the pipe form passed both 50 of 50 (step 0). The held lines alone pass.
+  local pl=$work/heldlint
+  # (Each line names no Renode start, so this file's own lines are none of starts'.)
+  seq -f 'tests/x.sh:%g:  "$src/scripts/renode-held" 120 the-start --plain run.resc' 20000 >"$pl.good"
+  { echo 'tests/x.sh:0:  "$src/scripts/renode-held" 120 the-start </dev/null'; cat "$pl.good"; } >"$pl.null"
+  { echo 'tests/x.sh:0:  the-start --plain run.resc'; cat "$pl.good"; } >"$pl.bare"
+  planted_lint() { local f=$1; starts() { cat "$f"; }; held_lint; }
+  check "pinnedlint: held: the lint refuses a listing that starts Renode on /dev/null, or with no held pipe, at its first line and then 1.2 MiB of held starts, 50 of 50 each pinned to one CPU; the held lines alone pass" \
+    "[ \"\$(pinned 50 eval '! planted_lint $pl.null')\" = 50 ] && [ \"\$(pinned 50 eval '! planted_lint $pl.bare')\" = 50 ] && [ \"\$(pinned 5 planted_lint '$pl.good')\" = 5 ]"
   # TVI-WO-1309 S1 (ruled 2026-12-02T02:02Z): the run mode leaves no writer and no pipe directory behind, whether its command
   # ends, times out, or renode-held itself is sent TERM. On the host: no container, no Renode.
   local h=$work/heldtrap r=0
   mkdir -p "$h"
-  holders() { for q in /proc/[0-9]*; do ls -l "$q/fd" 2>/dev/null | grep -qF "$h/held." && echo "${q#/proc/}"; done; true; }
   TMPDIR=$h "$src/scripts/renode-held" 5 sh -c 'read l; [ "$l" = quit ]' || r=$?; echo "ended-rc=$r" >"$h.out"
   r=0; TMPDIR=$h "$src/scripts/renode-held" 1 sleep 5 || r=$?; echo "timeout-rc=$r" >>"$h.out"
   TMPDIR=$h "$src/scripts/renode-held" 30 sleep 2 & local p=$!
@@ -1150,6 +1174,55 @@ t_held() { # TVI-WO-1300d F14: every line in scripts/ and tests/ that starts Ren
   holders | xargs -r kill 2>/dev/null || true
   check "runmode: held: the run mode kills its writer and removes the pipe's directory on exit, for a command that ends, one timed out, and renode-held sent TERM (TVI-WO-1309 S1; $(tr '\n' ' ' <"$h.out"))" \
     "grep -qx ended-rc=0 '$h.out' && grep -qx timeout-rc=124 '$h.out' && grep -qx term-rc=143 '$h.out' && grep -qx 'left=0 holders=0' '$h.out'"
+  # Its plant: a process 4242 whose first fd is one of the run's pipes and 20000 more follow (1.2 MiB of listing), found 50 of 50
+  # pinned to one CPU, where the pipe form dropped it 50 of 50 (step 0).
+  local hp=$work/heldprocs; mkdir -p "$hp/4242/fd"; ln -s "$h/held.planted" "$hp/4242/fd/0"
+  seq -f "$hp/gone/a%g" 20000 | xargs ln -s -t "$hp/4242/fd"
+  check "pinnedholders: held: holders finds a process whose first fd is one of the run's pipes, 20000 more after it, 50 of 50 pinned to one CPU" \
+    "[ \"\$(pinned 50 eval '[ \"\$(holders $hp)\" = 4242 ]')\" = 50 ]"
+}
+
+t_pipes() { # TVI-WO-1322: no check pipes into `grep -q` a writer that can outlive the match. Under pipefail, grep -q exits at its
+  # match, a writer still writing takes SIGPIPE, and the pipeline fails with the line there (or passes, under a `!`): 1320 F11, 1322
+  # step 0. Each plant puts its line 1.2 MiB before the end and runs pinned to one CPU, where the pipe form failed 200 of 200.
+  # The plants come before the lint, so a restored pipe at a plant's site fails that plant first.
+  local d=$work/pipes p='|'
+  mkdir -p "$d/con" "$d/hsi" "$d/hse" "$d/miss"
+  plantcon() { # plantcon <file> [line]: a console in Renode's framing (\r\r\n): a mark, the line, then 1.2 MiB of monitor lines
+    { printf 'TVIBURI-MARK P\r\r\n'; [ $# -lt 2 ] || printf '%s\r\r\n' "$2"; seq -f 'TVIBURI-PAD %g, a monitor line about as long as most' 20000 | sed 's/$/\r\r/'; } >"$1"; }
+  # B: tests/console.sh's has, the guard suites' one way to ask a console for a line.
+  plantcon "$d/con/renode.out" 'gpioPortA (GuardedSTM32_GPIOPort)'
+  check "has: tests/console.sh's has finds a console line 1.2 MiB from the end, 50 of 50 pinned to one CPU" \
+    "[ \"\$( . '$src/tests/console.sh'; work='$d'; pinned 50 has con -q 'gpioPortA (GuardedSTM32_GPIOPort)')\" = 50 ]"
+  # A: ci-enforcing.sh's GC-pin loop and ci-memory.sh's GC-pin line, each run from its own file's text on planted consoles; a
+  # console without the line still fails each (the plant is not vacuous).
+  local enf mem; enf=$(sed -n '/^for b in hsi hse; do$/,/^done$/p' "$src/tests/1301/ci-enforcing.sh")
+  mem=$(grep -F "grep -a -qx 'TVIBURI-GC concurrent=False DOTNET_gcConcurrent=0'" "$src/tests/1301/ci-memory.sh")
+  plantcon "$d/hsi/2-accept.console.txt" 'TVIBURI-GC concurrent=True DOTNET_gcConcurrent=unset'; cp "$d/hsi/2-accept.console.txt" "$d/hse/"
+  plantcon "$d/mem.txt" 'TVIBURI-GC concurrent=False DOTNET_gcConcurrent=0'; plantcon "$d/miss/2-accept.console.txt"
+  enfplant() { # in a subshell: its check is a stub that counts
+    local work=$1 fails=0; check() { eval "$2" || fails=$((fails + 1)); }; eval "$enf"; [ "$fails" = 0 ]; }
+  memplant() { local end=1 con=$1 s=branch r=1 unpinned=; eval "$mem"; [ -z "$unpinned" ]; }
+  check "enforcing: ci-enforcing.sh's GC-pin loop passes planted hsi and hse consoles with the line 1.2 MiB from the end, 50 of 50 pinned to one CPU; one without it fails" \
+    "grep -q 'TVIBURI-GC concurrent=True' <<<\"\$enf\" && [ \"\$(pinned 50 enfplant '$d')\" = 50 ] && mkdir -p '$d/m2' && ln -sfn '$d/miss' '$d/m2/hsi' && ln -sfn '$d/hse' '$d/m2/hse' && ! ( enfplant '$d/m2' )"
+  check "memory: ci-memory.sh's GC-pin line finds the pin in a planted console with the line 1.2 MiB from the end (no unpinned), 50 of 50 pinned to one CPU; one without it is unpinned" \
+    "[ \"\$(wc -l <<<\"\$mem\")\" = 1 ] && [ \"\$(pinned 50 memplant '$d/mem.txt')\" = 50 ] && ! memplant '$d/miss/2-accept.console.txt'"
+  # C, found by the adversarial pass: rcc.sh's notswitched, from its own text, with a has that takes a moment and always misses
+  # (so the loop writes again after grep's exit), refused 50 of 50 pinned; with one that always finds, passed.
+  local ns; ns=$(grep -E '^notswitched\(\) \{' "$src/tests/1300/rcc.sh")
+  nsplant() { eval "$ns"; has() { sleep 0.01; [ "$1" = found ]; }; notswitched "$@"; }
+  check "notswitched: rcc.sh's notswitched refuses a case whose five muxes all miss (its has slow), 50 of 50 pinned to one CPU, and passes one where all are found" \
+    "[ -n \"\$ns\" ] && [ \"\$(pinned 50 eval '! nsplant missing rng adc12 i2c1 usart1 usart2')\" = 50 ] && ( nsplant found rng adc12 )"
+  # The lint: the bare forms step 0 and the passes found (a console, monitor-output, tr -d, starts, an ls -l or a loop piped into grep -q), nowhere in
+  # scripts/, tests/ or bench/ (mutants.tsv, whose rows restore them, aside). Its plant holds each form once and the safe readout.
+  bare() { grep -rnE --exclude='*.tsv' '(console [^|]*|monitor-output[^|]*|tr -d [^|]*|starts[^|]*|ls -l [^|]*|done[[:space:]]*)\|[[:space:]]*grep( -[A-Za-z0-9]+)* -[A-Za-z]*q' "$@"; }
+  local own; own=$(grep -E '^  bare\(\) \{' "$src/tests/spike.sh"); eval "$own"   # the tree's own, as t_held's
+  printf '%s\n' "x=\$(has registrations -q 'a') $p grep -c a" "console registrations $p grep -q 'gpioPortA'" "\"\$src/scripts/monitor-output\" f $p grep -qx TVIBURI-END" \
+    "tr -d '\\r' <f $p grep -a -qx 'TVIBURI-GC'" "! starts $p grep -q /dev/null" "ls -l \"\$q/fd\" $p grep -qF held." "for p in a b; do echo miss; done $p grep -q miss" "console x $p grep -A1 -x M $p tail -n1 $p grep -qx V" >"$d/bare.sh"
+  check "lint: no line in scripts/, tests/ or bench/ pipes a console, monitor-output, tr -d, starts, an ls -l or a loop into grep -q (has, or a captured variable)" \
+    "bare '$src/scripts' '$src/tests' '$src/bench'; [ \$? = 1 ]"
+  check "lintplant: the lint finds each of the six bare forms in its plant, and neither a captured read nor the readout form" \
+    "[ -n \"\$own\" ] && [ \"\$(wc -l <<<\"\$own\")\" = 1 ] && [ \"\$(bare '$d/bare.sh' | cut -d: -f1 | paste -sd' ')\" = '2 3 4 5 6 7' ]"
 }
 
 t_witnessed() {
