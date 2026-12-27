@@ -98,7 +98,7 @@ sys.exit(0 if b == [(f, \"refuted, ruled\") for f in (\"P4\", \"R1\", \"R12\")] 
     # TVI-WO-1321: bench/selftest.sh's section (0) alone, on this tree: each refusal's plants, counted (its output in a
     # file no mutation sign reads).
     BENCH_PINS_ONLY=1 TVIBURI_SCRATCH="$work" "$src/bench/selftest.sh" "$work/$c.tree" >"$work/$c.pins" 2>&1 || true
-    for k in dup:3 stray:5 excl:3; do
+    for k in dup:3 stray:6 excl:3; do
       check "pin-${k%:*}: bench/selftest.sh's ${k#*:} ${k%:*} plants pass" "[ \$(grep -c '^ok   ${k%:*}: ' '$work/$c.pins') = ${k#*:} ]"
     done
     sed -i 's/CKSEL_AFTER=0x02020200/CKSEL_AFTER=0x02020201/' "$work/$c.tree/model/bench-checks.tsv"

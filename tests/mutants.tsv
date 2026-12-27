@@ -1094,3 +1094,4 @@ BS27-nrsToPer	model/GuardedSTM32H7_RCC.cs	!pll1qRan && m.Def.Sources[m.Selector]
 1321-05-exclusionUnused	bench/pincheck.sh	for e in ex if tuple(e) not in used]	for e in ex if False]	sitting-pinned	sitting-pinned:pin-excl
 1321-06-excludedCounted	bench/pincheck.sh	mine += [] if out else [x[0]]	mine += [x[0]]	sitting-pinned	sitting-pinned:pin-excl
 1321-07-strayDir	bench/pincheck.sh	 or (os.path.exists(p) and not os.path.isfile(p)):	:	sitting-pinned	sitting-pinned:pin-stray
+1321-08-straySub	bench/pincheck.sh	'/' in n or 	(empty)	sitting-pinned	sitting-pinned:pin-stray

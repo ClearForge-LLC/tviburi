@@ -60,7 +60,7 @@ planted '^bench/results/2026-12-25.tsv: sha256 [0-9a-f]*, pinned ' && ok "result
 cp "$src/bench/results/2026-12-25.tsv" "$pt/bench/results/"; : >"$pt/bench/results/2026-12-26.tsv"
 planted 'bench/results/2026-12-26.tsv: not pinned' && ok "results pin plant: an unpinned results file fails" || fail "results pin plant: an unpinned file: '$out'"
 # TVI-WO-1321's plants, each on the clean copy: a duplicate id (in a results file, then each ledger), a stray pin (outside
-# bench/results by .., by an absolute path, a pinned link, a pin through a linked bench/results, and a directory), and a ruling's exclusion (the only match excluded; an exclusion that
+# bench/results by .., by an absolute path, a pinned link, a pin through a linked bench/results, a file in a subdirectory, and a directory), and a ruling's exclusion (the only match excluded; an exclusion that
 # matches nothing; a second line for an id under another firmware, excluded, which passes). A results file changed is repinned.
 r=bench/results/2026-12-25.tsv
 pin() { echo "# results pinned: $(sha256sum <"$pt/$2" | cut -d' ' -f1) $1" >>"$pt/bench/selftest.sh"; }   # pin <as> <file>
@@ -84,6 +84,9 @@ planted '^bench/results/link.tsv: a pin names a regular file directly under benc
 clean; mv "$pt/bench/results" "$pt/real"; ln -s ../real "$pt/bench/results"
 planted "^$r: a pin names a regular file directly under bench/results/, and this is not one; " \
   && ok "stray: a pin through a linked bench/results fails, naming it" || fail "stray: a linked bench/results: '$out'"
+clean; mkdir "$pt/bench/results/sub"; cp "$pt/$r" "$pt/bench/results/sub/x.tsv"; pin bench/results/sub/x.tsv bench/results/sub/x.tsv
+planted '\(^\|; \)bench/results/sub/x.tsv: a pin names a regular file directly under bench/results/, and this is not one$' \
+  && ok "stray: a pinned file in a subdirectory of bench/results fails, naming it" || fail "stray: a subdirectory's file: '$out'"
 clean; mkdir "$pt/bench/results/sub"; echo "# results pinned: $(printf %064d 0) bench/results/sub" >>"$pt/bench/selftest.sh"
 planted '^bench/results/sub: a pin names a regular file directly under bench/results/, and this is not one$' \
   && ok "stray: a pinned directory fails, naming it" || fail "stray: a pinned directory: '$out'"

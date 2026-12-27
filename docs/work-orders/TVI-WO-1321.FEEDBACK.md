@@ -15,7 +15,8 @@ Commits:
    or `<file>: id <X> is on <n> rows`.
 2. **Strays.** A pin is checked before anything is hashed. Its resolved path must be `bench/results/<n>` under the tree's
    resolved root, and it must be a regular file. That refuses:
-   - a `..`, an absolute path, or a `/` in the name (the join is not normalized, so it never equals a resolved path);
+   - a `/` in the name (a file in a subdirectory: review of #140, F1);
+   - a `..` or an absolute path (neither resolves to its unnormalized join);
    - a link anywhere on the path, `bench/` and `bench/results/` included;
    - a directory.
 
@@ -32,18 +33,18 @@ Commits:
      rules out any model change.
    - **RULING 5,** for TVI-WO-1314b: its form is written out in `bench/selftest.sh`'s section (0) comment. The 12-24 file is
      not admitted here.
-4. **The plants:** 11 in `bench/selftest.sh` section (0), each on a clean copy of the committed pins, results and ledgers:
+4. **The plants:** 12 in `bench/selftest.sh` section (0), each on a clean copy of the committed pins, results and ledgers:
    - **dup (3):** two R14 lines in the results file (repinned); two R14 rows in `bench-checks.tsv`; two P4 rows in
      `bench-rulings.tsv`.
-   - **stray (5):** a pin through `..`; an absolute pin; a pinned link; a pin through a linked `bench/results`; a pinned
-     directory.
+   - **stray (6):** a pin through `..`; an absolute pin; a pinned link; a pin through a linked `bench/results`; a pinned
+     file in a subdirectory; a pinned directory.
    - **excl (3):** R14's only line excluded; an exclusion that matches nothing; a second R14 line under another firmware,
      excluded, which passes. That is RULING 5's shape, and without the exclusion it fails as a duplicate.
 
    `BENCH_PINS_ONLY=1` runs section (0) alone. `tests/1314/sitting.sh`'s `pinned` case runs it on its tree, with one labelled
    check per gap (`pin-dup`, `pin-stray`, `pin-excl`), because the mutation harness reaches only spike cases and never
    `bench/selftest.sh`.
-5. **The mutants:** 1321-01 to 1321-07, one per guard, each expecting its gap's check.
+5. **The mutants:** 1321-01 to 1321-08, one per guard, each expecting its gap's check.
 
 ## For TVI-WO-1314b (the 12-24 file)
 
@@ -91,6 +92,16 @@ A fresh reviewer ran the four questions over the diff. All four of its proposals
 Every mutant anchor is in `bench/pincheck.sh`'s code, which the pass left alone.
 
 Reduction pass (diff): −8 net · 3 duplicates removed · 1 dead path removed · 9 protected kept · 0 findings
+
+## Review of #140 (architect, 2026-12-27T01:45Z)
+
+- **F1, fixed:** a pin to a file in a subdirectory of `bench/results` passed. `n` was `sub/x.tsv`, whose join equals its
+  resolved path.
+- **The miss was mine.** The narrowing in 7807699 dropped the `'/' in n` test on the claim that the unnormalized join never
+  equals a resolved path. That holds for `..` and an absolute path, but not for a plain subpath. The reduction pass and I both
+  missed it, and no plant covered it.
+- **Now:** `'/' in n` is refused by name, with a plant (a pinned `bench/results/sub/x.tsv`) and mutant 1321-08. An unpinned
+  subdirectory was already refused: the top-level listing names it as "not pinned".
 
 ## Gates
 

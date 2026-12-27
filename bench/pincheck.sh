@@ -22,8 +22,9 @@ lines, used = [], set()
 for f, sha in sorted(pins.items()):
     p = os.path.join(t, f)
     n = f[len('bench/results/'):] if f.startswith('bench/results/') else ''
-    # resolved, it is bench/results/<n> itself: no link on its way, and no .., absolute path or / in n (the join is not normalized)
-    if os.path.realpath(p) != os.path.join(os.path.realpath(t), 'bench/results', n) or (os.path.exists(p) and not os.path.isfile(p)):
+    # n is one name (a subdirectory's file is never listed, so never needs a pin); resolved, the pin is bench/results/<n> itself:
+    # no link on its way, no .. and no absolute path (neither resolves to its unnormalized join); and a regular file
+    if '/' in n or os.path.realpath(p) != os.path.join(os.path.realpath(t), 'bench/results', n) or (os.path.exists(p) and not os.path.isfile(p)):
         bad.append(f + ': a pin names a regular file directly under bench/results/, and this is not one')
         continue
     got = hashlib.sha256(open(p, 'rb').read()).hexdigest() if os.path.isfile(p) else 'missing'
