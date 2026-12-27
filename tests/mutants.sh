@@ -95,25 +95,30 @@ outs() { (cd "$work" && grep -rhoE --exclude-dir='*.tree' --exclude-dir=src --ex
 #     under the suite's load (mutverdict 2026-12-26 22:04Z: one oom row's scope journaled its failure but not its start).
 # Then Renode's own runtime ran out, which kills no process (8 of 10 of the runner's 200M runs, run 52009741178): in its renode.out,
 # the exception, or the runtime's bare `Out of memory.` when it cannot make one (2 of 10 of oomrt's pwr.sh on a runner, run
-# 52023594449). Neither is in any of 3,633 earlier renode.out on Furnace's /scratch.
+# 52023594449). Neither is in any of 3,633 earlier renode.out on Furnace's /scratch. Last, a kernel count that could not be
+# read is no verdict too (#141 review, S2): CI's `unread` (tests/ci/container.sh), or Furnace's scopes not listed. The sign
+# files are read on every host, so t_mutverdict's planted ones hold each reason on Furnace and on CI.
 oomed() {
-  local x= j u
-  if [ "${TVIBURI_CI:-}" = 1 ]; then
-    x=$(outs --include='*.oom' '^oom_kill [1-9][0-9]*')
-  elif ! j=$(systemctl --user list-units --all --plain --no-legend --full 'run-p*.scope' 2>/dev/null); then
-    x="its scopes could not be listed"
-  else
-    for u in $(awk -v own="$(printf '%s\n' "$work/$1" "$work"/spike.*)" '
-        BEGIN { n = split(own, P, "\n") }
-        $1 ~ /^run-p[0-9]+-i[0-9]+\.scope$/ {   # each mount source (-v SRC:...) in its capped-run command, its description
-          s = $0; while (match(s, / -v [^: ]+:/)) { m = substr(s, RSTART + 4, RLENGTH - 5); s = substr(s, RSTART + RLENGTH)
-            for (k = 1; k <= n; k++) if (P[k] != "" && index(m "/", P[k] "/") == 1 && index(m, P[k] "/mutants.") != 1) { print $1; next } } }' <<<"$j"); do
-      [ "$(systemctl --user show -p Result --value "$u" 2>/dev/null)" != oom-kill ] || { x=$u; break; }
-    done
+  local x j u n=
+  x=$(outs --include='*.oom' '^oom_kill [1-9][0-9]*')   # read on every host: off CI only a plant writes one
+  if [ -z "$x" ] && [ "${TVIBURI_CI:-}" != 1 ]; then
+    if ! j=$(systemctl --user list-units --all --plain --no-legend --full 'run-p*.scope' 2>/dev/null); then
+      n="its scopes could not be listed (systemctl --user)"
+    else
+      for u in $(awk -v own="$(printf '%s\n' "$work/$1" "$work"/spike.*)" '
+          BEGIN { n = split(own, P, "\n") }
+          $1 ~ /^run-p[0-9]+-i[0-9]+\.scope$/ {   # each mount source (-v SRC:...) in its capped-run command, its description
+            s = $0; while (match(s, / -v [^: ]+:/)) { m = substr(s, RSTART + 4, RLENGTH - 5); s = substr(s, RSTART + RLENGTH)
+              for (k = 1; k <= n; k++) if (P[k] != "" && index(m "/", P[k] "/") == 1 && index(m, P[k] "/mutants.") != 1) { print $1; next } } }' <<<"$j"); do
+        [ "$(systemctl --user show -p Result --value "$u" 2>/dev/null)" != oom-kill ] || { x=$u; break; }
+      done
+    fi
   fi
   [ -z "$x" ] || { echo "the kernel OOM-killed a process in its container ($x)"; return; }
   x=$(outs --include=renode.out 'System\.OutOfMemoryException|^Out of memory\.$')
-  [ -z "$x" ] || echo "Renode ran out of memory in its runtime ($x in its renode.out)"
+  [ -z "$x" ] || { echo "Renode ran out of memory in its runtime ($x in its renode.out)"; return; }
+  [ -n "$n" ] || n=$(outs --include='*.oom' '^unread: .*' | cut -c1-120)
+  [ -z "$n" ] || echo "its OOM counter could not be read ($n)"
 }
 
 alive=0
