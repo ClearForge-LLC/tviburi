@@ -993,7 +993,8 @@ t_mutverdict() { # TVI-WO-1312 F24 (ruled 2026-12-24T14:48Z Q3): a mutant is kil
   [ "$fails" = "$f0" ] || { echo "  mutverdict rc=$rc"; sed 's/^/  mutverdict stderr: /' "$work/mutverdict.stderr.txt" | tail -n 5 | cut -c1-300; sed -nE 's/^(killed|ALIVE|STALE|WRONG|BROKEN) +/  mutverdict verdict: &/p' "$work/mutverdict.verdicts" | cut -c1-300; }
   # #141 review, S2: tests/ci/container.sh with its podman stood in for. A container that ran and left no sign leaves
   # `unread`; one that left its sign keeps it; podman's own failure (125) starts no oom-sign and leaves none; each exit passed.
-  local cu=$work/mutverdict-unread
+  # Its files in a .tree, which no outer run's sign search reads (tests/mutants.sh outs): its `unread` is this check's, no sign.
+  local cu=$work/mutverdict-unread.tree
   bash -c 'here=$1
     podman() { local a; for a; do case $a in *:/tviburi-oom) d=${a%:/tviburi-oom} ;; esac; done
       case $P in sign) echo "oom_kill 0" >"$d/kernel.oom"; return 3 ;; err) return 125 ;; esac; }

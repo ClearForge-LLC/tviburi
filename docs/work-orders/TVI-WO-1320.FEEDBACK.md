@@ -107,12 +107,22 @@ Then again on the final code, run 52025918872 (a0eab17), every run green and mut
   - the CI `*.oom` search and `scripts/oom-sign`'s write;
   - Furnace's `Result` check and its nested-run exception.
 
-  A mutant of either is ALIVE on the other host by construction, and `tests/mutants.tsv` has no host-scoped row. Each is held only by the `oom` plant on its own host, measured there. Proposal for the backlog: a host column, or a skip of a row on the other host that `SKIP`s and is counted (not built).
+  A mutant of either is ALIVE on the other host by construction, and `tests/mutants.tsv` has no host-scoped row. Each is held only by the `oom` plant on its own host, measured there. Since the #141 review, the `unread` reason and its read are host-neutral: the `*.oom` signs are read on every host, `container.sh`'s write is held by `mutverdict-unread`, and both have mutants (1320-05, 1320-06). The `^oom_kill [1-9]` read is not: on Furnace no container writes one, so the `oom` row is read by its scope there. Proposal for the backlog: a host column, or a skip of a row on the other host that `SKIP`s and is counted (not built).
 - **F3. The nested-run exceptions are proven by the gate, not by a mutant.** Furnace's `/mutants.` mount exception and `outs`' `--exclude-dir='mutants.*'` matter only when the outer run is itself a mutant of mutverdict. Every such mutant (MV01-MV09, 1316-10, 1320-01, 1320-02) reads killed and not BROKEN only if the exception holds, so a broken exception shows as BROKEN rows in the gate.
 - **F4. The bench kit keeps its own CI `container()`s:** `bench/selftest.sh` (the enforcing job runs it) and `bench/build.sh`. No `spike.sh` case runs them, so no mutant run reaches them and nothing reads a sign there (ruled 23:55Z). When a bench case gains an OOM row, they move onto `tests/ci/container.sh`. Since #140 (merged in at the close), `tests/1314/sitting.sh` runs `bench/selftest.sh` with `BENCH_PINS_ONLY=1`. That path exits at its section (0), before its first container (`bench/selftest.sh:99`, then `:103`), so the ruling's basis still holds.
 - **F5. Failed OOM scopes accumulate in forge's user manager.** There are about 250, from tvi1312, tvi1314 and 1320's plants, because a scope stopped for `oom-kill` stays loaded as failed until `reset-failed`. This predates 1320, and I reset no one's. Each oom row adds one; the reader's list grows with them.
 - **F6. A kernel kill under capped-run can leave the container running** after its scope is stopped. One of mine ran for about 10 minutes after probe set A's run 1, outside any cap, until I removed it by its mounts. The `oom` row now names its container and removes it by that name after the nested run (ruled 21:35Z).
-- **F7. Tokens.** The builders' push token can't dispatch (contents and workflows, no `actions:write`), so the probe was push-triggered on `probe/tvi-1320`. It used 8 `workflows=true` tokens, each revoked at once with HTTP 204: step 0, runner plants, five greens, three diagnostics, the final five, and the branch's deletion.
+- **F7. Tokens.** The builders' push token can't dispatch (contents and workflows, no `actions:write`), so the probe was push-triggered on `probe/tvi-1320`. It used 8 `workflows=true` tokens, each revoked at once with HTTP 204: step 0, runner plants, five greens, three diagnostics, the final five, and the branch's deletion. Then one `workflows=false` token for #141's first push, and one for the review fix, each revoked at once.
+- **F8. Ruled limit (#141 review, S3): a missing command inside a CI container no longer reads as podman's `Error:`.**
+  - With `scripts/oom-sign` as the entrypoint, the shell runs CMD. A command that doesn't exist ends `/tviburi-oom-sign: 7: X: not found` with exit 127.
+  - Before, podman printed `Error: …`, which `tests/mutants.sh:163` reads as BROKEN ("its container did not run").
+  - No current row reaches it: `nocontainer` and `regenbox` use a missing image, which podman still refuses with `Error:`.
+  - A future row that names a missing command would read as killed or WRONG by its check, not BROKEN.
+- **F9. The `oom` plant demands the kernel's reason by measurement only (#141 review, N5).**
+  - Heap 1 GiB under 200M was a kernel kill 10 of 10 on each host, and 10 of 10 again under CI on the final code.
+  - Nothing forces the order of the two OOMs, and F1 (why the runner's runtime gives out first) is still open.
+  - A runner where the runtime still throws first would read `oom` BROKEN with the runtime's reason, and mutverdict would fail on its exact grep. Read that as F1, not as a reader fault.
+- **F10. `OutOfMemoryException` is not only a heap exhausted (#141 review, N6).** .NET also throws it for an array dimension past its limit. No model array is sized by input today, so in a Renode run the text means memory. A model that sizes an array by input would make that a false BROKEN, a no-verdict, never a false kill.
 
 ## Adversarial pass
 
@@ -127,6 +137,27 @@ The rest, with what was done:
 - **On CI, PID 1 in each container is now `sh` (oom-sign).** It passes CMD's exit status through, and no harness signals its container's PID 1.
 - **`$work/oom.*` directories accumulate, one per CI `container()` call.** Each is empty unless the kernel killed a process there. They sit in the harness's own `$work`, which the harnesses keep with their outputs; I first wrote that they remove it, and they don't. `mutants.sh` removes each row's tree and `spike.*` after the row, and a runner's disk goes with the job. Only `TVIBURI_CI=1` makes them, so never on Furnace.
 - **A run aborted early leaves the oom row's named container.** The row's `podman rm -f` runs after the nested run; a test killed before that leaves it, as F6 records.
+
+## The #141 review (2026-12-27T04:40Z), fixed before CI
+- **B1 (blocking): the runtime sign's two texts were held only together.** `1320-02` broke both in one edit, so a mutant deleting one survived.
+  - Now each text is planted alone in t_mutverdict, in the planted `pwr-quoted` case, which runs no container:
+    - `oombare` (the bare line) and `oomexc` (the exception) read BROKEN by exact reason;
+    - `oommid` (the bare text mid-line, and with more after it) reads killed.
+  - The mutant is now three: `1320-02-rtExc`, `1320-03-rtBare` and `1320-04-rtAnchors`, each killed by its plant.
+- **S2: `scripts/oom-sign` failed open.** With no readable `memory.events`, or a failed write, it wrote no sign, so a real kernel kill read as killed.
+  - Now `oom-sign` writes the count whenever it reads one, 0 included.
+  - `tests/ci/container.sh` writes `unread: podman exit N, …` when a container that ran left no sign. It writes nothing on podman's own failures, 125 to 127.
+  - `oomed` reads `unread` as BROKEN: "its OOM counter could not be read".
+  - The `*.oom` signs are now read on every host. Off CI, only a plant writes one, so the `unread` plant holds on Furnace and on CI.
+  - The new case `mutverdict-unread` runs `container.sh` with podman stood in for: none, a sign, and podman's own failure, each exit passed through.
+  - Mutants `1320-05-unreadWrite` (killed by `mutverdict:mutverdict-unread`) and `1320-06-unreadRead` (killed by the `unread` plant).
+- **Nit, fixed:** Furnace's "its scopes could not be listed" used to read as "the kernel OOM-killed…". It now reads as "its OOM counter could not be read (its scopes could not be listed (systemctl --user))".
+- **S3, N5 and N6 are FEEDBACK rows, as ruled:** F8, F9 and F10.
+- **Clean in the review:** Q2 (16 harnesses, the others unreached), Q5 (no model, platform, firmware, guard or release change), the `^Out of memory\.$` anchor, and `oom-sign`'s exit passthrough.
+
+**#141's first CI run, on 7435772 (before the review fix):** run 52053681815, every job green, ci-memory included. On a Xeon 6975P-C it gave MEDIANS main 664812 KiB, branch 670932 KiB, +6.0 MiB: PASS. That is the CI judgment ruled at 03:50Z on the local refusal.
+
+REVIEWGATE
 
 ## Gates
 
