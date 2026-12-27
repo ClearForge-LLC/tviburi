@@ -115,6 +115,9 @@ On Furnace, from a shared clone, one container at a time under the lock:
   - BS25 and 1321-01..07: ALL MUTANTS KILLED, each by its named check.
   - `tests/1314/sitting.sh`, every case: 0 failed.
   - `bench/selftest.sh` in full: 148 ok, 0 failures (the FLAG lines are its standing notes). On 3e3ed79: 146 ok, 0 failures.
+- **84bf98b (review F1):** route ok (17 tests, inventory 0 failures, `class=code`); BS25 and 1321-01..08 ALL MUTANTS
+  KILLED, each by its named check; `sitting.sh` every case 0 failed; selftest section (0) ALL PASS. The full selftest is CI's
+  enforcing job (only section (0) changed since 7e46e3a's full run).
 
 ## Handoff (parked 2026-12-27T00:4xZ, the owner's cut to three builders)
 
