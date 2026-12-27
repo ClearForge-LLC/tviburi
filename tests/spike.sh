@@ -58,7 +58,7 @@ mkdir -p "$scratch"
 work=$(mktemp -d "$scratch/spike.XXXXXX")
 
 if [ "${TVIBURI_CI:-}" = 1 ]; then
-  container() { podman run --rm --network none "$@"; }
+  . "$here/tests/ci/container.sh"   # container(): the one CI definition (TVI-WO-1320)
 else
   [ -x "$HOME/bin/capped-run" ] || { echo "no ~/bin/capped-run; TVIBURI_CI=1 is for CI runners only" >&2; exit 2; }
   container() { nice -n 10 "$HOME/bin/capped-run" --mem 8G -- --rm --network none "$@"; }
@@ -944,9 +944,30 @@ t_mutverdict() { # TVI-WO-1312 F24 (ruled 2026-12-24T14:48Z Q3): a mutant is kil
     # and the arithmetic error alone, before a check that fails on its own: a kill, since that error is no sign
     printf 'arithonly\ttests/1308/pwr.sh\t%s\t%s\tpwr-second\tpwr-second\n' '      "refuses second TVI-PWR-SUPPLY' "      \"bash -c '(( 1 + ))'; false && refuses second TVI-PWR-SUPPLY"
     printf 'regenbox\ttests/1303/dma.sh\t%s\t%s\tdma-regen\tdma-regen\n' '"$IMAGE" python3 -I /repo/tests/1303/fields.py' '"$IMAGE-none" python3 -I /repo/tests/1303/fields.py'
-    # F33: pwr.sh's container held to 200M on both branches, CI's podman and Furnace's capped-run, so the kernel kills Renode
-    local cr='; }\nelse\n  [ -x "$HOME/bin/capped-run" ] || { echo "no ~/bin/capped-run; TVIBURI_CI=1 is for CI runners only" >&2; exit 2; }\n  container() { nice -n 10 "$HOME/bin/capped-run" --mem'
-    printf 'oom\ttests/1308/pwr.sh\t%s\t%s\tpwr-second\tpwr-second\n' "--network none \"\$@\"$cr 8G" "--network none --memory 200m --memory-swap 200m \"\$@\"$cr 200M"
+    # F33, TVI-WO-1320 (ruled 2026-12-26T21:35Z Q1): a run that ran out of memory, each way, on both branches (CI's podman and
+    # Furnace's capped-run). oom: pwr.sh's container held to 200M, with Renode's runtime allowed 1 GiB, so the kernel kills
+    # (10 of 10 on each host); its container named, and removed after, as a kernel kill under capped-run can leave it running.
+    # oomrt: the runtime allowed 32 MiB under the usual cap, so Renode throws System.OutOfMemoryException and nothing is killed
+    # (10 of 10 on each host). DOTNET_GCHeapHardLimit is hex.
+    # Each wraps the one CI container() (tests/ci/container.sh), never a copy of it: options before the harness's own.
+    local cr='\nelse\n  [ -x "$HOME/bin/capped-run" ] || { echo "no ~/bin/capped-run; TVIBURI_CI=1 is for CI runners only" >&2; exit 2; }\n  container() { nice -n 10 "$HOME/bin/capped-run" --mem'
+    local cs='container.sh"' one='   # container(): the one CI definition (TVI-WO-1320)' wrap='; eval "ci_$(declare -f container)"; container() { ci_container'
+    local oc=tviburi-oom-$$ g=DOTNET_GCHeapHardLimit
+    printf 'oom\ttests/1308/pwr.sh\t%s\t%s\tpwr-second\tpwr-second\n' "$cs$one$cr 8G -- --rm --network none \"\$@\"" \
+      "$cs$wrap --memory 200m --memory-swap 200m -e $g=0x40000000 --name $oc \"\$@\"; }$cr 200M -- --rm --network none -e $g=0x40000000 --name $oc \"\$@\""
+    printf 'oomrt\ttests/1308/pwr.sh\t%s\t%s\tpwr-second\tpwr-second\n' "$cs$one$cr 8G -- --rm --network none \"\$@\"" \
+      "$cs$wrap -e $g=0x2000000 \"\$@\"; }$cr 8G -- --rm --network none -e $g=0x2000000 \"\$@\""
+    # #141 review, B1 and S2: each sign's text alone, in the planted case that runs no container (pwr-quoted), and a near miss.
+    # oombare: the runtime's bare line alone (as 2 of 10 of oomrt's pwr.sh printed it on a runner, run 52023594449); oomexc: the
+    # exception alone; oommid: the bare text mid-line, and with more after it, so no sign (killed); unread: a kernel count
+    # that could not be read (tests/ci/container.sh's `unread`).
+    local q='>"$work/quoted.verdicts"; check "quoted: it passes" true' qf='>"$work/quoted.verdicts"; echo'
+    printf 'oombare\ttests/1308/pwr.sh\t%s\t%s\tpwr-quoted\tpwr-quoted\n' "$q" "$qf \"Out of memory.\" >\"\$work/renode.out\"; check \"quoted: it passes\" false"
+    printf 'oomexc\ttests/1308/pwr.sh\t%s\t%s\tpwr-quoted\tpwr-quoted\n' "$q" \
+      "$qf \"Unhandled exception. System.OutOfMemoryException: Insufficient memory.\" >\"\$work/renode.out\"; check \"quoted: it passes\" false"
+    printf 'oommid\ttests/1308/pwr.sh\t%s\t%s\tpwr-quoted\tpwr-quoted\n' "$q" \
+      "$qf \"renode: Out of memory.\" >\"\$work/renode.out\"; echo \"Out of memory. and more\" >>\"\$work/renode.out\"; check \"quoted: it passes\" false"
+    printf 'unread\ttests/1308/pwr.sh\t%s\t%s\tpwr-quoted\tpwr-quoted\n' "$q" "$qf \"unread: planted\" >\"\$work/planted.oom\"; check \"quoted: it passes\" false"
     # A nested run's verdict text is not a sign (main 269365b, shard 3): pwr.sh's planted `quoted` case writes one, "it does
     # not build: error: could not compile", to a .verdicts file and passes. Failed, it is killed; with its text moved to a
     # .out file (where this case kept the nested run's verdicts before), the same failure is BROKEN.
@@ -959,12 +980,30 @@ t_mutverdict() { # TVI-WO-1312 F24 (ruled 2026-12-24T14:48Z Q3): a mutant is kil
   # stderr, where a planted mutants.sh's own parse error or a router that does not build would show, is still read.
   local f0=$fails
   env -u TVIBURI_MUTANTS TVIBURI_SCRATCH="$work" "$t/tests/mutants.sh" "$t" >"$work/mutverdict.verdicts" 2>"$work/mutverdict.stderr.txt" || rc=$?
+  podman rm -f "$oc" >/dev/null 2>&1 || true   # the oom row's own container, if the kill left it (TVI-WO-1320; by its name only)
   check "mutverdict: each row by its expected check: right killed, wrong, unnamed and cross WRONG, broken BROKEN (it does not build), silent BROKEN (no verdict); a nested verdict's text read as a sign only from a .out file; exit 1" \
     "[ $rc = 1 ] && grep -E '^(killed|ALIVE|STALE|WRONG|BROKEN) ' '$work/mutverdict.verdicts' | tr -s ' ' | cut -d' ' -f1-4 | tr '\n' '|' \
-       | grep -qx 'killed right by: splitline:raw|WRONG wrong (expects splitline:through;|WRONG unnamed (expects splitline,|WRONG cross (expects verify;|BROKEN broken (it does|BROKEN silent (pwr-zero gave|BROKEN hang (Renode reached|BROKEN nocontainer (its container|BROKEN pysyntax (a Python|BROKEN platform (its platform|BROKEN parsecond (a script|BROKEN awkparse (a script|BROKEN parselate (a script|killed arithonly by: pwr-second|BROKEN regenbox (its container|BROKEN oom (the kernel|killed verdicts by: pwr-quoted|BROKEN outfile (it does|' \
-       && grep -q '^BROKEN broken (it does not build: error CS1061' '$work/mutverdict.verdicts'"
+       | grep -qx 'killed right by: splitline:raw|WRONG wrong (expects splitline:through;|WRONG unnamed (expects splitline,|WRONG cross (expects verify;|BROKEN broken (it does|BROKEN silent (pwr-zero gave|BROKEN hang (Renode reached|BROKEN nocontainer (its container|BROKEN pysyntax (a Python|BROKEN platform (its platform|BROKEN parsecond (a script|BROKEN awkparse (a script|BROKEN parselate (a script|killed arithonly by: pwr-second|BROKEN regenbox (its container|BROKEN oom (the kernel|BROKEN oomrt (Renode ran|BROKEN oombare (Renode ran|BROKEN oomexc (Renode ran|killed oommid by: pwr-quoted|BROKEN unread (its OOM|killed verdicts by: pwr-quoted|BROKEN outfile (it does|' \
+       && grep -q '^BROKEN broken (it does not build: error CS1061' '$work/mutverdict.verdicts' \
+       && grep -q '^BROKEN oom (the kernel OOM-killed a process in its container (' '$work/mutverdict.verdicts' \
+       && grep -qE '^BROKEN oomrt \\(Renode ran out of memory in its runtime \\((System\\.OutOfMemoryException|Out of memory\\.) in its renode\\.out\\);' '$work/mutverdict.verdicts' \
+       && grep -q '^BROKEN oombare (Renode ran out of memory in its runtime (Out of memory. in its renode.out);' '$work/mutverdict.verdicts' \
+       && grep -q '^BROKEN oomexc (Renode ran out of memory in its runtime (System.OutOfMemoryException in its renode.out);' '$work/mutverdict.verdicts' \
+       && grep -q '^BROKEN unread (its OOM counter could not be read (unread: planted);' '$work/mutverdict.verdicts'"
   # Diagnostics only: on a failure, each nested verdict (rc and the reason), indented so none reads as a check or a verdict.
   [ "$fails" = "$f0" ] || { echo "  mutverdict rc=$rc"; sed 's/^/  mutverdict stderr: /' "$work/mutverdict.stderr.txt" | tail -n 5 | cut -c1-300; sed -nE 's/^(killed|ALIVE|STALE|WRONG|BROKEN) +/  mutverdict verdict: &/p' "$work/mutverdict.verdicts" | cut -c1-300; }
+  # #141 review, S2: tests/ci/container.sh with its podman stood in for. A container that ran and left no sign leaves
+  # `unread`; one that left its sign keeps it; podman's own failure (125) starts no oom-sign and leaves none; each exit passed.
+  # Its files in a .tree, which no outer run's sign search reads (tests/mutants.sh outs): its `unread` is this check's, no sign.
+  local cu=$work/mutverdict-unread.tree
+  bash -c 'here=$1
+    podman() { local a; for a; do case $a in *:/tviburi-oom) d=${a%:/tviburi-oom} ;; esac; done
+      case $P in sign) echo "oom_kill 0" >"$d/kernel.oom"; return 3 ;; err) return 125 ;; esac; }
+    . "$here/tests/ci/container.sh"
+    for P in none sign err; do work=$2/$P; mkdir -p "$work"; r=0; container img true || r=$?
+      echo "$P $r $(cat "$work"/oom.*/kernel.oom 2>/dev/null || echo none)"; done' _ "$src" "$cu" >"$cu.txt" 2>&1
+  check "mutverdict-unread: CI's container(): a container that left no sign leaves unread, one that did keeps it, podman's own failure leaves none; each exit passed through" \
+    "[ \"\$(paste -sd'|' '$cu.txt')\" = 'none 0 unread: podman exit 0, no sign from scripts/oom-sign|sign 3 oom_kill 0|err 125 none' ]"
   sed -i 's/check "through: splitline:/check "plant: splitline:/' "$t/tests/spike.sh"
   rc=0; TVIBURI_TESTS=splitline TVIBURI_SCRATCH="$work" "$t/tests/spike.sh" "$t" >"$work/mutverdict-labels.out" 2>&1 || rc=$?
   check "mutverdict-labels: a test whose checks share a label (splitline's plant, twice) fails, naming the label" \

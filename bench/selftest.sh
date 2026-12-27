@@ -34,17 +34,23 @@ fails=0
 ok() { echo "ok   $*"; }
 fail() { echo "FAIL $*"; fails=$((fails + 1)); }
 
-# (0) the results pin (TVI-WO-1314 item 5), on the host: every file under bench/results is pinned by its sha256 (this file's
-# "# results pinned: <sha256> <path>" lines) and matches its pin, every pin's file is there, and every run row of
-# model/bench-checks.tsv (not unrun) is a line of a pinned file: board, date, firmware sha256 and verdict as written ("refuted,
-# ruled" for the file's "refutes"), the read-back the line's, or the line's then "; " and the ledger's note (a probe point).
+# (0) the results pin (TVI-WO-1314 item 5, TVI-WO-1321), on the host: bench/pincheck.sh's header says what it holds. Its pins
+# are this file's "# results pinned: <sha256> <path>" lines; a ruling's exclusion is a
+# "# results excluded: <path> <id> <firmware sha256> <ruling>" line here. RULING 5's, for TVI-WO-1314b once it pins the
+# 2026-12-24 file, is one such line for each line it does not count, with that line's firmware sha256: B4's and B5's 242c7b3
+# confirms (1313 FEEDBACK line 102), and B3's and B5's 6d55870 lines (B3 and B5 count only from their fbc2047 lines), e.g.
+# `bench/results/2026-12-24.tsv B4 <sha256> TVI-WO-1314 RULING 5`. Without B3's and B5's, those ids are on two lines and fail.
+# One exclusion takes every line of its id and firmware, so a firmware run twice in one file is excluded or counted whole.
+# BENCH_PINS_ONLY=1: this section (0) alone, then exit (tests/1314/sitting.sh's pinned case runs its plants).
 # results pinned: d38c3a358224a272eb97d870fa539c9ac5daa48d5724d45919a10aa1764c1166 bench/results/2026-12-25.tsv
 pincheck() { "$src/bench/pincheck.sh" "$1"; }   # pincheck <tree>: prints what fails, exit 1; nothing, exit 0
 out=$(pincheck "$src") && ok "results pin: every results file pinned and matching, every run row a pinned line" || fail "results pin: $out"
 # Its plants, on a copy of the committed pins, results and ledger: one byte changed in R14's recorded read-back, in the results
 # file, and an unpinned results file, each fail by name.
 pt=$work/pin; mkdir -p "$pt/bench" "$pt/model"
-cp -a "$src/bench/results" "$pt/bench/"; cp "$src/bench/selftest.sh" "$pt/bench/"; cp "$src/model/bench-checks.tsv" "$pt/model/"
+clean() { rm -rf "$pt/bench/results"; cp -a "$src/bench/results" "$pt/bench/"; cp "$src/bench/selftest.sh" "$pt/bench/"
+  cp "$src/model/bench-checks.tsv" "$src/model/bench-rulings.tsv" "$pt/model/"; }   # clean: the plant tree as committed
+clean
 out=$(pincheck "$pt") && ok "results pin plant: the copy, unchanged, passes" || fail "results pin plant, clean: $out"
 sed -i 's/CKSEL_AFTER=0x02020200/CKSEL_AFTER=0x02020201/' "$pt/model/bench-checks.tsv"
 planted() { ! out=$(pincheck "$pt") && grep -q "$1" <<<"$out"; }   # planted <what the failure says>
@@ -53,6 +59,44 @@ cp "$src/model/bench-checks.tsv" "$pt/model/"; sed -i 's/CKSEL_AFTER=0x02020200/
 planted '^bench/results/2026-12-25.tsv: sha256 [0-9a-f]*, pinned ' && ok "results pin plant: one byte changed in the results file fails its pin" || fail "results pin plant: a changed results file: '$out'"
 cp "$src/bench/results/2026-12-25.tsv" "$pt/bench/results/"; : >"$pt/bench/results/2026-12-26.tsv"
 planted 'bench/results/2026-12-26.tsv: not pinned' && ok "results pin plant: an unpinned results file fails" || fail "results pin plant: an unpinned file: '$out'"
+# TVI-WO-1321's plants, each on the clean copy: a duplicate id (in a results file, then each ledger), a stray pin (outside
+# bench/results by .., by an absolute path, a pinned link, a pin through a linked bench/results, a file in a subdirectory, and a directory), and a ruling's exclusion (the only match excluded; an exclusion that
+# matches nothing; a second line for an id under another firmware, excluded, which passes). A results file changed is repinned.
+r=bench/results/2026-12-25.tsv
+pin() { echo "# results pinned: $(sha256sum <"$pt/$2" | cut -d' ' -f1) $1" >>"$pt/bench/selftest.sh"; }   # pin <as> <file>
+repin() { sed -i "/^# results pinned: .* ${1//\//\\/}\$/d" "$pt/bench/selftest.sh"; pin "$1" "$1"; }
+r14=$(grep $'^R14\t' "$src/$r"); fw=$(cut -f4 <<<"$r14")
+clean; echo "$r14" >>"$pt/$r"; repin $r
+planted "^$r: id R14 is on 2 counted lines\$" && ok "dup: a results file with two R14 lines fails, naming R14" || fail "dup: two R14 lines: '$out'"
+clean; grep $'^[^\t]*\tR14\t' "$src/model/bench-checks.tsv" >>"$pt/model/bench-checks.tsv"
+planted '^model/bench-checks.tsv: id R14 is on 2 rows$' && ok "dup: two R14 rows in model/bench-checks.tsv fail, naming R14" || fail "dup: two ledger rows: '$out'"
+clean; grep $'^P4\t' "$src/model/bench-rulings.tsv" >>"$pt/model/bench-rulings.tsv"
+planted '^model/bench-rulings.tsv: id P4 is on 2 rows$' && ok "dup: two P4 rows in model/bench-rulings.tsv fail, naming P4" || fail "dup: two rulings: '$out'"
+clean; pin bench/results/../model/bench-checks.tsv model/bench-checks.tsv
+planted '^bench/results/../model/bench-checks.tsv: a pin names a regular file directly under bench/results/, and this is not one$' \
+  && ok "stray: a pin through .. fails, naming it" || fail "stray: a .. pin: '$out'"
+clean; cp "$pt/model/bench-checks.tsv" "$work/abs.tsv"; echo "# results pinned: $(sha256sum <"$work/abs.tsv" | cut -d' ' -f1) $work/abs.tsv" >>"$pt/bench/selftest.sh"
+planted "^$work/abs.tsv: a pin names a regular file directly under bench/results/, and this is not one\$" \
+  && ok "stray: an absolute pin fails, naming it" || fail "stray: an absolute pin: '$out'"
+clean; ln -s 2026-12-25.tsv "$pt/bench/results/link.tsv"; pin bench/results/link.tsv $r
+planted '^bench/results/link.tsv: a pin names a regular file directly under bench/results/, and this is not one$' \
+  && ok "stray: a pinned link fails, naming it" || fail "stray: a pinned link: '$out'"
+clean; mv "$pt/bench/results" "$pt/real"; ln -s ../real "$pt/bench/results"
+planted "^$r: a pin names a regular file directly under bench/results/, and this is not one; " \
+  && ok "stray: a pin through a linked bench/results fails, naming it" || fail "stray: a linked bench/results: '$out'"
+clean; mkdir "$pt/bench/results/sub"; cp "$pt/$r" "$pt/bench/results/sub/x.tsv"; pin bench/results/sub/x.tsv bench/results/sub/x.tsv
+planted '\(^\|; \)bench/results/sub/x.tsv: a pin names a regular file directly under bench/results/, and this is not one$' \
+  && ok "stray: a pinned file in a subdirectory of bench/results fails, naming it" || fail "stray: a subdirectory's file: '$out'"
+clean; mkdir "$pt/bench/results/sub"; echo "# results pinned: $(printf %064d 0) bench/results/sub" >>"$pt/bench/selftest.sh"
+planted '^bench/results/sub: a pin names a regular file directly under bench/results/, and this is not one$' \
+  && ok "stray: a pinned directory fails, naming it" || fail "stray: a pinned directory: '$out'"
+clean; echo "# results excluded: $r R14 $fw RULING X" >>"$pt/bench/selftest.sh"
+planted '^R14: its only matching results lines are excluded (RULING X)$' && ok "excl: R14's only line excluded fails, naming R14 and the ruling" || fail "excl: R14 excluded: '$out'"
+clean; echo "# results excluded: $r R14 ${fw/4/5} RULING X" >>"$pt/bench/selftest.sh"
+planted "^$r R14 ${fw/4/5}: an exclusion that matches no line of a pinned results file\$" && ok "excl: an exclusion that matches no line fails" || fail "excl: a stray exclusion: '$out'"
+clean; sed "s/$fw/${fw/4/5}/; s/\tconfirms\$/\trefutes/" <<<"$r14" >>"$pt/$r"; repin $r; echo "# results excluded: $r R14 ${fw/4/5} RULING X" >>"$pt/bench/selftest.sh"
+out=$(pincheck "$pt") && ok "excl: a second R14 line under another firmware, excluded, is not counted: the copy passes" || fail "excl: an excluded second line: '$out'"
+[ "${BENCH_PINS_ONLY:-}" != 1 ] || { [ "$fails" = 0 ] && echo "ALL PASS (section 0)"; exit $((fails > 0)); }
 
 mkdir -p "$work/out"
 echo "selftest: the twin, in $IMAGE (loadavg $(cut -d' ' -f1-3 /proc/loadavg))"
