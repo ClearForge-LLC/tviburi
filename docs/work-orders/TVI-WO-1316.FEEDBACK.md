@@ -77,3 +77,32 @@ Stage 2 (F9's labels and `needlabel`, F17, the citation index and its Furnace lo
 - `tests/mutants.sh`'s stale scan and apply are `tools/tviburi-route`'s: no Python decides a mutant's kill.
 - A mutant whose shell or awk does not parse, or whose run the kernel OOM-killed, reads BROKEN.
 - The seven generator compares run in the pinned tools image.
+
+## Stage 2 handoff (parked 2026-12-27T00:4xZ, the owner's cut to three builders)
+
+- **Local head:** d7bd348's successor (this section), on `wo/tvi-1316-stage2` in `/scratch/forge/tviburi-1316`. Not pushed;
+  no token held. Main has #130 (f21c121) and #131 (a1aeb76) since; neither is merged in yet.
+- **Done (local):**
+  - the predictions and P14-P20's results;
+  - gpio.sh's F9 labels;
+  - the index (`cites.rs`, `pages.rs`, `pages-hand.tsv`, `held-pages.sh`, the ci.yml step);
+  - `model/acknowledged.tsv`;
+  - `needlabel` for plain labels, with its harness plants;
+  - mutants 1316-21..55, 62 and 63;
+  - C04 and C19's expects;
+  - the `pp` list scan.
+- **Next:**
+  1. Merge origin/main.
+  2. Apply `/scratch/forge/tvi1312-work/w1316/after-1314.patch` (F17, MANIFEST format 4, the route change, rcc.sh's F9
+     labels, P6's range row) and `after-1314-citations.patch` (F17 makes the three `.rm0433.md` files documentation again:
+     30 citation rows, 4 dropped; the inventory read 0 failures on the trial). Append mutants 1316-56..61
+     (`w1316/main-mutants.tsv`).
+  3. Run `tests/ci/held-pages.sh` for real (the index changes: Flash.cs now cites pp. 226-229), and commit `pages.tsv`,
+     `pages.log` and its pin.
+  4. FEEDBACK: the 58 citations reviewed, the off-page and no-heading counts, the guard WO for wrong pages, P14-P25 scored
+     (P20, P21 and P23 missed), the index's cost, the next release's notes, the reduction line, and the review notes in
+     `w1316/review-notes.md`.
+  5. `route.sh`, `shard.sh 1 1` and the budget; then one push and the PR.
+- **Open question for the architect:** `spike/1316/measure/prose-hash.sh` edits `TVI-WO-1206.rm0433.md`, in a copy of the
+  tree: it is the planted-edit proof, run by hand on Furnace and in no CI job. The patch lists it as a citation rather than
+  make that file code again. Posted on the bus on 12-26.
