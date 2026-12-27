@@ -1143,6 +1143,13 @@ t_held() { # TVI-WO-1300d F14: every line in scripts/ and tests/ that starts Ren
   # TVI-WO-1322 (C): the lint greps one captured listing. Piped into `grep -q` under pipefail, a listing past one pipe block (4170
   # bytes at step 0) takes SIGPIPE when grep exits at a bad line, and the `!` then passes it. `[$]` is `\$`, without the escapes.
   held_lint() { local s; s=$(starts); [ "$(wc -l <<<"$s")" -ge 20 ] && ! grep -q /dev/null <<<"$s" && ! grep -vqE 'renode-held|<"[$]held"|< "[$]held"' <<<"$s"; }
+  # holders [root]: the pids under root (/proc) holding one of the run's pipes open. Each fd listing is captured before the grep
+  # (TVI-WO-1322 (C)): piped, a listing past one pipe block takes SIGPIPE at the match, its holder is dropped, and holders=0 passes.
+  holders() { local q l; for q in "${1:-/proc}"/[0-9]*; do l=$(ls -l "$q/fd" 2>/dev/null) || true; grep -qF "$h/held." <<<"$l" && echo "${q##*/}"; done; true; }
+  # These three from the tree's own text: tests/mutants.sh runs this harness's spike.sh on a mutated tree, so a mutant of them
+  # reaches the checks only through $src's copy (TVI-WO-1322; mutverdict's nested runs reach the rest). A run of HEAD reads HEAD's.
+  local own; own=$(grep -E '^  (starts|held_lint|holders)\(\) \{' "$src/tests/spike.sh"); eval "$own"
+  check "own: held: starts, held_lint and holders are this tree's, one line each" "[ \"\$(wc -l <<<\"\$own\")\" = 3 ]"
   check "pipe: held: every Renode started by a harness or the runner reads a held pipe carrying quit (scripts/renode-held, or its --fifo, or the replays' own), none /dev/null ($(starts | wc -l) sites)" held_lint
   # Its plants: a listing whose first line breaks one half (on /dev/null, though held; or not held), then 1.2 MiB of held starts,
   # each refused 50 of 50 pinned to one CPU, where the pipe form passed both 50 of 50 (step 0). The held lines alone pass.
@@ -1158,9 +1165,6 @@ t_held() { # TVI-WO-1300d F14: every line in scripts/ and tests/ that starts Ren
   # ends, times out, or renode-held itself is sent TERM. On the host: no container, no Renode.
   local h=$work/heldtrap r=0
   mkdir -p "$h"
-  # holders [root]: the pids under root (/proc) holding one of the run's pipes open. Each fd listing is captured before the grep
-  # (TVI-WO-1322 (C)): piped, a listing past one pipe block takes SIGPIPE at the match, its holder is dropped, and holders=0 passes.
-  holders() { local q l; for q in "${1:-/proc}"/[0-9]*; do l=$(ls -l "$q/fd" 2>/dev/null) || true; grep -qF "$h/held." <<<"$l" && echo "${q##*/}"; done; true; }
   TMPDIR=$h "$src/scripts/renode-held" 5 sh -c 'read l; [ "$l" = quit ]' || r=$?; echo "ended-rc=$r" >"$h.out"
   r=0; TMPDIR=$h "$src/scripts/renode-held" 1 sleep 5 || r=$?; echo "timeout-rc=$r" >>"$h.out"
   TMPDIR=$h "$src/scripts/renode-held" 30 sleep 2 & local p=$!
@@ -1205,12 +1209,13 @@ t_pipes() { # TVI-WO-1322: no check pipes into `grep -q` a writer that can outli
   # The lint: the bare forms step 0 found (a console, monitor-output, tr -d, starts or an ls -l piped into grep -q), nowhere in
   # scripts/, tests/ or bench/ (mutants.tsv, whose rows restore them, aside). Its plant holds each form once and the safe readout.
   bare() { grep -rnE --exclude='*.tsv' '(console [^|]*|monitor-output[^|]*|tr -d [^|]*|starts[^|]*|ls -l [^|]*)\|[[:space:]]*grep( -[A-Za-z0-9]+)* -[A-Za-z]*q' "$@"; }
+  local own; own=$(grep -E '^  bare\(\) \{' "$src/tests/spike.sh"); eval "$own"   # the tree's own, as t_held's
   printf '%s\n' "x=\$(has registrations -q 'a') $p grep -c a" "console registrations $p grep -q 'gpioPortA'" "\"\$src/scripts/monitor-output\" f $p grep -qx TVIBURI-END" \
     "tr -d '\\r' <f $p grep -a -qx 'TVIBURI-GC'" "! starts $p grep -q /dev/null" "ls -l \"\$q/fd\" $p grep -qF held." "console x $p grep -A1 -x M $p tail -n1 $p grep -qx V" >"$d/bare.sh"
   check "lint: no line in scripts/, tests/ or bench/ pipes a console, monitor-output, tr -d, starts or an ls -l into grep -q (has, or a captured variable)" \
     "bare '$src/scripts' '$src/tests' '$src/bench'; [ \$? = 1 ]"
   check "lintplant: the lint finds each of the five bare forms in its plant, and neither a captured read nor the readout form" \
-    "[ \"\$(bare '$d/bare.sh' | cut -d: -f1 | paste -sd' ')\" = '2 3 4 5 6' ]"
+    "[ \"\$(wc -l <<<\"\$own\")\" = 1 ] && [ \"\$(bare '$d/bare.sh' | cut -d: -f1 | paste -sd' ')\" = '2 3 4 5 6' ]"
 }
 
 t_witnessed() {
