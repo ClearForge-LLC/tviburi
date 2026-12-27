@@ -1087,3 +1087,9 @@ BS24-bandTo1	model/GuardedSTM32H7_PWR.cs	if(ScaleOf(before) != 3 || ScaleOf(vos)
 BS25-pinReadBack	bench/pincheck.sh	(f[11] == x[4] or f[11].startswith(x[4] + '; '))	True	sitting-pinned	sitting-pinned:pinned-plant
 BS26-nrsFromPll1q	model/GuardedSTM32H7_RCC.cs	m.Def.Sources[m.Current] == "pll1_q_ck" && !pll1qRan	!pll1qRan	rcc-nrsfrom	rcc-nrsfrom
 BS27-nrsToPer	model/GuardedSTM32H7_RCC.cs	!pll1qRan && m.Def.Sources[m.Selector] == "per_ck"	!pll1qRan	rcc-nrsto	rcc-nrsto
+1321-01-dupResults	bench/pincheck.sh	' counted lines' for i, c in sorted(collections.Counter(mine).items()) if c > 1]	' counted lines' for i, c in sorted(collections.Counter(mine).items()) if c > 2]	sitting-pinned	sitting-pinned:pin-dup
+1321-02-dupLedger	bench/pincheck.sh	' rows' for i, c in sorted(collections.Counter(ids).items()) if c > 1]	' rows' for i, c in sorted(collections.Counter(ids).items()) if c > 2]	sitting-pinned	sitting-pinned:pin-dup
+1321-03-strayPin	bench/pincheck.sh	if not n or '/' in n or n in ('.', '..') or os.path.islink(p) or (os.path.exists(p) and not os.path.isfile(p)):	if False:	sitting-pinned	sitting-pinned:pin-stray
+1321-04-onlyExcluded	bench/pincheck.sh	    elif all(m):	    elif False:	sitting-pinned	sitting-pinned:pin-excl
+1321-05-exclusionUnused	bench/pincheck.sh	for e in ex if tuple(e) not in used]	for e in ex if False]	sitting-pinned	sitting-pinned:pin-excl
+1321-06-excludedCounted	bench/pincheck.sh	mine += [] if out else [x[0]]	mine += [x[0]]	sitting-pinned	sitting-pinned:pin-excl
