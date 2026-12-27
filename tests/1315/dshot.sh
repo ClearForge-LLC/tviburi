@@ -65,9 +65,10 @@ run_case() { # run_case <name> <firmware or -> <monitor lines...>: with firmware
   echo "--- $name: exit $rc"; grep -E '^(CHECK|PROBLEM)' "$work/$name.stdout" || true
 }
 
-readout() { "$src/scripts/monitor-output" "$work/$1/renode.out" | grep -A1 -x "R-$2" | tail -n1; }
+. "$src/tests/console.sh"   # console, and has (TVI-WO-1322)
+readout() { console "$1" | grep -A1 -x "R-$2" | tail -n1; }
 is() { local v; v=$(readout "$1" "$2"); [ -n "$v" ] && [ $((v)) = $(($3)) ]; }   # is <name> <label> <value>
-passed() { [ "$rc" = 0 ] && grep -qx 'CHECK PASS' "$work/$1.stdout" && "$src/scripts/monitor-output" "$work/$1/renode.out" | grep -qx TVIBURI-END; }
+passed() { [ "$rc" = 0 ] && grep -qx 'CHECK PASS' "$work/$1.stdout" && has "$1" -qx TVIBURI-END; }
 records() { # records <name> <python expr over recs, every record of the run's log, and bad, its refusals and would-refuses>
   python3 -I -c '
 import json, sys

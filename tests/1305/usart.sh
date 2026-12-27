@@ -78,7 +78,7 @@ sys.exit(0 if eval(sys.argv[2]) else 1)
 ' "$work/$1.stdout" "$2"
 }
 first() { records "$1" "len(recs) >= 1 and (lambda r: $2)(recs[0])"; }
-console() { "$src/scripts/monitor-output" "$work/$1/renode.out"; }
+. "$src/tests/console.sh"   # console, and has (TVI-WO-1322)
 after() { console "$1" | grep -A1 -x 'TVIBURI-MARK-AFTER' | tail -n1 | grep -qx '0xAF7E0002'; }
 readout() { console "$1" | grep -A1 -x "R-$2" | tail -n1; }
 passed() { [ "$rc" = 0 ] && grep -qx 'CHECK PASS' "$work/$1.stdout"; }
@@ -313,8 +313,8 @@ sys.exit(0 if ok else 1)
   registrations)
     run_case registrations - "$clk" 'sysbus LogPeripheralAccess sysbus.usart1 true' 'sysbus WriteDoubleWord 0x4001100C 0x271' 'sysbus ReadDoubleWord 0x40011000' 'peripherals'
     check "registrations: peripherals lists the eight ports as the guard and lpuart1 as stock; the access log names their registers as the stock model's (BaudRate, ControlRegister1; TVI-WO-1305.measure.md §2.3)" \
-      "passed registrations && console registrations | grep -q 'usart1 (GuardedSTM32F7_USART)' && console registrations | grep -q 'uart8 (GuardedSTM32F7_USART)' \
-       && console registrations | grep -q 'lpuart1 (STM32F7_USART)' && [ \$(console registrations | grep -c '(GuardedSTM32F7_USART)') = 8 ] \
+      "passed registrations && has registrations -q 'usart1 (GuardedSTM32F7_USART)' && has registrations -q 'uart8 (GuardedSTM32F7_USART)' \
+       && has registrations -q 'lpuart1 (STM32F7_USART)' && [ \$(console registrations | grep -c '(GuardedSTM32F7_USART)') = 8 ] \
        && grep -q 'usart1: WriteUInt32 to 0xC (BaudRate), value 0x271' '$work/registrations/renode-log.txt' && grep -q 'usart1: ReadUInt32 from 0x0 (ControlRegister1), returned 0x0' '$work/registrations/renode-log.txt'" ;;
   frame)
     # TVI-WO-1309 S6b (ruled 2026-12-20T18:46Z item 2): the wrong paths of CR2.STOP, CR1.PS and CR1.RXFNEIE refuse, unmodeled. usart1

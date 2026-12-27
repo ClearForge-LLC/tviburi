@@ -76,7 +76,7 @@ sys.exit(0 if eval(sys.argv[2]) else 1)
 ' "$work/$1.stdout" "$2"
 }
 first() { records "$1" "len(recs) >= 1 and (lambda r: $2)(recs[0])"; }
-console() { "$src/scripts/monitor-output" "$work/$1/renode.out"; }
+. "$src/tests/console.sh"   # console, and has (TVI-WO-1322)
 after() { console "$1" | grep -A1 -x 'TVIBURI-MARK-AFTER' | tail -n1 | grep -qx '0xAF7E0002'; }
 readout() { console "$1" | grep -A1 -x "R-$2" | tail -n1; }
 passed() { [ "$rc" = 0 ] && grep -qx 'CHECK PASS' "$work/$1.stdout"; }
@@ -250,7 +250,7 @@ sys.exit(0 if ok else 1)
       'sysbus WriteDoubleWord 0x4002004C 0x38001900' 'sysbus WriteDoubleWord 0x40020044 0x4' 'sysbus WriteDoubleWord 0x40020040 0x401' \
       "${pulse[@]}" 'echo "R-NDTR"' 'sysbus ReadDoubleWord 0x40020044'
     check "registrations: peripherals lists dma1 and dma2 as the guard; a request on DMAMUX1 input 41 routed to channel 2 moves one item on DMA1 stream 2 (NDTR 4 -> 3)" \
-      "passed registrations && console registrations | grep -q 'dma1 (GuardedSTM32DMA)' && console registrations | grep -q 'dma2 (GuardedSTM32DMA)' && [ \"\$(readout registrations NDTR)\" = 0x00000003 ]" ;;
+      "passed registrations && has registrations -q 'dma1 (GuardedSTM32DMA)' && has registrations -q 'dma2 (GuardedSTM32DMA)' && [ \"\$(readout registrations NDTR)\" = 0x00000003 ]" ;;
   irq)
     # A completed transfer with TCIE raises the stream's interrupt at the NVIC through the guard (DMA1 stream 0 is IRQ 11,
     # stm32h7.repl; NVIC_ISPR0 bit 11).

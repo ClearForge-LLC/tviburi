@@ -80,7 +80,7 @@ sys.exit(0 if eval(sys.argv[2]) else 1)
 ' "$work/$1.stdout" "$2"
 }
 first() { records "$1" "len(recs) >= 1 and (lambda r: $2)(recs[0])"; }
-console() { "$src/scripts/monitor-output" "$work/$1/renode.out"; }
+. "$src/tests/console.sh"   # console, and has (TVI-WO-1322)
 after() { console "$1" | grep -A1 -x 'TVIBURI-MARK-AFTER' | tail -n1 | grep -qx '0xAF7E0002'; }
 run='emulation RunFor "0.001"'
 # The eleven ports' clocks (RCC_AHB4ENR = 0x7FF, GPIOAEN..GPIOKEN, RM0433 Rev 9 p461): since TVI-WO-1300a the RCC guard
@@ -207,7 +207,7 @@ tviburiGpioA:\
   registrations)
     run_case registrations - "$clk" 'peripherals' 'include @/repo/tests/1301/checks.py' 'sysbus WriteDoubleWord 0x58020400 0xFFFFFEBD' 'sysbus WriteDoubleWord 0x58020418 0x1' 'echo "R-GREEN"' 'sysbus.gpioPortB.GreenLED State'
     check "registrations: the 11 ports are the guard, no stock port remains, the timers' AF routes reach the guards, and GreenLED follows BSRR with PB0 an output (TVI-WO-1301a)" \
-      "[ \$(console registrations | grep -c 'gpioPort[A-K] (GuardedSTM32_GPIOPort)') = 11 ] && console registrations | grep -q 'TVICHK stock STM32_GPIOPort instances in the machine: 0' && console registrations | grep -q 'TVICHK timer1 out: .*sysbus.gpioPortA#8@1' && console registrations | grep -A1 -x 'R-GREEN' | tail -n1 | grep -qx True" ;;
+      "[ \$(console registrations | grep -c 'gpioPort[A-K] (GuardedSTM32_GPIOPort)') = 11 ] && has registrations -q 'TVICHK stock STM32_GPIOPort instances in the machine: 0' && has registrations -q 'TVICHK timer1 out: .*sysbus.gpioPortA#8@1' && console registrations | grep -A1 -x 'R-GREEN' | tail -n1 | grep -qx True" ;;
   reset)
     run_case reset - "$clk" 'sysbus WriteDoubleWord 0x58020004 0xC0' 'sysbus WriteDoubleWord 0x58020000 0x0' 'machine Reset' "$clk" \
       'echo "R-MODER"' 'sysbus ReadDoubleWord 0x58020000' 'echo "R-OTYPER"' 'sysbus ReadDoubleWord 0x58020004' 'echo "R-PUPDR"' 'sysbus ReadDoubleWord 0x5802000C'
@@ -244,7 +244,7 @@ sys.exit(0 if len(f) == 31 and len({r[\"register\"] for r in f}) == 10 and pairs
       'echo "R-OSPEEDR"' 'sysbus ReadDoubleWord 0x58020008' 'echo "R-PUPDR"' 'sysbus ReadDoubleWord 0x5802000C' 'echo "R-MODER"' 'sysbus ReadDoubleWord 0x58020400' \
       "python \"print('Q3 ' + str(self.Machine['sysbus.gpioPortB'].WhichSignal(3)))\""
     check "resetwrite: after a reset, writes of 0 to PUPDR A, MODER B and OSPEEDR A take (the stock register's cache is refreshed first): they read 0, and PB3 is an input" \
-      "[ \$rc = 0 ] && [ \"\$(readout resetwrite OSPEEDR)\" = 0x00000000 ] && console resetwrite | grep -A1 -x 'R-PUPDR' | tail -n1 | grep -qx 0x00000000 && console resetwrite | grep -A1 -x 'R-MODER' | tail -n1 | grep -qx 0x00000000 && console resetwrite | grep -qx 'Q3 input'" ;;
+      "[ \$rc = 0 ] && [ \"\$(readout resetwrite OSPEEDR)\" = 0x00000000 ] && console resetwrite | grep -A1 -x 'R-PUPDR' | tail -n1 | grep -qx 0x00000000 && console resetwrite | grep -A1 -x 'R-MODER' | tail -n1 | grep -qx 0x00000000 && has resetwrite -qx 'Q3 input'" ;;
   recordedtwo)
     PLATFORM_SED='s/^    mode: "enforcing"$/    mode: "recorded"/' run_case recordedtwo - "$clk" 'sysbus WriteDoubleWord 0x58020020 0x06600000' 'sysbus WriteDoubleWord 0x58020000 0xABFFEBFF' 'sysbus WriteDoubleWord 0x58021C00 0xFFFFFFEF'
     check "recordedtwo: in recorded mode every pin and every rule is recorded: PA5 and PA6 on AF6 give two TVI-GPIO-AF; PH2 in AF mode on AF0 gives TVI-GPIO-AF and TVI-GPIO-PACKAGE" \
