@@ -1087,5 +1087,13 @@ BS24-bandTo1	model/GuardedSTM32H7_PWR.cs	if(ScaleOf(before) != 3 || ScaleOf(vos)
 BS25-pinReadBack	bench/pincheck.sh	(f[11] == x[4] or f[11].startswith(x[4] + '; '))	True	sitting-pinned	sitting-pinned:pinned-plant
 BS26-nrsFromPll1q	model/GuardedSTM32H7_RCC.cs	m.Def.Sources[m.Current] == "pll1_q_ck" && !pll1qRan	!pll1qRan	rcc-nrsfrom	rcc-nrsfrom
 BS27-nrsToPer	model/GuardedSTM32H7_RCC.cs	!pll1qRan && m.Def.Sources[m.Selector] == "per_ck"	!pll1qRan	rcc-nrsto	rcc-nrsto
+1321-01-dupResults	bench/pincheck.sh	' counted lines' for i, c in sorted(collections.Counter(mine).items()) if c > 1]	' counted lines' for i, c in sorted(collections.Counter(mine).items()) if c > 2]	sitting-pinned	sitting-pinned:pin-dup
+1321-02-dupLedger	bench/pincheck.sh	' rows' for i, c in sorted(collections.Counter(ids).items()) if c > 1]	' rows' for i, c in sorted(collections.Counter(ids).items()) if c > 2]	sitting-pinned	sitting-pinned:pin-dup
+1321-03-strayPath	bench/pincheck.sh	os.path.realpath(p) != os.path.join(os.path.realpath(t), 'bench/results', n) or 	(empty)	sitting-pinned	sitting-pinned:pin-stray
+1321-04-onlyExcluded	bench/pincheck.sh	    elif all(m):	    elif False:	sitting-pinned	sitting-pinned:pin-excl
+1321-05-exclusionUnused	bench/pincheck.sh	for e in ex if tuple(e) not in used]	for e in ex if False]	sitting-pinned	sitting-pinned:pin-excl
+1321-06-excludedCounted	bench/pincheck.sh	mine += [] if out else [x[0]]	mine += [x[0]]	sitting-pinned	sitting-pinned:pin-excl
+1321-07-strayDir	bench/pincheck.sh	 or (os.path.exists(p) and not os.path.isfile(p)):	:	sitting-pinned	sitting-pinned:pin-stray
+1321-08-straySub	bench/pincheck.sh	'/' in n or 	(empty)	sitting-pinned	sitting-pinned:pin-stray
 1320-01-vmstat	tests/mutants.sh	rc=0\n  TVIBURI_TESTS="$tests" TVIBURI_SCRATCH="$work" "$here/tests/spike.sh" "$tree" >"$work/$id.log" 2>&1 || rc=$?\n  mem=$(oomed "$id")	rc=0 oom=$(awk '$1 == "oom_kill" { print $2 }' /proc/vmstat)\n  TVIBURI_TESTS="$tests" TVIBURI_SCRATCH="$work" "$here/tests/spike.sh" "$tree" >"$work/$id.log" 2>&1 || rc=$?\n  oom="$oom $(awk '$1 == "oom_kill" { print $2 }' /proc/vmstat)" mem=\n  [ $((${oom#* } - ${oom% *})) -le 0 ] || mem="the kernel OOM-killed a process during its run (/proc/vmstat oom_kill ${oom% *} to ${oom#* })"	mutverdict	mutverdict:mutverdict
 1320-02-rtSign	tests/mutants.sh	x=$(outs --include=renode.out 'System\\.OutOfMemoryException|^Out of memory\\.$')	x=$(outs --include=renode.out 'System\\.OutOfMemoryExceptions|^Out of memory\\.x$')	mutverdict	mutverdict:mutverdict

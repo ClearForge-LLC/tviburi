@@ -95,6 +95,12 @@ sys.exit(0 if b == [(f, \"refuted, ruled\") for f in (\"P4\", \"R1\", \"R12\")] 
     # read-back. No container: the check is python on the host, as bench/selftest.sh runs it.
     out=$("$src/bench/pincheck.sh" "$work/$c.tree" 2>&1) && rc=0 || rc=$?
     check "pinned: bench/results/2026-12-25.tsv matches its pin and every run row of model/bench-checks.tsv is a line of it" "[ \$rc = 0 ] && [ -z \"\$out\" ]"
+    # TVI-WO-1321: bench/selftest.sh's section (0) alone, on this tree: each refusal's plants, counted (its output in a
+    # file no mutation sign reads).
+    BENCH_PINS_ONLY=1 TVIBURI_SCRATCH="$work" "$src/bench/selftest.sh" "$work/$c.tree" >"$work/$c.pins" 2>&1 || true
+    for k in dup:3 stray:6 excl:3; do
+      check "pin-${k%:*}: bench/selftest.sh's ${k#*:} ${k%:*} plants pass" "[ \$(grep -c '^ok   ${k%:*}: ' '$work/$c.pins') = ${k#*:} ]"
+    done
     sed -i 's/CKSEL_AFTER=0x02020200/CKSEL_AFTER=0x02020201/' "$work/$c.tree/model/bench-checks.tsv"
     out=$("$src/bench/pincheck.sh" "$work/$c.tree" 2>&1) && rc=0 || rc=$?
     check "pinned-plant: one byte changed in R14's recorded read-back fails the pin check, naming R14" "[ \$rc = 1 ] && [ \"\$out\" = 'R14: its result is no line of a pinned results file' ]" ;;
