@@ -1039,7 +1039,7 @@ t_keep() { # TVI-WO-1323 (ruled 2026-12-28T17:00Z): tests/mutants.sh with TVIBUR
     printf 'dead\ttests/1308/pwr.sh\t%s\t%s\tpwr-quoted\tpwr-quoted\n' "$q" '>"$work/quoted.verdicts"; echo planted-dead >"$work/renode.out"; mkdir -p "$work/big"; truncate -s 40M "$work/big/renode.out"; check "quoted: it passes" false'
   } >"$t/tests/mutants.tsv"
   env -u TVIBURI_MUTANTS -u TVIBURI_KEEP_KILLED TVIBURI_SCRATCH="$work" TVIBURI_KEEP="$k/a" "$t/tests/mutants.sh" "$t" >"$work/keep-a.out" 2>&1 || rc=$?
-  local ka; ka=$(cat "$k/a/kept.tsv" 2>/dev/null)
+  local ka; ka=$(cat "$k/a/kept.tsv" 2>/dev/null) || true   # set -e: nothing kept is a FAIL below, not an exit
   check "kept: a row not killed (alive) keeps its console and log, gzipped, under DIR/<its run>/alive/, and a killed row (dead) nothing" \
     "[ $rc = 1 ] && grep -q '^ALIVE  alive ' '$work/keep-a.out' && grep -q '^killed dead by: pwr-quoted' '$work/keep-a.out' \
        && [ \"\$(zcat '$k'/a/mutants.*/alive/spike.*/pwr.*/a/renode.out.gz)\" = planted-alive ] && zcat '$k'/a/mutants.*/alive/alive.log.gz | grep -q '^RAN pwr-quoted' \
@@ -1052,9 +1052,9 @@ t_keep() { # TVI-WO-1323 (ruled 2026-12-28T17:00Z): tests/mutants.sh with TVIBUR
     "[ $rc = 0 ] && grep -q '^killed dead by: pwr-quoted' '$work/keep-b.out' && [ \"\$(zcat '$k'/b/mutants.*/dead/spike.*/pwr.*/renode.out.gz)\" = planted-dead ]"
   check "filecap: dead's 40 MiB console is listed as skipped, not kept, though the total kept is small" \
     "grep -qP '^skipped\\tdead\\tspike[.][^/]*/pwr[.][^/]*/big/renode[.]out\\t41943040$' '$k/b/kept.tsv' && ! ls '$k'/b/mutants.*/dead/spike.*/pwr.*/big/renode.out.gz >/dev/null 2>&1"
-  local rl; rl=$(grep -F '"$TVIBURI_KEEP/runner.txt"' "$src/tests/ci/shard.sh")
+  local rl; rl=$(grep -F '"$TVIBURI_KEEP/runner.txt"' "$src/tests/ci/shard.sh") || true
   check "runner: tests/ci/shard.sh's line writes the runner's CPU model and MemTotal into DIR/runner.txt" \
-    "[ \"\$(wc -l <<<\"\$rl\")\" = 1 ] && ( TVIBURI_KEEP='$k/r'; eval \"\$rl\" ) && grep -qE '^cpu .+' '$k/r/runner.txt' && grep -qE '^mem [0-9]+ kB$' '$k/r/runner.txt'"
+    "[ -n \"\$rl\" ] && [ \"\$(wc -l <<<\"\$rl\")\" = 1 ] && ( TVIBURI_KEEP='$k/r'; eval \"\$rl\" ) && grep -qE '^cpu .+' '$k/r/runner.txt' && grep -qE '^mem [0-9]+ kB$' '$k/r/runner.txt'"
 }
 
 t_labelrecord() { # TVI-WO-1312 F29 (ruled 2026-12-25T03:35Z Q-B (i)): a row's expect names a check by the clean tree's count, not
@@ -1257,7 +1257,7 @@ t_pipes() { # TVI-WO-1322: no check pipes into `grep -q` a writer that can outli
     "[ -n \"\$ns\" ] && [ \"\$(pinned 50 eval '! nsplant missing rng adc12 i2c1 usart1 usart2')\" = 50 ] && ( nsplant found rng adc12 )"
   # TVI-WO-1323 (1322's review, 1): t_guards' nocopies and t_splitline's rawnone, from the tree's own text, judge a captured listing.
   # Each planted listing runs past 1 MiB, where the old `! listing | grep -q .` passed (fail open) pinned to one CPU.
-  local lists long; lists=$(grep -E '^  (copies|nocopies|raw|rawnone)\(\) \{' "$src/tests/spike.sh"); eval "$lists"
+  local lists long; lists=$(grep -E '^  (copies|nocopies|raw|rawnone)\(\) \{' "$src/tests/spike.sh") || true; eval "$lists"
   long=$(printf 'd%.0s' $(seq 180)); mkdir -p "$d/cp/scripts" "$d/cp/tests/$long" "$d/cpclean/scripts"
   "$src/scripts/guards" >"$d/cpclean/scripts/guards"; cp "$d/cpclean/scripts/guards" "$d/cp/scripts/guards"
   awk -v l="$(cat "$d/cpclean/scripts/guards")" 'BEGIN { for (i = 0; i < 6000; i++) print l }' | split -l 1 -a 4 - "$d/cp/tests/$long/copy."
