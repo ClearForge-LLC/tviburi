@@ -19,6 +19,8 @@ mutants=$(sed -n 's/^mutant //p' "$ci/plan.txt" | paste -sd' ')
 echo "shard $1 of $2: $(wc -w <<<"$cases") cases, $(wc -w <<<"$mutants") mutants"
 # The runner's speed varies by its CPU (1202 measure §1.1; one run's five shards ran at 0.85-1.29 x): name it.
 echo "shard $1 of $2: cpu $(sed -n 's/^model name[[:space:]]*: //p;T;q' /proc/cpuinfo); nproc $(nproc)"
+# TVI-WO-1323: the runner's CPU and memory beside what tests/mutants.sh keeps (TVIBURI_KEEP), so a kept console names its host.
+[ -z "${TVIBURI_KEEP:-}" ] || { mkdir -p "$TVIBURI_KEEP" && printf 'cpu %s\nmem %s\n' "$(sed -n 's/^model name[[:space:]]*: //p;T;q' /proc/cpuinfo)" "$(sed -n 's/^MemTotal:[[:space:]]*//p' /proc/meminfo)" >"$TVIBURI_KEEP/runner.txt"; }
 
 crc=0 mrc=0
 if [ -n "$cases" ]; then

@@ -15,7 +15,7 @@
 set -euo pipefail
 
 IMAGE=ghcr.io/clearforge-llc/aethelgard-tools@sha256:8fa6db499afb6997d318c8ea3433fc5dcce5521933227794209dca140e0b44d3
-ACCEPTANCE="unit modf modeled ardupilot generated field stable cfg2first iolock rmw forge stock-forge stock-modf modf-page removed-console crash-console crash-runner nomark conditions fields load crash identity verify reproducible manifest lognames guards teardown witnessed recorded allowlist held pipes splitline mutstale mutverdict routeself labelrecord onmain"
+ACCEPTANCE="unit modf modeled ardupilot generated field stable cfg2first iolock rmw forge stock-forge stock-modf modf-page removed-console crash-console crash-runner nomark conditions fields load crash identity verify reproducible manifest lognames guards teardown witnessed recorded allowlist held pipes splitline mutstale mutverdict keep routeself labelrecord onmain"
 ADVERSARIAL="adv-removed adv-extra-arg adv-bad-variant adv-hook adv-loglevel adv-spray adv-noend adv-version adv-recorded adv-noname adv-release adv-cache adv-bench"
 ACCEPTANCE="$ACCEPTANCE imagepin"   # TVI-WO-1312 F26: the one image pin, held to Aethelgard's
 ACCEPTANCE="$ACCEPTANCE budgetlisted"   # TVI-WO-1310c: budget-tests' runner class and its verdicts on a listed one
@@ -989,7 +989,8 @@ t_mutverdict() { # TVI-WO-1312 F24 (ruled 2026-12-24T14:48Z Q3): a mutant is kil
   # run's sign (main 269365b, shard 3: 1316-10-oomSign read BROKEN so when the OOM-capped pwr.sh lost rustc, not Renode). Its
   # stderr, where a planted mutants.sh's own parse error or a router that does not build would show, is still read.
   local f0=$fails
-  env -u TVIBURI_MUTANTS TVIBURI_SCRATCH="$work" "$t/tests/mutants.sh" "$t" >"$work/mutverdict.verdicts" 2>"$work/mutverdict.stderr.txt" || rc=$?
+  # On CI (TVIBURI_KEEP set) every row of this run is kept, killed or not (TVI-WO-1323): oomrt's kill on #136 is what a runner should keep.
+  env -u TVIBURI_MUTANTS -u TVIBURI_KEEP_KILLED TVIBURI_SCRATCH="$work" ${TVIBURI_KEEP:+TVIBURI_KEEP_KILLED=1} "$t/tests/mutants.sh" "$t" >"$work/mutverdict.verdicts" 2>"$work/mutverdict.stderr.txt" || rc=$?
   podman rm -f "$oc" >/dev/null 2>&1 || true   # the oom row's own container, if the kill left it (TVI-WO-1320; by its name only)
   check "mutverdict: each row by its expected check: right killed, wrong, unnamed and cross WRONG, broken BROKEN (it does not build), silent BROKEN (no verdict); a nested verdict's text read as a sign only from a .out file; exit 1" \
     "[ $rc = 1 ] && grep -E '^(killed|ALIVE|STALE|WRONG|BROKEN) ' '$work/mutverdict.verdicts' | tr -s ' ' | cut -d' ' -f1-4 | tr '\n' '|' \
@@ -1023,6 +1024,37 @@ t_mutverdict() { # TVI-WO-1312 F24 (ruled 2026-12-24T14:48Z Q3): a mutant is kil
   check "mutverdict-nocheck: a test that makes no check fails as no verdict; dma-regen, its one check counted by t_sub, passes" \
     "[ $rc = 1 ] && grep -E '^(ok|FAIL) ' '$work/mutverdict-nocheck.out' | cut -d: -f1 | paste -sd'|' | grep -qx 'FAIL nocheck|ok   regen' \
        && grep -qx 'FAIL nocheck: no verdict (it made no check)' '$work/mutverdict-nocheck.out'"
+}
+t_keep() { # TVI-WO-1323 (ruled 2026-12-28T17:00Z): tests/mutants.sh with TVIBURI_KEEP=DIR keeps a row's renode.out, *.oom and log,
+  # gzipped, under DIR/<its run>/<id>/ before it removes them: a row not killed always, a killed row only with TVIBURI_KEEP_KILLED=1;
+  # DIR/kept.tsv lists each file, and one over 32 MiB or past 256 MiB kept in all is skipped. On a planted tree, two rows of pwr.sh's
+  # planted `quoted` case (no container but the router's build): alive writes a console and nine of 31 MiB (sparse), and passes;
+  # dead writes a console and one of 40 MiB, and fails, a kill (kept only with the flag, so only the file cap can skip its 40 MiB). Then tests/ci/shard.sh's line naming the runner's CPU and memory.
+  local t=$work/keep.tree k=$work/keep rc=0 q='>"$work/quoted.verdicts"; check "quoted: it passes" true'
+  mkdir "$t"
+  tar -C "$src" --exclude=.git -cf - . | tar -C "$t" -xf -
+  sed -i 's/^CASES="second /CASES="quoted second /; s/^  \*) echo "unknown case: $t" >&2; exit 2 ;;$/  quoted) : >"$work\/quoted.verdicts"; check "quoted: it passes" true ;;\n&/' "$t/tests/1308/pwr.sh"
+  { printf 'alive\ttests/1308/pwr.sh\t%s\t%s\tpwr-quoted\tpwr-quoted\n' "$q" \
+      '>"$work/quoted.verdicts"; for i in 1 2 3 4 5 6 7 8 9; do mkdir -p "$work/c$i"; truncate -s 31M "$work/c$i/renode.out"; done; mkdir -p "$work/a"; echo planted-alive >"$work/a/renode.out"; check "quoted: it passes" true'
+    printf 'dead\ttests/1308/pwr.sh\t%s\t%s\tpwr-quoted\tpwr-quoted\n' "$q" '>"$work/quoted.verdicts"; echo planted-dead >"$work/renode.out"; mkdir -p "$work/big"; truncate -s 40M "$work/big/renode.out"; check "quoted: it passes" false'
+  } >"$t/tests/mutants.tsv"
+  env -u TVIBURI_MUTANTS -u TVIBURI_KEEP_KILLED TVIBURI_SCRATCH="$work" TVIBURI_KEEP="$k/a" "$t/tests/mutants.sh" "$t" >"$work/keep-a.out" 2>&1 || rc=$?
+  local ka; ka=$(cat "$k/a/kept.tsv" 2>/dev/null)
+  check "kept: a row not killed (alive) keeps its console and log, gzipped, under DIR/<its run>/alive/, and a killed row (dead) nothing" \
+    "[ $rc = 1 ] && grep -q '^ALIVE  alive ' '$work/keep-a.out' && grep -q '^killed dead by: pwr-quoted' '$work/keep-a.out' \
+       && [ \"\$(zcat '$k'/a/mutants.*/alive/spike.*/pwr.*/a/renode.out.gz)\" = planted-alive ] && zcat '$k'/a/mutants.*/alive/alive.log.gz | grep -q '^RAN pwr-quoted' \
+       && ! ls -d '$k'/a/mutants.*/dead >/dev/null 2>&1 && ! grep -qP '\tdead\t' <<<\"\$ka\""
+  check "total: of alive's nine planted consoles of 31 MiB, eight are kept and the one that would pass 256 MiB kept in all is skipped" \
+    "[ \"\$(grep -cP '^kept\\talive\\t.*/c[1-9]/renode[.]out\\t32505856$' <<<\"\$ka\")\" = 8 ] && [ \"\$(grep -cP '^skipped\\talive\\t' <<<\"\$ka\")\" = 1 ] \
+       && grep -qP '^kept\\talive\\t.*/a/renode[.]out\\t' <<<\"\$ka\" && [ \"\$(awk -F'\\t' '\$1 == \"kept\" { s += \$4 } END { print s }' <<<\"\$ka\")\" -le 268435456 ]"
+  rc=0; env -u TVIBURI_MUTANTS TVIBURI_SCRATCH="$work" TVIBURI_KEEP="$k/b" TVIBURI_KEEP_KILLED=1 TVIBURI_MUTANTS=dead "$t/tests/mutants.sh" "$t" >"$work/keep-b.out" 2>&1 || rc=$?
+  check "killed: with TVIBURI_KEEP_KILLED=1 a killed row (dead) keeps its console too" \
+    "[ $rc = 0 ] && grep -q '^killed dead by: pwr-quoted' '$work/keep-b.out' && [ \"\$(zcat '$k'/b/mutants.*/dead/spike.*/pwr.*/renode.out.gz)\" = planted-dead ]"
+  check "filecap: dead's 40 MiB console is listed as skipped, not kept, though the total kept is small" \
+    "grep -qP '^skipped\\tdead\\tspike[.][^/]*/pwr[.][^/]*/big/renode[.]out\\t41943040$' '$k/b/kept.tsv' && ! ls '$k'/b/mutants.*/dead/spike.*/pwr.*/big/renode.out.gz >/dev/null 2>&1"
+  local rl; rl=$(grep -F '"$TVIBURI_KEEP/runner.txt"' "$src/tests/ci/shard.sh")
+  check "runner: tests/ci/shard.sh's line writes the runner's CPU model and MemTotal into DIR/runner.txt" \
+    "[ \"\$(wc -l <<<\"\$rl\")\" = 1 ] && ( TVIBURI_KEEP='$k/r'; eval \"\$rl\" ) && grep -qE '^cpu .+' '$k/r/runner.txt' && grep -qE '^mem [0-9]+ kB$' '$k/r/runner.txt'"
 }
 
 t_labelrecord() { # TVI-WO-1312 F29 (ruled 2026-12-25T03:35Z Q-B (i)): a row's expect names a check by the clean tree's count, not

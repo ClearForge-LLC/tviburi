@@ -121,8 +121,26 @@ oomed() {
   [ -z "$n" ] || echo "its OOM counter could not be read ($n)"
 }
 
+# TVI-WO-1323 (ruled 2026-12-28T17:00Z): TVIBURI_KEEP=DIR (CI's shard.yml, for the failed job's artifact) keeps a row's
+# evidence before it is removed below: each renode.out and *.oom of its run, and its log, gzipped, under DIR/<this run's work>/<id>/.
+# A row not killed, always; a killed row only with TVIBURI_KEEP_KILLED=1, which t_mutverdict's nested run sets (#136, run
+# 52098413418: oomrt's run out of memory, with neither sign in its renode.out, read `killed oomrt by: pwr-second`). DIR/kept.tsv
+# lists each file kept or skipped: one over 32 MiB, or one that would take the total kept past 256 MiB, is skipped.
+keep() {
+  local d=$TVIBURI_KEEP/${work##*/}/$1 f r b t
+  mkdir -p "$d" || return 0
+  while IFS= read -r -d '' f; do
+    r=${f#"$work"/}; b=$(stat -c %s "$f" 2>/dev/null) || continue
+    t=$(awk -F'\t' '$1 == "kept" { s += $4 } END { print s + 0 }' "$TVIBURI_KEEP/kept.tsv" 2>/dev/null) || t=0
+    if [ "$b" -gt 33554432 ] || [ $((t + b)) -gt 268435456 ]; then printf 'skipped\t%s\t%s\t%s\n' "$1" "$r" "$b" >>"$TVIBURI_KEEP/kept.tsv"
+    elif mkdir -p "$(dirname "$d/$r")" && gzip -c "$f" >"$d/$r.gz"; then printf 'kept\t%s\t%s\t%s\n' "$1" "$r" "$b" >>"$TVIBURI_KEEP/kept.tsv"; fi
+  done < <(find "$work/$1.log" "$work"/spike.* \( -name '*.tree' -o -name 'mutants.*' -o -name src \) -prune -o -type f \
+             \( -name renode.out -o -name '*.oom' -o -name "$1.log" \) -print0 2>/dev/null)
+}
+
 alive=0
 while IFS=$'\t' read -r id file old new tests expect extra; do
+  killed=0
   case "$id" in ''|'#'*) continue ;; esac
   [ -z "${TVIBURI_MUTANTS+set}" ] || case " $TVIBURI_MUTANTS " in *" $id "*) ;; *) continue ;; esac
   [ -n "$expect" ] && [ -z "$extra" ] && [ -z "${tests##*[a-z]*}" ] && case " $tests " in *" ${expect%%:*} "*) true ;; *) false ;; esac \
@@ -196,7 +214,7 @@ while IFS=$'\t' read -r id file old new tests expect extra; do
     echo "WRONG  $id (expects $expect, a test that makes several labelled checks: the row must name one; log $work/$id.log)"
     alive=$((alive + 1))
   elif [ $rc -eq 1 ] && [ "$got" = hit ]; then
-    echo "killed $id by: $expect"
+    echo "killed $id by: $expect"; killed=1
   elif [ $rc -eq 1 ] && grep -q '^FAIL ' "$work/$id.log"; then
     echo "WRONG  $id (expects $expect; failed first: $(grep '^FAIL ' "$work/$id.log" | head -1 | cut -c6- | cut -c1-120); log $work/$id.log)"
     alive=$((alive + 1))
@@ -204,6 +222,7 @@ while IFS=$'\t' read -r id file old new tests expect extra; do
     echo "ALIVE  $id (tests: $tests; spike.sh exit $rc; log $work/$id.log)"
     alive=$((alive + 1))
   fi
+  [ -z "${TVIBURI_KEEP:-}" ] || { [ "$killed" = 1 ] && [ "${TVIBURI_KEEP_KILLED:-}" != 1 ]; } || keep "$id" || true
   rm -rf "${work:?}/$id" "$work"/spike.*
 done <"$src/tests/mutants.tsv"
 

@@ -1121,3 +1121,10 @@ BS27-nrsToPer	model/GuardedSTM32H7_RCC.cs	!pll1qRan && m.Def.Sources[m.Selector]
 1323-08-lintArgs	tests/spike.sh	grep\\b(?:[^|&;]|>&)*?(?:\\s-	grep(?: -[A-Za-z0-9]+)*(?:\\s-	pipes	pipes:lintplant
 1323-09-lintFilter	tests/spike.sh	(?:(?<!\\|)\\|(?!\\|)&?(?!\\s*(?:tail|sort|wc|grep -[A-Za-z]*c[A-Za-z]*|sed -n \\x27?[0-9]+p\\x27?)\\b)(?:[^|&;]|>&)*)*?(?<!	(?<!	pipes	pipes:lintplant
 1323-10-lintWriters	tests/spike.sh	|raw\\b(?:[^|&;]|>&)*|grep -r[A-Za-z]*l(?:[^|&;]|>&)*)	)	pipes	pipes:lintplant
+# TVI-WO-1323 (ruled 2026-12-28T17:00Z): tests/mutants.sh keeps a row's evidence for CI's failed shard (TVIBURI_KEEP, TVIBURI_KEEP_KILLED), with its caps; shard.sh names the runner.
+1323-11-keepDropped	tests/mutants.sh	|| keep "$id" || true	|| true	keep	keep:kept
+1323-12-keepInverted	tests/mutants.sh	{ [ "$killed" = 1 ] &&	{ [ "$killed" != 1 ] &&	keep	keep:kept
+1323-13-keepKilledIgnored	tests/mutants.sh	[ "${TVIBURI_KEEP_KILLED:-}" != 1 ]; }	true; }	keep	keep:killed
+1323-14-keepFileCap	tests/mutants.sh	[ "$b" -gt 33554432 ] ||	false ||	keep	keep:filecap
+1323-15-keepTotalCap	tests/mutants.sh	|| [ $((t + b)) -gt 268435456 ]; then	|| false; then	keep	keep:total
+1323-16-runnerLine	tests/ci/shard.sh	>"$TVIBURI_KEEP/runner.txt"; }	>/dev/null; }	keep	keep:runner
