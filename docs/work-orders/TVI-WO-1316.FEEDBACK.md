@@ -163,6 +163,17 @@ Stage 2 (F9's labels and `needlabel`, F17, the citation index and its Furnace lo
   - `spike/1316/measure/prose-hash.sh` is listed as citing `TVI-WO-1206.rm0433.md`, which it edits in a copy of the tree. `tests/spike.sh` (`id-prose`) and `tests/mutants.tsv` (1316-79) are now listed on the same terms.
   - **Recommendation:** keep all three as citations. Each edits the prose to prove that the release does not read it, and none feeds it to the release or the router. Making them readers would make the three `.rm0433.md` files code again, which ties work-order prose back to the suite, the opposite of F17.
   - Left as it stands on the branch, as ruled.
+- **F-S2-8 (the full gate, 12-28; stopped, ruling pending): F9's verdict counts a helper's diagnostics as checks. P24 missed.**
+  - **The gate:** a CI-shaped merge of `693c079` into `adbaab8`.
+    - `shard.sh 1 1`: 626 cases pass; 1,152 mutants killed and 1 WRONG, `S5-12-lckrUnread` (expects `rcc-baselines`).
+    - Aggregate: 0 failures. `test-budget.sh`: ALL PASS.
+  - **The cause:**
+    - `tests/1309/baselines.py:123` prints `FAIL <guard>` diagnostics inside the one check's eval.
+    - In the mutant's run, the verdict's `count` reads them as checks (c=3), and plain (`gpioPortA` is no slug).
+    - The new clause `(c > 1 && plain) ? "needlabel"` fires on it; main's clause needed `!plain`.
+    - The clean run makes one check, so the record and the aggregate cannot see it.
+  - **The class:** re-judged offline over all 1,153 saved logs, S5-12 is the only verdict that changes.
+  - **Options posted:** (d), the clause requiring an `ok` line, which is recommended, inside the fence and matches main on 1,153 of 1,153; (a) `baselines.py`; (b) relabel and change a ninth row; (c) drop the clause.
 - **Red 1 (carried from stage 1, unchanged):** `tools/tviburi-route/src/main.rs:266`'s `_ => continue` in `stale` is unreachable.
 
 **The index's cost for a future PR:**
