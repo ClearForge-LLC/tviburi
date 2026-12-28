@@ -1156,3 +1156,18 @@ BS27-nrsToPer	model/GuardedSTM32H7_RCC.cs	!pll1qRan && m.Def.Sources[m.Selector]
 1316-60-imageDigest	tools/tviburi-release/src/main.rs	.filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()))	(empty)	unit	unit
 1316-61-imageLine	tools/tviburi-release/src/main.rs	m += &format!("image {image} tests/spike.sh IMAGE\\n");	(empty)	manifest	manifest:image
 1316-64-nearestHeading	tools/tviburi-release/src/pages.rs	.min_by_key(|&(q, i)| (q.abs_diff(page), i))?;	.min_by_key(|&(_, i)| i)?;	unit	unit
+1316-65-offPageDoc	tools/tviburi-release/src/pages.rs	r.cited.iter().any(|(d, c)| *d == h.doc && *c == p)	r.cited.iter().any(|(_, c)| *c == p)	unit	unit
+1316-66-offPageDocCi	tools/tviburi-release/src/pages.rs	let off = !r.cited.iter().any(|(cd, c)| *cd == d && *c == p);	let off = !r.cited.iter().any(|(_, c)| *c == p);	unit	unit
+1316-67-rangeCited	tools/tviburi-release/src/pages.rs	(None, Some((d, p, _, _))) if !r.cited.iter().any(|(cd, c)| cd == d && c == p) =>	(None, Some((d, p, _, _))) if false =>	unit	unit
+1316-68-rangeCitedCi	tools/tviburi-release/src/pages.rs	if ranged.is_some() && off {	if false {	unit	unit
+1316-69-inputsLogged	tools/tviburi-release/src/pages.rs	if !names(format!("inputs sha256:{placed}")) {	if false {	unit	unit
+1316-70-rulesHashed	tools/tviburi-release/src/pages.rs	        s += &fs::read_to_string(repo.join(f)).map_err(|e| format!("{f}: {e}"))?;	        fs::read_to_string(repo.join(f)).map_err(|e| format!("{f}: {e}"))?;	unit	unit
+1316-71-rowsHashed	tools/tviburi-release/src/pages.rs	r.key, r.cited, r.bits, r.section, r.quotes, r.clauses, r.fields);	r.key, r.cited, None::<u8>, r.section, r.quotes, r.clauses, r.fields);	unit	unit
+1316-72-dupIndexRow	tools/tviburi-release/src/pages.rs	errs.push(format!("{at}: a second row for the same document, page or ledger row"));	drop(format!("{at}: a second row for the same document, page or ledger row"));	unit	unit
+1316-73-pageNumbers	tools/tviburi-release/src/pages.rs	errs.push(format!("{at}: a page row's numbers do not read"));	drop(format!("{at}: a page row's numbers do not read"));	unit	unit
+1316-74-shareColumn	tools/tviburi-release/src/pages.rs	if matches!(*share, "-" | "shared") =>	if true =>	unit	unit
+1316-75-rangePast	tools/tviburi-release/src/pages.rs	Some(h) if *to <= h.lines.len() =>	Some(h) =>	unit	unit
+1316-76-noSourceLine	tools/tviburi-release/src/pages.rs	    if sources.is_empty() {	    if false {	unit	unit
+1316-77-citesNoPage	tools/tviburi-release/src/pages.rs	        if cited.is_empty() {	        if false {	unit	unit
+1316-78-furnaceRefuses	tools/tviburi-release/src/pages.rs	        return Err(errs.join("\\n"));	        drop(errs.join("\\n"));	unit	unit
+1316-79-proseSource	tools/tviburi-release/src/main.rs	    let ack = sources.iter().find(|f| f.path == ACKNOWLEDGED)	    sources.push(Source { path: "docs/work-orders/TVI-WO-1206.rm0433.md".into(), bytes: fs::read(repo.join("docs/work-orders/TVI-WO-1206.rm0433.md")).map_err(|e| e.to_string())? });\n    let ack = sources.iter().find(|f| f.path == ACKNOWLEDGED)	identity	identity:id-prose

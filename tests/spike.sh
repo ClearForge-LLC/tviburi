@@ -664,6 +664,11 @@ t_identity() {
     "[ \$(version_of id-platform) != $v ] && [ \"\$(grep '^overlay ' '$work/id-platform/release/MANIFEST')\" = \"\$(grep '^overlay ' '$work/modeled/release/MANIFEST')\" ]"
   check "bench: one byte changed in the bench data (no C#): a different release hash, and different ledger rows" \
     "[ \$(version_of id-bench) != $v ] && ! cmp -s <(tail -n +2 '$work/id-bench/release/LEDGER.jsonl') <(tail -n +2 '$work/modeled/release/LEDGER.jsonl')"
+  # TVI-WO-1316 F17: work-order prose is no source of the release. One word of TVI-WO-1206.rm0433.md changed (the planted edit
+  # spike/1316/measure/prose-hash.sh made on Furnace): the same release hash.
+  fixture id-prose docs/work-orders/TVI-WO-1206.rm0433.md 'the pinned build' 'teh pinned build'
+  pod id-prose "$work/id-prose.tree" -- /repo/scripts/build-release
+  check "id-prose: one word changed in a work order's prose (TVI-WO-1206.rm0433.md, F17): the same release hash" "[ \$(version_of id-prose) = $v ]"
 }
 
 t_verify() {

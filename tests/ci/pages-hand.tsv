@@ -36,6 +36,9 @@ attribute	model/GuardedSTM32H7_PWR.cs	114aa368718c51b643340f7bd152d9b565529e2701
 attribute	model/GuardedSTM32H7_PWR.cs	88cbab325f789ce9bbe499a211931bd1ac80b09f829d0d9742c1bba1a35cbf68	1	DS12117	DS12117 Table 112, after the Table 111 clause
 attribute	model/GuardedSTM32H7_PWR.cs	c4a1137d018f19e339f604761c9d11446c22c37d8ee8f75f4cc9a68f747b5ed1	1	DS12117	DS12117 Table 39, after the Table 111 clause
 attribute	model/GuardedSTM32H7_PWR.cs	27dfefccb7415dc965eddb440deef6a4a4f459b0bb06c5be531c54ca6dbcd52b	4	DS12117	DS12117 Table 39, rev Y's limits
+attribute	model/GuardedSTM32H7_RCC.cs	8649fc77de6214db55f41c65d354e029746f4fccb2bcc4c28a85411da4765acf	0	DS12117	DS12117 Table 39, named on the line before
+attribute	model/GuardedSTM32H7_RCC.cs	60aef3119e20b6135a1daf238be689eb6902c561ee786a907212d6b71d89534b	0	DS12117	DS12117 Table 39, named on the line before
+attribute	model/GuardedSTM32_GPIOPort.cs	d41f02f68e609596bc682a22d873b36354a201a8c440ba800b6f34fb694c5e86	0	DS12117	DS12117 Table 9 (port K), named on the line before
 # A range row is the excerpt of a ledger row no rule finds, by line (ruled 2026-12-25T14:30Z Q9: marked no-heading).
 range	bench	D1	-	-	RM0433	108	4611	4617	DMA memory and peripheral buses cannot reach ITCM and DTCM
 range	field	Tviburi.GuardedSTM32F7_I2C	I2C_ICR	Res0	RM0433	2012	78646	78646	Bits 2:0 Reserved heading covering bit 0
