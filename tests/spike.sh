@@ -932,12 +932,12 @@ t_mutverdict() { # TVI-WO-1312 F24 (ruled 2026-12-24T14:48Z Q3): a mutant is kil
   # though its expected check fails (F28): Renode stopped at a 1 s limit (only renode-held saying so), a container on an image that does not exist, a
   # fields.py that does not parse, a board platform that does not load. Then a test whose checks share a label fails, and a
   # top-level test that makes no check fails as no verdict, while a guard's case beside it, whose checks t_sub counts, passes (F30).
-  # A case whose checks have no label a row can name (a planted `twice`, two checks sharing the plain label `plain one`) is
+  # A case whose checks have no label a row can name (a planted `twoplain`, two checks sharing the plain label `plain one`) is
   # WRONG on a row that expects it, though it failed (TVI-WO-1316 F9).
   local t=$work/mutverdict.tree rc=0 c='# tests/1308/pwr.sh [SRC]' r="# grep -q 'Q x' 'w/renode.out' [SRC]"
   mkdir "$t"
   tar -C "$src" --exclude=.git -cf - . | tar -C "$t" -xf -
-  sed -i 's/^CASES="second /CASES="zero twice quoted second /; s/^  \*) echo "unknown case: $t" >&2; exit 2 ;;$/  zero) ;;\n  twice) check "plain one: x" true; check "plain one: y" true ;;\n  quoted) echo "BROKEN q (it does not build: error: could not compile)" >"$work\/quoted.verdicts"; check "quoted: it passes" true ;;\n&/' "$t/tests/1308/pwr.sh"
+  sed -i 's/^CASES="second /CASES="zero twoplain quoted second /; s/^  \*) echo "unknown case: $t" >&2; exit 2 ;;$/  zero) ;;\n  twoplain) check "plain one: x" true; check "plain one: y" true ;;\n  quoted) echo "BROKEN q (it does not build: error: could not compile)" >"$work\/quoted.verdicts"; check "quoted: it passes" true ;;\n&/' "$t/tests/1308/pwr.sh"
   { printf 'right\ttests/1308/pwr.sh\t%s\t%s\tsplitline\tsplitline:raw\n' "$c" "$r"
     printf 'wrong\ttests/1308/pwr.sh\t%s\t%s\tsplitline\tsplitline:through\n' "$c" "$r"
     printf 'unnamed\ttests/1308/pwr.sh\t%s\t%s\tsplitline\tsplitline\n' "$c" "$r"
@@ -987,7 +987,7 @@ t_mutverdict() { # TVI-WO-1312 F24 (ruled 2026-12-24T14:48Z Q3): a mutant is kil
     printf 'verdicts\ttests/1308/pwr.sh\t%s\t%s\tpwr-quoted\tpwr-quoted\n' 'check "quoted: it passes" true' 'check "quoted: it passes" false'
     printf 'outfile\ttests/1308/pwr.sh\t%s\t%s\tpwr-quoted\tpwr-quoted\n' '>"$work/quoted.verdicts"; check "quoted: it passes" true' '>"$work/quoted.out"; check "quoted: it passes" false'
     # TVI-WO-1316 F9: a case whose two checks share a plain label (no label a row can name), failed and expected unlabelled
-    printf 'plainrow\ttests/1308/pwr.sh\t%s\t%s\tpwr-twice\tpwr-twice\n' 'check "plain one: y" true' 'check "plain one: y" false'
+    printf 'plainrow\ttests/1308/pwr.sh\t%s\t%s\tpwr-twoplain\tpwr-twoplain\n' 'check "plain one: y" true' 'check "plain one: y" false'
   } >"$t/tests/mutants.tsv"
   # Its verdicts (stdout) go to a file no sign search reads (tests/mutants.sh `outs` takes *.out, *.txt, *.log, *.stdout): a
   # nested row's BROKEN reason, such as "it does not build: error: could not compile", is that run's verdict, not an outer
@@ -998,7 +998,7 @@ t_mutverdict() { # TVI-WO-1312 F24 (ruled 2026-12-24T14:48Z Q3): a mutant is kil
   podman rm -f "$oc" >/dev/null 2>&1 || true   # the oom row's own container, if the kill left it (TVI-WO-1320; by its name only)
   check "mutverdict: each row by its expected check: right killed, wrong, unnamed and cross WRONG, broken BROKEN (it does not build), silent BROKEN (no verdict); a nested verdict's text read as a sign only from a .out file; a row naming a test with a plain label WRONG; exit 1" \
     "[ $rc = 1 ] && grep -E '^(killed|ALIVE|STALE|WRONG|BROKEN) ' '$work/mutverdict.verdicts' | tr -s ' ' | cut -d' ' -f1-4 | tr '\n' '|' \
-       | grep -qx 'killed right by: splitline:raw|WRONG wrong (expects splitline:through;|WRONG unnamed (expects splitline,|WRONG cross (expects verify;|BROKEN broken (it does|BROKEN silent (pwr-zero gave|BROKEN hang (Renode reached|BROKEN nocontainer (its container|BROKEN pysyntax (a Python|BROKEN platform (its platform|BROKEN parsecond (a script|BROKEN awkparse (a script|BROKEN parselate (a script|killed arithonly by: pwr-second|BROKEN regenbox (its container|BROKEN oom (the kernel|BROKEN oomrt (Renode ran|BROKEN oombare (Renode ran|BROKEN oomexc (Renode ran|killed oommid by: pwr-quoted|BROKEN unread (its OOM|killed verdicts by: pwr-quoted|BROKEN outfile (it does|WRONG plainrow (expects pwr-twice,|' \
+       | grep -qx 'killed right by: splitline:raw|WRONG wrong (expects splitline:through;|WRONG unnamed (expects splitline,|WRONG cross (expects verify;|BROKEN broken (it does|BROKEN silent (pwr-zero gave|BROKEN hang (Renode reached|BROKEN nocontainer (its container|BROKEN pysyntax (a Python|BROKEN platform (its platform|BROKEN parsecond (a script|BROKEN awkparse (a script|BROKEN parselate (a script|killed arithonly by: pwr-second|BROKEN regenbox (its container|BROKEN oom (the kernel|BROKEN oomrt (Renode ran|BROKEN oombare (Renode ran|BROKEN oomexc (Renode ran|killed oommid by: pwr-quoted|BROKEN unread (its OOM|killed verdicts by: pwr-quoted|BROKEN outfile (it does|WRONG plainrow (expects pwr-twoplain,|' \
        && grep -q '^BROKEN broken (it does not build: error CS1061' '$work/mutverdict.verdicts' \
        && grep -q '^BROKEN oom (the kernel OOM-killed a process in its container (' '$work/mutverdict.verdicts' \
        && grep -qE '^BROKEN oomrt \\(Renode ran out of memory in its runtime \\((System\\.OutOfMemoryException|Out of memory\\.) in its renode\\.out\\);' '$work/mutverdict.verdicts' \
