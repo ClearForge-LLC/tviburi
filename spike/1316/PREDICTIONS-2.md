@@ -27,3 +27,13 @@ not a release source (`REPLAY` and `FIXTURE` are the two `tests/1301` sources), 
 | P23 | The new check's source and tests, inside `tools/tviburi-release/src`, add no page citation to the release's sources: their sample strings are built so the scanner does not read them as citations, and the scan of the head proves it. |
 | P24 | `needlabel` (a row that expects a test, not a label, where the test makes several checks) refuses exactly the eight F9 rows in today's table (C04, C19, H02, S6b-47 to S6b-51), and no other. |
 | P25 | The image digest can name the release without making `tests/spike.sh` a source: the release reads only its `IMAGE=` line, and the MANIFEST says so on its own line (`image <digest> tests/spike.sh IMAGE`). Default, pending the architect: no other way meets "one pinned home" without moving the pin, and moving it reaches files outside the fence (`ci/rebuild-tags.sh`, `tests/1301/ci-memory.sh`). |
+
+**Added 2026-12-28, on `5a57e48`** (main merged at `c344e41`: #130, and #136's 152 page corrections), before the index's first
+committed run. Seen before writing: the index's last run, on the 12-26 trial merge of #130, gave 1,834 field and 64 bench
+excerpts, marked 154 `off-page` and 101 `no-heading`; `tests/1319/pages.tsv` has the same 1,834 field rows.
+
+| # | Prediction |
+|---|---|
+| P26 | The regenerated index again has 1,834 field and 64 bench excerpts. At most 6 of the field excerpts are marked `off-page`, against 154 before #136. |
+| P27 | None of the 100 `range` rows is newly required: no row is refused with "no rule finds its excerpt". At most 12 are refused as not needed, because #136 brought their heading within the rule's reach. |
+| P28 | For every field row, the index's excerpt page equals `tests/1319/pages.tsv`'s page, except possibly the 12 `TIMx` `Res31_16` width rows and 1319's 4 `form` rows. Any other difference is a disagreement between the two rules. |
