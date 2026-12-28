@@ -39,6 +39,7 @@ enable  1311/enable.sh   TVI-WO-1311: the clock-off rule
 dshot   1315/dshot.sh    TVI-WO-1315: DShot, a timer update DMA request pacing DMA
 harness 1316/harness.sh  TVI-WO-1316: the mutation harness and the suite table
 sitting 1314/sitting.sh  TVI-WO-1314: the release reader takes refuted, ruled
+pages   1319/pages.sh    TVI-WO-1319: each guard field row cites the page that heads its field
 '
 while read -r suite file _; do
   [ -n "$suite" ] || continue

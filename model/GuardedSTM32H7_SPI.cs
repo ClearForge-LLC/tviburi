@@ -961,7 +961,7 @@ namespace Antmicro.Renode.Peripherals.Tviburi
             R("SPI_RXDR", 0x30, "§50.11.9", "RXDR", 31, 0, Any, "read-only", "a write is ignored, as on silicon", 2228),
             R("SPI_CRCPOLY", 0x40, "§50.11.10", "CRCPOLY", 31, 0, new uint[] { CrcPolyReset }, Guard, "0x107, the reset, served from the guard's copy (C4)", 2228),
             R("SPI_TXCRC", 0x44, "§50.11.11", "TXCRC", 31, 0, Any, "read-only", "a write is ignored, as on silicon", 2229),
-            R("SPI_RXCRC", 0x48, "§50.11.12", "RXCRC", 31, 0, Any, "read-only", "a write is ignored, as on silicon", 2229),
+            R("SPI_RXCRC", 0x48, "§50.11.12", "RXCRC", 31, 0, Any, "read-only", "a write is ignored, as on silicon", 2230),
             R("SPI_UDRDR", 0x4C, "§50.11.13", "UDRDR", 31, 0, Zero, "undefined in the stock model", "0 (slave only)", 2230),
             R("SPI_I2SCFGR", 0x50, "§50.11.14", "Res31_26", 31, 26, Zero, Reserved, "0", 2231),
             R("SPI_I2SCFGR", 0x50, "§50.11.14", "MCKOE", 25, 25, Zero, Tag, "0 (I2S only)", 2231),

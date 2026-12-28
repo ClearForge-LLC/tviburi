@@ -1110,3 +1110,5 @@ BS27-nrsToPer	model/GuardedSTM32H7_RCC.cs	!pll1qRan && m.Def.Sources[m.Selector]
 1322-06-hasPipe	tests/console.sh	local c; c=$(console "$1") || return; shift; grep "$@" <<<"$c"	local n=$1; shift; console "$n" | grep "$@"	pipes	pipes:has
 1322-07-lintConsole	tests/spike.sh	'(console [^|]*|monitor-output	'(monitor-output	pipes	pipes:lintplant
 1322-08-notswitchedPipe	tests/1300/rcc.sh	m=$(for p; do has "$n" -q "^Q $p: NOT running; the mux has not switched" || echo "miss $p"; done); [ -z "$m" ]	! for p; do has "$n" -q "^Q $p: NOT running; the mux has not switched" || echo "miss $p"; done | grep -q miss	pipes	pipes:notswitched
+1319-01-pageCompare	tests/1319/pages.py	        if p != page: bad.append(	        if False: bad.append(	pages-plant	pages-plant
+1319-02-widthKey	tests/1319/pages.py	        if how == 'width' and key not in WIDTH: bad.append(	        if False: bad.append(	pages-width	pages-width
