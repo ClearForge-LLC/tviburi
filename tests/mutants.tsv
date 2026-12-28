@@ -1132,3 +1132,4 @@ BS27-nrsToPer	model/GuardedSTM32H7_RCC.cs	!pll1qRan && m.Def.Sources[m.Selector]
 1323-16-runnerLine	tests/ci/shard.sh	>"$TVIBURI_KEEP/runner.txt"; }	>/dev/null; }	keep	keep:runner
 1323-17-keepOom	tests/mutants.sh	-o -name '*.oom' -o -name	-o -name	keep	keep:kept
 1323-18-keepPrune	tests/mutants.sh	\\( -name '*.tree' -o -name 'mutants.*' -o -name src \\) -prune	\\( -name nosuch \\) -prune	keep	keep:kept
+1323-19-keepUnset	tests/mutants.sh	[ -z "${TVIBURI_KEEP:-}" ] || { [ "$killed"	[ -z "${TVIBURI_KEEP:=$work/keep}" ] || { [ "$killed"	keep	keep:unset

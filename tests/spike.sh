@@ -1053,6 +1053,9 @@ t_keep() { # TVI-WO-1323 (ruled 2026-12-28T17:00Z): tests/mutants.sh's keep (its
     "[ $rc = 0 ] && grep -q '^killed dead by: pwr-quoted' '$work/keep-b.out' && [ \"\$(zcat '$k'/b/mutants.*/dead/spike.*/pwr.*/renode.out.gz)\" = planted-dead ]"
   check "filecap: dead's 40 MiB console is listed as skipped, not kept, though the total kept is small" \
     "grep -qP '^skipped\\tdead\\tspike[.][^/]*/pwr[.][^/]*/big/renode[.]out\\t41943040$' '$k/b/kept.tsv' && ! ls '$k'/b/mutants.*/dead/spike.*/pwr.*/big/renode.out.gz >/dev/null 2>&1"
+  rc=0; env -u TVIBURI_KEEP -u TVIBURI_KEEP_KILLED TVIBURI_SCRATCH="$work/keep-c" TVIBURI_MUTANTS=alive "$t/tests/mutants.sh" "$t" >"$work/keep-c.out" 2>&1 || rc=$?
+  check "unset: with TVIBURI_KEEP unset, the row not killed (alive) keeps nothing: no kept.tsv and no .gz anywhere in its run's scratch" \
+    "[ $rc = 1 ] && grep -q '^ALIVE  alive ' '$work/keep-c.out' && [ -z \"\$(find '$work/keep-c' \\( -name kept.tsv -o -name '*.gz' \\) -print)\" ]"
   local rl; rl=$(grep -F '"$TVIBURI_KEEP/runner.txt"' "$src/tests/ci/shard.sh") || true
   check "runner: tests/ci/shard.sh's line writes the runner's CPU model and MemTotal into DIR/runner.txt" \
     "[ -n \"\$rl\" ] && [ \"\$(wc -l <<<\"\$rl\")\" = 1 ] && ( . '$src/tests/1201/runner-class.sh'; TVIBURI_KEEP='$k/r'; eval \"\$rl\" ) && grep -qE '^cpu .+' '$k/r/runner.txt' && grep -qE '^mem [0-9]+ kB$' '$k/r/runner.txt'"
