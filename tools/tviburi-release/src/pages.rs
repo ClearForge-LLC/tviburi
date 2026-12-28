@@ -279,16 +279,19 @@ fn title(line: &str) -> Option<&str> {
 
 /// A field row's excerpt: its section's title (`§38.4.2` names it), the last one at or before the cited page's end (so not
 /// the contents' entry), then, before the next section's title and within the three pages after the cited one, the
-/// heading that names the row's bits and field, through the line before the next heading or its page's footer. Lines are
-/// 0-based.
+/// heading that names the row's bits and field, through the line before the next heading or its page's footer. Where the
+/// section names it more than once (RM0433 §25.6.3 draws ADC_CR for revision Y, then for V), the one on the cited page,
+/// else on the nearest page, else the first: `tests/1319/pages.py`'s choice. Lines are 0-based.
 fn find_field(h: &Held, page: u32, section: &str, field: &str, bits: Option<&str>) -> Option<(u32, (usize, usize))> {
     let last = h.pages.len() as u32;
     let (_, to) = h.page(page);
     let start = (0..=to).rev().find(|&i| title(&text(&h.lines, i)) == Some(section))?;
     let end = h.page((page + 3).min(last)).1;
     let stop = (start + 1..=end).find(|&i| title(&text(&h.lines, i)).is_some()).unwrap_or(end);
-    let at = (start..stop).find(|&i| heading(&text(&h.lines, i)).is_some_and(|(b, n)| bits.is_none_or(|w| b.iter().any(|x| x == w)) && names(&n, field)))?;
-    let q = (1..=last).find(|&q| h.page(q).1 >= at)?;
+    let (q, at) = (start..stop)
+        .filter(|&i| heading(&text(&h.lines, i)).is_some_and(|(b, n)| bits.is_none_or(|w| b.iter().any(|x| x == w)) && names(&n, field)))
+        .filter_map(|i| Some(((1..=last).find(|&q| h.page(q).1 >= i)?, i)))
+        .min_by_key(|&(q, i)| (q.abs_diff(page), i))?;
     let foot = h.page(q).1;
     let close = (at + 1..stop.min(foot)).find(|&i| heading(&text(&h.lines, i)).is_some()).map_or(stop.min(foot).max(at + 1) - 1, |i| i - 1);
     Some((q, (at, close)))
@@ -697,6 +700,18 @@ mod tests {
         assert_eq!(excerpt(&out, "Res31_1")[11], "off-page");
         assert_eq!(excerpt(&out, "B1")[7..10], ["3", "9", "9"]);
         assert!(out.contains("page\tRM0433\t2\t3\t7\t") && out.contains("page\tRM0433\t3\t8\t10\t") && !out.contains("page\tRM0433\t1\t"));
+    }
+
+    #[test]
+    fn a_field_drawn_twice_in_its_section_is_taken_on_the_cited_page_else_the_nearest() {
+        // Four pages: section 1.2's title on page 1, EN's heading on page 2 (one revision) and again on page 3 (another).
+        let text = "intro\r\n1.2 Some register (R_A)\r\n1/4 X\r\nBit 0 EN: one\r\nmore\r\n2/4 X\r\nBit 0 EN: two\r\nmore\r\n3/4 X\r\ntail\r\n4/4 X\r\n";
+        let h = Held::paged("RM0433", text.as_bytes(), 4, false).unwrap();
+        let at = |page| find_field(&h, page, "1.2", "EN", Some("0"));
+        assert_eq!(at(2), Some((2, (3, 4))));
+        assert_eq!(at(3), Some((3, (6, 7))));
+        assert_eq!(at(4), Some((3, (6, 7))));
+        assert_eq!(at(1), Some((2, (3, 4))));
     }
 
     #[test]

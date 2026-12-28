@@ -1155,3 +1155,4 @@ BS27-nrsToPer	model/GuardedSTM32H7_RCC.cs	!pll1qRan && m.Def.Sources[m.Selector]
 1316-59-imageCount	tools/tviburi-release/src/main.rs	_ => Err(format!("{spike}: {} IMAGE= lines, not one", pins.len())),	_ => Ok(String::new()),	unit	unit
 1316-60-imageDigest	tools/tviburi-release/src/main.rs	.filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()))	(empty)	unit	unit
 1316-61-imageLine	tools/tviburi-release/src/main.rs	m += &format!("image {image} tests/spike.sh IMAGE\\n");	(empty)	manifest	manifest:image
+1316-64-nearestHeading	tools/tviburi-release/src/pages.rs	.min_by_key(|&(q, i)| (q.abs_diff(page), i))?;	.min_by_key(|&(_, i)| i)?;	unit	unit
