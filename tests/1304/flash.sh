@@ -80,9 +80,8 @@ sys.exit(0 if eval(sys.argv[2]) else 1)
 ' "$work/$1.stdout" "$2"
 }
 first() { records "$1" "len(recs) >= 1 and (lambda r: $2)(recs[0])"; }
-console() { "$src/scripts/monitor-output" "$work/$1/renode.out"; }
+. "$src/tests/console.sh"   # console, has and readout (TVI-WO-1322)
 after() { console "$1" | grep -A1 -x 'TVIBURI-MARK-AFTER' | tail -n1 | grep -qx '0xAF7E0002'; }
-readout() { console "$1" | grep -A1 -x "R-$2" | tail -n1; }
 passed() { [ "$rc" = 0 ] && grep -qx 'CHECK PASS' "$work/$1.stdout"; }
 passes() { passed "$1" && after "$1"; }
 refuses() { [ "$rc" = 3 ] && first "$1" "r[\"rule\"] == \"$2\" and r[\"kind\"] == \"$3\" and r[\"peripheral\"] == \"sysbus.flashController\" and r[\"access\"][\"pc\"] != \"none\" and $4"; }
@@ -244,7 +243,7 @@ sys.exit(0 if ok else 1)
   registrations)
     run_case registrations - 'sysbus LogPeripheralAccess sysbus.flashController true' 'sysbus ReadDoubleWord 0x52002000' 'sysbus ReadDoubleWord 0x5200201C' 'peripherals'
     check "registrations: peripherals lists flashController as the guard, and the access log names its registers as the stock model's (AccessControl, OptionStatusCurrent; TVI-WO-1304.measure.md §2.4)" \
-      "passed registrations && console registrations | grep -q 'flashController (GuardedSTM32H7_Flash)' && grep -q 'flashController: .*ReadUInt32 from 0x0 (AccessControl), returned 0x37' '$work/registrations/renode-log.txt' && grep -q 'flashController: .*ReadUInt32 from 0x1C (OptionStatusCurrent), returned 0x1BC6AAF0' '$work/registrations/renode-log.txt'" ;;
+      "passed registrations && has registrations -q 'flashController (GuardedSTM32H7_Flash)' && grep -q 'flashController: .*ReadUInt32 from 0x0 (AccessControl), returned 0x37' '$work/registrations/renode-log.txt' && grep -q 'flashController: .*ReadUInt32 from 0x1C (OptionStatusCurrent), returned 0x1BC6AAF0' '$work/registrations/renode-log.txt'" ;;
   recorded)
     PLATFORM_SED='/^tviburiFlash:$/{n;s/enforcing/recorded/}' run_case recorded - 'sysbus WriteDoubleWord 0x52002104 0x12345678' \
       'sysbus WriteDoubleWord 0x52002104 0x45670123' 'sysbus WriteDoubleWord 0x52002104 0xCDEF89AB' 'sysbus WriteDoubleWord 0x52002008 0x08192A3B' 'echo "R-CR2"' 'sysbus ReadDoubleWord 0x5200210C'

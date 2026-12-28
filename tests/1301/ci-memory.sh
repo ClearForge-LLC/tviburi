@@ -170,8 +170,9 @@ for r in $(seq 1 "$runs"); do
       -v "$work/rel-$s/release:/tmp/release:ro" -v "$out:/out" "$IMAGE" bash /h/replay-1301.sh 2 accept >"$out/replay.txt" 2>&1 || true
     boot_row $s $r "$out" "${hash[$s]}" >>"$work/runs.tsv"
     # The pin, shown from inside Renode: a boot that ended must report blocking GC and the variable it was given. The console's
-    # lines carry carriage returns on either side (Renode's terminal), dropped before the whole-line match.
-    [ "${end:-0}" -ge 1 ] && ! tr -d '\r' <"$con" | grep -a -qx 'TVIBURI-GC concurrent=False DOTNET_gcConcurrent=0' && unpinned="${unpinned:-} $s-$r"
+    # lines carry carriage returns on either side (Renode's terminal), dropped before the whole-line match. Captured first
+    # (TVI-WO-1322): piped into `grep -q` under pipefail, the console's tail could take SIGPIPE at the match, a false "unpinned".
+    [ "${end:-0}" -ge 1 ] && ! { c=$(tr -d '\r' <"$con") && grep -a -qx 'TVIBURI-GC concurrent=False DOTNET_gcConcurrent=0' <<<"$c"; } && unpinned="${unpinned:-} $s-$r"
     # TVI-WO-1204 (6): on the branch's boots, every instance its release restates or retypes has a witness, by name.
     if [ $s = branch ]; then
       bash "$here/tests/1301/witnessed.sh" "$con" "$work/rel-$s/release/MANIFEST" >"$out/witnessed.txt" 2>&1 || unwitnessed="${unwitnessed:-} $r"

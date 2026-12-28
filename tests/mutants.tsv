@@ -1101,5 +1101,14 @@ BS27-nrsToPer	model/GuardedSTM32H7_RCC.cs	!pll1qRan && m.Def.Sources[m.Selector]
 1320-04-rtAnchors	tests/mutants.sh	x=$(outs --include=renode.out 'System\\.OutOfMemoryException|^Out of memory\\.$')	x=$(outs --include=renode.out 'System\\.OutOfMemoryException|Out of memory\\.')	mutverdict	mutverdict:mutverdict
 1320-05-unreadWrite	tests/ci/container.sh	[ -s "$o/kernel.oom" ] || case $r in	true || case $r in	mutverdict	mutverdict:mutverdict-unread
 1320-06-unreadRead	tests/mutants.sh	[ -z "$n" ] || echo "its OOM counter could not be read ($n)"	true || echo "its OOM counter could not be read ($n)"	mutverdict	mutverdict:mutverdict
+# TVI-WO-1322 (Amendment 1, ruled 2026-12-27T11:15Z (1)): each racing site captured, and the pipe it had restored, killed by its pinned plant; has, and the lint.
+1322-01-heldNull	tests/spike.sh	! grep -q /dev/null <<<"$s"	! starts | grep -q /dev/null	held	held:pinnedlint
+1322-02-heldBare	tests/spike.sh	! grep -vqE 'renode-held|<"[$]held"|< "[$]held"' <<<"$s"	! starts | grep -vqE 'renode-held|<"[$]held"|< "[$]held"'	held	held:pinnedlint
+1322-03-holdersPipe	tests/spike.sh	l=$(ls -l "$q/fd" 2>/dev/null) || true; grep -qF "$h/held." <<<"$l"	ls -l "$q/fd" 2>/dev/null | grep -qF "$h/held."	held	held:pinnedholders
+1322-04-enforcingPipe	tests/1301/ci-enforcing.sh	c=\\$(tr -d '\\\\r' <'$work/$b/2-accept.console.txt') && grep -a -qx 'TVIBURI-GC concurrent=True DOTNET_gcConcurrent=unset' <<<\\"\\$c\\"	tr -d '\\\\r' <'$work/$b/2-accept.console.txt' | grep -a -qx 'TVIBURI-GC concurrent=True DOTNET_gcConcurrent=unset'	pipes	pipes:enforcing
+1322-05-memoryPipe	tests/1301/ci-memory.sh	! { c=$(tr -d '\\r' <"$con") && grep -a -qx 'TVIBURI-GC concurrent=False DOTNET_gcConcurrent=0' <<<"$c"; }	! tr -d '\\r' <"$con" | grep -a -qx 'TVIBURI-GC concurrent=False DOTNET_gcConcurrent=0'	pipes	pipes:memory
+1322-06-hasPipe	tests/console.sh	local c; c=$(console "$1") || return; shift; grep "$@" <<<"$c"	local n=$1; shift; console "$n" | grep "$@"	pipes	pipes:has
+1322-07-lintConsole	tests/spike.sh	'(console [^|]*|monitor-output	'(monitor-output	pipes	pipes:lintplant
+1322-08-notswitchedPipe	tests/1300/rcc.sh	m=$(for p; do has "$n" -q "^Q $p: NOT running; the mux has not switched" || echo "miss $p"; done); [ -z "$m" ]	! for p; do has "$n" -q "^Q $p: NOT running; the mux has not switched" || echo "miss $p"; done | grep -q miss	pipes	pipes:notswitched
 1319-01-pageCompare	tests/1319/pages.py	        if p != page: bad.append(	        if False: bad.append(	pages-plant	pages-plant
 1319-02-widthKey	tests/1319/pages.py	        if how == 'width' and key not in WIDTH: bad.append(	        if False: bad.append(	pages-width	pages-width

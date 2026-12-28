@@ -92,7 +92,11 @@ sys.exit(0 if eval(sys.argv[2]) else 1)
 ' "$work/$1.stdout" "$2"
 }
 
-console() { "$src/scripts/monitor-output" "$work/$1/renode.out"; }
+. "$src/tests/console.sh"   # console, and has (TVI-WO-1322)
+# notswitched <case> <peripheral...>: each one's query says its mux has not switched. The loop's misses are captured before
+# they are judged (TVI-WO-1322): piped into `grep -q` under a `!`, two misses let grep exit at the first, the loop's next echo
+# took SIGPIPE, and the check passed with misses present.
+notswitched() { local n=$1 p m; shift; m=$(for p; do has "$n" -q "^Q $p: NOT running; the mux has not switched" || echo "miss $p"; done); [ -z "$m" ]; }
 
 run='emulation RunFor "0.001"'
 after='sysbus ReadDoubleWord 0x20000104'
@@ -141,7 +145,7 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
     # TVI-WO-1314 (R-c): on revision V the mux left the never-run pll1_q_ck for per_ck (bench/results/2026-12-25.tsv rows R2, B7).
     run_case stuck stuck "$run" 'echo "TVIBURI-MARK-AFTER"' "$after" "$qspi"
     check "stuck (TVI-WO-1314 R-c): SPI123SEL to per_ck (running) while the input pll1_q_ck never ran, revision V: the mux switches, SPI1 starts on per_ck and passes (silicon: SCK at 250 kHz, rows R2, B7)" \
-      "[ \$rc = 0 ] && grep -qx 'CHECK PASS' '$work/stuck.stdout' && console stuck | grep -A1 -x 'TVIBURI-MARK-AFTER' | tail -n1 | grep -qx '0xAF7E0002' && console stuck | grep -q '^Q spi1: running; per_ck: CKPERSEL = 00'"
+      "[ \$rc = 0 ] && grep -qx 'CHECK PASS' '$work/stuck.stdout' && console stuck | grep -A1 -x 'TVIBURI-MARK-AFTER' | tail -n1 | grep -qx '0xAF7E0002' && has stuck -q '^Q spi1: running; per_ck: CKPERSEL = 00'"
     # The same order on revision Y, in this case so that rcc-stuck still holds p371-372's rule (mutants C01, C02).
     t=stuck-revy
     PLATFORM_SED='/^tviburiPwr:$/,${s/^    revision: "V"$/    revision: "Y"/}' run_case $t stuck "$run"
@@ -158,7 +162,7 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
     run_case percsi - 'sysbus WriteDoubleWord 0x58024400 0x00000081' 'sysbus WriteDoubleWord 0x5802444C 0x10000000' \
       'sysbus WriteDoubleWord 0x58024450 0x00004000' 'sysbus WriteDoubleWord 0x580244F0 0x00001000' "$qspi"
     check "percsi (TVI-WO-1314 R-c): per_ck on csi_ker_ck, then SPI123SEL = 100 with pll1_q_ck never run, revision V: the mux has not switched (p371-372; only per_ck on hsi_ker_ck was measured)" \
-      "[ \$rc = 0 ] && console percsi | grep -q '^Q spi1: NOT running; the mux has not switched from pll1_q_ck'" ;;
+      "[ \$rc = 0 ] && has percsi -q '^Q spi1: NOT running; the mux has not switched from pll1_q_ck'" ;;
   nrsfrom)
     # TVI-WO-1314 (R-c; review 2026-12-26T20:45Z): the exception is for a mux leaving pll1_q_ck, not any never-run input. With
     # pll1_q_ck never run, SPI123SEL = 100 switches (the measured order), 001 then switches to a running pll2_p_ck, PLL2 stops,
@@ -194,7 +198,7 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
       'sysbus WriteDoubleWord 0x5802444C 0x10000000' \
       'sysbus WriteDoubleWord 0x58024454 0x00001109' 'sysbus WriteDoubleWord 0x580244E8 0x00220000' 'sysbus WriteDoubleWord 0x580244F0 0x00000010' "${qs[@]}"
     check "othermux (TVI-WO-1314 R-c): RNGSEL from the never-run hsi48_ck to pll1_q_ck (running) and ADCSEL from the never-run pll2_p_ck to per_ck (running) have not switched; I2C123SEL, USART16SEL and USART234578SEL to sources that are off wait, and per_ck (CKPERSEL to csi_ker_ck, CSI off) waits: p371-372 for each" \
-      "[ \$rc = 0 ] && ! for p in rng adc12 i2c1 usart1 usart2; do console othermux | grep -q \"^Q \$p: NOT running; the mux has not switched\" || echo \"miss \$p\"; done | grep -q miss && console othermux | grep '^Q adc12:' | grep -q \"per_ck's mux has not switched from hsi_ker_ck to csi_ker_ck\""
+      "[ \$rc = 0 ] && notswitched othermux rng adc12 i2c1 usart1 usart2 && console othermux | grep '^Q adc12:' | grep -q \"per_ck's mux has not switched from hsi_ker_ck to csi_ker_ck\""
     ;;
   clocked)
     run_case clocked clocked "$run" 'echo "TVIBURI-MARK-AFTER"' "$after"
@@ -371,7 +375,7 @@ sys.exit(0 if [r[\"rule\"] for r in recs] == [$want] and all(r[\"access\"][\"val
       'machine Reset' 'echo "R-AFTER-RESET"' 'sysbus ReadDoubleWord 0x58024450' 'sysbus ReadDoubleWord 0x58024400' \
       'sysbus WriteDoubleWord 0x580244F0 0x00001000' "$q"
     check "resetfwd: passed writes, then machine Reset: the copies and the stock RCC return to reset (D2CCIP1R 0, PLL1 off), and the mux keeps its input per_ck, so with SPI123SEL back at 000 and PLL1 off SPI1 has no clock (p371-372)" \
-      "[ \$rc = 0 ] && console resetfwd | grep -A1 -x 'R-COPY' | tail -n1 | grep -qx '0x00004000' && console resetfwd | grep -q '^Q spi1: running; per_ck: CKPERSEL = 00' && console resetfwd | grep -A2 -x 'R-AFTER-RESET' | sed -n 2p | grep -qx '0x00000000' && console resetfwd | grep -q '^Q spi1: NOT running; the mux has not switched from per_ck'" ;;
+      "[ \$rc = 0 ] && console resetfwd | grep -A1 -x 'R-COPY' | tail -n1 | grep -qx '0x00004000' && has resetfwd -q '^Q spi1: running; per_ck: CKPERSEL = 00' && console resetfwd | grep -A2 -x 'R-AFTER-RESET' | sed -n 2p | grep -qx '0x00000000' && has resetfwd -q '^Q spi1: NOT running; the mux has not switched from per_ck'" ;;
   spi1rst)
     run_case spi1rst - 'sysbus WriteDoubleWord 0x580244F0 0x00001000' 'sysbus WriteDoubleWord 0x40013004 0x00000004' 'echo "R-CR2-BEFORE"' 'sysbus ReadDoubleWord 0x40013004' \
       'sysbus WriteDoubleWord 0x58024498 0x00001000' 'sysbus WriteDoubleWord 0x58024498 0x0' 'echo "R-CR2-AFTER"' 'sysbus ReadDoubleWord 0x40013004'
@@ -411,7 +415,7 @@ sys.exit(0 if [r[\"rule\"] for r in recs] == [$want] and all(r[\"access\"][\"val
     case $t in
       ardupilot) check "ardupilot: the query finds spi1, spi2, i2c1, usart1 and rng running (§5)" "[ \$(console $t | grep -c '^Q [a-z0-9]*: running') = 5 ]" ;;
       gen-s03) check "gen-s03: SPI1's and SPI2's mux left the never-run pll1_q_ck for per_ck (TVI-WO-1314 R-c): both run on per_ck" "[ \$(console $t | grep -c '^Q spi[12]: running; per_ck: CKPERSEL = 00') = 2 ]" ;;
-      gen-hc16) check "gen-hc16: SPI1 never started: the firmware stopped at PLL1ON, before SPI1EN (§5)" "console $t | grep -q '^Q spi1: NOT running; RCC_APB2ENR.SPI1EN = 0'" ;;
+      gen-hc16) check "gen-hc16: SPI1 never started: the firmware stopped at PLL1ON, before SPI1EN (§5)" "has $t -q '^Q spi1: NOT running; RCC_APB2ENR.SPI1EN = 0'" ;;
     esac ;;
   oscclear)
     # TVI-WO-1309 S2 (ruled 2026-12-02T11:57Z Q2): DIVM2 = 4 (was 32), so PLL2 is in range when it starts (the HSE / 4 = 2 MHz, x129 =
@@ -461,17 +465,17 @@ sys.exit(0 if len(f) == 677 and a and all(r[\"reason\"].startswith((\"TVI-WO-130
   registrations)
     run_case registrations - 'echo "R-APB4ENR"' 'sysbus ReadDoubleWord 0x580244F4' 'python "print(\"Q \" + str(self.Machine[\"sysbus.rcc\"].QueryKernelClock(\"spi1\")))"' 'python "import System; B = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance; g = self.Machine[\"sysbus.rcc\"]; i = g.GetType().GetField(\"inner\", B).GetValue(g); print(\"REGISTERED \" + str(i.GetType().GetField(\"RegisteredPeripherals\", B).GetValue(i).Count))"' 'peripherals'
     check "the 58 restated registrations, and the board's spi1, resolve on the guard; peripherals lists rcc as the guard" \
-      "console registrations | grep -q 'REGISTERED 59' && console registrations | grep -q 'rcc (GuardedSTM32H7_RCC)'"
+      "has registrations -q 'REGISTERED 59' && has registrations -q 'rcc (GuardedSTM32H7_RCC)'"
     check "registrations: at reset APB4ENR reads 0x00010000 (RTCAPBEN, p471), and SPI1 has no kernel clock because SPI1EN = 0 (Table 62 p376)" \
-      "console registrations | grep -A1 -x 'R-APB4ENR' | tail -n1 | grep -qx '0x00010000' && console registrations | grep -q '^Q spi1: NOT running; RCC_APB2ENR.SPI1EN = 0'" ;;
+      "console registrations | grep -A1 -x 'R-APB4ENR' | tail -n1 | grep -qx '0x00010000' && has registrations -q '^Q spi1: NOT running; RCC_APB2ENR.SPI1EN = 0'" ;;
   hse16)
     hse='python "import System; B = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance; g = self.Machine[\"sysbus.rcc\"]; i = g.GetType().GetField(\"inner\", B).GetValue(g); print(\"HSE guard=\" + str(g.HseFrequency) + \" stock=\" + str(i.GetType().GetField(\"hseFrequency\", B).GetValue(i)))"'
     PLATFORM=/repo/tests/1300/hse16.repl run_case hse16 - "$hse"
     PLATFORM=/repo/tests/1300/hse16-trap.repl run_case hse16-trap - "$hse"
     check "hse16: hseFrequency set on the guard's entry reaches the owned stock RCC (16 MHz; ruled 14:35Z)" \
-      "console hse16 | grep -q 'HSE guard=16000000 stock=16000000'"
+      "has hse16 -q 'HSE guard=16000000 stock=16000000'"
     check "hse16-trap: an untyped rcc: update lands on the cancelled entry and the guard keeps 8 MHz (the consumer requirement, measured)" \
-      "console hse16-trap | grep -q 'HSE guard=8000000 stock=8000000'" ;;
+      "has hse16-trap -q 'HSE guard=8000000 stock=8000000'" ;;
   unenabled)
     run_case unenabled unenabled "$run"
     check "unenabled: SPI1 written with SPI1EN never set refuses at SPI1, TVI-SPI-ENABLE, predicted-fault, naming the enable bit and p373, at the firmware's store; 'clocked' (the same with the enable) passes" \
@@ -666,7 +670,7 @@ sys.exit(0 if rcc == [\"TVI-RCC-HSE\", \"TVI-RCC-VOS\"] and fl and all(t == \"wo
     hse='python "import System; B = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance; g = self.Machine[\"sysbus.rcc\"]; i = g.GetType().GetField(\"inner\", B).GetValue(g); print(\"HSE guard=\" + str(g.HseFrequency) + \" stock=\" + str(i.GetType().GetField(\"hseFrequency\", B).GetValue(i)))"'
     PLATFORM_SED='s/^    hseFrequency: 8000000$/    hseFrequency: 16000000/' run_case hse-declared hse-on "$hse" "$run" 'echo "TVIBURI-MARK-AFTER"' "$after"
     check "hse-declared: with 16 MHz declared the same start passes, and 16 MHz reaches the guard and the owned stock RCC (usart-idlehse computes 64 MHz from it)" \
-      "[ \$rc = 0 ] && grep -qx 'CHECK PASS' '$work/hse-declared.stdout' && console hse-declared | grep -q 'HSE guard=16000000 stock=16000000' && console hse-declared | grep -A1 -x TVIBURI-MARK-AFTER | tail -n1 | grep -qx 0xAF7E0002" ;;
+      "[ \$rc = 0 ] && grep -qx 'CHECK PASS' '$work/hse-declared.stdout' && has hse-declared -q 'HSE guard=16000000 stock=16000000' && console hse-declared | grep -A1 -x TVIBURI-MARK-AFTER | tail -n1 | grep -qx 0xAF7E0002" ;;
   adc)
     run_case adc adc "$run" 'echo "TVIBURI-MARK-AFTER"' "$after"
     check "adc: the armed Sentinel-03 run's refused RCC writes, in its values (ADC12EN, ADC3EN; ADC12LPEN, ADC3LPEN, USART2LPEN, TIM1LPEN cleared) pass with no record (TVI-WO-1300b (3), ruled Q1)" \

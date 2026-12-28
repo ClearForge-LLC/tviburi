@@ -84,7 +84,7 @@ recs = [json.loads(l[l.index("{\"tviburi\""):]) for l in open(sys.argv[1]) if "{
 print(" ".join(r["rule"] + "/" + r["kind"] for r in recs if r["tviburi"] == "would-refuse"))
 ' "$work/$1/renode-log.txt"
 }
-console() { "$src/scripts/monitor-output" "$work/$1/renode.out"; }
+. "$src/tests/console.sh"   # console, has and readout (TVI-WO-1322)
 # TVI-WO-1318 (the roadmap's registrations row): on a failed `registrations`, what the console printed for timer1, timer8 and
 # OUT0, or that it printed none; diagnostics only, the check's condition is unchanged.
 regdiag() {
@@ -94,7 +94,6 @@ regdiag() {
   done
 }
 after() { console "$1" | grep -A1 -x 'TVIBURI-MARK-AFTER' | tail -n1 | grep -qx '0xAF7E0002'; }
-readout() { console "$1" | grep -A1 -x "R-$2" | tail -n1; }
 rises() { grep -c "${2:-pa8obs}: LED state changed to True" "$work/$1/renode.out" || true; }
 passed() { [ "$rc" = 0 ] && grep -qx 'CHECK PASS' "$work/$1.stdout"; }
 passes() { passed "$1" && after "$1"; }
@@ -233,7 +232,7 @@ sys.exit(0 if ok else 1)
   registrations)
     run_case registrations - "$clk" 'peripherals' 'python "g = self.Machine[\"sysbus.timer1\"]; print(\"OUT0 \" + str(g.Connections[0].Endpoints.Count) + \" STOCK0 \" + str(g.GetType().BaseType.GetProperty(\"Connections\").GetValue(g)[0].Endpoints.Count))"'
     check "registrations: peripherals lists timer1 and timer8 as the guard; TIM1 CH1's 7 routes (stm32h7.repl L584) and the observer's are on the guard's output, and the stock line feeds only the guard's tap" \
-      "passed registrations && console registrations | grep -q 'timer1 (GuardedSTM32_Timer)' && console registrations | grep -q 'timer8 (GuardedSTM32_Timer)' && console registrations | grep -qx 'OUT0 7 STOCK0 1' || { regdiag; false; }" ;;
+      "passed registrations && has registrations -q 'timer1 (GuardedSTM32_Timer)' && has registrations -q 'timer8 (GuardedSTM32_Timer)' && has registrations -qx 'OUT0 7 STOCK0 1' || { regdiag; false; }" ;;
   config)
     PLATFORM_SED='$a\
 tviburiTimer8:\
