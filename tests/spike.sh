@@ -726,9 +726,14 @@ t_manifest() { # TVI-WO-1203 (1): the MANIFEST restates or retypes onto a guard 
   # TVI-WO-2100 Q23 (B), Q25: every property row, in pins.tsv's order, and each build line with its assembly's sha256.
   check "props: the MANIFEST carries every property row of pins.tsv in its order, and each build line its string and sha256" \
     "[ \"\$(sed -n 's/^property /property\t/p' '$work/manifest/release/MANIFEST')\" = \"\$(grep '^property' '$src/tools/tviburi-release/pins.tsv' | sed 's/\t/ /2g')\" ] \
-     && [ \$(grep -c '^property ' '$work/manifest/release/MANIFEST') -gt 30 ] && grep -qx 'tviburi-release-manifest 3' '$work/manifest/release/MANIFEST' \
+     && [ \$(grep -c '^property ' '$work/manifest/release/MANIFEST') -gt 30 ] && grep -qx 'tviburi-release-manifest 4' '$work/manifest/release/MANIFEST' \
      && [ \"\$(grep '^build ' '$work/manifest/release/MANIFEST')\" = \"\$(grep '^build' '$src/tools/tviburi-release/pins.tsv' | tr '\t' ' ')\" ] \
      && [ \$(grep -cE '^build [a-z]+ [^ ]+ [0-9a-f]{64}\$' '$work/manifest/release/MANIFEST') = 2 ]"
+  # TVI-WO-1316 R2 (Q7, ruled 2026-12-25T14:30Z): format 4 names the pinned image by digest, read from tests/spike.sh's one
+  # IMAGE= line, which is not a source, so the rest of tests/spike.sh can change without moving the release hash.
+  check "image: the MANIFEST names the pinned image's digest on its own line, from tests/spike.sh's IMAGE= line, which is no source" \
+    "grep -qx \"image \$(sed -n 's/^IMAGE=.*@//p' '$src/tests/spike.sh') tests/spike.sh IMAGE\" '$work/manifest/release/MANIFEST' \
+     && ! grep -q '^source [0-9a-f]* tests/spike.sh\$' '$work/manifest/release/MANIFEST'"
   # TVI-WO-1300d Q4: the ten restatements shipped, each a `file` line in load order (the core, then the units) and a member.
   local order="rcc gpio dmamux timer dma flash usart i2c adc pwr"
   check "restates: the MANIFEST lists the ten restatements as files in load order, each its committed bytes, and the tarball holds them after the four" \

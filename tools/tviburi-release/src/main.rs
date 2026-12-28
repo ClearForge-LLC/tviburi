@@ -28,6 +28,8 @@
 #[path = "../../tviburi-check/src/json.rs"]
 mod json;
 mod fields;
+mod cites;
+mod pages;
 mod ledger;
 mod overlay;
 mod props;
@@ -58,7 +60,7 @@ const DISPOSITIONS: [&str; 1] = ["kind-stays"];
 /// the rest of the line as the string would misread it; and the `property` lines are new.
 /// 3 since TVI-WO-1300d (ruled 2026-12-01T05:16Z Q4): the ten restate files ship as tarball members, each a `file` line in their
 /// load order, so a format-2 reader would neither bind nor extract them.
-const MANIFEST_FORMAT: &str = "tviburi-release-manifest 3";
+const MANIFEST_FORMAT: &str = "tviburi-release-manifest 4";
 /// The restatements a consumer loads, in this order (TVI-WO-1300d Q4): the three core files first, then any subset of the units.
 /// No file names a variable another file declares except a core one, so a subset is fewer files, never an edited one.
 const CORE: [&str; 3] = ["rcc", "gpio", "dmamux"];
@@ -358,36 +360,37 @@ fn restated_stub(chain: &stock::Chain, pins: &Pins, c: &(String, String, String,
         && !chain.declared.iter().any(|d| d.1 == c.0)
 }
 
-/// The acknowledgements' homes and the section each one's A-rows are in (TVI-WO-1206 (A), ruled 2026-11-27T00:10Z). The release
-/// reads them, so each is a source, and each routes as code (tools/tviburi-route `READ_DOCS`).
-const HOMES: [(&str, &str); 3] = [
-    ("docs/work-orders/TVI-WO-0100b.rm0433.md", "4"),
-    ("docs/work-orders/TVI-WO-1300.rm0433.md", "8"),
-    ("docs/work-orders/TVI-WO-1206.rm0433.md", "3"),
-];
+/// The acknowledgements (TVI-WO-1316 F17): one row per A-number, keyed by its home as a ledger row's `reason` names it
+/// (`acknowledgement()`), moved from the three work-order homes, which stay as records and are not read. It is under
+/// `model/`, so a source.
+const ACKNOWLEDGED: &str = "model/acknowledged.tsv";
 
-/// The A-numbers a home defines: in its section `## <sec>.`, up to the next `## `, a table row that starts `| A<n> |` or a
-/// bold `**A<n>**` (TVI-WO-1300.rm0433.md §8 names its rows so).
-fn defined(text: &str, sec: &str) -> BTreeSet<String> {
-    let head = format!("## {sec}.");
-    let mut out = BTreeSet::new();
-    let Some(i) = text.lines().position(|l| l.starts_with(&head)) else { return out };
-    let num = |t: &str| t.chars().take_while(char::is_ascii_digit).collect::<String>();
-    for l in text.lines().skip(i + 1).take_while(|l| !l.starts_with("## ")) {
-        if let Some(rest) = l.strip_prefix("| A") {
-            let d = num(rest);
-            if !d.is_empty() && rest[d.len()..].starts_with(" |") {
-                out.insert(format!("A{d}"));
-            }
-        }
-        for (j, _) in l.match_indices("**A") {
-            let d = num(&l[j + 3..]);
-            if !d.is_empty() && l[j + 3 + d.len()..].starts_with("**") {
-                out.insert(format!("A{d}"));
-            }
+/// The A-numbers each home defines, from ACKNOWLEDGED: `#` lines and its column line skipped; a row of other than four
+/// fields, a malformed A-number or a repeated one is refused.
+fn acknowledged(text: &str) -> Result<BTreeMap<String, BTreeSet<String>>, String> {
+    let mut homes: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for (i, l) in text.lines().enumerate().filter(|(_, l)| !l.starts_with('#') && !l.starts_with("home\t")) {
+        let f: Vec<&str> = l.split('\t').collect();
+        let good = f.len() == 4 && f.iter().all(|x| !x.is_empty())
+            && f[1].strip_prefix('A').is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()));
+        if !good || !homes.entry(f[0].into()).or_default().insert(f[1].into()) {
+            return Err(format!("{ACKNOWLEDGED}:{}: not a home, a new A-number and its origin and text", i + 1));
         }
     }
-    out
+    Ok(homes)
+}
+
+/// The pinned tools image's digest, from tests/spike.sh's one `IMAGE=<name>@sha256:<hex>` line (TVI-WO-1316 R2, Q7
+/// ruled 2026-12-25T14:30Z): the release reads that line only, so the rest of the file is not a source.
+fn image(repo: &Path) -> Result<String, String> {
+    let spike = "tests/spike.sh";
+    let text = fs::read_to_string(repo.join(spike)).map_err(|e| format!("{spike}: {e}"))?;
+    let pins: Vec<&str> = text.lines().filter_map(|l| l.strip_prefix("IMAGE=")).collect();
+    let digest = |v: &str| v.rsplit_once("@sha256:").map(|(_, h)| h.to_string()).filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()));
+    match pins.as_slice() {
+        [v] => digest(v).map(|h| format!("sha256:{h}")).ok_or(format!("{spike}: its IMAGE= line names no sha256 digest")),
+        _ => Err(format!("{spike}: {} IMAGE= lines, not one", pins.len())),
+    }
 }
 
 /// Every row's acknowledgement (`reason`, as `acknowledgement()` resolved it) names a row its home defines: a citation
@@ -843,16 +846,13 @@ fn build(repo: &Path, renode: &Path, out: &Path) -> Result<(String, String), Str
     }
     let json_rs = "tools/tviburi-check/src/json.rs";
     sources.push(Source { path: json_rs.into(), bytes: fs::read(repo.join(json_rs)).map_err(|e| format!("{json_rs}: {e}"))? });
-    let mut homes = BTreeMap::new();
-    for (path, sec) in HOMES {
-        let bytes = fs::read(repo.join(path)).map_err(|e| format!("{path}: {e}"))?;
-        homes.insert(format!("{} §{sec}", path.rsplit('/').next().unwrap_or(path)), defined(&String::from_utf8_lossy(&bytes), sec));
-        sources.push(Source { path: path.into(), bytes });
-    }
-    check_acknowledged(&rows, &homes)?;
+    let ack = sources.iter().find(|f| f.path == ACKNOWLEDGED).ok_or(format!("no {ACKNOWLEDGED}"))?;
+    check_acknowledged(&rows, &acknowledged(&String::from_utf8_lossy(&ack.bytes))?)?;
+    let image = image(repo)?;
 
     let mut m = format!("{MANIFEST_FORMAT}\n");
-    m += "sources every file the release reads is a source line, its generator included, so that one release hash names one overlay and one ledger (northstar invariant 3)\n";
+    m += "sources every file the release reads is a source line, its generator included, so that one release hash names one overlay and one ledger (northstar invariant 3); the one exception is tests/spike.sh, of which the release reads only the IMAGE= line, named by the image line instead\n";
+    m += &format!("image {image} tests/spike.sh IMAGE\n");
     m += "properties each property line is one public constructor parameter of a guard, in pins.tsv's order, which the consumer's platform declares by that name on the guard's entry: required, without it the guard refuses or the platform does not load; optional, its meaning says what absence does (Renode supplies the first parameter, machine, itself); a stock entry's property that no line names for the guard is not the guard's, and the restated entry drops it (the canned pwr's size, initable and script)\n";
     m += "builds the consumer's Renode must be this build: `renode` is Renode.dll and `infrastructure` Infrastructure.dll, under the Renode root; check each file's sha256, because the strings alone cannot name a rebuilt assembly\n";
     m += &format!("restatements the `file` lines after the template are the platform restatements (RUL-09 (b)), shipped in the tarball, in the order a platform loads them: the core, {}, always and first; then any subset of the units, {}, each after the core. No file names a variable another file declares, except a core file's, so a subset is fewer files, never an edited one: a unit left out leaves its stock instances on the core's registrations and routes, and its guards' rules off, except TIM1's and TIM8's outputs into the ports, which only the timer unit routes (a platform without it routes its own). A platform's own cancel of a stock instance goes after the core\n", CORE.join(", "), UNITS.join(", "));
@@ -1172,6 +1172,32 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         }
+        ["pages", rest @ ..] if matches!(rest.len(), 4 | 5) && (rest.len() == 4 || rest[0] == "--write") => {
+            let r = &rest[rest.len() - 4..];
+            match pages::furnace(rest.len() == 5, Path::new(r[0]), Path::new(r[1]), [Path::new(r[2]), Path::new(r[3])]) {
+                Ok(log) => {
+                    print!("{log}");
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    println!("{e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        ["pages-check", release, repo] => {
+            let errs = pages::ci(Path::new(release), Path::new(repo));
+            for e in &errs {
+                println!("FAIL {e}");
+            }
+            if errs.is_empty() {
+                println!("PAGES PASS");
+                ExitCode::SUCCESS
+            } else {
+                println!("PAGES FAIL ({} refusals)", errs.len());
+                ExitCode::FAILURE
+            }
+        }
         ["cases", ledger_path, guard, base, size, rest @ ..] if rest.is_empty() || rest.len() == 2 => {
             let hex = |x: &str| x.strip_prefix("0x").and_then(|b| u32::from_str_radix(b, 16).ok());
             let enable = match rest {
@@ -1296,9 +1322,13 @@ mod tests {
         assert_eq!(acknowledgement("read (TVI-WO-1206 A7; p2097)").as_deref(), Some("TVI-WO-1206.rm0433.md §3 A7"));
         assert_eq!(acknowledgement("x (TVI-WO-1206 A)"), None);
         // TVI-WO-1206 (A): an acknowledgement must name a row its home defines; one plant per home.
-        let doc = "x\n## 3. y\n| A1 | f |\n| A12 | g |\n## 4. z\n| A2 | h |\n";
-        assert_eq!(defined(doc, "3"), ["A1", "A12"].iter().map(|x| x.to_string()).collect());
-        assert_eq!(defined("## 8. r\n| x | **A1** = F1, **A6** = F6 |\n", "8"), ["A1", "A6"].iter().map(|x| x.to_string()).collect());
+        // TVI-WO-1316 F17: the A-numbers are read from ACKNOWLEDGED, its comments and column line skipped.
+        let got = acknowledged("# c\nhome\tacknowledgement\torigin\ttext\nH §3\tA1\to\tt\nH §3\tA12\to\tt\nK §4\tA2\to\tt\n").unwrap();
+        assert_eq!(got.get("H §3"), Some(&["A1", "A12"].iter().map(|x| x.to_string()).collect()));
+        assert_eq!(got.len(), 2);
+        for bad in ["H\tA1\to\n", "H\tA1\to\tt\tx\n", "H\tA1\t\tt\n", "H\tB1\to\tt\n", "H\tA\to\tt\n", "H\tA1x\to\tt\n", "H\tA1\to\tt\nH\tA1\to\tu\n"] {
+            assert!(acknowledged(bad).is_err(), "{bad:?}");
+        }
         let homes: BTreeMap<String, BTreeSet<String>> = [
             ("TVI-WO-0100b.rm0433.md §4", vec!["A1", "A10"]),
             ("TVI-WO-1300.rm0433.md §8", vec!["A4"]),
@@ -1315,6 +1345,28 @@ mod tests {
         }
         let bare = fields::Row { behaves_as: "no reason".into(), ..row("R", 0, "ALL", 31, 0, None, "acknowledged by name") };
         assert!(field_rows("G", "f", &[bare]).unwrap_err().contains("no (A<n>) reason"));
+    }
+
+    #[test]
+    fn the_image_is_spike_shs_one_pinned_digest() {
+        let dir = std::env::temp_dir().join(format!("tviburi-release-image-{}", std::process::id()));
+        fs::create_dir_all(dir.join("tests")).unwrap();
+        let h = "ab".repeat(32);
+        for (text, want) in [
+            (format!("x\nIMAGE=reg/img@sha256:{h}\ny\n"), Ok(format!("sha256:{h}"))),
+            (format!("IMAGE=reg/img@sha256:{}\n", &h[1..]), Err("names no sha256 digest".to_string())),
+            ("IMAGE=reg/img:latest\n".to_string(), Err("names no sha256 digest".to_string())),
+            (format!("IMAGE=a@sha256:{h}\nIMAGE=b@sha256:{h}\n"), Err("2 IMAGE= lines, not one".to_string())),
+            ("no pin\n".to_string(), Err("0 IMAGE= lines, not one".to_string())),
+        ] {
+            fs::write(dir.join("tests/spike.sh"), &text).unwrap();
+            match (image(&dir), want) {
+                (Ok(g), Ok(w)) => assert_eq!(g, w),
+                (Err(e), Err(w)) => assert!(e.ends_with(&w), "{e}"),
+                (g, w) => panic!("{text:?}: {g:?}, wanted {w:?}"),
+            }
+        }
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

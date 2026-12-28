@@ -1,8 +1,5 @@
 # TVI-WO-1316 (1): the page index's hand inputs (tools/tviburi-release/src/pages.rs says what each row is). Tab-separated.
 # A default row is the document of its file's citations that name none (step 0's Q2).
-default	docs/work-orders/TVI-WO-0100b.rm0433.md	RM0433
-default	docs/work-orders/TVI-WO-1206.rm0433.md	RM0433
-default	docs/work-orders/TVI-WO-1300.rm0433.md	RM0433
 default	model/acknowledged.tsv	RM0433
 default	model/bench-checks.tsv	RM0433
 default	model/ds12117-rev10-lqfp144.tsv	DS12117
@@ -24,12 +21,6 @@ default	tools/tviburi-release/pins.tsv	RM0433
 default	tools/tviburi-release/src/fields.rs	RM0433
 default	tools/tviburi-release/src/main.rs	RM0433
 # An attribute row is the document of one citation the clause rule names wrong (ruled 2026-12-25T14:30Z Q8).
-attribute	docs/work-orders/TVI-WO-0100b.rm0433.md	7fbfc88d4ec303164207a0c3d322c670d65ae1fd5f0507a9d256d02b9b6a4b5d	0	DS12117	DS12117 Table 9, named earlier in the row
-attribute	docs/work-orders/TVI-WO-0100b.rm0433.md	3cbed7fc7577a035cdc3663a596e1cf1b235543a49ca8265ba6a1bfb11a52907	3	DS12117	DS12117 Table 9, named earlier in the sentence
-attribute	docs/work-orders/TVI-WO-0100b.rm0433.md	3cbed7fc7577a035cdc3663a596e1cf1b235543a49ca8265ba6a1bfb11a52907	4	DS12117	DS12117 Table 9, named earlier in the sentence
-attribute	docs/work-orders/TVI-WO-0100b.rm0433.md	3cbed7fc7577a035cdc3663a596e1cf1b235543a49ca8265ba6a1bfb11a52907	5	DS12117	DS12117 Table 9, named earlier in the sentence
-attribute	docs/work-orders/TVI-WO-0100b.rm0433.md	db002916143b5385ee07d979a0af1ac5a5c8a120909cb8184686e1b689bff72e	0	DS12117	DS12117 Table 9, named in the item's bracket
-attribute	docs/work-orders/TVI-WO-0100b.rm0433.md	db002916143b5385ee07d979a0af1ac5a5c8a120909cb8184686e1b689bff72e	1	DS12117	DS12117 Table 9, named in the item's bracket
 attribute	model/bench-checks.tsv	f028fc455af65879fcded1c3f311ff371412bafbcee70f751d30006c8c08bc34	1	DS12117	DS12117 Figure 6, after the Table 8 clause
 attribute	model/GuardedSTM32_GPIOPort.cs	b6d91385d5731612c3e335e4e1e32eebe3c88b097be92fbd5ce2e680c88a11f6	0	DS12117	DS12117 Table 9's MCO pins (PA8, PC9)
 attribute	model/GuardedSTM32_GPIOPort.cs	b6d91385d5731612c3e335e4e1e32eebe3c88b097be92fbd5ce2e680c88a11f6	1	DS12117	DS12117 Table 9's MCO pins (PA8, PC9)
@@ -146,3 +137,4 @@ range	field	Tviburi.GuardedSTM32_Timer	TIMx_TISEL	TI3SEL[3:0]	RM0433	1626	63944	
 range	field	Tviburi.GuardedSTM32_Timer	TIMx_TISEL	TI4SEL[3:0]	RM0433	1626	63940	63942	Bits 27:24 TI4SEL
 range	bench	T1	-	-	RM0433	1615	63427	63434	BDTR LOCK[1:0] levels; level 2 locks CC polarity bits
 range	bench	T2	-	-	RM0433	1615	63427	63439	BDTR LOCK[1:0] description; LOCK bits written once after reset
+range	bench	P6	-	-	RM0433	308	12475	12477	an invalid LDOEN/BYPASS pair locks PWR_CR3 and ignores later writes

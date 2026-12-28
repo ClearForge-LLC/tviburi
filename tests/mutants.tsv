@@ -1149,3 +1149,9 @@ BS27-nrsToPer	model/GuardedSTM32H7_RCC.cs	!pll1qRan && m.Def.Sources[m.Selector]
 1316-55-plainRefused	tests/mutants.sh	$1 !~ /^(#|$)/ && (t in p) {	$1 !~ /^(#|$)/ && (t in p) && 0 {	labelrecord	labelrecord:refuse
 1316-62-ppList	tools/tviburi-release/src/cites.rs	while plural && chars.get(j) == Some(&',')	while false && chars.get(j) == Some(&',')	unit	unit
 1316-63-ppListWord	tools/tviburi-release/src/cites.rs	Some((f, l)) if !chars.get(k).copied().is_some_and(word_char) => push(f, l),	Some((f, l)) => push(f, l),	unit	unit
+1316-56-ackFields	tools/tviburi-release/src/main.rs	let good = f.len() == 4 && f.iter().all(|x| !x.is_empty())	let good = f.len() >= 2	unit	unit
+1316-57-ackNumber	tools/tviburi-release/src/main.rs	&& f[1].strip_prefix('A').is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()));	&& true;	unit	unit
+1316-58-ackRepeat	tools/tviburi-release/src/main.rs	if !good || !homes.entry(f[0].into()).or_default().insert(f[1].into()) {	if !good || !{ homes.entry(f[0].into()).or_default().insert(f[1].into()); true } {	unit	unit
+1316-59-imageCount	tools/tviburi-release/src/main.rs	_ => Err(format!("{spike}: {} IMAGE= lines, not one", pins.len())),	_ => Ok(String::new()),	unit	unit
+1316-60-imageDigest	tools/tviburi-release/src/main.rs	.filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()))	(empty)	unit	unit
+1316-61-imageLine	tools/tviburi-release/src/main.rs	m += &format!("image {image} tests/spike.sh IMAGE\\n");	(empty)	manifest	manifest:image
