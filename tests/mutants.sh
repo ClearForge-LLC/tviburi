@@ -146,14 +146,18 @@ while IFS=$'\t' read -r id file old new tests expect extra; do
   TVIBURI_TESTS="$tests" TVIBURI_SCRATCH="$work" "$here/tests/spike.sh" "$tree" >"$work/$id.log" 2>&1 || rc=$?
   mem=$(oomed "$id")
   # The expected test's block: its lines before its `RAN` line, after the previous one.
+  # A plain block is needlabel only beside an `ok` line (TVI-WO-1316 F-S2-8, ruled (d)): a helper's diagnostic may begin `FAIL `
+  # (tests/1309/baselines.py), never `ok`, so an `ok` beside a failure proves two real checks. A plain test whose mutant fails
+  # every check is left to the clean run's `plain` record and --unlabelled, which CI runs over every shard.
   got=$(awk -v t="${expect%%:*}" -v l="${expect#*:}" -v labelled="$([ "$expect" != "${expect#*:}" ] && echo 1)" '
     /^RAN / { if (substr($0, 5) == t) for (i = 0; i < n; i++) {
                 if (b[i] ~ /^FAIL [^ ]+: no verdict \(/) nv = 1
                 else if (b[i] ~ /^FAIL / && (!labelled || index(b[i], "FAIL " l ": ") == 1)) hit = 1
+                if (b[i] ~ /^ok  /) ok = 1
                 '"$count"' }
               n = 0; next }
     { b[n++] = $0 }
-    END { print nv ? "noverdict" : (!labelled && c > 1 && !plain) ? "needlabel" : (c > 1 && plain) ? "needlabel" : hit ? "hit" : "miss" }' "$work/$id.log")
+    END { print nv ? "noverdict" : (!labelled && c > 1 && !plain) ? "needlabel" : (c > 1 && plain && ok) ? "needlabel" : hit ? "hit" : "miss" }' "$work/$id.log")
   invalid() {
     local x
     # TVI-WO-1316 F33, TVI-WO-1320: a run that ran out of memory is no verdict (oomed, above); first, since a killed rustc

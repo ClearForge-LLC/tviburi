@@ -1144,7 +1144,7 @@ BS27-nrsToPer	model/GuardedSTM32H7_RCC.cs	!pll1qRan && m.Def.Sources[m.Selector]
 1316-50-logHeld	tools/tviburi-release/src/pages.rs	if !names(format!("held {d} sha256:{sha}")) {	if false {	unit	unit
 1316-51-heldRows	tools/tviburi-release/src/pages.rs	if HELD.iter().any(|h| !helds.contains_key(h.0)) {	if false {	unit	unit
 1316-52-sourceSha	tools/tviburi-release/src/pages.rs	if sha256::hex(&bytes) != sha {	if false {	unit	unit
-1316-53-plainVerdict	tests/mutants.sh	(c > 1 && plain) ? "needlabel" : 	(empty)	mutverdict	mutverdict:mutverdict
+1316-53-plainVerdict	tests/mutants.sh	(c > 1 && plain && ok) ? "needlabel" : 	(empty)	mutverdict	mutverdict:mutverdict
 1316-54-plainRecord	tests/mutants.sh	else if (c > 1) print "plain " substr($0, 5)	(empty)	labelrecord	labelrecord:record-plain
 1316-55-plainRefused	tests/mutants.sh	$1 !~ /^(#|$)/ && (t in p) {	$1 !~ /^(#|$)/ && (t in p) && 0 {	labelrecord	labelrecord:refuse
 1316-62-ppList	tools/tviburi-release/src/cites.rs	while plural && chars.get(j) == Some(&',')	while false && chars.get(j) == Some(&',')	unit	unit
