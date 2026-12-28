@@ -25,7 +25,7 @@ scratch=${TVIBURI_SCRATCH:-$HOME/.cache/tviburi}
 mkdir -p "$scratch"
 work=$(mktemp -d "$scratch/enforcing.XXXXXX")
 if [ "${TVIBURI_CI:-}" = 1 ]; then
-  container() { podman run --rm --network none "$@"; }
+  . "$here/tests/ci/container.sh"   # container(): the one CI definition (TVI-WO-1320)
 else
   [ -x "$HOME/bin/capped-run" ] || { echo "no ~/bin/capped-run; TVIBURI_CI=1 is for CI runners only" >&2; exit 2; }
   container() { nice -n 10 "$HOME/bin/capped-run" --mem 8G -- --rm --network none --cpus 6 -e CARGO_BUILD_JOBS=6 -e RUST_TEST_THREADS=6 "$@"; }   # Furnace's six
@@ -110,9 +110,11 @@ check "wrong-guard: the HSI run judged against rcc as GuardedSTM32_GPIOPort FAIL
   "grep -qx 'CHECK FAIL' '$work/hsi/check-wrong.txt' && grep -q 'rcc: expected guard=GuardedSTM32_GPIOPort, but its witness.s guard is GuardedSTM32H7_RCC' '$work/hsi/check-wrong.txt'"
 ack=hse boot hse aet-14357f4a-sentinel-03 sentinel-03 fc09d3d61187f830ebe546b6de221d5a073a7336109780c4d36c6696af8c8699 "${hse[@]}"
 check "hse: Sentinel-03's HSE ELF (MCO1 = hse_ck, USART6), from the tarball, every guard enforcing, passes tviburi-check --expect" "grep -qx 'CHECK PASS' '$work/hse/check.txt'"
+# The console is captured before the grep (TVI-WO-1322): piped into `grep -q` under pipefail, its tail could take SIGPIPE at the
+# match and fail the check with the line there (1320 F11). tests/spike.sh's t_pipes runs this loop on a planted console.
 for b in hsi hse; do
   check "$b: the budget's pin, planted in this job's environment, does not reach Renode: concurrent GC, DOTNET_gcConcurrent unset" \
-    "tr -d '\\r' <'$work/$b/2-accept.console.txt' | grep -a -qx 'TVIBURI-GC concurrent=True DOTNET_gcConcurrent=unset'"
+    "c=\$(tr -d '\\r' <'$work/$b/2-accept.console.txt') && grep -a -qx 'TVIBURI-GC concurrent=True DOTNET_gcConcurrent=unset' <<<\"\$c\""
 done
 # Each plant's bus clock first (with it off, the plant's write refuses TVI-<class>-ENABLE before its own rule, TVI-WO-1311), each
 # on an AHB enable: an APB enable at reset is itself refused on this platform (TVI-RCC-VOS: its PWR guard holds VOS3, measured),

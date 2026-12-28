@@ -19,7 +19,7 @@ mkdir -p "$scratch"
 work=$(mktemp -d "$scratch/dmamux.XXXXXX")
 
 if [ "${TVIBURI_CI:-}" = 1 ]; then
-  container() { podman run --rm --network none "$@"; }
+  . "$here/tests/ci/container.sh"   # container(): the one CI definition (TVI-WO-1320)
 else
   [ -x "$HOME/bin/capped-run" ] || { echo "no ~/bin/capped-run; TVIBURI_CI=1 is for CI runners only" >&2; exit 2; }
   container() { nice -n 10 "$HOME/bin/capped-run" --mem 8G -- --rm --network none "$@"; }
@@ -81,9 +81,8 @@ sys.exit(0 if eval(sys.argv[2]) else 1)
 ' "$work/$1.stdout" "$2"
 }
 first() { records "$1" "len(recs) >= 1 and (lambda r: $2)(recs[0])"; }
-console() { "$src/scripts/monitor-output" "$work/$1/renode.out"; }
+. "$src/tests/console.sh"   # console, has and readout (TVI-WO-1322)
 after() { console "$1" | grep -A1 -x 'TVIBURI-MARK-AFTER' | tail -n1 | grep -qx '0xAF7E0002'; }
-readout() { console "$1" | grep -A1 -x "R-$2" | tail -n1; }
 passed() { [ "$rc" = 0 ] && grep -qx 'CHECK PASS' "$work/$1.stdout"; }
 passes() { passed "$1" && after "$1"; }
 refuses() { # refuses <name> <rule> <kind> <python expr over r> [peripheral]: the first record, located (a PC)
@@ -97,8 +96,8 @@ recs = [json.loads(l.split(sys.argv[3] + ": ", 1)[1]) for l in open(sys.argv[1])
 sys.exit(0 if eval("(" + sys.argv[2] + ")") else 1)
 ' "$work/$1/renode-log.txt" "$2" "${3:-dmamux1}"
 }
-haslines() { local n=$1 x; shift; for x in "$@"; do console "$n" | grep -qx "$x" || return 1; done; }   # haslines <name> <whole console lines...>
-stock() { console "$1" | grep -qx "STOCK $2"; }   # stock <name> <the stock model's sixteen DMAREQ_IDs, comma-separated>
+haslines() { local n=$1 x; shift; for x in "$@"; do has "$n" -qx "$x" || return 1; done; }   # haslines <name> <whole console lines...>
+stock() { has "$1" -qx "STOCK $2"; }   # stock <name> <the stock model's sixteen DMAREQ_IDs, comma-separated>
 marks=('echo "TVIBURI-MARK-AFTER"' 'sysbus ReadDoubleWord 0x20000104' 'echo "R-READ"' 'sysbus ReadDoubleWord 0x20000108' 'echo "R-READ2"' 'sysbus ReadDoubleWord 0x2000010C')
 clk='sysbus WriteDoubleWord 0x580244D8 0x3'   # DMA1EN, DMA2EN (p455)
 rec='/^tviburiDmamux1:$/{n;s/enforcing/recorded/}'
@@ -227,7 +226,7 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
     run_case registrations - 'peripherals' "$clk" 'sysbus LogPeripheralAccess sysbus.dmamux1 true' "$(f dma1 dmamux)" "$(f dma2 dmamux)" "$(f adcM1S2 dma)" "$(f adc3 dma)" \
       "$(e spi4 DMARecieve)" "$(e crypto OutDMA)" 'sysbus WriteDoubleWord 0x40020808 0x29' "${P[@]}" "${pulse[@]}" 'echo "R-NDTR"' 'sysbus ReadDoubleWord 0x40020044'
     check "registrations (ruled Q1): peripherals lists dmamux1 once, as the guard; the DMA guards' dmamux and the ADC guards' dma are the guard, spi4's DMARecieve reaches it at 83 and crypto's OutDMA at 77; the access log names CxCR as the stock model does; a request on input 41 moves one item (NDTR 4 -> 3)" \
-      "passed registrations && [ \$(console registrations | grep -c '(GuardedSTM32H7_DMAMUX)') = 1 ] && console registrations | grep -q 'dmamux1 (GuardedSTM32H7_DMAMUX)' \
+      "passed registrations && [ \$(console registrations | grep -c '(GuardedSTM32H7_DMAMUX)') = 1 ] && has registrations -q 'dmamux1 (GuardedSTM32H7_DMAMUX)' \
        && haslines registrations 'F dma1 GuardedSTM32H7_DMAMUX' 'F dma2 GuardedSTM32H7_DMAMUX' 'F adcM1S2 GuardedSTM32H7_DMAMUX' 'F adc3 GuardedSTM32H7_DMAMUX' 'E spi4 GuardedSTM32H7_DMAMUX@83' 'E crypto GuardedSTM32H7_DMAMUX@77' \
        && grep -q 'dmamux1: WriteUInt32 to 0x8 (RequestLineMultiplexerChannelConfiguration+0x8), value 0x29' '$work/registrations/renode-log.txt' && [ \"\$(readout registrations NDTR)\" = 0x00000003 ]" ;;
   fields)

@@ -58,7 +58,8 @@
 //! Group 2 (a scope on SPI1's SCK, PA5: Zio D13, CN7 pin 10, UM2407 Rev 6 Table 18). SPI1 is a master at MBR = 111 (/256),
 //! so SCK is slow enough for any scope: 781 kHz on pll1_q_ck at 200 MHz, 250 kHz on per_ck at 64 MHz, 31 kHz on HSE's 8 MHz.
 //!   path="sscar"  - R1 and B6: SPI1EN with SPI123SEL at 000 and PLL1 never started; then two bytes (TSIZE = 2, TXDR, CSTART: see spi1_go).
-//!   path="sstuck" - R2 and B7: SPI123SEL = 100 (per_ck) with PLL1 never started, SPI1EN; then two bytes as sscar.
+//!   path="s001"   - R2 and B7 (re-pointed, TVI-WO-1314 item 1): SPI123SEL = 001 (pll2_p_ck) with PLL1 and PLL2 never started,
+//!                 SPI1EN; then two bytes as sscar.
 //!   path="g1"     - G1: PA5 AFSEL = 6 (blank, DS12117 Rev 10 Table 9 p89), MODER5 = 10; PLL1 started, SPI1EN; two bytes as sscar.
 //!                 These three: C0 = SPI1 SR about 1 s after the bytes, C1 = CR1, C2 = CR2.
 //!   path="spll", "ssel", "sen", "sosc", "sckper" - R4, R5, R6, R7, R8: SPI1 sending continuously (TSIZE = 0, CSTART, TXDR fed
@@ -103,6 +104,7 @@
 //!                 C2 = S0CR.
 //!   path="p5"  - P5: no supply write before its own. C0 = PWR_CR3 before any write; PWR_CR3 = 0x03, C1 = PWR_CR3,
 //!                C2 = PWR_CSR1; PWR_CR3 = 0x02, C3 = PWR_CR3, C4 = PWR_CSR1; C5 = RCC_RSR at boot (then cleared, as p2r).
+//!   path="p6"  - P6 (TVI-WO-1314): p5, then PWR_CR3 = 0x01000002 (USB33DEN), C6 = PWR_CR3: a lock ignores the upper bytes too.
 //! Registers: RM0433 Rev 9 (RCC §8.7: CR p383-386, CFGR p391, PLLCKSELR p398-399, PLL1DIVR p403-404, RSR p450-451; SPI §50.11;
 //! DMA §15.5; FLASH §4.9: SR2 bits as SR1's, p207-208; ADC §25.6-25.7; PWR §6.8). The Cortex-M7 fault registers (SCB CFSR
 //! 0xE000ED28, HFSR 0xE000ED2C, BFAR 0xE000ED38, VTOR 0xE000ED08) are from the ARMv7-M architecture, from memory.
@@ -193,7 +195,7 @@ unsafe fn spi1_modeled() {
     w(SPI1, r(SPI1) | 1);
 }
 
-#[cfg(any(path = "sscar", path = "sstuck", path = "g1", path = "spll", path = "ssel", path = "sen", path = "sosc", path = "sckper",
+#[cfg(any(path = "sscar", path = "s001", path = "g1", path = "spll", path = "ssel", path = "sen", path = "sosc", path = "sckper",
     path = "u3", path = "i2", path = "g3a", path = "g3b", path = "r11a", path = "r11b", path = "r14"))]
 mod scope {
     use super::*;
@@ -454,7 +456,7 @@ unsafe extern "C" fn fault_frame(frame: *mut u32) {
 
 #[no_mangle]
 pub unsafe extern "C" fn reset() -> ! {
-    #[cfg(any(path = "b1", path = "b2", path = "b3", path = "b4", path = "sscar", path = "sstuck", path = "spll", path = "ssel",
+    #[cfg(any(path = "b1", path = "b2", path = "b3", path = "b4", path = "sscar", path = "s001", path = "spll", path = "ssel",
         path = "sen", path = "sosc", path = "sckper"))]
     pins_spi1(); // as spi1.rs: SPI1's pins first (firmware/pins.rs)
     #[cfg(path = "u3")]
@@ -475,7 +477,7 @@ pub unsafe extern "C" fn reset() -> ! {
         route(PC, &[(9, 0)]); // MCO2
         w(0x5802_0808, r(0x5802_0808) | (3 << 18)); // OSPEEDR9 = 11
     }
-    #[cfg(not(any(path = "p2a", path = "p2r", path = "p5", path = "p1", path = "r12")))]
+    #[cfg(not(any(path = "p2a", path = "p2r", path = "p5", path = "p6", path = "p1", path = "r12")))]
     supply_vos1(); // as every planted firmware but pwr.rs (firmware/supply.rs)
     #[cfg(path = "b2")]
     {
@@ -666,13 +668,13 @@ pub unsafe extern "C" fn reset() -> ! {
         cap(3, r(RCC_CR));
         cap(2, r(ADC1 + DR));
     }
-    #[cfg(any(path = "sscar", path = "sstuck", path = "g1", path = "spll", path = "ssel", path = "sen", path = "sosc", path = "sckper"))]
+    #[cfg(any(path = "sscar", path = "s001", path = "g1", path = "spll", path = "ssel", path = "sen", path = "sosc", path = "sckper"))]
     {
         use scope::*;
         #[cfg(any(path = "spll", path = "ssel", path = "sen", path = "sosc", path = "sckper"))]
         systick(); // feed's clock
-        #[cfg(path = "sstuck")]
-        spi123sel(0b100);
+        #[cfg(path = "s001")]
+        spi123sel(0b001); // pll2_p_ck, PLL2 never started: the new source off (TVI-WO-1314 item 1)
         #[cfg(path = "g1")]
         {
             route(PA, &[]); // GPIOAEN, read back
@@ -692,7 +694,7 @@ pub unsafe extern "C" fn reset() -> ! {
         #[cfg(any(path = "sosc", path = "sckper"))]
         spi123sel(0b100); // per_ck
         spi1en();
-        #[cfg(any(path = "sscar", path = "sstuck", path = "g1"))]
+        #[cfg(any(path = "sscar", path = "s001", path = "g1"))]
         {
             spi1_go(2);
             idle(4);
@@ -1011,7 +1013,7 @@ pub unsafe extern "C" fn reset() -> ! {
         cap(2, r(PWR_CR3));
         cap(3, r(PWR_CSR1));
     }
-    #[cfg(path = "p5")]
+    #[cfg(any(path = "p5", path = "p6"))]
     {
         cap(5, r(RCC_RSR)); // this boot's reset flags, then cleared (RMVF set and reset, p451): PORRSTF proves a power-on
         w(RCC_RSR, 1 << 16);
@@ -1025,6 +1027,12 @@ pub unsafe extern "C" fn reset() -> ! {
         pause(100_000);
         cap(3, r(PWR_CR3));
         cap(4, r(PWR_CSR1));
+        #[cfg(path = "p6")]
+        {
+            w(PWR_CR3, 0x0100_0002); // USB33DEN: an upper-byte bit, ignored with the rest by a lock (p308)
+            pause(100_000);
+            cap(6, r(PWR_CR3));
+        }
     }
     w(STAGE, 0);
     w(MARK, DONE);

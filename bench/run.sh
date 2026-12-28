@@ -315,7 +315,7 @@ run_row() {
     F1) say "WARNING: F1 runs the chip OUT OF ENVELOPE: 0 flash wait states at a 200 MHz AXI clock. It may fault or hang; if probe-rs then cannot attach, power-cycle the board." ;;
     P4) say "WARNING: P4 runs the chip OUT OF ENVELOPE: 400 MHz at voltage Scale 3 for 10 s. It may fault or reset; power-cycle the board after it." ;;
     R12) say "WARNING: R12 runs the chip OUT OF ENVELOPE: APB1 at 200 MHz at voltage Scale 3 for 10 s, echoing on the VCP. Power-cycle the board after it." ;;
-    P5) say "WARNING: P5 writes PWR_CR3 = 0x03, an invalid supply configuration (LDO and bypass at once). Power-cycle the board after it; if probe-rs then cannot attach, flash the next ELF with PROBE_RS_CONNECT_UNDER_RESET=true." ;;
+    P5|P6) say "WARNING: $id writes PWR_CR3 = 0x03, an invalid supply configuration (LDO and bypass at once). Power-cycle the board after it; if probe-rs then cannot attach, flash the next ELF with PROBE_RS_CONNECT_UNDER_RESET=true." ;;
   esac
   for i in "${idx[@]}"; do
     [ ${#idx[@]} -gt 1 ] && echo "--- $id step ${L_STEP[i]} (${L_BEFORE[i]})"

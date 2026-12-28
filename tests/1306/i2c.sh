@@ -21,7 +21,7 @@ mkdir -p "$scratch"
 work=$(mktemp -d "$scratch/i2c.XXXXXX")
 
 if [ "${TVIBURI_CI:-}" = 1 ]; then
-  container() { podman run --rm --network none "$@"; }
+  . "$here/tests/ci/container.sh"   # container(): the one CI definition (TVI-WO-1320)
 else
   [ -x "$HOME/bin/capped-run" ] || { echo "no ~/bin/capped-run; TVIBURI_CI=1 is for CI runners only" >&2; exit 2; }
   container() { nice -n 10 "$HOME/bin/capped-run" --mem 8G -- --rm --network none "$@"; }
@@ -84,9 +84,8 @@ sys.exit(0 if eval(sys.argv[2]) else 1)
 ' "$work/$1.stdout" "$2"
 }
 first() { records "$1" "len(recs) >= 1 and (lambda r: $2)(recs[0])"; }
-console() { "$src/scripts/monitor-output" "$work/$1/renode.out"; }
+. "$src/tests/console.sh"   # console, has and readout (TVI-WO-1322)
 after() { console "$1" | grep -A1 -x 'TVIBURI-MARK-AFTER' | tail -n1 | grep -qx '0xAF7E0002'; }
-readout() { console "$1" | grep -A1 -x "R-$2" | tail -n1; }
 passed() { [ "$rc" = 0 ] && grep -qx 'CHECK PASS' "$work/$1.stdout"; }
 passes() { passed "$1" && after "$1"; }
 pllrange() { # pllrange <name> <n> <text>: TVI-WO-1309 S2 (ruled 2026-12-02T19:27Z), the RCC recorded: <n> would-refuses, TVI-RCC-PLL-RANGE, unmodeled, at PLLxON, the first naming <text>
@@ -197,8 +196,8 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
   registrations)
     run_case registrations - "$clk" 'sysbus LogPeripheralAccess sysbus.i2c1 true' 'sysbus WriteDoubleWord 0x40005410 0x10C7123C' 'sysbus ReadDoubleWord 0x40005400' 'peripherals'
     check "registrations: peripherals lists i2c1-i2c3 as the guard, the BME280 under i2c1, and i2c4 as stock; the access log names the registers as the stock model's (Timing, Control1; measure.md §2.4)" \
-      "passed registrations && console registrations | grep -q 'i2c1 (GuardedSTM32F7_I2C)' && console registrations | grep -q 'i2c3 (GuardedSTM32F7_I2C)' \
-       && console registrations | grep -q 'i2c4 (STM32F7_I2C)' && console registrations | grep -q 'bme (BME280)' && [ \$(console registrations | grep -c '(GuardedSTM32F7_I2C)') = 3 ] \
+      "passed registrations && has registrations -q 'i2c1 (GuardedSTM32F7_I2C)' && has registrations -q 'i2c3 (GuardedSTM32F7_I2C)' \
+       && has registrations -q 'i2c4 (STM32F7_I2C)' && has registrations -q 'bme (BME280)' && [ \$(console registrations | grep -c '(GuardedSTM32F7_I2C)') = 3 ] \
        && grep -q 'i2c1: WriteUInt32 to 0x10 (Timing), value 0x10C7123C' '$work/registrations/renode-log.txt' && grep -q 'i2c1: ReadUInt32 from 0x0 (Control1), returned 0x0' '$work/registrations/renode-log.txt'" ;;
   timing)
     # TVI-WO-1309 S8 F12.3 (ruled 2026-12-20T18:46Z item 4): PE set with (SCLL + 1) x (PRESC + 1) of 2 kernel-clock periods or

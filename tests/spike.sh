@@ -15,7 +15,7 @@
 set -euo pipefail
 
 IMAGE=ghcr.io/clearforge-llc/aethelgard-tools@sha256:8fa6db499afb6997d318c8ea3433fc5dcce5521933227794209dca140e0b44d3
-ACCEPTANCE="unit modf modeled ardupilot generated field stable cfg2first iolock rmw forge stock-forge stock-modf modf-page removed-console crash-console crash-runner nomark conditions fields load crash identity verify reproducible manifest lognames guards teardown witnessed recorded allowlist held splitline mutstale mutverdict routeself labelrecord onmain"
+ACCEPTANCE="unit modf modeled ardupilot generated field stable cfg2first iolock rmw forge stock-forge stock-modf modf-page removed-console crash-console crash-runner nomark conditions fields load crash identity verify reproducible manifest lognames guards teardown witnessed recorded allowlist held pipes splitline mutstale mutverdict routeself labelrecord onmain"
 ADVERSARIAL="adv-removed adv-extra-arg adv-bad-variant adv-hook adv-loglevel adv-spray adv-noend adv-version adv-recorded adv-noname adv-release adv-cache adv-bench"
 ACCEPTANCE="$ACCEPTANCE imagepin"   # TVI-WO-1312 F26: the one image pin, held to Aethelgard's
 ACCEPTANCE="$ACCEPTANCE budgetlisted"   # TVI-WO-1310c: budget-tests' runner class and its verdicts on a listed one
@@ -38,6 +38,8 @@ pwr     1308/pwr.sh      TVI-WO-1308: the PWR guard
 enable  1311/enable.sh   TVI-WO-1311: the clock-off rule
 dshot   1315/dshot.sh    TVI-WO-1315: DShot, a timer update DMA request pacing DMA
 harness 1316/harness.sh  TVI-WO-1316: the mutation harness and the suite table
+sitting 1314/sitting.sh  TVI-WO-1314: the release reader takes refuted, ruled
+pages   1319/pages.sh    TVI-WO-1319: each guard field row cites the page that heads its field
 '
 while read -r suite file _; do
   [ -n "$suite" ] || continue
@@ -56,7 +58,7 @@ mkdir -p "$scratch"
 work=$(mktemp -d "$scratch/spike.XXXXXX")
 
 if [ "${TVIBURI_CI:-}" = 1 ]; then
-  container() { podman run --rm --network none "$@"; }
+  . "$here/tests/ci/container.sh"   # container(): the one CI definition (TVI-WO-1320)
 else
   [ -x "$HOME/bin/capped-run" ] || { echo "no ~/bin/capped-run; TVIBURI_CI=1 is for CI runners only" >&2; exit 2; }
   container() { nice -n 10 "$HOME/bin/capped-run" --mem 8G -- --rm --network none "$@"; }
@@ -76,6 +78,12 @@ mapfile -t pins_spi1 < <(pin_lines spi1)
 fails=0
 # A check's label is its text up to the first ": " (TVI-WO-1312 F24): a mutant row's expect, <test>:<label>, names one.
 check() { labels+=("${1%%: *}"); if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails + 1)); fi; }
+pinned() { # pinned <n> <command...>: the command n times, each in a subshell pinned to this process's first allowed CPU (read
+  # from Cpus_allowed_list, never a literal: a runner may have fewer), under this suite's pipefail; prints how many passed. A
+  # pipe into `grep -q` whose writer outlives the match fails there every time (TVI-WO-1322 step 0: 200 of 200 at 1.2 MiB).
+  local n=$1 i ok=0 cpu; shift; cpu=$(sed -n 's/^Cpus_allowed_list:[[:space:]]*//p' /proc/self/status); cpu=${cpu%%[,-]*}
+  for ((i = 0; i < n; i++)); do ( taskset -cp "$cpu" "$BASHPID" >/dev/null && "$@" ) && ok=$((ok + 1)); done
+  echo "pinned: $ok of $n passed on CPU $cpu: $*" >&2; echo "$ok"; }   # the count in the log, a mutant's kill included
 labelled() { # labelled <test>: a test made a check (TVI-WO-1312 F30; t_sub counts its case's), and one that made more than one
   # gave each a distinct label, a lower-case word. No check is "no verdict", which tests/mutants.sh never counts as a kill.
   [ ${#labels[@]} -gt 0 ] || { echo "FAIL $1: no verdict (it made no check)"; fails=$((fails + 1)); return 0; }
@@ -262,7 +270,7 @@ t_budgetrow() { # #122's review (11:15Z): tests/1301/ci-memory.sh's row of a boo
   pod budgetrow-judge "$src" -v "$d:/d:ro,Z" -- sh -c 'export PATH=/opt/cargo/bin:$PATH RUSTUP_HOME=/opt/rustup CARGO_HOME=/out/cargo-home;
     cargo run --quiet --offline --locked --manifest-path /repo/tools/tviburi-budget/Cargo.toml --target-dir /out/target -- /d/runs.tsv unlisted'
   check "budgetrow-judged: the judge refuses that boot by name, failed-boot, and nothing else (exit 1)" \
-    '[ $rc = 1 ] && [ "$(grep "^REFUSE" "$work/budgetrow-judge.stdout")" = "REFUSE failed-boot: branch boot 6 does not count (no peak sampled; no VmHWM after R; boot end 0; no witness of its release)" ]'
+    '[ $rc = 1 ] && [ "$(grep "^REFUSE" "$work/budgetrow-judge.stdout")" = "REFUSE failed-boot: branch boot 6 does not count (no peak sampled; no whole-boot VmHWM; no VmHWM after R; boot end 0; no witness of its release)" ]'
 }
 
 t_afcheck() { # TVI-WO-1301 (1): its unit tests (each a planted change it must catch), then the committed data
@@ -519,7 +527,7 @@ t_conditions() {
  (\"TVI-SPI-ORDER\", \"unmodeled\", \"CR1.CSUSP (bit 10) = 1 with SPE = 0\", \"0x0\", 32),
  (\"TVI-SPI-ENABLE\", \"predicted-fault\", \"RCC_APB2ENR.SPI1EN = 0\", \"0xC\", 32),
  (\"TVI-SPI-KERNEL\", \"predicted-fault\", \"RCC_D2CCIP1R.SPI123SEL = 000\", \"0x0\", 32),
- (\"TVI-SPI-KERNEL\", \"predicted-fault\", \"RCC_D2CCIP1R.SPI123SEL = 100\", \"0x0\", 32),
+ (\"TVI-SPI-KERNEL\", \"predicted-fault\", \"RCC_D2CCIP1R.SPI123SEL = 001\", \"0x0\", 32),
  (\"TVI-SPI-EOTC\", \"unmodeled\", \"SPI_IFCR.EOTC = 1 with CR1.CSTART = 1\", \"0x18\", 32),
  (\"TVI-SPI-EOTC\", \"unmodeled\", \"SR.CTSIZE after EOTC with TSIZE = 4\", \"0x14\", 32)]' \
       && grep -qx 'CHECK REFUSED' '$work/conditions.stdout'"
@@ -871,7 +879,7 @@ t_splitline() { # TVI-WO-1309 S6b+S8 (ruled 2026-12-07T00:06Z): Renode logs from
   # REGISTERED, and the hse16 print (HSE guard=).
   raw() { local fs=("$@"); [ $# -gt 0 ] || fs=("$src"/tests/13*/*.sh); grep -nE "grep -[a-z]+ '(\^?Q[^']*|[^']*\(\w+\)|REGISTERED[^']*|HSE guard=[^']*|TVICHK[^']*)' '[^']*renode\.out'|tr -d '\\\\r' < '[^']*renode\.out'" "${fs[@]}"; }
   check "plant: splitline: in the plant, a raw read of renode.out misses the query line the log entry split" "! grep -q '$q' '$f'"
-  check "through: splitline: read through scripts/monitor-output, the same line is whole" "'$src/scripts/monitor-output' '$f' | grep -q '$q'"
+  check "through: splitline: read through scripts/monitor-output, the same line is whole" "c=\$('$src/scripts/monitor-output' '$f') && grep -q '$q' <<<\"\$c\""
   # The lint is not vacuous: it finds the raw reads the suites made before this stage (usart.sh's registrations at main 38d4753).
   local old=$work/splitline-raw.sh
   printf '%s\n' "\"passed registrations && grep -q 'usart1 (GuardedSTM32F7_USART)' '\$work/registrations/renode.out'\"" > "$old"
@@ -924,7 +932,7 @@ t_mutverdict() { # TVI-WO-1312 F24 (ruled 2026-12-24T14:48Z Q3): a mutant is kil
   local t=$work/mutverdict.tree rc=0 c='# tests/1308/pwr.sh [SRC]' r="# grep -q 'Q x' 'w/renode.out' [SRC]"
   mkdir "$t"
   tar -C "$src" --exclude=.git -cf - . | tar -C "$t" -xf -
-  sed -i 's/^CASES="second /CASES="zero twice second /; s/^  \*) echo "unknown case: $t" >&2; exit 2 ;;$/  zero) ;;\n  twice) check "plain one: x" true; check "plain one: y" true ;;\n&/' "$t/tests/1308/pwr.sh"
+  sed -i 's/^CASES="second /CASES="zero twice quoted second /; s/^  \*) echo "unknown case: $t" >&2; exit 2 ;;$/  zero) ;;\n  twice) check "plain one: x" true; check "plain one: y" true ;;\n  quoted) echo "BROKEN q (it does not build: error: could not compile)" >"$work\/quoted.verdicts"; check "quoted: it passes" true ;;\n&/' "$t/tests/1308/pwr.sh"
   { printf 'right\ttests/1308/pwr.sh\t%s\t%s\tsplitline\tsplitline:raw\n' "$c" "$r"
     printf 'wrong\ttests/1308/pwr.sh\t%s\t%s\tsplitline\tsplitline:through\n' "$c" "$r"
     printf 'unnamed\ttests/1308/pwr.sh\t%s\t%s\tsplitline\tsplitline\n' "$c" "$r"
@@ -944,17 +952,68 @@ t_mutverdict() { # TVI-WO-1312 F24 (ruled 2026-12-24T14:48Z Q3): a mutant is kil
     # and the arithmetic error alone, before a check that fails on its own: a kill, since that error is no sign
     printf 'arithonly\ttests/1308/pwr.sh\t%s\t%s\tpwr-second\tpwr-second\n' '      "refuses second TVI-PWR-SUPPLY' "      \"bash -c '(( 1 + ))'; false && refuses second TVI-PWR-SUPPLY"
     printf 'regenbox\ttests/1303/dma.sh\t%s\t%s\tdma-regen\tdma-regen\n' '"$IMAGE" python3 -I /repo/tests/1303/fields.py' '"$IMAGE-none" python3 -I /repo/tests/1303/fields.py'
-    # F33: pwr.sh's container held to 200M on both branches, CI's podman and Furnace's capped-run, so the kernel kills Renode
-    local cr='; }\nelse\n  [ -x "$HOME/bin/capped-run" ] || { echo "no ~/bin/capped-run; TVIBURI_CI=1 is for CI runners only" >&2; exit 2; }\n  container() { nice -n 10 "$HOME/bin/capped-run" --mem'
-    printf 'oom\ttests/1308/pwr.sh\t%s\t%s\tpwr-second\tpwr-second\n' "--network none \"\$@\"$cr 8G" "--network none --memory 200m --memory-swap 200m \"\$@\"$cr 200M"
+    # F33, TVI-WO-1320 (ruled 2026-12-26T21:35Z Q1): a run that ran out of memory, each way, on both branches (CI's podman and
+    # Furnace's capped-run). oom: pwr.sh's container held to 200M, with Renode's runtime allowed 1 GiB, so the kernel kills
+    # (10 of 10 on each host); its container named, and removed after, as a kernel kill under capped-run can leave it running.
+    # oomrt: the runtime allowed 32 MiB under the usual cap, so Renode throws System.OutOfMemoryException and nothing is killed
+    # (10 of 10 on each host). DOTNET_GCHeapHardLimit is hex.
+    # Each wraps the one CI container() (tests/ci/container.sh), never a copy of it: options before the harness's own.
+    local cr='\nelse\n  [ -x "$HOME/bin/capped-run" ] || { echo "no ~/bin/capped-run; TVIBURI_CI=1 is for CI runners only" >&2; exit 2; }\n  container() { nice -n 10 "$HOME/bin/capped-run" --mem'
+    local cs='container.sh"' one='   # container(): the one CI definition (TVI-WO-1320)' wrap='; eval "ci_$(declare -f container)"; container() { ci_container'
+    local oc=tviburi-oom-$$ g=DOTNET_GCHeapHardLimit
+    printf 'oom\ttests/1308/pwr.sh\t%s\t%s\tpwr-second\tpwr-second\n' "$cs$one$cr 8G -- --rm --network none \"\$@\"" \
+      "$cs$wrap --memory 200m --memory-swap 200m -e $g=0x40000000 --name $oc \"\$@\"; }$cr 200M -- --rm --network none -e $g=0x40000000 --name $oc \"\$@\""
+    printf 'oomrt\ttests/1308/pwr.sh\t%s\t%s\tpwr-second\tpwr-second\n' "$cs$one$cr 8G -- --rm --network none \"\$@\"" \
+      "$cs$wrap -e $g=0x2000000 \"\$@\"; }$cr 8G -- --rm --network none -e $g=0x2000000 \"\$@\""
+    # #141 review, B1 and S2: each sign's text alone, in the planted case that runs no container (pwr-quoted), and a near miss.
+    # oombare: the runtime's bare line alone (as 2 of 10 of oomrt's pwr.sh printed it on a runner, run 52023594449); oomexc: the
+    # exception alone; oommid: the bare text mid-line, and with more after it, so no sign (killed); unread: a kernel count
+    # that could not be read (tests/ci/container.sh's `unread`).
+    local q='>"$work/quoted.verdicts"; check "quoted: it passes" true' qf='>"$work/quoted.verdicts"; echo'
+    printf 'oombare\ttests/1308/pwr.sh\t%s\t%s\tpwr-quoted\tpwr-quoted\n' "$q" "$qf \"Out of memory.\" >\"\$work/renode.out\"; check \"quoted: it passes\" false"
+    printf 'oomexc\ttests/1308/pwr.sh\t%s\t%s\tpwr-quoted\tpwr-quoted\n' "$q" \
+      "$qf \"Unhandled exception. System.OutOfMemoryException: Insufficient memory.\" >\"\$work/renode.out\"; check \"quoted: it passes\" false"
+    printf 'oommid\ttests/1308/pwr.sh\t%s\t%s\tpwr-quoted\tpwr-quoted\n' "$q" \
+      "$qf \"renode: Out of memory.\" >\"\$work/renode.out\"; echo \"Out of memory. and more\" >>\"\$work/renode.out\"; check \"quoted: it passes\" false"
+    printf 'unread\ttests/1308/pwr.sh\t%s\t%s\tpwr-quoted\tpwr-quoted\n' "$q" "$qf \"unread: planted\" >\"\$work/planted.oom\"; check \"quoted: it passes\" false"
+    # A nested run's verdict text is not a sign (main 269365b, shard 3): pwr.sh's planted `quoted` case writes one, "it does
+    # not build: error: could not compile", to a .verdicts file and passes. Failed, it is killed; with its text moved to a
+    # .out file (where this case kept the nested run's verdicts before), the same failure is BROKEN.
+    printf 'verdicts\ttests/1308/pwr.sh\t%s\t%s\tpwr-quoted\tpwr-quoted\n' 'check "quoted: it passes" true' 'check "quoted: it passes" false'
+    printf 'outfile\ttests/1308/pwr.sh\t%s\t%s\tpwr-quoted\tpwr-quoted\n' '>"$work/quoted.verdicts"; check "quoted: it passes" true' '>"$work/quoted.out"; check "quoted: it passes" false'
     # TVI-WO-1316 F9: a case whose two checks share a plain label (no label a row can name), failed and expected unlabelled
     printf 'plainrow\ttests/1308/pwr.sh\t%s\t%s\tpwr-twice\tpwr-twice\n' 'check "plain one: y" true' 'check "plain one: y" false'
   } >"$t/tests/mutants.tsv"
-  env -u TVIBURI_MUTANTS TVIBURI_SCRATCH="$work" "$t/tests/mutants.sh" "$t" >"$work/mutverdict.out" 2>&1 || rc=$?
-  check "mutverdict: each row by its expected check: right killed, wrong, unnamed and cross WRONG, broken BROKEN (it does not build), silent BROKEN (no verdict); exit 1" \
-    "[ $rc = 1 ] && grep -E '^(killed|ALIVE|STALE|WRONG|BROKEN) ' '$work/mutverdict.out' | tr -s ' ' | cut -d' ' -f1-4 | tr '\n' '|' \
-       | grep -qx 'killed right by: splitline:raw|WRONG wrong (expects splitline:through;|WRONG unnamed (expects splitline,|WRONG cross (expects verify;|BROKEN broken (it does|BROKEN silent (pwr-zero gave|BROKEN hang (Renode reached|BROKEN nocontainer (its container|BROKEN pysyntax (a Python|BROKEN platform (its platform|BROKEN parsecond (a script|BROKEN awkparse (a script|BROKEN parselate (a script|killed arithonly by: pwr-second|BROKEN regenbox (its container|BROKEN oom (the kernel|WRONG plainrow (expects pwr-twice,|' \
-       && grep -q '^BROKEN broken (it does not build: error CS1061' '$work/mutverdict.out'"
+  # Its verdicts (stdout) go to a file no sign search reads (tests/mutants.sh `outs` takes *.out, *.txt, *.log, *.stdout): a
+  # nested row's BROKEN reason, such as "it does not build: error: could not compile", is that run's verdict, not an outer
+  # run's sign (main 269365b, shard 3: 1316-10-oomSign read BROKEN so when the OOM-capped pwr.sh lost rustc, not Renode). Its
+  # stderr, where a planted mutants.sh's own parse error or a router that does not build would show, is still read.
+  local f0=$fails
+  env -u TVIBURI_MUTANTS TVIBURI_SCRATCH="$work" "$t/tests/mutants.sh" "$t" >"$work/mutverdict.verdicts" 2>"$work/mutverdict.stderr.txt" || rc=$?
+  podman rm -f "$oc" >/dev/null 2>&1 || true   # the oom row's own container, if the kill left it (TVI-WO-1320; by its name only)
+  check "mutverdict: each row by its expected check: right killed, wrong, unnamed and cross WRONG, broken BROKEN (it does not build), silent BROKEN (no verdict); a nested verdict's text read as a sign only from a .out file; a row naming a test with a plain label WRONG; exit 1" \
+    "[ $rc = 1 ] && grep -E '^(killed|ALIVE|STALE|WRONG|BROKEN) ' '$work/mutverdict.verdicts' | tr -s ' ' | cut -d' ' -f1-4 | tr '\n' '|' \
+       | grep -qx 'killed right by: splitline:raw|WRONG wrong (expects splitline:through;|WRONG unnamed (expects splitline,|WRONG cross (expects verify;|BROKEN broken (it does|BROKEN silent (pwr-zero gave|BROKEN hang (Renode reached|BROKEN nocontainer (its container|BROKEN pysyntax (a Python|BROKEN platform (its platform|BROKEN parsecond (a script|BROKEN awkparse (a script|BROKEN parselate (a script|killed arithonly by: pwr-second|BROKEN regenbox (its container|BROKEN oom (the kernel|BROKEN oomrt (Renode ran|BROKEN oombare (Renode ran|BROKEN oomexc (Renode ran|killed oommid by: pwr-quoted|BROKEN unread (its OOM|killed verdicts by: pwr-quoted|BROKEN outfile (it does|WRONG plainrow (expects pwr-twice,|' \
+       && grep -q '^BROKEN broken (it does not build: error CS1061' '$work/mutverdict.verdicts' \
+       && grep -q '^BROKEN oom (the kernel OOM-killed a process in its container (' '$work/mutverdict.verdicts' \
+       && grep -qE '^BROKEN oomrt \\(Renode ran out of memory in its runtime \\((System\\.OutOfMemoryException|Out of memory\\.) in its renode\\.out\\);' '$work/mutverdict.verdicts' \
+       && grep -q '^BROKEN oombare (Renode ran out of memory in its runtime (Out of memory. in its renode.out);' '$work/mutverdict.verdicts' \
+       && grep -q '^BROKEN oomexc (Renode ran out of memory in its runtime (System.OutOfMemoryException in its renode.out);' '$work/mutverdict.verdicts' \
+       && grep -q '^BROKEN unread (its OOM counter could not be read (unread: planted);' '$work/mutverdict.verdicts'"
+  # Diagnostics only: on a failure, each nested verdict (rc and the reason), indented so none reads as a check or a verdict.
+  [ "$fails" = "$f0" ] || { echo "  mutverdict rc=$rc"; sed 's/^/  mutverdict stderr: /' "$work/mutverdict.stderr.txt" | tail -n 5 | cut -c1-300; sed -nE 's/^(killed|ALIVE|STALE|WRONG|BROKEN) +/  mutverdict verdict: &/p' "$work/mutverdict.verdicts" | cut -c1-300; }
+  # #141 review, S2: tests/ci/container.sh with its podman stood in for. A container that ran and left no sign leaves
+  # `unread`; one that left its sign keeps it; podman's own failure (125) starts no oom-sign and leaves none; each exit passed.
+  # Its files in a .tree, which no outer run's sign search reads (tests/mutants.sh outs): its `unread` is this check's, no sign.
+  local cu=$work/mutverdict-unread.tree
+  bash -c 'here=$1
+    podman() { local a; for a; do case $a in *:/tviburi-oom) d=${a%:/tviburi-oom} ;; esac; done
+      case $P in sign) echo "oom_kill 0" >"$d/kernel.oom"; return 3 ;; err) return 125 ;; esac; }
+    . "$here/tests/ci/container.sh"
+    for P in none sign err; do work=$2/$P; mkdir -p "$work"; r=0; container img true || r=$?
+      echo "$P $r $(cat "$work"/oom.*/kernel.oom 2>/dev/null || echo none)"; done' _ "$src" "$cu" >"$cu.txt" 2>&1
+  check "mutverdict-unread: CI's container(): a container that left no sign leaves unread, one that did keeps it, podman's own failure leaves none; each exit passed through" \
+    "[ \"\$(paste -sd'|' '$cu.txt')\" = 'none 0 unread: podman exit 0, no sign from scripts/oom-sign|sign 3 oom_kill 0|err 125 none' ]"
   sed -i 's/check "through: splitline:/check "plant: splitline:/' "$t/tests/spike.sh"
   rc=0; TVIBURI_TESTS=splitline TVIBURI_SCRATCH="$work" "$t/tests/spike.sh" "$t" >"$work/mutverdict-labels.out" 2>&1 || rc=$?
   check "mutverdict-labels: a test whose checks share a label (splitline's plant, twice) fails, naming the label" \
@@ -1089,13 +1148,31 @@ echo "$COMMIT"'; done 2>&1 | paste -sd'|'); }
 
 t_held() { # TVI-WO-1300d F14: every line in scripts/ and tests/ that starts Renode gives it the held pipe, never /dev/null
   starts() { grep -rnE --exclude='*.tsv' '(^|[ ;(/])renode +(--[a-z]|"\$\{args)' "$src/scripts" "$src/tests" 2>/dev/null | grep -vE '^[^:]*:[0-9]+:\s*#|renode --version' ; }
-  check "pipe: held: every Renode started by a harness or the runner reads a held pipe carrying quit (scripts/renode-held, or its --fifo, or the replays' own), none /dev/null ($(starts | wc -l) sites)" \
-    '[ "$(starts | wc -l)" -ge 20 ] && ! starts | grep -q "/dev/null" && ! starts | grep -vqE "renode-held|<\"\\\$held\"|< \"\\\$held\""'
+  # TVI-WO-1322 (C): the lint greps one captured listing. Piped into `grep -q` under pipefail, a listing past one pipe block (4170
+  # bytes at step 0) takes SIGPIPE when grep exits at a bad line, and the `!` then passes it. `[$]` is `\$`, without the escapes.
+  held_lint() { local s; s=$(starts); [ "$(wc -l <<<"$s")" -ge 20 ] && ! grep -q /dev/null <<<"$s" && ! grep -vqE 'renode-held|<"[$]held"|< "[$]held"' <<<"$s"; }
+  # holders [root]: the pids under root (/proc) holding one of the run's pipes open. Each fd listing is captured before the grep
+  # (TVI-WO-1322 (C)): piped, a listing past one pipe block takes SIGPIPE at the match, its holder is dropped, and holders=0 passes.
+  holders() { local q l; for q in "${1:-/proc}"/[0-9]*; do l=$(ls -l "$q/fd" 2>/dev/null) || true; grep -qF "$h/held." <<<"$l" && echo "${q##*/}"; done; true; }
+  # These three from the tree's own text: tests/mutants.sh runs this harness's spike.sh on a mutated tree, so a mutant of them
+  # reaches the checks only through $src's copy (TVI-WO-1322; mutverdict's nested runs reach the rest). A run of HEAD reads HEAD's.
+  local own; own=$(grep -E '^  (starts|held_lint|holders)\(\) \{' "$src/tests/spike.sh"); eval "$own"
+  check "own: held: starts, held_lint and holders are this tree's, one line each" "[ \"\$(wc -l <<<\"\$own\")\" = 3 ]"
+  check "pipe: held: every Renode started by a harness or the runner reads a held pipe carrying quit (scripts/renode-held, or its --fifo, or the replays' own), none /dev/null ($(starts | wc -l) sites)" held_lint
+  # Its plants: a listing whose first line breaks one half (on /dev/null, though held; or not held), then 1.2 MiB of held starts,
+  # each refused 50 of 50 pinned to one CPU, where the pipe form passed both 50 of 50 (step 0). The held lines alone pass.
+  local pl=$work/heldlint
+  # (Each line names no Renode start, so this file's own lines are none of starts'.)
+  seq -f 'tests/x.sh:%g:  "$src/scripts/renode-held" 120 the-start --plain run.resc' 20000 >"$pl.good"
+  { echo 'tests/x.sh:0:  "$src/scripts/renode-held" 120 the-start </dev/null'; cat "$pl.good"; } >"$pl.null"
+  { echo 'tests/x.sh:0:  the-start --plain run.resc'; cat "$pl.good"; } >"$pl.bare"
+  planted_lint() { local f=$1; starts() { cat "$f"; }; held_lint; }
+  check "pinnedlint: held: the lint refuses a listing that starts Renode on /dev/null, or with no held pipe, at its first line and then 1.2 MiB of held starts, 50 of 50 each pinned to one CPU; the held lines alone pass" \
+    "[ \"\$(pinned 50 eval '! planted_lint $pl.null')\" = 50 ] && [ \"\$(pinned 50 eval '! planted_lint $pl.bare')\" = 50 ] && [ \"\$(pinned 5 planted_lint '$pl.good')\" = 5 ]"
   # TVI-WO-1309 S1 (ruled 2026-12-02T02:02Z): the run mode leaves no writer and no pipe directory behind, whether its command
   # ends, times out, or renode-held itself is sent TERM. On the host: no container, no Renode.
   local h=$work/heldtrap r=0
   mkdir -p "$h"
-  holders() { for q in /proc/[0-9]*; do ls -l "$q/fd" 2>/dev/null | grep -qF "$h/held." && echo "${q#/proc/}"; done; true; }
   TMPDIR=$h "$src/scripts/renode-held" 5 sh -c 'read l; [ "$l" = quit ]' || r=$?; echo "ended-rc=$r" >"$h.out"
   r=0; TMPDIR=$h "$src/scripts/renode-held" 1 sleep 5 || r=$?; echo "timeout-rc=$r" >>"$h.out"
   TMPDIR=$h "$src/scripts/renode-held" 30 sleep 2 & local p=$!
@@ -1104,6 +1181,55 @@ t_held() { # TVI-WO-1300d F14: every line in scripts/ and tests/ that starts Ren
   holders | xargs -r kill 2>/dev/null || true
   check "runmode: held: the run mode kills its writer and removes the pipe's directory on exit, for a command that ends, one timed out, and renode-held sent TERM (TVI-WO-1309 S1; $(tr '\n' ' ' <"$h.out"))" \
     "grep -qx ended-rc=0 '$h.out' && grep -qx timeout-rc=124 '$h.out' && grep -qx term-rc=143 '$h.out' && grep -qx 'left=0 holders=0' '$h.out'"
+  # Its plant: a process 4242 whose first fd is one of the run's pipes and 20000 more follow (1.2 MiB of listing), found 50 of 50
+  # pinned to one CPU, where the pipe form dropped it 50 of 50 (step 0).
+  local hp=$work/heldprocs; mkdir -p "$hp/4242/fd"; ln -s "$h/held.planted" "$hp/4242/fd/0"
+  seq -f "$hp/gone/a%g" 20000 | xargs ln -s -t "$hp/4242/fd"
+  check "pinnedholders: held: holders finds a process whose first fd is one of the run's pipes, 20000 more after it, 50 of 50 pinned to one CPU" \
+    "[ \"\$(pinned 50 eval '[ \"\$(holders $hp)\" = 4242 ]')\" = 50 ]"
+}
+
+t_pipes() { # TVI-WO-1322: no check pipes into `grep -q` a writer that can outlive the match. Under pipefail, grep -q exits at its
+  # match, a writer still writing takes SIGPIPE, and the pipeline fails with the line there (or passes, under a `!`): 1320 F11, 1322
+  # step 0. Each plant puts its line 1.2 MiB before the end and runs pinned to one CPU, where the pipe form failed 200 of 200.
+  # The plants come before the lint, so a restored pipe at a plant's site fails that plant first.
+  local d=$work/pipes p='|'
+  mkdir -p "$d/con" "$d/hsi" "$d/hse" "$d/miss"
+  plantcon() { # plantcon <file> [line]: a console in Renode's framing (\r\r\n): a mark, the line, then 1.2 MiB of monitor lines
+    { printf 'TVIBURI-MARK P\r\r\n'; [ $# -lt 2 ] || printf '%s\r\r\n' "$2"; seq -f 'TVIBURI-PAD %g, a monitor line about as long as most' 20000 | sed 's/$/\r\r/'; } >"$1"; }
+  # B: tests/console.sh's has, the guard suites' one way to ask a console for a line.
+  plantcon "$d/con/renode.out" 'gpioPortA (GuardedSTM32_GPIOPort)'
+  check "has: tests/console.sh's has finds a console line 1.2 MiB from the end, 50 of 50 pinned to one CPU" \
+    "[ \"\$( . '$src/tests/console.sh'; work='$d'; pinned 50 has con -q 'gpioPortA (GuardedSTM32_GPIOPort)')\" = 50 ]"
+  # A: ci-enforcing.sh's GC-pin loop and ci-memory.sh's GC-pin line, each run from its own file's text on planted consoles; a
+  # console without the line still fails each (the plant is not vacuous).
+  local enf mem; enf=$(sed -n '/^for b in hsi hse; do$/,/^done$/p' "$src/tests/1301/ci-enforcing.sh")
+  mem=$(grep -F "grep -a -qx 'TVIBURI-GC concurrent=False DOTNET_gcConcurrent=0'" "$src/tests/1301/ci-memory.sh")
+  plantcon "$d/hsi/2-accept.console.txt" 'TVIBURI-GC concurrent=True DOTNET_gcConcurrent=unset'; cp "$d/hsi/2-accept.console.txt" "$d/hse/"
+  plantcon "$d/mem.txt" 'TVIBURI-GC concurrent=False DOTNET_gcConcurrent=0'; plantcon "$d/miss/2-accept.console.txt"
+  enfplant() { # in a subshell: its check is a stub that counts
+    local work=$1 fails=0; check() { eval "$2" || fails=$((fails + 1)); }; eval "$enf"; [ "$fails" = 0 ]; }
+  memplant() { local end=1 con=$1 s=branch r=1 unpinned=; eval "$mem"; [ -z "$unpinned" ]; }
+  check "enforcing: ci-enforcing.sh's GC-pin loop passes planted hsi and hse consoles with the line 1.2 MiB from the end, 50 of 50 pinned to one CPU; one without it fails" \
+    "grep -q 'TVIBURI-GC concurrent=True' <<<\"\$enf\" && [ \"\$(pinned 50 enfplant '$d')\" = 50 ] && mkdir -p '$d/m2' && ln -sfn '$d/miss' '$d/m2/hsi' && ln -sfn '$d/hse' '$d/m2/hse' && ! ( enfplant '$d/m2' )"
+  check "memory: ci-memory.sh's GC-pin line finds the pin in a planted console with the line 1.2 MiB from the end (no unpinned), 50 of 50 pinned to one CPU; one without it is unpinned" \
+    "[ \"\$(wc -l <<<\"\$mem\")\" = 1 ] && [ \"\$(pinned 50 memplant '$d/mem.txt')\" = 50 ] && ! memplant '$d/miss/2-accept.console.txt'"
+  # C, found by the adversarial pass: rcc.sh's notswitched, from its own text, with a has that takes a moment and always misses
+  # (so the loop writes again after grep's exit), refused 50 of 50 pinned; with one that always finds, passed.
+  local ns; ns=$(grep -E '^notswitched\(\) \{' "$src/tests/1300/rcc.sh")
+  nsplant() { eval "$ns"; has() { sleep 0.01; [ "$1" = found ]; }; notswitched "$@"; }
+  check "notswitched: rcc.sh's notswitched refuses a case whose five muxes all miss (its has slow), 50 of 50 pinned to one CPU, and passes one where all are found" \
+    "[ -n \"\$ns\" ] && [ \"\$(pinned 50 eval '! nsplant missing rng adc12 i2c1 usart1 usart2')\" = 50 ] && ( nsplant found rng adc12 )"
+  # The lint: the bare forms step 0 and the passes found (a console, monitor-output, tr -d, starts, an ls -l or a loop piped into grep -q), nowhere in
+  # scripts/, tests/ or bench/ (mutants.tsv, whose rows restore them, aside). Its plant holds each form once and the safe readout.
+  bare() { grep -rnE --exclude='*.tsv' '(console [^|]*|monitor-output[^|]*|tr -d [^|]*|starts[^|]*|ls -l [^|]*|done[[:space:]]*)\|[[:space:]]*grep( -[A-Za-z0-9]+)* -[A-Za-z]*q' "$@"; }
+  local own; own=$(grep -E '^  bare\(\) \{' "$src/tests/spike.sh"); eval "$own"   # the tree's own, as t_held's
+  printf '%s\n' "x=\$(has registrations -q 'a') $p grep -c a" "console registrations $p grep -q 'gpioPortA'" "\"\$src/scripts/monitor-output\" f $p grep -qx TVIBURI-END" \
+    "tr -d '\\r' <f $p grep -a -qx 'TVIBURI-GC'" "! starts $p grep -q /dev/null" "ls -l \"\$q/fd\" $p grep -qF held." "for p in a b; do echo miss; done $p grep -q miss" "console x $p grep -A1 -x M $p tail -n1 $p grep -qx V" >"$d/bare.sh"
+  check "lint: no line in scripts/, tests/ or bench/ pipes a console, monitor-output, tr -d, starts, an ls -l or a loop into grep -q (has, or a captured variable)" \
+    "bare '$src/scripts' '$src/tests' '$src/bench'; [ \$? = 1 ]"
+  check "lintplant: the lint finds each of the six bare forms in its plant, and neither a captured read nor the readout form" \
+    "[ -n \"\$own\" ] && [ \"\$(wc -l <<<\"\$own\")\" = 1 ] && [ \"\$(bare '$d/bare.sh' | cut -d: -f1 | paste -sd' ')\" = '2 3 4 5 6 7' ]"
 }
 
 t_witnessed() {
@@ -1294,31 +1420,31 @@ t_adv-bench() {
   # date, board, read-back) or refuted result, never a row with no result; a
   # well-formed confirming result builds. And a rule refused as predicted-fault that its guard does not declare is refused
   # unmodeled, saying so (Records): SPI's table without TVI-SPI-CFG2-SPE, on the conditions.
-  local tail=$'(MCO2)\t-\t-\t-\t-\tunrun' sha=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+  local tail=$'(HSION)\t-\t-\t-\t-\tunrun' sha=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
   fixture bench-norow model/bench-checks.tsv "$(grep -P '^Tviburi.GuardedSTM32DMA\tD3\t' "$src/model/bench-checks.tsv")"$'\n' ''
   fixture bench-table model/GuardedSTM32H7_SPI.cs '"TVI-SPI-ENABLE", "TVI-SPI-KERNEL" }' '"TVI-SPI-ENABLE", "TVI-SPI-KERNAL" }'
-  fixture bench-unrun model/bench-checks.tsv "$tail" $'(MCO2)\tNUCLEO-H753ZI\t-\t-\t-\tunrun'
-  fixture bench-malformed model/bench-checks.tsv "$tail" $'(MCO2)\tNUCLEO-H753ZI\t2026-12-24\tnot-a-sha\tDIVM2 reads 32\tconfirms'
-  fixture bench-date model/bench-checks.tsv "$tail" $'(MCO2)\tNUCLEO-H753ZI\t24-12-2026\t'$sha$'\tDIVM2 reads 32\tconfirms'
-  fixture bench-noboard model/bench-checks.tsv "$tail" $'(MCO2)\t-\t2026-12-24\t'$sha$'\tDIVM2 reads 32\tconfirms'
-  fixture bench-noread model/bench-checks.tsv "$tail" $'(MCO2)\tNUCLEO-H753ZI\t2026-12-24\t'$sha$'\t-\tconfirms'
+  fixture bench-unrun model/bench-checks.tsv "$tail" $'(HSION)\tNUCLEO-H753ZI\t-\t-\t-\tunrun'
+  fixture bench-malformed model/bench-checks.tsv "$tail" $'(HSION)\tNUCLEO-H753ZI\t2026-12-24\tnot-a-sha\tDIVM2 reads 32\tconfirms'
+  fixture bench-date model/bench-checks.tsv "$tail" $'(HSION)\tNUCLEO-H753ZI\t24-12-2026\t'$sha$'\tDIVM2 reads 32\tconfirms'
+  fixture bench-noboard model/bench-checks.tsv "$tail" $'(HSION)\t-\t2026-12-24\t'$sha$'\tDIVM2 reads 32\tconfirms'
+  fixture bench-noread model/bench-checks.tsv "$tail" $'(HSION)\tNUCLEO-H753ZI\t2026-12-24\t'$sha$'\t-\tconfirms'
   fixture bench-nodecl model/GuardedSTM32H7_SPI.cs 'string[] PredictedFaults = {' 'string[] PredictedFaultz = {'
   fixture bench-unquoted model/GuardedSTM32H7_SPI.cs '"TVI-SPI-ENABLE", "TVI-SPI-KERNEL" }' '"TVI-SPI-ENABLE", TVI-SPI-KERNEL }'
-  fixture bench-refutes model/bench-checks.tsv "$tail" $'(MCO2)\tNUCLEO-H753ZI\t2026-12-24\t'$sha$'\tDIVM2 reads 16\trefutes'
-  fixture bench-confirms model/bench-checks.tsv "$tail" $'(MCO2)\tNUCLEO-H753ZI\t2026-12-24\t'$sha$'\tDIVM2 reads 32\tconfirms'
+  fixture bench-refutes model/bench-checks.tsv "$tail" $'(HSION)\tNUCLEO-H753ZI\t2026-12-24\t'$sha$'\tDIVM2 reads 16\trefutes'
+  fixture bench-confirms model/bench-checks.tsv "$tail" $'(HSION)\tNUCLEO-H753ZI\t2026-12-24\t'$sha$'\tDIVM2 reads 32\tconfirms'
   local f why
   for f in bench-norow:'with no row in model/bench-checks.tsv (RUL-18): Tviburi.GuardedSTM32DMA TVI-DMA-ROUTE$' \
       bench-table:'with no row in model/bench-checks.tsv (RUL-18): Tviburi.GuardedSTM32H7_SPI TVI-SPI-KERNAL$' \
       bench-nodecl:'GuardedSTM32H7_SPI.cs: declares .* 0 times, not once' bench-unquoted:'PredictedFaults holds TVI-SPI-KERNEL, not a rule' \
-      bench-unrun:'R14: not a result' bench-malformed:'R14: not a result' bench-date:'R14: not a result' bench-noboard:'R14: not a result' \
-      bench-noread:'R14: not a result' bench-refutes:'R14: refuted on silicon'; do
+      bench-unrun:'R15: not a result' bench-malformed:'R15: not a result' bench-date:'R15: not a result' bench-noboard:'R15: not a result' \
+      bench-noread:'R15: not a result' bench-refutes:'R15: refuted on silicon'; do
     why=${f#*:}; f=${f%%:*}
     pod "$f" "$work/$f.tree" -- /repo/scripts/build-release
     check "$f: the release refuses ($f): $why" "[ \$rc -ne 0 ] && grep -q 'REFUSED: .*$why' '$work/$f.stdout' && [ ! -e '$work/$f/release/MANIFEST' ]"
   done
   pod bench-confirms "$work/bench-confirms.tree" -- /repo/scripts/build-release
   check "bench-confirms: a row with a board, a date, a firmware sha256, a read-back and confirms builds, and its ledger row carries the five" \
-    "[ \$rc = 0 ] && python3 -I -c 'import json, sys; r = [json.loads(l) for l in open(sys.argv[1])][1:]; b = [x for x in r if x[\"row\"] == \"bench\" and x[\"field\"] == \"R14\"]; sys.exit(0 if len(b) == 1 and (b[0][\"board\"], b[0][\"date\"], b[0][\"firmware_sha256\"], b[0][\"read_back\"], b[0][\"verdict\"]) == (\"NUCLEO-H753ZI\", \"2026-12-24\", \"$sha\", \"DIVM2 reads 32\", \"confirms\") and \"result\" not in b[0] else 1)' '$work/bench-confirms/release/LEDGER.jsonl'"
+    "[ \$rc = 0 ] && python3 -I -c 'import json, sys; r = [json.loads(l) for l in open(sys.argv[1])][1:]; b = [x for x in r if x[\"row\"] == \"bench\" and x[\"field\"] == \"R15\"]; sys.exit(0 if len(b) == 1 and (b[0][\"board\"], b[0][\"date\"], b[0][\"firmware_sha256\"], b[0][\"read_back\"], b[0][\"verdict\"]) == (\"NUCLEO-H753ZI\", \"2026-12-24\", \"$sha\", \"DIVM2 reads 32\", \"confirms\") and \"result\" not in b[0] else 1)' '$work/bench-confirms/release/LEDGER.jsonl'"
   need_check
   fixture bench-undeclared model/GuardedSTM32H7_SPI.cs '"TVI-SPI-IOLOCK", "TVI-SPI-CFG2-SPE", ' '"TVI-SPI-IOLOCK", '
   renode_in bench-undeclared "$work/bench-undeclared.tree" /repo/tests/conditions.resc

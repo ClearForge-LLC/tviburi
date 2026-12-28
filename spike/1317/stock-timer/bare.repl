@@ -1,0 +1,12 @@
+// TVI-WO-1317 (b): a bare Cortex-M7 with Renode's stock STM32_Timer at TIM1's address and frequency (the kit's platform:
+// timer1 at 0x40010000, 250 MHz, initialLimit 0xffff). No Tviburi guard, no Aethelgard model, no firmware.
+nvic: IRQControllers.NVIC @ sysbus 0xE000E000
+    -> cpu@0
+cpu: CPU.CortexM @ sysbus
+    cpuType: "cortex-m7"
+    nvic: nvic
+mem: Memory.MappedMemory @ sysbus 0x0
+    size: 0x10000
+timer1: Timers.STM32_Timer @ sysbus 0x40010000
+    frequency: 250000000
+    initialLimit: 0xffff

@@ -21,7 +21,7 @@ mkdir -p "$scratch"
 work=$(mktemp -d "$scratch/enable.XXXXXX")
 
 if [ "${TVIBURI_CI:-}" = 1 ]; then
-  container() { podman run --rm --network none "$@"; }
+  . "$here/tests/ci/container.sh"   # container(): the one CI definition (TVI-WO-1320)
 else
   [ -x "$HOME/bin/capped-run" ] || { echo "no ~/bin/capped-run; TVIBURI_CI=1 is for CI runners only" >&2; exit 2; }
   container() { nice -n 10 "$HOME/bin/capped-run" --mem 8G -- --rm --network none "$@"; }
@@ -55,7 +55,7 @@ run_case() { # run_case <name> <monitor lines...>
 }
 
 zeros() { local n=$1 x v; shift; for x; do v=$(readout "$n" "$x"); [ -n "$v" ] && [ $((v)) = 0 ] || return 1; done; }   # zeros <name> <label>...: each read 0
-readout() { "$src/scripts/monitor-output" "$work/$1/renode.out" | grep -A1 -x "R-$2" | tail -n1; }
+. "$src/tests/console.sh"   # console, has and readout (TVI-WO-1322)
 unlocked() { ! grep -q 'locked peripheral' "$work/$1/renode-log.txt"; }
 refuses() { # refuses <name> <peripheral> <enable bit> <rule:register:value>...: the run refused, with exactly these records in order;
   # each TVI-*-ENABLE record predicted-fault, naming the enable bit and p373, for a write

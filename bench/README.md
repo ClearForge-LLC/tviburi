@@ -37,10 +37,10 @@ Then run all of group 1:
 ```
 
 This runs every group 1 row with nobody at the bench:
-- **P2 and P5 are skipped and listed:** they need a power cycle.
+- **P2, P5 and P6 are skipped and listed:** they need a power cycle.
 - **F2 and F3 are skipped:** they erase flash and run only with `--allow-erase`, in every mode, named or not.
 
-Run P2 and P5 by hand afterwards, as described below.
+Run P2, P5 and P6 by hand afterwards, as described below.
 
 `./run.sh --group 2` needs someone at the scope; `--unattended` skips every group 2 row. `./run.sh --group 3 --unattended` runs P3 and D3. F1, P4 and R12 run the chip out of its envelope and need a power cycle after, so they never run unattended; nor does P1 (ten power cycles). Attended, each of F1, P4 and R12 is asked y/n first, and the run stops after it unless a power cycle is confirmed. The sitting with hands at the board is `SITTING.md`.
 
@@ -69,7 +69,7 @@ Run P2 and P5 by hand afterwards, as described below.
 - Values the row needs at a particular moment are captured by the firmware into DTCM. Examples: a register read before a later write, or one whose probe read would change it.
 
 **The verdict:**
-- `unclear` if a step's requirement fails. The requirement is the marker, and for P2 and P5 the reset that should have happened, read from `RCC_RSR`.
+- `unclear` if a step's requirement fails. The requirement is the marker, and for P2, P5 and P6 the reset that should have happened, read from `RCC_RSR`.
 - `unclear` if both confirms and refutes hold.
 - Otherwise `refutes` if any step's refutes holds.
 - `confirms` if every step's confirms holds.
@@ -92,8 +92,8 @@ Nothing is guessed toward a verdict.
   3. A power cycle.
 
   `run.sh P2` asks for each one. Answer `skip` to any question, or close stdin, and the row is `unclear`.
-- **P5** writes `PWR_CR3 = 0x03`, an invalid supply configuration, from power-on. Power-cycle the board after P5. If probe-rs then cannot attach, set `PROBE_RS_CONNECT_UNDER_RESET=true` for the next flash.
-- **Run P5 and P2 last.** Every other ELF writes the supply configuration (`PWR_CR3 = 0x02`), which stays locked until a power-on.
+- **P5** and **P6** write `PWR_CR3 = 0x03`, an invalid supply configuration, from power-on; P6 then writes `0x01000002` (USB33DEN), which a lock ignores. Power-cycle the board after each. If probe-rs then cannot attach, set `PROBE_RS_CONNECT_UNDER_RESET=true` for the next flash.
+- **Run P5, P6 and P2 last.** Every other ELF writes the supply configuration (`PWR_CR3 = 0x02`), which stays locked until a power-on.
 - **F4 expects a bus fault.** Its ELF installs a fault handler that records the fault and carries on.
 - **X1 is a diagnostic, not a `bench-checks.tsv` row.** It tells whether SPI1 takes register writes before its kernel clock runs (the reason B1-B3 read 0 on kit 242c7b3).
 - **Group 2's pins** (UM2407 Rev 6; each row prints its own): SPI1 SCK is PA5, Zio D13, CN7 pin 10. MCO1 is PA8, CN12 pin 23 or TP4. MCO2 is PC9, CN12 pin 1. USART1 TX is PB6, CN12 pin 17 (PA9 is USB VBUS on this board). I2C1 is PB8 (SCL, Zio D15, CN7 pin 2) and PB9 (SDA, Zio D14, CN7 pin 4).

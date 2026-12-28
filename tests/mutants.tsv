@@ -907,11 +907,6 @@ RS04-routeSelfFirst	.github/workflows/ci.yml	tests/ci/route.sh $ALL | tee "$RUNN
 RS05-routeSelfClosed	.github/workflows/ci.yml	HEAD^1 HEAD) || { echo "route: cannot read	HEAD^1 HEAD) || true || { echo "route: cannot read	routeself	routeself:shallow
 RS06-routeSelfQuote	.github/workflows/ci.yml	git -c core.quotePath=false diff	git diff	routeself	routeself:quoted
 RS07-routeSelfJobFiles	.github/workflows/ci.yml	env -u GITHUB_OUTPUT -u GITHUB_ENV -u GITHUB_PATH TVIBURI_SCRATCH	TVIBURI_SCRATCH	routeself	routeself:jobfiles
-T10-01-peakOnly	tools/tviburi-budget/src/main.rs	self.peak_kib.max(self.vmhwm_kib)	self.peak_kib	unit	unit
-T10-03-smallerNotLarger	tools/tviburi-budget/src/main.rs	self.peak_kib.max(self.vmhwm_kib)	self.peak_kib.min(self.vmhwm_kib)	unit	unit
-T10-02-noVmhwmUnnamed	tools/tviburi-budget/src/main.rs	.filter(|b| b.vmhwm_kib.unwrap_or(0) == 0 && b.faults().is_empty())	.filter(|_| false)	unit	unit
-T10-04-vmhwmAlone	tools/tviburi-budget/src/main.rs	self.peak_kib.max(self.vmhwm_kib)	self.vmhwm_kib.filter(|&h| h > 0).or(self.peak_kib)	unit	unit
-T10-05-noVmhwmAnyBoot	tools/tviburi-budget/src/main.rs	 && b.faults().is_empty()).map(	).map(	unit	unit
 T10-06-medianOfAll	tools/tviburi-budget/src/main.rs	med[k] = median(window.iter().map(|c| c.1).collect());	med[k] = median(counted.iter().map(|c| c.1).collect());	unit	unit
 T10-07-noMajority	tools/tviburi-budget/src/main.rs	if 2 * window.len() <= counted.len() && !counted.is_empty()	if window.is_empty() && !counted.is_empty()	unit	unit
 T10-08-lowestWindow	tools/tviburi-budget/src/main.rs	let lo = starts.iter().fold((0, min), |best, &s| if size(s) > best.0 { (size(s), s) } else { best }).1;	let lo = min;	unit	unit
@@ -993,7 +988,7 @@ OM11-prBase	.github/workflows/release.yml	COMMIT=$(git merge-base HEAD refs/remo
 1316-07-applyWrite	tools/tviburi-route/src/main.rs	std::fs::write(f[1], new)	std::fs::write(f[1], "")	mutstale	mutstale:scan
 1316-08-staleNew	tools/tviburi-route/src/main.rs	(_, _, Err(e)) => format!("its new text cannot be read ({e})"),	(_, _, Err(_)) => continue,	mutstale	mutstale:escapes
 1316-09-parseSign	tests/mutants.sh	[ -z "$x" ] || { echo "a script does not parse: $x"; return; }	[ -z "$x" ] || true	mutverdict	mutverdict:mutverdict
-1316-10-oomSign	tests/mutants.sh	[ $((${oom#* } - ${oom% *} - nested)) -le 0 ] \\\n      || { echo "the kernel OOM-killed	true \\\n      || { echo "the kernel OOM-killed	mutverdict	mutverdict:mutverdict
+1316-10-oomSign	tests/mutants.sh	[ -z "$mem" ] || { echo "$mem"; return; }	true || { echo "$mem"; return; }	mutverdict	mutverdict:mutverdict
 1316-11-suiteStop	tests/spike.sh	|| { echo "SUITES: $suite's $file holds no CASES line" >&2; exit 2; }	|| true	harness-suites	harness-suites
 1316-12-parseEOF	tests/mutants.sh	|unexpected EOF while looking for matching)	)	harness-parse	harness-parse:bash
 1316-13-notParse	tests/mutants.sh	local notparse='error token is'	local notparse='@@'	harness-parse	harness-parse:runtime
@@ -1058,6 +1053,65 @@ T10-46-listRefilled	tools/tviburi-budget/not-judged.txt	So no class is listed no
 T10-47-zeroWindowCounts	tools/tviburi-budget/src/main.rs	let w = |h: Option<u64>| h.filter(|&h| h > 0);	let w = |h: Option<u64>| h;	unit	unit
 T10-48-marksShifted	tests/1301/ci-memory.sh	for (j = 1; j <= 4; j++) printf "%s\\t", v[m[j], "hwm"]	for (j = 1; j <= 4; j++) printf "%s\\t", v[m[j % 4 + 1], "hwm"]	budgetrow	budgetrow:budgetrow-marks
 1318-01-dblLeft	model/GuardedSTM32_Timer.cs	else if(b == DcrOffset && burst != BurstTransfers)	else if(false)	dshot-partial	dshot-partial:partial-dbl
+1317-01-noWholeVmhwmCounts	tools/tviburi-budget/src/main.rs	if self.vmhwm_kib.unwrap_or(0) == 0 {	if false {	unit	unit
+1317-02-ceilingSampleOnly	tools/tviburi-budget/src/main.rs	[self.peak_kib, self.vmhwm_kib, self.hwm_re, self.hwm_ez]	[self.peak_kib]	unit	unit
+1317-03-ceilingNoVmhwm	tools/tviburi-budget/src/main.rs	[self.peak_kib, self.vmhwm_kib, self.hwm_re, self.hwm_ez]	[self.peak_kib, self.hwm_re, self.hwm_ez]	unit	unit
+1317-04-ceilingNoSample	tools/tviburi-budget/src/main.rs	[self.peak_kib, self.vmhwm_kib, self.hwm_re, self.hwm_ez]	[self.vmhwm_kib, self.hwm_re, self.hwm_ez]	unit	unit
+1317-05-ceilingNoRunFor	tools/tviburi-budget/src/main.rs	[self.peak_kib, self.vmhwm_kib, self.hwm_re, self.hwm_ez]	[self.peak_kib, self.vmhwm_kib, self.hwm_ez]	unit	unit
+1317-06-ceilingNoEnd	tools/tviburi-budget/src/main.rs	[self.peak_kib, self.vmhwm_kib, self.hwm_re, self.hwm_ez]	[self.peak_kib, self.vmhwm_kib, self.hwm_re]	unit	unit
+1317-07-ceilingSmallest	tools/tviburi-budget/src/main.rs	.max().flatten()	.min().flatten()	unit	unit
+BS01-neverRanSwitch	model/GuardedSTM32H7_RCC.cs	else if(NeverRanSwitch(m) && Running(m.Def.Sources[m.Selector]))	else if(false)	rcc-stuck	rcc-stuck
+BS02-ranNoted	model/GuardedSTM32H7_RCC.cs	            pll1qRan |= Running("pll1_q_ck");\n	(empty)	rcc-ranstop	rcc-ranstop
+BS03-revisionV	model/GuardedSTM32H7_RCC.cs	                && Pwr()?.Revision == "V";	;	rcc-stuck	rcc-stuck
+BS04-cr3ReadBack	model/GuardedSTM32H7_PWR.cs	return (v | Cr3Bit6) & ~ScuenBit;	return v;	pwr-second	pwr-second
+BS05-actvosRdyRead	model/GuardedSTM32H7_PWR.cs	return b == Csr1Offset && locked ? v | ActvosRdyBit : v;	return v;	pwr-locked	pwr-locked
+BS06-revVRead	model/GuardedSTM32H7_PWR.cs	if(Revision != "V" || !written)	if(!written)	pwr-revyread	pwr-revyread
+BS07-writtenRead	model/GuardedSTM32H7_PWR.cs	if(Revision != "V" || !written)	if(Revision != "V")	pwr-misaligned	pwr-misaligned
+BS08-bandEnds	model/GuardedSTM32H7_PWR.cs	if(e == bandEpoch) bandFrom = null;	if(false) bandFrom = null;	pwr-band	pwr-band
+BS09-inForce	model/GuardedSTM32H7_PWR.cs	private uint InForce => bandFrom ?? vos;	private uint InForce => vos;	pwr-band	pwr-band
+BS10-vosrdyServed	model/GuardedSTM32H7_PWR.cs	vos << 14 | (bandFrom == null ? VosrdyBit : 0);	vos << 14 | VosrdyBit;	pwr-band	pwr-band
+BS11-bandLdo	model/GuardedSTM32H7_PWR.cs	ScaleOf(vos) != 1 || !LdoOn || rcc?.SysOnHsi	ScaleOf(vos) != 1 || rcc?.SysOnHsi	pwr-bandbyp	pwr-bandbyp
+BS12-band64	model/GuardedSTM32H7_PWR.cs	 || rcc.BusHz("sys_ck", out _) != 64e6)	)	pwr-band	pwr-band
+BS13-bandHsi	model/GuardedSTM32H7_PWR.cs	rcc?.SysOnHsi != true || rcc.BusHz	rcc == null || rcc.BusHz	pwr-band	pwr-band
+BS14-ruledVerdict	tools/tviburi-release/src/main.rs	"refuted, ruled" | "confirms" =>	"refuted, ruled." | "confirms" =>	sitting-ruled-pair	sitting-ruled-pair
+BS15-wholeField	tools/tviburi-release/src/main.rs	let n = ruled.iter().filter(|r| r[0] == f[1]).count();	let n = ruled.iter().filter(|r| f[1].starts_with(r[0])).count();	sitting-ruled-pair	sitting-ruled-pair
+BS16-dispositionSet	tools/tviburi-release/src/main.rs	if !DISPOSITIONS.contains(&f[4]) {	if false {	sitting-ruled-disp	sitting-ruled-disp
+BS17-rulingForRow	tools/tviburi-release/src/main.rs	if !bench.iter().any(|f| f[1] == r[0] && f[12] == "refuted, ruled") {	if false {	sitting-ruled-other	sitting-ruled-other
+BS18-oneRuling	tools/tviburi-release/src/main.rs	"refuted, ruled" if n != 1 =>	"refuted, ruled" if n == 0 =>	sitting-ruled-twice	sitting-ruled-twice
+BS19-shownLocked	model/GuardedSTM32H7_PWR.cs	if((word & Cr3Writable) != (cr3 & Cr3Writable) && !Shown(word, Cr3Writable))	if((word & Cr3Writable) != (cr3 & Cr3Writable))	pwr-rmwlocked	pwr-rmwlocked
+BS20-shownOnce	model/GuardedSTM32H7_PWR.cs	                if(!Shown(word, 0xFF))	                if(true)	pwr-rmw	pwr-rmw
+BS21-perHsi	model/GuardedSTM32H7_RCC.cs	"per_ck"\n                && PerMux.Sources[muxes[0].Current] == "hsi_ker_ck"\n	"per_ck"\n	rcc-percsi	rcc-percsi
+BS22-bandEpoch	model/GuardedSTM32H7_PWR.cs	if(e == bandEpoch) bandFrom = null;	if(true) bandFrom = null;	pwr-bandreach	pwr-bandreach
+BS23-bandFrom3	model/GuardedSTM32H7_PWR.cs	ScaleOf(before) != 3 || ScaleOf(vos) != 1 ||	ScaleOf(vos) != 1 ||	pwr-bandreach	pwr-bandreach
+BS24-bandTo1	model/GuardedSTM32H7_PWR.cs	if(ScaleOf(before) != 3 || ScaleOf(vos) != 1 || !LdoOn	if(ScaleOf(before) != 3 || !LdoOn	pwr-bandreach	pwr-bandreach
+BS25-pinReadBack	bench/pincheck.sh	(f[11] == x[4] or f[11].startswith(x[4] + '; '))	True	sitting-pinned	sitting-pinned:pinned-plant
+BS26-nrsFromPll1q	model/GuardedSTM32H7_RCC.cs	m.Def.Sources[m.Current] == "pll1_q_ck" && !pll1qRan	!pll1qRan	rcc-nrsfrom	rcc-nrsfrom
+BS27-nrsToPer	model/GuardedSTM32H7_RCC.cs	!pll1qRan && m.Def.Sources[m.Selector] == "per_ck"	!pll1qRan	rcc-nrsto	rcc-nrsto
+1321-01-dupResults	bench/pincheck.sh	' counted lines' for i, c in sorted(collections.Counter(mine).items()) if c > 1]	' counted lines' for i, c in sorted(collections.Counter(mine).items()) if c > 2]	sitting-pinned	sitting-pinned:pin-dup
+1321-02-dupLedger	bench/pincheck.sh	' rows' for i, c in sorted(collections.Counter(ids).items()) if c > 1]	' rows' for i, c in sorted(collections.Counter(ids).items()) if c > 2]	sitting-pinned	sitting-pinned:pin-dup
+1321-03-strayPath	bench/pincheck.sh	os.path.realpath(p) != os.path.join(os.path.realpath(t), 'bench/results', n) or 	(empty)	sitting-pinned	sitting-pinned:pin-stray
+1321-04-onlyExcluded	bench/pincheck.sh	    elif all(m):	    elif False:	sitting-pinned	sitting-pinned:pin-excl
+1321-05-exclusionUnused	bench/pincheck.sh	for e in ex if tuple(e) not in used]	for e in ex if False]	sitting-pinned	sitting-pinned:pin-excl
+1321-06-excludedCounted	bench/pincheck.sh	mine += [] if out else [x[0]]	mine += [x[0]]	sitting-pinned	sitting-pinned:pin-excl
+1321-07-strayDir	bench/pincheck.sh	 or (os.path.exists(p) and not os.path.isfile(p)):	:	sitting-pinned	sitting-pinned:pin-stray
+1321-08-straySub	bench/pincheck.sh	'/' in n or 	(empty)	sitting-pinned	sitting-pinned:pin-stray
+1320-01-vmstat	tests/mutants.sh	rc=0\n  TVIBURI_TESTS="$tests" TVIBURI_SCRATCH="$work" "$here/tests/spike.sh" "$tree" >"$work/$id.log" 2>&1 || rc=$?\n  mem=$(oomed "$id")	rc=0 oom=$(awk '$1 == "oom_kill" { print $2 }' /proc/vmstat)\n  TVIBURI_TESTS="$tests" TVIBURI_SCRATCH="$work" "$here/tests/spike.sh" "$tree" >"$work/$id.log" 2>&1 || rc=$?\n  oom="$oom $(awk '$1 == "oom_kill" { print $2 }' /proc/vmstat)" mem=\n  [ $((${oom#* } - ${oom% *})) -le 0 ] || mem="the kernel OOM-killed a process during its run (/proc/vmstat oom_kill ${oom% *} to ${oom#* })"	mutverdict	mutverdict:mutverdict
+1320-02-rtExc	tests/mutants.sh	x=$(outs --include=renode.out 'System\\.OutOfMemoryException|^Out of memory\\.$')	x=$(outs --include=renode.out '^Out of memory\\.$')	mutverdict	mutverdict:mutverdict
+1320-03-rtBare	tests/mutants.sh	x=$(outs --include=renode.out 'System\\.OutOfMemoryException|^Out of memory\\.$')	x=$(outs --include=renode.out 'System\\.OutOfMemoryException')	mutverdict	mutverdict:mutverdict
+1320-04-rtAnchors	tests/mutants.sh	x=$(outs --include=renode.out 'System\\.OutOfMemoryException|^Out of memory\\.$')	x=$(outs --include=renode.out 'System\\.OutOfMemoryException|Out of memory\\.')	mutverdict	mutverdict:mutverdict
+1320-05-unreadWrite	tests/ci/container.sh	[ -s "$o/kernel.oom" ] || case $r in	true || case $r in	mutverdict	mutverdict:mutverdict-unread
+1320-06-unreadRead	tests/mutants.sh	[ -z "$n" ] || echo "its OOM counter could not be read ($n)"	true || echo "its OOM counter could not be read ($n)"	mutverdict	mutverdict:mutverdict
+# TVI-WO-1322 (Amendment 1, ruled 2026-12-27T11:15Z (1)): each racing site captured, and the pipe it had restored, killed by its pinned plant; has, and the lint.
+1322-01-heldNull	tests/spike.sh	! grep -q /dev/null <<<"$s"	! starts | grep -q /dev/null	held	held:pinnedlint
+1322-02-heldBare	tests/spike.sh	! grep -vqE 'renode-held|<"[$]held"|< "[$]held"' <<<"$s"	! starts | grep -vqE 'renode-held|<"[$]held"|< "[$]held"'	held	held:pinnedlint
+1322-03-holdersPipe	tests/spike.sh	l=$(ls -l "$q/fd" 2>/dev/null) || true; grep -qF "$h/held." <<<"$l"	ls -l "$q/fd" 2>/dev/null | grep -qF "$h/held."	held	held:pinnedholders
+1322-04-enforcingPipe	tests/1301/ci-enforcing.sh	c=\\$(tr -d '\\\\r' <'$work/$b/2-accept.console.txt') && grep -a -qx 'TVIBURI-GC concurrent=True DOTNET_gcConcurrent=unset' <<<\\"\\$c\\"	tr -d '\\\\r' <'$work/$b/2-accept.console.txt' | grep -a -qx 'TVIBURI-GC concurrent=True DOTNET_gcConcurrent=unset'	pipes	pipes:enforcing
+1322-05-memoryPipe	tests/1301/ci-memory.sh	! { c=$(tr -d '\\r' <"$con") && grep -a -qx 'TVIBURI-GC concurrent=False DOTNET_gcConcurrent=0' <<<"$c"; }	! tr -d '\\r' <"$con" | grep -a -qx 'TVIBURI-GC concurrent=False DOTNET_gcConcurrent=0'	pipes	pipes:memory
+1322-06-hasPipe	tests/console.sh	local c; c=$(console "$1") || return; shift; grep "$@" <<<"$c"	local n=$1; shift; console "$n" | grep "$@"	pipes	pipes:has
+1322-07-lintConsole	tests/spike.sh	'(console [^|]*|monitor-output	'(monitor-output	pipes	pipes:lintplant
+1322-08-notswitchedPipe	tests/1300/rcc.sh	m=$(for p; do has "$n" -q "^Q $p: NOT running; the mux has not switched" || echo "miss $p"; done); [ -z "$m" ]	! for p; do has "$n" -q "^Q $p: NOT running; the mux has not switched" || echo "miss $p"; done | grep -q miss	pipes	pipes:notswitched
+1319-01-pageCompare	tests/1319/pages.py	        if p != page: bad.append(	        if False: bad.append(	pages-plant	pages-plant
+1319-02-widthKey	tests/1319/pages.py	        if how == 'width' and key not in WIDTH: bad.append(	        if False: bad.append(	pages-width	pages-width
 1316-21-citeLead	tools/tviburi-release/src/cites.rs	if chars[i] != 'p' || (i > 0 && word_char(chars[i - 1])) {	if chars[i] != 'p' {	unit	unit
 1316-22-citeTrail	tools/tviburi-release/src/cites.rs	if !chars.get(j).copied().is_some_and(word_char) {	if true {	unit	unit
 1316-23-citeDotSpace	tools/tviburi-release/src/cites.rs	if chars.get(j + 1) != Some(&' ') {	if false {	unit	unit

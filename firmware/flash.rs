@@ -85,8 +85,11 @@ unsafe fn r(a: usize) -> u32 {
     read_volatile(a as *const u32)
 }
 
+// Scale 1, then wait for VOSRDY (bit 13; RM0433 Rev 9 §6.8.6 p310) before any clock is raised, as supply_vos1() does
+// (TVI-WO-1314, ruled 08:40Z (a): this waited for nothing until then; silicon gives the regulator about 20 us, P1).
 unsafe fn vos1() {
     w(PWR_D3CR, 0xC000);
+    while r(PWR_D3CR) >> 13 & 1 == 0 {}
 }
 
 unsafe fn pll400(d1cfgr: u32) {
