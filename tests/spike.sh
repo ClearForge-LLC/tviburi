@@ -1025,36 +1025,36 @@ t_mutverdict() { # TVI-WO-1312 F24 (ruled 2026-12-24T14:48Z Q3): a mutant is kil
     "[ $rc = 1 ] && grep -E '^(ok|FAIL) ' '$work/mutverdict-nocheck.out' | cut -d: -f1 | paste -sd'|' | grep -qx 'FAIL nocheck|ok   regen' \
        && grep -qx 'FAIL nocheck: no verdict (it made no check)' '$work/mutverdict-nocheck.out'"
 }
-t_keep() { # TVI-WO-1323 (ruled 2026-12-28T17:00Z): tests/mutants.sh with TVIBURI_KEEP=DIR keeps a row's renode.out, *.oom and log,
-  # gzipped, under DIR/<its run>/<id>/ before it removes them: a row not killed always, a killed row only with TVIBURI_KEEP_KILLED=1;
-  # DIR/kept.tsv lists each file, and one over 32 MiB or past 256 MiB kept in all is skipped. On a planted tree, two rows of pwr.sh's
-  # planted `quoted` case (no container but the router's build): alive writes a console and nine of 31 MiB (sparse), and passes;
-  # dead writes a console and one of 40 MiB, and fails, a kill (kept only with the flag, so only the file cap can skip its 40 MiB). Then tests/ci/shard.sh's line naming the runner's CPU and memory.
+t_keep() { # TVI-WO-1323 (ruled 2026-12-28T17:00Z): tests/mutants.sh's keep (its TVIBURI_KEEP comment is the spec), on a planted
+  # tree: two rows of pwr.sh's planted `quoted` case, which runs no Renode. alive writes a console, a sign file (x.oom), a console
+  # in a fixture tree (n.tree, which the keep prunes) and nine of 31 MiB (sparse), and passes; dead writes a console and one of
+  # 40 MiB, and fails, a kill (kept only with the flag, so only the file cap can skip its 40 MiB). Then shard.sh's runner line.
   local t=$work/keep.tree k=$work/keep rc=0 q='>"$work/quoted.verdicts"; check "quoted: it passes" true'
   mkdir "$t"
   tar -C "$src" --exclude=.git -cf - . | tar -C "$t" -xf -
   sed -i 's/^CASES="second /CASES="quoted second /; s/^  \*) echo "unknown case: $t" >&2; exit 2 ;;$/  quoted) : >"$work\/quoted.verdicts"; check "quoted: it passes" true ;;\n&/' "$t/tests/1308/pwr.sh"
   { printf 'alive\ttests/1308/pwr.sh\t%s\t%s\tpwr-quoted\tpwr-quoted\n' "$q" \
-      '>"$work/quoted.verdicts"; for i in 1 2 3 4 5 6 7 8 9; do mkdir -p "$work/c$i"; truncate -s 31M "$work/c$i/renode.out"; done; mkdir -p "$work/a"; echo planted-alive >"$work/a/renode.out"; check "quoted: it passes" true'
+      '>"$work/quoted.verdicts"; for i in 1 2 3 4 5 6 7 8 9; do mkdir -p "$work/c$i"; truncate -s 31M "$work/c$i/renode.out"; done; mkdir -p "$work/a" "$work/n.tree"; echo planted-alive >"$work/a/renode.out"; echo oom_kill 0 >"$work/x.oom"; echo planted-tree >"$work/n.tree/renode.out"; check "quoted: it passes" true'
     printf 'dead\ttests/1308/pwr.sh\t%s\t%s\tpwr-quoted\tpwr-quoted\n' "$q" '>"$work/quoted.verdicts"; echo planted-dead >"$work/renode.out"; mkdir -p "$work/big"; truncate -s 40M "$work/big/renode.out"; check "quoted: it passes" false'
   } >"$t/tests/mutants.tsv"
   env -u TVIBURI_MUTANTS -u TVIBURI_KEEP_KILLED TVIBURI_SCRATCH="$work" TVIBURI_KEEP="$k/a" "$t/tests/mutants.sh" "$t" >"$work/keep-a.out" 2>&1 || rc=$?
   local ka; ka=$(cat "$k/a/kept.tsv" 2>/dev/null) || true   # set -e: nothing kept is a FAIL below, not an exit
-  check "kept: a row not killed (alive) keeps its console and log, gzipped, under DIR/<its run>/alive/, and a killed row (dead) nothing" \
+  check "kept: a row not killed (alive) keeps its console, sign file and log, gzipped, under DIR/<its run>/alive/, not a fixture tree's console; a killed row (dead) nothing" \
     "[ $rc = 1 ] && grep -q '^ALIVE  alive ' '$work/keep-a.out' && grep -q '^killed dead by: pwr-quoted' '$work/keep-a.out' \
-       && [ \"\$(zcat '$k'/a/mutants.*/alive/spike.*/pwr.*/a/renode.out.gz)\" = planted-alive ] && zcat '$k'/a/mutants.*/alive/alive.log.gz | grep -q '^RAN pwr-quoted' \
+       && [ \"\$(zcat '$k'/a/mutants.*/alive/spike.*/pwr.*/a/renode.out.gz)\" = planted-alive ] && l=\$(zcat '$k'/a/mutants.*/alive/alive.log.gz) && grep -q '^RAN pwr-quoted' <<<\"\$l\" \
+       && [ \"\$(zcat '$k'/a/mutants.*/alive/spike.*/pwr.*/x.oom.gz)\" = 'oom_kill 0' ] && ! ls -d '$k'/a/mutants.*/alive/spike.*/pwr.*/n.tree >/dev/null 2>&1 \
        && ! ls -d '$k'/a/mutants.*/dead >/dev/null 2>&1 && ! grep -qP '\tdead\t' <<<\"\$ka\""
   check "total: of alive's nine planted consoles of 31 MiB, eight are kept and the one that would pass 256 MiB kept in all is skipped" \
     "[ \"\$(grep -cP '^kept\\talive\\t.*/c[1-9]/renode[.]out\\t32505856$' <<<\"\$ka\")\" = 8 ] && [ \"\$(grep -cP '^skipped\\talive\\t' <<<\"\$ka\")\" = 1 ] \
        && grep -qP '^kept\\talive\\t.*/a/renode[.]out\\t' <<<\"\$ka\" && [ \"\$(awk -F'\\t' '\$1 == \"kept\" { s += \$4 } END { print s }' <<<\"\$ka\")\" -le 268435456 ]"
-  rc=0; env -u TVIBURI_MUTANTS TVIBURI_SCRATCH="$work" TVIBURI_KEEP="$k/b" TVIBURI_KEEP_KILLED=1 TVIBURI_MUTANTS=dead "$t/tests/mutants.sh" "$t" >"$work/keep-b.out" 2>&1 || rc=$?
+  rc=0; env TVIBURI_SCRATCH="$work" TVIBURI_KEEP="$k/b" TVIBURI_KEEP_KILLED=1 TVIBURI_MUTANTS=dead "$t/tests/mutants.sh" "$t" >"$work/keep-b.out" 2>&1 || rc=$?
   check "killed: with TVIBURI_KEEP_KILLED=1 a killed row (dead) keeps its console too" \
     "[ $rc = 0 ] && grep -q '^killed dead by: pwr-quoted' '$work/keep-b.out' && [ \"\$(zcat '$k'/b/mutants.*/dead/spike.*/pwr.*/renode.out.gz)\" = planted-dead ]"
   check "filecap: dead's 40 MiB console is listed as skipped, not kept, though the total kept is small" \
     "grep -qP '^skipped\\tdead\\tspike[.][^/]*/pwr[.][^/]*/big/renode[.]out\\t41943040$' '$k/b/kept.tsv' && ! ls '$k'/b/mutants.*/dead/spike.*/pwr.*/big/renode.out.gz >/dev/null 2>&1"
   local rl; rl=$(grep -F '"$TVIBURI_KEEP/runner.txt"' "$src/tests/ci/shard.sh") || true
   check "runner: tests/ci/shard.sh's line writes the runner's CPU model and MemTotal into DIR/runner.txt" \
-    "[ -n \"\$rl\" ] && [ \"\$(wc -l <<<\"\$rl\")\" = 1 ] && ( TVIBURI_KEEP='$k/r'; eval \"\$rl\" ) && grep -qE '^cpu .+' '$k/r/runner.txt' && grep -qE '^mem [0-9]+ kB$' '$k/r/runner.txt'"
+    "[ -n \"\$rl\" ] && [ \"\$(wc -l <<<\"\$rl\")\" = 1 ] && ( . '$src/tests/1201/runner-class.sh'; TVIBURI_KEEP='$k/r'; eval \"\$rl\" ) && grep -qE '^cpu .+' '$k/r/runner.txt' && grep -qE '^mem [0-9]+ kB$' '$k/r/runner.txt'"
 }
 
 t_labelrecord() { # TVI-WO-1312 F29 (ruled 2026-12-25T03:35Z Q-B (i)): a row's expect names a check by the clean tree's count, not
@@ -1233,7 +1233,6 @@ t_pipes() { # TVI-WO-1322: no check pipes into `grep -q` a writer that can outli
   check "has: tests/console.sh's has finds a console line 1.2 MiB from the end, 50 of 50 pinned to one CPU; a console without the line fails" \
     "[ \"\$( . '$src/tests/console.sh'; work='$d'; pinned 50 has con -q 'gpioPortA (GuardedSTM32_GPIOPort)')\" = 50 ] \
        && ! ( . '$src/tests/console.sh'; work='$d'; has miss -q 'gpioPortA (GuardedSTM32_GPIOPort)' )"
-  # TVI-WO-1323: an empty console gives grep no line, as the pipe did (a here-string of "" would be one empty line).
   check "hasempty: has on an empty console finds nothing with -v or -x '', and -vc counts 0, as the pipe did" \
     "( . '$src/tests/console.sh'; work='$d'; ! has empty -vq x && ! has empty -qx '' && [ \"\$(has empty -vc x)\" = 0 ] )"
   # A: ci-enforcing.sh's GC-pin loop and ci-memory.sh's GC-pin line, each run from its own file's text on planted consoles; a
@@ -1256,31 +1255,32 @@ t_pipes() { # TVI-WO-1322: no check pipes into `grep -q` a writer that can outli
   check "notswitched: rcc.sh's notswitched refuses a case whose five muxes all miss (its has slow), 50 of 50 pinned to one CPU, and passes one where all are found" \
     "[ -n \"\$ns\" ] && [ \"\$(pinned 50 eval '! nsplant missing rng adc12 i2c1 usart1 usart2')\" = 50 ] && ( nsplant found rng adc12 )"
   # TVI-WO-1323 (1322's review, 1): t_guards' nocopies and t_splitline's rawnone, from the tree's own text, judge a captured listing.
-  # Each planted listing runs past 1 MiB, where the old `! listing | grep -q .` passed (fail open) pinned to one CPU.
+  # Each planted listing runs well past the pipe's 64 KiB, where the old `! listing | grep -q .` passed (fail open) pinned to one CPU.
   local lists long; lists=$(grep -E '^  (copies|nocopies|raw|rawnone)\(\) \{' "$src/tests/spike.sh") || true; eval "$lists"
-  long=$(printf 'd%.0s' $(seq 180)); mkdir -p "$d/cp/scripts" "$d/cp/tests/$long" "$d/cpclean/scripts"
+  long=$(printf 'd%.0s' $(seq 180)); mkdir -p "$d/cp/scripts" "$d/cp/tests/$long" "$d/cp/.github" "$d/cpclean/scripts" "$d/cpclean/.github"   # .github too: without it grep -r exits 2 and the old form passed at any size
   "$src/scripts/guards" >"$d/cpclean/scripts/guards"; cp "$d/cpclean/scripts/guards" "$d/cp/scripts/guards"
-  awk -v l="$(cat "$d/cpclean/scripts/guards")" 'BEGIN { for (i = 0; i < 6000; i++) print l }' | split -l 1 -a 4 - "$d/cp/tests/$long/copy."
+  awk -v l="$(cat "$d/cpclean/scripts/guards")" 'BEGIN { for (i = 0; i < 1000; i++) print l }' | split -l 1 -a 4 - "$d/cp/tests/$long/copy."
   awk 'BEGIN { for (i = 0; i < 20000; i++) printf "grep -q \x27Q adc3: running %d\x27 \x27w/a/renode.out\x27\n", i }' >"$d/raw.sh"
-  check "pinnedcopies: t_guards' nocopies refuses a planted tree with 6000 copies of the list (1.5 MB of listing), 50 of 50 pinned to one CPU; passes one whose only list is scripts/guards" \
+  check "pinnedcopies: t_guards' nocopies refuses a planted tree with 1000 copies of the list (250 KB of listing), 50 of 50 pinned to one CPU; passes one whose only list is scripts/guards" \
     "[ \"\$(wc -l <<<\"\$lists\")\" = 4 ] && [ \"\$(pinned 50 eval '! nocopies $d/cp')\" = 50 ] && nocopies '$d/cpclean'"
   check "pinnedraw: t_splitline's rawnone refuses a planted file of 20000 raw reads (2 MB of listing), 50 of 50 pinned to one CPU; passes a file with none" \
     "[ \"\$(pinned 50 eval '! rawnone $d/raw.sh')\" = 50 ] && rawnone '$d/cpclean/scripts/guards'"
   # The lint: a writer that can outlive grep's match (a console, monitor-output, tr -d, starts, an ls -l, a loop, raw or a grep -r
   # listing), then any stages, then grep -q, nowhere in scripts/, tests/ or bench/ (mutants.tsv, whose rows restore them, aside).
   # TVI-WO-1323 (1322's review, 2) widened it to grep -m 1 -q, -e a -q, --quiet, egrep/fgrep, |& and a filter before grep -q;
-  # a stage that reads to its end and writes once (tail, sort, wc, grep -c, sed -n Np) between them is safe. GNU grep -P.
-  bare() { grep -rnP --exclude='*.tsv' '(?<![\w-])(?:console (?:[^|&;]|>&)*|monitor-output(?:[^|&;]|>&)*|tr -d (?:[^|&;]|>&)*|starts(?:[^|&;]|>&)*|ls -l (?:[^|&;]|>&)*|done\s*|raw\b(?:[^|&;]|>&)*|grep -r[A-Za-z]*l(?:[^|&;]|>&)*)(?:(?<!\|)\|(?!\|)&?(?!\s*(?:tail|sort|wc|grep -[A-Za-z]*c[A-Za-z]*|sed -n \x27?[0-9]+p\x27?)\b)(?:[^|&;]|>&)*)*?(?<!\|)\|(?!\|)&?\s*(?:e|f)?grep\b(?:[^|&;]|>&)*?(?:\s-[A-Za-z0-9]*q|\s--(?:quiet|silent)\b)' "$@"; }
+  # a stage that reads to its end and writes one line (tail -n1, wc, grep -c, sed -n Np) between them is safe; sort and a longer
+  # tail write their whole output after the end, so they still take SIGPIPE (1323 adversarial pass, 1). GNU grep -P.
+  bare() { grep -rnP --exclude='*.tsv' '(?<![\w-])(?:console (?:[^|&;]|>&)*|monitor-output(?:[^|&;]|>&)*|tr -d (?:[^|&;]|>&)*|starts(?:[^|&;]|>&)*|ls -l (?:[^|&;]|>&)*|done\s*|raw\b(?:[^|&;]|>&)*|grep -r[A-Za-z]*l(?:[^|&;]|>&)*)(?:(?<!\|)\|(?!\|)&?(?!\s*(?:tail -n ?1|tail -1|wc|grep -[A-Za-z]*c[A-Za-z]*|sed -n \x27?[0-9]+p\x27?)\b)(?:[^|&;]|>&)*)*?(?<!\|)\|(?!\|)&?\s*(?:e|f)?grep\b(?:[^|&;]|>&)*?(?:\s-[A-Za-z0-9]*q|\s--(?:quiet|silent)\b)' "$@"; }
   local own; own=$(grep -E '^  bare\(\) \{' "$src/tests/spike.sh"); eval "$own"   # the tree's own, as t_held's
   printf '%s\n' "x=\$(has registrations -q 'a') $p grep -c a" "console registrations $p grep -q 'gpioPortA'" "\"\$src/scripts/monitor-output\" f $p grep -qx TVIBURI-END" \
     "tr -d '\\r' <f $p grep -a -qx 'TVIBURI-GC'" "! starts $p grep -q /dev/null" "ls -l \"\$q/fd\" $p grep -qF held." "for p in a b; do echo miss; done $p grep -q miss" "console x $p grep -A1 -x M $p tail -n1 $p grep -qx V" \
     "console x $p grep -m 1 -q a" "console x $p grep --quiet a" "console x $p egrep -q a" "console x $p& grep -q a" "console x $p grep -e a -q" "console x $p grep '^Q a:' $p grep -q b" \
     "! raw $p grep -q ." "! grep -rIlE x d $p grep -v y $p grep -q ." "console x $p grep -A2 -x M $p sed -n 2p $p grep -qx V" "[ \$(console x $p grep -c a) = 1 ] && has x -q b" \
-    "restarts $p grep -q a" "console x $p grep -c a $p grep -qx 3" >"$d/bare.sh"
+    "restarts $p grep -q a" "console x $p grep -c a $p grep -qx 3" "console x $p sort $p grep -q a" "console x $p tail -n +2 $p grep -q a" >"$d/bare.sh"
   check "lint: no line in scripts/, tests/ or bench/ pipes a writer that can outlive the match into grep -q (has, or a captured variable)" \
     "bare '$src/scripts' '$src/tests' '$src/bench'; [ \$? = 1 ]"
-  check "lintplant: the lint finds each bare form and spelling in its plant (six writers and two listings; -m 1, --quiet, egrep, |&, -e, a filter), and neither a captured read, a stage that reads to its end, nor restarts" \
-    "[ -n \"\$own\" ] && [ \"\$(wc -l <<<\"\$own\")\" = 1 ] && [ \"\$(bare '$d/bare.sh' | cut -d: -f1 | paste -sd' ')\" = '2 3 4 5 6 7 9 10 11 12 13 14 15 16' ]"
+  check "lintplant: the lint finds each bare form and spelling in its plant (six writers and two listings; -m 1, --quiet, egrep, |&, -e, a filter, sort, tail -n +2), and neither a captured read, a one-line stage, nor restarts" \
+    "[ -n \"\$own\" ] && [ \"\$(wc -l <<<\"\$own\")\" = 1 ] && [ \"\$(bare '$d/bare.sh' | cut -d: -f1 | paste -sd' ')\" = '2 3 4 5 6 7 9 10 11 12 13 14 15 16 21 22' ]"
 }
 
 t_witnessed() {

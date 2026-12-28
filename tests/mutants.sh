@@ -133,7 +133,8 @@ keep() {
     r=${f#"$work"/}; b=$(stat -c %s "$f" 2>/dev/null) || continue
     t=$(awk -F'\t' '$1 == "kept" { s += $4 } END { print s + 0 }' "$TVIBURI_KEEP/kept.tsv" 2>/dev/null) || t=0
     if [ "$b" -gt 33554432 ] || [ $((t + b)) -gt 268435456 ]; then printf 'skipped\t%s\t%s\t%s\n' "$1" "$r" "$b" >>"$TVIBURI_KEEP/kept.tsv"
-    elif mkdir -p "$(dirname "$d/$r")" && gzip -c "$f" >"$d/$r.gz"; then printf 'kept\t%s\t%s\t%s\n' "$1" "$r" "$b" >>"$TVIBURI_KEEP/kept.tsv"; fi
+    elif mkdir -p "$(dirname "$d/$r")" && gzip -c "$f" >"$d/$r.gz"; then printf 'kept\t%s\t%s\t%s\n' "$1" "$r" "$b" >>"$TVIBURI_KEEP/kept.tsv"
+    else rm -f "$d/$r.gz"; fi   # no partial .gz (a full disk)
   done < <(find "$work/$1.log" "$work"/spike.* \( -name '*.tree' -o -name 'mutants.*' -o -name src \) -prune -o -type f \
              \( -name renode.out -o -name '*.oom' -o -name "$1.log" \) -print0 2>/dev/null)
 }

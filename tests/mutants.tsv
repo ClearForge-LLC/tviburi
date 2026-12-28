@@ -1119,7 +1119,7 @@ BS27-nrsToPer	model/GuardedSTM32H7_RCC.cs	!pll1qRan && m.Def.Sources[m.Selector]
 1323-06-lintAmp	tests/spike.sh	(?!\\|)&?\\s*(?:e|f)?grep	(?!\\|)\\s*(?:e|f)?grep	pipes	pipes:lintplant
 1323-07-lintEgrep	tests/spike.sh	\\s*(?:e|f)?grep\\b	\\s*grep\\b	pipes	pipes:lintplant
 1323-08-lintArgs	tests/spike.sh	grep\\b(?:[^|&;]|>&)*?(?:\\s-	grep(?: -[A-Za-z0-9]+)*(?:\\s-	pipes	pipes:lintplant
-1323-09-lintFilter	tests/spike.sh	(?:(?<!\\|)\\|(?!\\|)&?(?!\\s*(?:tail|sort|wc|grep -[A-Za-z]*c[A-Za-z]*|sed -n \\x27?[0-9]+p\\x27?)\\b)(?:[^|&;]|>&)*)*?(?<!	(?<!	pipes	pipes:lintplant
+1323-09-lintFilter	tests/spike.sh	(?:(?<!\\|)\\|(?!\\|)&?(?!\\s*(?:tail -n ?1|tail -1|wc|grep -[A-Za-z]*c[A-Za-z]*|sed -n \\x27?[0-9]+p\\x27?)\\b)(?:[^|&;]|>&)*)*?(?<!	(?<!	pipes	pipes:lintplant
 1323-10-lintWriters	tests/spike.sh	|raw\\b(?:[^|&;]|>&)*|grep -r[A-Za-z]*l(?:[^|&;]|>&)*)	)	pipes	pipes:lintplant
 # TVI-WO-1323 (ruled 2026-12-28T17:00Z): tests/mutants.sh keeps a row's evidence for CI's failed shard (TVIBURI_KEEP, TVIBURI_KEEP_KILLED), with its caps; shard.sh names the runner.
 1323-11-keepDropped	tests/mutants.sh	|| keep "$id" || true	|| true	keep	keep:kept
@@ -1128,3 +1128,5 @@ BS27-nrsToPer	model/GuardedSTM32H7_RCC.cs	!pll1qRan && m.Def.Sources[m.Selector]
 1323-14-keepFileCap	tests/mutants.sh	[ "$b" -gt 33554432 ] ||	false ||	keep	keep:filecap
 1323-15-keepTotalCap	tests/mutants.sh	|| [ $((t + b)) -gt 268435456 ]; then	|| false; then	keep	keep:total
 1323-16-runnerLine	tests/ci/shard.sh	>"$TVIBURI_KEEP/runner.txt"; }	>/dev/null; }	keep	keep:runner
+1323-17-keepOom	tests/mutants.sh	-o -name '*.oom' -o -name	-o -name	keep	keep:kept
+1323-18-keepPrune	tests/mutants.sh	\\( -name '*.tree' -o -name 'mutants.*' -o -name src \\) -prune	\\( -name nosuch \\) -prune	keep	keep:kept
