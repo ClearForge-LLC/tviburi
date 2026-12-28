@@ -40,7 +40,15 @@ jobs:
         env:
           K: ${{ inputs.shard }}
           N: ${{ inputs.of }}
-        run: TVIBURI_SCRATCH="$RUNNER_TEMP/tviburi" TVIBURI_RAN="$RUNNER_TEMP/ran.txt" tests/ci/shard.sh "$K" "$N"
+        run: TVIBURI_SCRATCH="$RUNNER_TEMP/tviburi" TVIBURI_RAN="$RUNNER_TEMP/ran.txt" TVIBURI_KEEP="$RUNNER_TEMP/keep" tests/ci/shard.sh "$K" "$N"
+      - name: Keep the consoles of a failed shard (TVI-WO-1323)
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: renode-out-shard-${{ inputs.shard }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/keep
+          retention-days: 7
+          if-no-files-found: ignore
       - name: Record what ran, whatever it gave
         id: record
         if: always()

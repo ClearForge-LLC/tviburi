@@ -198,7 +198,7 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
       'sysbus WriteDoubleWord 0x5802444C 0x10000000' \
       'sysbus WriteDoubleWord 0x58024454 0x00001109' 'sysbus WriteDoubleWord 0x580244E8 0x00220000' 'sysbus WriteDoubleWord 0x580244F0 0x00000010' "${qs[@]}"
     check "othermux (TVI-WO-1314 R-c): RNGSEL from the never-run hsi48_ck to pll1_q_ck (running) and ADCSEL from the never-run pll2_p_ck to per_ck (running) have not switched; I2C123SEL, USART16SEL and USART234578SEL to sources that are off wait, and per_ck (CKPERSEL to csi_ker_ck, CSI off) waits: p371-372 for each" \
-      "[ \$rc = 0 ] && notswitched othermux rng adc12 i2c1 usart1 usart2 && console othermux | grep '^Q adc12:' | grep -q \"per_ck's mux has not switched from hsi_ker_ck to csi_ker_ck\""
+      "[ \$rc = 0 ] && notswitched othermux rng adc12 i2c1 usart1 usart2 && has othermux -q \"^Q adc12:.*per_ck's mux has not switched from hsi_ker_ck to csi_ker_ck\""
     ;;
   clocked)
     run_case clocked clocked "$run" 'echo "TVIBURI-MARK-AFTER"' "$after"

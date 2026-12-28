@@ -1107,8 +1107,8 @@ BS27-nrsToPer	model/GuardedSTM32H7_RCC.cs	!pll1qRan && m.Def.Sources[m.Selector]
 1322-03-holdersPipe	tests/spike.sh	l=$(ls -l "$q/fd" 2>/dev/null) || true; grep -qF "$h/held." <<<"$l"	ls -l "$q/fd" 2>/dev/null | grep -qF "$h/held."	held	held:pinnedholders
 1322-04-enforcingPipe	tests/1301/ci-enforcing.sh	c=\\$(tr -d '\\\\r' <'$work/$b/2-accept.console.txt') && grep -a -qx 'TVIBURI-GC concurrent=True DOTNET_gcConcurrent=unset' <<<\\"\\$c\\"	tr -d '\\\\r' <'$work/$b/2-accept.console.txt' | grep -a -qx 'TVIBURI-GC concurrent=True DOTNET_gcConcurrent=unset'	pipes	pipes:enforcing
 1322-05-memoryPipe	tests/1301/ci-memory.sh	! { c=$(tr -d '\\r' <"$con") && grep -a -qx 'TVIBURI-GC concurrent=False DOTNET_gcConcurrent=0' <<<"$c"; }	! tr -d '\\r' <"$con" | grep -a -qx 'TVIBURI-GC concurrent=False DOTNET_gcConcurrent=0'	pipes	pipes:memory
-1322-06-hasPipe	tests/console.sh	local c; c=$(console "$1") || return; shift; grep "$@" <<<"$c"	local n=$1; shift; console "$n" | grep "$@"	pipes	pipes:has
-1322-07-lintConsole	tests/spike.sh	'(console [^|]*|monitor-output	'(monitor-output	pipes	pipes:lintplant
+1322-06-hasPipe	tests/console.sh	local c; c=$(console "$1") || return; shift; if [ -n "$c" ]; then grep "$@" <<<"$c"; else grep "$@" </dev/null; fi	local n=$1; shift; console "$n" | grep "$@"	pipes	pipes:has
+1322-07-lintConsole	tests/spike.sh	'(?<![\\w-])(?:console (?:[^|&;]|>&)*|monitor-output	'(?<![\\w-])(?:monitor-output	pipes	pipes:lintplant
 1322-08-notswitchedPipe	tests/1300/rcc.sh	m=$(for p; do has "$n" -q "^Q $p: NOT running; the mux has not switched" || echo "miss $p"; done); [ -z "$m" ]	! for p; do has "$n" -q "^Q $p: NOT running; the mux has not switched" || echo "miss $p"; done | grep -q miss	pipes	pipes:notswitched
 1319-01-pageCompare	tests/1319/pages.py	        if p != page: bad.append(	        if False: bad.append(	pages-plant	pages-plant
 1319-02-widthKey	tests/1319/pages.py	        if how == 'width' and key not in WIDTH: bad.append(	        if False: bad.append(	pages-width	pages-width
@@ -1170,3 +1170,24 @@ BS27-nrsToPer	model/GuardedSTM32H7_RCC.cs	!pll1qRan && m.Def.Sources[m.Selector]
 1316-77-citesNoPage	tools/tviburi-release/src/pages.rs	        if cited.is_empty() {	        if false {	unit	unit
 1316-78-furnaceRefuses	tools/tviburi-release/src/pages.rs	        return Err(errs.join("\\n"));	        drop(errs.join("\\n"));	unit	unit
 1316-79-proseSource	tools/tviburi-release/src/main.rs	    let ack = sources.iter().find(|f| f.path == ACKNOWLEDGED)	    sources.push(Source { path: "docs/work-orders/TVI-WO-1206.rm0433.md".into(), bytes: fs::read(repo.join("docs/work-orders/TVI-WO-1206.rm0433.md")).map_err(|e| e.to_string())? });\n    let ack = sources.iter().find(|f| f.path == ACKNOWLEDGED)	identity	identity:id-prose
+# TVI-WO-1323 (1322's review backlog): the two listings captured and planted; has refuses a missing line and gives an empty console no line; the lint's spellings.
+1323-01-copiesPipe	tests/spike.sh	nocopies() { local c; c=$(copies "$1"); [ -z "$c" ]; }	nocopies() { ! copies "$1" | grep -q .; }	pipes	pipes:pinnedcopies
+1323-02-rawPipe	tests/spike.sh	rawnone() { local r; r=$(raw "$@"); [ -z "$r" ]; }	rawnone() { ! raw "$@" | grep -q .; }	pipes	pipes:pinnedraw
+1323-03-hasAlways	tests/console.sh	has() { local c;	has() { return 0; local c;	pipes	pipes:has
+1323-04-hasEmpty	tests/console.sh	if [ -n "$c" ]; then grep "$@" <<<"$c"; else grep "$@" </dev/null; fi	grep "$@" <<<"$c"	pipes	pipes:hasempty
+1323-05-lintQuiet	tests/spike.sh	|\\s--(?:quiet|silent)\\b)	|\\s--nosuch\\b)	pipes	pipes:lintplant
+1323-06-lintAmp	tests/spike.sh	(?!\\|)&?\\s*(?:e|f)?grep	(?!\\|)\\s*(?:e|f)?grep	pipes	pipes:lintplant
+1323-07-lintEgrep	tests/spike.sh	\\s*(?:e|f)?grep\\b	\\s*grep\\b	pipes	pipes:lintplant
+1323-08-lintArgs	tests/spike.sh	grep\\b(?:[^|&;]|>&)*?(?:\\s-	grep(?: -[A-Za-z0-9]+)*(?:\\s-	pipes	pipes:lintplant
+1323-09-lintFilter	tests/spike.sh	(?:(?<!\\|)\\|(?!\\|)&?(?!\\s*(?:tail -n ?1|tail -1|wc|grep -[A-Za-z]*c[A-Za-z]*|sed -n \\x27?[0-9]+p\\x27?)\\b)(?:[^|&;]|>&)*)*?(?<!	(?<!	pipes	pipes:lintplant
+1323-10-lintWriters	tests/spike.sh	|raw\\b(?:[^|&;]|>&)*|grep -r[A-Za-z]*l(?:[^|&;]|>&)*)	)	pipes	pipes:lintplant
+# TVI-WO-1323 (ruled 2026-12-28T17:00Z): tests/mutants.sh keeps a row's evidence for CI's failed shard (TVIBURI_KEEP, TVIBURI_KEEP_KILLED), with its caps; shard.sh names the runner.
+1323-11-keepDropped	tests/mutants.sh	|| keep "$id" || true	|| true	keep	keep:kept
+1323-12-keepInverted	tests/mutants.sh	{ [ "$killed" = 1 ] &&	{ [ "$killed" != 1 ] &&	keep	keep:kept
+1323-13-keepKilledIgnored	tests/mutants.sh	[ "${TVIBURI_KEEP_KILLED:-}" != 1 ]; }	true; }	keep	keep:killed
+1323-14-keepFileCap	tests/mutants.sh	[ "$b" -gt 33554432 ] ||	false ||	keep	keep:filecap
+1323-15-keepTotalCap	tests/mutants.sh	|| [ $((t + b)) -gt 268435456 ]; then	|| false; then	keep	keep:total
+1323-16-runnerLine	tests/ci/shard.sh	>"$TVIBURI_KEEP/runner.txt"; }	>/dev/null; }	keep	keep:runner
+1323-17-keepOom	tests/mutants.sh	-o -name '*.oom' -o -name	-o -name	keep	keep:kept
+1323-18-keepPrune	tests/mutants.sh	\\( -name '*.tree' -o -name 'mutants.*' -o -name src \\) -prune	\\( -name nosuch \\) -prune	keep	keep:kept
+1323-19-keepUnset	tests/mutants.sh	[ -z "${TVIBURI_KEEP:-}" ] || { [ "$killed"	[ -z "${TVIBURI_KEEP:=$work/keep}" ] || { [ "$killed"	keep	keep:unset
