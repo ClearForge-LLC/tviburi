@@ -1165,7 +1165,6 @@ BS27-nrsToPer	model/GuardedSTM32H7_RCC.cs	!pll1qRan && m.Def.Sources[m.Selector]
 1316-71-rowsHashed	tools/tviburi-release/src/pages.rs	r.key, r.cited, r.bits, r.section, r.quotes, r.clauses, r.fields);	r.key, r.cited, None::<u8>, r.section, r.quotes, r.clauses, r.fields);	unit	unit
 1316-72-dupIndexRow	tools/tviburi-release/src/pages.rs	errs.push(format!("{at}: a second row for the same document, page or ledger row"));	drop(format!("{at}: a second row for the same document, page or ledger row"));	unit	unit
 1316-73-pageNumbers	tools/tviburi-release/src/pages.rs	errs.push(format!("{at}: a page row's numbers do not read"));	drop(format!("{at}: a page row's numbers do not read"));	unit	unit
-1316-74-shareColumn	tools/tviburi-release/src/pages.rs	if matches!(*share, "-" | "shared") =>	if true =>	unit	unit
 1316-75-rangePast	tools/tviburi-release/src/pages.rs	Some(h) if *to <= h.lines.len() =>	Some(h) =>	unit	unit
 1316-76-noSourceLine	tools/tviburi-release/src/pages.rs	    if sources.is_empty() {	    if false {	unit	unit
 1316-77-citesNoPage	tools/tviburi-release/src/pages.rs	        if cited.is_empty() {	        if false {	unit	unit

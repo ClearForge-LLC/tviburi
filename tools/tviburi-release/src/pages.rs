@@ -7,8 +7,8 @@
 //!     has that sha256, where the clause rule names the wrong one (ruled 2026-12-25T14:30Z Q8);
 //!   - `range KIND A B C DOC PAGE FROM TO WHY`: the excerpt of a ledger row no rule finds (Q9's `no-heading`), by line.
 //! - `pages.tsv`, the index, written on Furnace from the held texts by `tviburi-release pages`:
-//!   - `held DOC SHA256 PAGES`;
-//!   - `page DOC PAGE FROM TO SHA256 SHARE`: the page's lines, `shared` when it has no footer (step 0's Q3), else `-`;
+//!   - `held DOC SHA256`;
+//!   - `page DOC PAGE FROM TO SHA256`: the page's lines (a page with no footer has its neighbours' range: step 0's Q3);
 //!   - `excerpt KIND A B C DOC CITED PAGE FROM TO SHA256 MARK`: a ledger row's excerpt. KIND A B C is `field PERIPHERAL
 //!     REGISTER FIELD` or `bench FIELD - -`; CITED, the row's pages in its citation, comma-separated. MARK is `off-page` when
 //!     PAGE is not among them, `no-heading` when a `range` row gave the lines, else `-` (Q9).
@@ -116,7 +116,7 @@ pub fn resolve(sources: &[Source], hand: &Hand) -> (Vec<Resolved>, Vec<String>) 
         for Cite { line, ord, first, last, named } in cites::scan(&s.text) {
             let at = format!("{}:{line}", s.path);
             let k = (s.path.clone(), sha256::hex(lines[line - 1].as_bytes()), ord);
-            let by_rule = named.clone().or_else(|| s.defaults(hand).map(str::to_string));
+            let by_rule = named.clone().or_else(|| hand.defaults.get(&s.path).cloned());
             if named.is_none() && by_rule.is_some() {
                 used_defaults.insert(s.path.clone());
             }
@@ -148,12 +148,6 @@ pub fn resolve(sources: &[Source], hand: &Hand) -> (Vec<Resolved>, Vec<String>) 
         errs.push(format!("{HAND}: the default row for {p} is not needed: no citation of it names no document"));
     }
     (out, errs)
-}
-
-impl Source {
-    fn defaults<'a>(&self, hand: &'a Hand) -> Option<&'a str> {
-        hand.defaults.get(&self.path).map(String::as_str)
-    }
 }
 
 /// A ledger row that cites: its key, its citation's pages by document, and, for a field row, its bits.
@@ -319,7 +313,6 @@ pub struct Held<'a> {
     pub sha256: String,
     pub lines: Vec<&'a [u8]>,
     pub pages: Vec<(usize, usize)>,
-    pub shared: BTreeSet<u32>,
 }
 
 impl<'a> Held<'a> {
@@ -333,11 +326,7 @@ impl<'a> Held<'a> {
     fn paged(doc: &str, bytes: &'a [u8], total: u32, marked: bool) -> Result<Self, String> {
         let lines = cites::lines(bytes);
         let pages = cites::pages(&lines, total, marked).map_err(|e| format!("{doc}: {e}"))?;
-        let shared = (1..=total).filter(|&p| {
-            let r = pages[p as usize - 1];
-            (p > 1 && pages[p as usize - 2] == r) || (p < total && pages[p as usize] == r)
-        });
-        Ok(Held { doc: doc.into(), sha256: sha256::hex(bytes), shared: shared.collect(), lines, pages })
+        Ok(Held { doc: doc.into(), sha256: sha256::hex(bytes), lines, pages })
     }
     fn page(&self, p: u32) -> (usize, usize) {
         self.pages[p as usize - 1]
@@ -400,7 +389,7 @@ pub fn index(cited: &[Resolved], rows: &[LedgerRow], hand: &Hand, held: &[Held])
         excerpts += &format!("excerpt\t{}\t{}\t{}\t{}\t{}\t{cited}\t{page}\t{}\t{}\t{}\t{mark}\n", r.key.0, r.key.1, r.key.2, r.key.3, h.doc, a + 1, b + 1, cites::hash(&h.lines, a, b));
     }
     for h in held {
-        out += &format!("held\t{}\t{}\t{}\n", h.doc, h.sha256, h.pages.len());
+        out += &format!("held\t{}\t{}\n", h.doc, h.sha256);
     }
     let pages: BTreeSet<(usize, u32)> = cited
         .iter()
@@ -411,7 +400,7 @@ pub fn index(cited: &[Resolved], rows: &[LedgerRow], hand: &Hand, held: &[Held])
     for (d, p) in &pages {
         let Some(h) = doc(HELD[*d].0) else { continue };
         let (a, b) = h.page(*p);
-        out += &format!("page\t{}\t{p}\t{}\t{}\t{}\t{}\n", h.doc, a + 1, b + 1, cites::hash(&h.lines, a, b), if h.shared.contains(p) { "shared" } else { "-" });
+        out += &format!("page\t{}\t{p}\t{}\t{}\t{}\n", h.doc, a + 1, b + 1, cites::hash(&h.lines, a, b));
     }
     out += &excerpts;
     if errs.is_empty() {
@@ -462,8 +451,8 @@ pub fn check(cited: &[Resolved], ledger: &[LedgerRow], hand: &Hand, hand_text: &
     for (n, f) in rows(index) {
         let at = format!("{INDEX}:{n}");
         let fresh = match f.as_slice() {
-            ["held", d, sha, total] => helds.insert(d.to_string(), (sha.to_string(), total.to_string())).is_none(),
-            ["page", d, p, from, to, _sha, share] if matches!(*share, "-" | "shared") => match (p.parse::<u32>(), from.parse::<usize>(), to.parse::<usize>()) {
+            ["held", d, sha] => helds.insert(d.to_string(), sha.to_string()).is_none(),
+            ["page", d, p, from, to, _sha] => match (p.parse::<u32>(), from.parse::<usize>(), to.parse::<usize>()) {
                 (Ok(p), Ok(a), Ok(b)) if a >= 1 && b >= a => pages.insert((d.to_string(), p), (a, b)).is_none(),
                 _ => {
                     errs.push(format!("{at}: a page row's numbers do not read"));
@@ -559,7 +548,7 @@ pub fn check(cited: &[Resolved], ledger: &[LedgerRow], hand: &Hand, hand_text: &
     if !names(format!("inputs sha256:{placed}")) {
         errs.push(format!("{LOG}: it does not cover the ledger rows and rules ({}) at their sha256: rerun tests/ci/held-pages.sh on Furnace", RULES.join(", ")));
     }
-    for (d, (sha, _)) in &helds {
+    for (d, sha) in &helds {
         if !names(format!("held {d} sha256:{sha}")) {
             errs.push(format!("{LOG}: it does not name {d}'s held text, sha256 {sha}, as {INDEX} does"));
         }
@@ -773,8 +762,8 @@ mod tests {
         let ds = Held::paged("DS12117", b"1/1\n", 1, false).unwrap();
         let log = edit_log(log(&[h, ds], "", "", index, index));
         let cited = vec![Resolved { path: "a.cs".into(), line: 1, doc: "RM0433".into(), first: 2, last: 2 }];
-        let index = index.to_string() + "held\tDS12117\tx\t1\n";
-        let log = log.replace(&format!("index sha256:{}", sha256::hex(index.trim_end_matches("held\tDS12117\tx\t1\n").as_bytes())), &format!("index sha256:{}", sha256::hex(index.as_bytes())));
+        let index = index.to_string() + "held\tDS12117\tx\n";
+        let log = log.replace(&format!("index sha256:{}", sha256::hex(index.trim_end_matches("held\tDS12117\tx\n").as_bytes())), &format!("index sha256:{}", sha256::hex(index.as_bytes())));
         let log = log.replace(&format!("held DS12117 sha256:{}", sha256::hex(b"1/1\n")), "held DS12117 sha256:x");
         check(&cited, &[row("field", "EN", 2), row("bench", "B1", 3)], hand, hand_text, "", &index, &log, &sha256::hex(log.as_bytes()))
     }
@@ -792,13 +781,13 @@ mod tests {
             (edit(&en, &en.replace("\t2\t2\t5", "\t3\t2\t5")), format!("cites {}, not {}", p(2), p(3))),
             (good.lines().filter(|l| !l.starts_with("page\tRM0433\t3\t")).map(|l| l.to_string() + "\n").collect(), "has no page row".to_string()),
             (good.replace("excerpt\tbench", "#"), "bench P - B1: no excerpt row".to_string()),
-            (good.clone() + "page\tRM0433\t1\t1\t2\tx\t-\n", format!("RM0433 {}, which nothing cites", p(1))),
+            (good.clone() + "page\tRM0433\t1\t1\t2\tx\n", format!("RM0433 {}, which nothing cites", p(1))),
             (good.clone() + &en.replace("\tEN\t", "\tZZ\t") + "\n", "field P R_A ZZ, which is no ledger row".to_string()),
             (good.lines().filter(|l| !l.starts_with("held\tRM0433\t")).map(|l| l.to_string() + "\n").collect(), "does not name each held text".to_string()),
             (good.lines().filter(|l| !l.starts_with("page\tRM0433\t2\t")).map(|l| l.to_string() + "\n").collect(), format!("a.cs:1: RM0433 {} has no page row", p(2))),
             (good.clone() + good.lines().find(|l| l.starts_with("page\tRM0433\t2\t")).unwrap() + "\n", "a second row for the same document".to_string()),
-            (good.clone() + "page\tRM0433\tx\t1\t2\ty\t-\n", "a page row's numbers do not read".to_string()),
-            (good.clone() + "page\tRM0433\t1\t1\t2\ty\tbad\n", "not a held, page or excerpt row".to_string()),
+            (good.clone() + "page\tRM0433\tx\t1\t2\ty\n", "a page row's numbers do not read".to_string()),
+            (good.clone() + "page\tRM0433\t1\t1\t2\n", "not a held, page or excerpt row".to_string()),
         ];
         for (index, want) in cases {
             let errs = checked(&index, &hand, "", |l| l);
