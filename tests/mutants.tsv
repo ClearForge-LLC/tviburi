@@ -1107,6 +1107,17 @@ BS27-nrsToPer	model/GuardedSTM32H7_RCC.cs	!pll1qRan && m.Def.Sources[m.Selector]
 1322-03-holdersPipe	tests/spike.sh	l=$(ls -l "$q/fd" 2>/dev/null) || true; grep -qF "$h/held." <<<"$l"	ls -l "$q/fd" 2>/dev/null | grep -qF "$h/held."	held	held:pinnedholders
 1322-04-enforcingPipe	tests/1301/ci-enforcing.sh	c=\\$(tr -d '\\\\r' <'$work/$b/2-accept.console.txt') && grep -a -qx 'TVIBURI-GC concurrent=True DOTNET_gcConcurrent=unset' <<<\\"\\$c\\"	tr -d '\\\\r' <'$work/$b/2-accept.console.txt' | grep -a -qx 'TVIBURI-GC concurrent=True DOTNET_gcConcurrent=unset'	pipes	pipes:enforcing
 1322-05-memoryPipe	tests/1301/ci-memory.sh	! { c=$(tr -d '\\r' <"$con") && grep -a -qx 'TVIBURI-GC concurrent=False DOTNET_gcConcurrent=0' <<<"$c"; }	! tr -d '\\r' <"$con" | grep -a -qx 'TVIBURI-GC concurrent=False DOTNET_gcConcurrent=0'	pipes	pipes:memory
-1322-06-hasPipe	tests/console.sh	local c; c=$(console "$1") || return; shift; grep "$@" <<<"$c"	local n=$1; shift; console "$n" | grep "$@"	pipes	pipes:has
-1322-07-lintConsole	tests/spike.sh	'(console [^|]*|monitor-output	'(monitor-output	pipes	pipes:lintplant
+1322-06-hasPipe	tests/console.sh	local c; c=$(console "$1") || return; shift; if [ -n "$c" ]; then grep "$@" <<<"$c"; else grep "$@" </dev/null; fi	local n=$1; shift; console "$n" | grep "$@"	pipes	pipes:has
+1322-07-lintConsole	tests/spike.sh	'(?<![\\w-])(?:console (?:[^|&;]|>&)*|monitor-output	'(?<![\\w-])(?:monitor-output	pipes	pipes:lintplant
 1322-08-notswitchedPipe	tests/1300/rcc.sh	m=$(for p; do has "$n" -q "^Q $p: NOT running; the mux has not switched" || echo "miss $p"; done); [ -z "$m" ]	! for p; do has "$n" -q "^Q $p: NOT running; the mux has not switched" || echo "miss $p"; done | grep -q miss	pipes	pipes:notswitched
+# TVI-WO-1323 (1322's review backlog): the two listings captured and planted; has refuses a missing line and gives an empty console no line; the lint's spellings.
+1323-01-copiesPipe	tests/spike.sh	nocopies() { local c; c=$(copies "$1"); [ -z "$c" ]; }	nocopies() { ! copies "$1" | grep -q .; }	pipes	pipes:pinnedcopies
+1323-02-rawPipe	tests/spike.sh	rawnone() { local r; r=$(raw "$@"); [ -z "$r" ]; }	rawnone() { ! raw "$@" | grep -q .; }	pipes	pipes:pinnedraw
+1323-03-hasAlways	tests/console.sh	has() { local c;	has() { return 0; local c;	pipes	pipes:has
+1323-04-hasEmpty	tests/console.sh	if [ -n "$c" ]; then grep "$@" <<<"$c"; else grep "$@" </dev/null; fi	grep "$@" <<<"$c"	pipes	pipes:hasempty
+1323-05-lintQuiet	tests/spike.sh	|\\s--(?:quiet|silent)\\b)	|\\s--nosuch\\b)	pipes	pipes:lintplant
+1323-06-lintAmp	tests/spike.sh	(?!\\|)&?\\s*(?:e|f)?grep	(?!\\|)\\s*(?:e|f)?grep	pipes	pipes:lintplant
+1323-07-lintEgrep	tests/spike.sh	\\s*(?:e|f)?grep\\b	\\s*grep\\b	pipes	pipes:lintplant
+1323-08-lintArgs	tests/spike.sh	grep\\b(?:[^|&;]|>&)*?(?:\\s-	grep(?: -[A-Za-z0-9]+)*(?:\\s-	pipes	pipes:lintplant
+1323-09-lintFilter	tests/spike.sh	(?:(?<!\\|)\\|(?!\\|)&?(?!\\s*(?:tail|sort|wc|grep -[A-Za-z]*c[A-Za-z]*|sed -n \\x27?[0-9]+p\\x27?)\\b)(?:[^|&;]|>&)*)*?(?<!	(?<!	pipes	pipes:lintplant
+1323-10-lintWriters	tests/spike.sh	|raw\\b(?:[^|&;]|>&)*|grep -r[A-Za-z]*l(?:[^|&;]|>&)*)	)	pipes	pipes:lintplant

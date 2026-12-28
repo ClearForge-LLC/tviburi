@@ -855,8 +855,11 @@ t_guards() { # TVI-WO-1204 (6): scripts/guards is the one list, held to the comm
     '[ "$(listed "$work/guards-extra.tree")" != "$(board_guards "$work/guards-extra.tree")" ]'
   # No other file keeps the list, in any order: no runner, harness or CI line names ten or more guards (the replay's own USART
   # restatement loop names eight, for another purpose: their properties).
-  check "copies: no file but scripts/guards keeps a copy of the list (no line elsewhere names ten or more guards)" \
-    '! grep -rIlE "($(scripts_guards_alt))( [A-Za-z0-9]+)*( ($(scripts_guards_alt))){9}" "$src/scripts" "$src/tests" "$src/.github" 2>/dev/null | grep -v "^$src/scripts/guards\$" | grep -q .'
+  # The listing is captured before it is judged (TVI-WO-1323): `! listing | grep -q .` passed, under pipefail, once a broken tree's
+  # listing passed one 4 KiB block (grep -q exits at its first line, the writer takes SIGPIPE, the `!` passes). t_pipes plants it.
+  copies() { grep -rIlE "($(scripts_guards_alt))( [A-Za-z0-9]+)*( ($(scripts_guards_alt))){9}" "$1/scripts" "$1/tests" "$1/.github" 2>/dev/null | grep -vxF "$1/scripts/guards"; }
+  nocopies() { local c; c=$(copies "$1"); [ -z "$c" ]; }
+  check "copies: no file but scripts/guards keeps a copy of the list (no line elsewhere names ten or more guards)" 'nocopies "$src"'
 }
 scripts_guards_alt() { "$src/scripts/guards" | tr ' ' '|'; }
 
@@ -882,8 +885,10 @@ t_splitline() { # TVI-WO-1309 S6b+S8 (ruled 2026-12-07T00:06Z): Renode logs from
   # The lint is not vacuous: it finds the raw reads the suites made before this stage (usart.sh's registrations at main 38d4753).
   local old=$work/splitline-raw.sh
   printf '%s\n' "\"passed registrations && grep -q 'usart1 (GuardedSTM32F7_USART)' '\$work/registrations/renode.out'\"" > "$old"
-  check "lint: splitline: the lint finds a raw read of a peripherals listing (usart.sh's, before TVI-WO-1309 S6b+S8)" "raw '$old' | grep -q ."
-  check "raw: splitline: no case reads a monitor line from renode.out raw (a query line, a peripherals listing, REGISTERED, HSE guard=, or the console with \\r removed): $(raw | cut -d: -f1,2 | sed "s|^$src/||" | tr '\n' ' ')" '! raw | grep -q .'
+  check "lint: splitline: the lint finds a raw read of a peripherals listing (usart.sh's, before TVI-WO-1309 S6b+S8)" "raw '$old' >/dev/null"
+  # Captured before it is judged, as t_guards' copies (TVI-WO-1323); t_pipes plants it.
+  rawnone() { local r; r=$(raw "$@"); [ -z "$r" ]; }
+  check "raw: splitline: no case reads a monitor line from renode.out raw (a query line, a peripherals listing, REGISTERED, HSE guard=, or the console with \\r removed): $(raw | cut -d: -f1,2 | sed "s|^$src/||" | tr '\n' ' ')" 'rawnone'
 }
 
 t_mutstale() { # TVI-WO-1309 S7 (1309-F21, ruled 2026-12-21): a mutant row whose old text is not in its file exactly once fails as
@@ -1192,8 +1197,13 @@ t_pipes() { # TVI-WO-1322: no check pipes into `grep -q` a writer that can outli
     { printf 'TVIBURI-MARK P\r\r\n'; [ $# -lt 2 ] || printf '%s\r\r\n' "$2"; seq -f 'TVIBURI-PAD %g, a monitor line about as long as most' 20000 | sed 's/$/\r\r/'; } >"$1"; }
   # B: tests/console.sh's has, the guard suites' one way to ask a console for a line.
   plantcon "$d/con/renode.out" 'gpioPortA (GuardedSTM32_GPIOPort)'
-  check "has: tests/console.sh's has finds a console line 1.2 MiB from the end, 50 of 50 pinned to one CPU" \
-    "[ \"\$( . '$src/tests/console.sh'; work='$d'; pinned 50 has con -q 'gpioPortA (GuardedSTM32_GPIOPort)')\" = 50 ]"
+  plantcon "$d/miss/renode.out"; mkdir -p "$d/empty"; : >"$d/empty/renode.out"
+  check "has: tests/console.sh's has finds a console line 1.2 MiB from the end, 50 of 50 pinned to one CPU; a console without the line fails" \
+    "[ \"\$( . '$src/tests/console.sh'; work='$d'; pinned 50 has con -q 'gpioPortA (GuardedSTM32_GPIOPort)')\" = 50 ] \
+       && ! ( . '$src/tests/console.sh'; work='$d'; has miss -q 'gpioPortA (GuardedSTM32_GPIOPort)' )"
+  # TVI-WO-1323: an empty console gives grep no line, as the pipe did (a here-string of "" would be one empty line).
+  check "hasempty: has on an empty console finds nothing with -v or -x '', and -vc counts 0, as the pipe did" \
+    "( . '$src/tests/console.sh'; work='$d'; ! has empty -vq x && ! has empty -qx '' && [ \"\$(has empty -vc x)\" = 0 ] )"
   # A: ci-enforcing.sh's GC-pin loop and ci-memory.sh's GC-pin line, each run from its own file's text on planted consoles; a
   # console without the line still fails each (the plant is not vacuous).
   local enf mem; enf=$(sed -n '/^for b in hsi hse; do$/,/^done$/p' "$src/tests/1301/ci-enforcing.sh")
@@ -1213,16 +1223,32 @@ t_pipes() { # TVI-WO-1322: no check pipes into `grep -q` a writer that can outli
   nsplant() { eval "$ns"; has() { sleep 0.01; [ "$1" = found ]; }; notswitched "$@"; }
   check "notswitched: rcc.sh's notswitched refuses a case whose five muxes all miss (its has slow), 50 of 50 pinned to one CPU, and passes one where all are found" \
     "[ -n \"\$ns\" ] && [ \"\$(pinned 50 eval '! nsplant missing rng adc12 i2c1 usart1 usart2')\" = 50 ] && ( nsplant found rng adc12 )"
-  # The lint: the bare forms step 0 and the passes found (a console, monitor-output, tr -d, starts, an ls -l or a loop piped into grep -q), nowhere in
-  # scripts/, tests/ or bench/ (mutants.tsv, whose rows restore them, aside). Its plant holds each form once and the safe readout.
-  bare() { grep -rnE --exclude='*.tsv' '(console [^|]*|monitor-output[^|]*|tr -d [^|]*|starts[^|]*|ls -l [^|]*|done[[:space:]]*)\|[[:space:]]*grep( -[A-Za-z0-9]+)* -[A-Za-z]*q' "$@"; }
+  # TVI-WO-1323 (1322's review, 1): t_guards' nocopies and t_splitline's rawnone, from the tree's own text, judge a captured listing.
+  # Each planted listing runs past 1 MiB, where the old `! listing | grep -q .` passed (fail open) pinned to one CPU.
+  local lists long; lists=$(grep -E '^  (copies|nocopies|raw|rawnone)\(\) \{' "$src/tests/spike.sh"); eval "$lists"
+  long=$(printf 'd%.0s' $(seq 180)); mkdir -p "$d/cp/scripts" "$d/cp/tests/$long" "$d/cpclean/scripts"
+  "$src/scripts/guards" >"$d/cpclean/scripts/guards"; cp "$d/cpclean/scripts/guards" "$d/cp/scripts/guards"
+  awk -v l="$(cat "$d/cpclean/scripts/guards")" 'BEGIN { for (i = 0; i < 6000; i++) print l }' | split -l 1 -a 4 - "$d/cp/tests/$long/copy."
+  awk 'BEGIN { for (i = 0; i < 20000; i++) printf "grep -q \x27Q adc3: running %d\x27 \x27w/a/renode.out\x27\n", i }' >"$d/raw.sh"
+  check "pinnedcopies: t_guards' nocopies refuses a planted tree with 6000 copies of the list (1.5 MB of listing), 50 of 50 pinned to one CPU; passes one whose only list is scripts/guards" \
+    "[ \"\$(wc -l <<<\"\$lists\")\" = 4 ] && [ \"\$(pinned 50 eval '! nocopies $d/cp')\" = 50 ] && nocopies '$d/cpclean'"
+  check "pinnedraw: t_splitline's rawnone refuses a planted file of 20000 raw reads (2 MB of listing), 50 of 50 pinned to one CPU; passes a file with none" \
+    "[ \"\$(pinned 50 eval '! rawnone $d/raw.sh')\" = 50 ] && rawnone '$d/cpclean/scripts/guards'"
+  # The lint: a writer that can outlive grep's match (a console, monitor-output, tr -d, starts, an ls -l, a loop, raw or a grep -r
+  # listing), then any stages, then grep -q, nowhere in scripts/, tests/ or bench/ (mutants.tsv, whose rows restore them, aside).
+  # TVI-WO-1323 (1322's review, 2) widened it to grep -m 1 -q, -e a -q, --quiet, egrep/fgrep, |& and a filter before grep -q;
+  # a stage that reads to its end and writes once (tail, sort, wc, grep -c, sed -n Np) between them is safe. GNU grep -P.
+  bare() { grep -rnP --exclude='*.tsv' '(?<![\w-])(?:console (?:[^|&;]|>&)*|monitor-output(?:[^|&;]|>&)*|tr -d (?:[^|&;]|>&)*|starts(?:[^|&;]|>&)*|ls -l (?:[^|&;]|>&)*|done\s*|raw\b(?:[^|&;]|>&)*|grep -r[A-Za-z]*l(?:[^|&;]|>&)*)(?:(?<!\|)\|(?!\|)&?(?!\s*(?:tail|sort|wc|grep -[A-Za-z]*c[A-Za-z]*|sed -n \x27?[0-9]+p\x27?)\b)(?:[^|&;]|>&)*)*?(?<!\|)\|(?!\|)&?\s*(?:e|f)?grep\b(?:[^|&;]|>&)*?(?:\s-[A-Za-z0-9]*q|\s--(?:quiet|silent)\b)' "$@"; }
   local own; own=$(grep -E '^  bare\(\) \{' "$src/tests/spike.sh"); eval "$own"   # the tree's own, as t_held's
   printf '%s\n' "x=\$(has registrations -q 'a') $p grep -c a" "console registrations $p grep -q 'gpioPortA'" "\"\$src/scripts/monitor-output\" f $p grep -qx TVIBURI-END" \
-    "tr -d '\\r' <f $p grep -a -qx 'TVIBURI-GC'" "! starts $p grep -q /dev/null" "ls -l \"\$q/fd\" $p grep -qF held." "for p in a b; do echo miss; done $p grep -q miss" "console x $p grep -A1 -x M $p tail -n1 $p grep -qx V" >"$d/bare.sh"
-  check "lint: no line in scripts/, tests/ or bench/ pipes a console, monitor-output, tr -d, starts, an ls -l or a loop into grep -q (has, or a captured variable)" \
+    "tr -d '\\r' <f $p grep -a -qx 'TVIBURI-GC'" "! starts $p grep -q /dev/null" "ls -l \"\$q/fd\" $p grep -qF held." "for p in a b; do echo miss; done $p grep -q miss" "console x $p grep -A1 -x M $p tail -n1 $p grep -qx V" \
+    "console x $p grep -m 1 -q a" "console x $p grep --quiet a" "console x $p egrep -q a" "console x $p& grep -q a" "console x $p grep -e a -q" "console x $p grep '^Q a:' $p grep -q b" \
+    "! raw $p grep -q ." "! grep -rIlE x d $p grep -v y $p grep -q ." "console x $p grep -A2 -x M $p sed -n 2p $p grep -qx V" "[ \$(console x $p grep -c a) = 1 ] && has x -q b" \
+    "restarts $p grep -q a" "console x $p grep -c a $p grep -qx 3" >"$d/bare.sh"
+  check "lint: no line in scripts/, tests/ or bench/ pipes a writer that can outlive the match into grep -q (has, or a captured variable)" \
     "bare '$src/scripts' '$src/tests' '$src/bench'; [ \$? = 1 ]"
-  check "lintplant: the lint finds each of the six bare forms in its plant, and neither a captured read nor the readout form" \
-    "[ -n \"\$own\" ] && [ \"\$(wc -l <<<\"\$own\")\" = 1 ] && [ \"\$(bare '$d/bare.sh' | cut -d: -f1 | paste -sd' ')\" = '2 3 4 5 6 7' ]"
+  check "lintplant: the lint finds each bare form and spelling in its plant (six writers and two listings; -m 1, --quiet, egrep, |&, -e, a filter), and neither a captured read, a stage that reads to its end, nor restarts" \
+    "[ -n \"\$own\" ] && [ \"\$(wc -l <<<\"\$own\")\" = 1 ] && [ \"\$(bare '$d/bare.sh' | cut -d: -f1 | paste -sd' ')\" = '2 3 4 5 6 7 9 10 11 12 13 14 15 16' ]"
 }
 
 t_witnessed() {
