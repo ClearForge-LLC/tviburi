@@ -133,15 +133,16 @@ Stage 2 (F9's labels and `needlabel`, F17, the citation index and its Furnace lo
 - P24 hit on its table; the merge's six rows are F-S2-1 below.
 
 **Findings:**
-- **F-S2-1 (flagged 12-28, ruling pending):**
+- **F-S2-1 (flagged 12-28; ruled (a) at 18:20Z, fixed):**
   - F9's rule refuses six rows that #130 brought. `rcc-stuck`'s second check is labelled `stuck-revy (TVI-WO-1314 R-c)`, and `pwr-flashvos3`'s `flashvos3-at (TVI-WO-1314 P1)`; neither is a slug.
   - Labelling them needs `rcc.sh` beyond the six F9 cases and `tests/1308/pwr.sh`, both outside the fence.
   - Measured, each fails one check: BS01 `stuck`; BS03, C01 and C02 `stuck-revy`; PW21 `flashvos3-at`; PW26 `flashvos3`.
+  - **The widened fence, as ruled:** the labels only of those four checks, in `tests/1300/rcc.sh` (`stuck`, `stuck-revy`) and `tests/1308/pwr.sh` (`flashvos3`, `flashvos3-at`). The parenthetical moved after the colon; no check's body or expectation changed. The six rows now name the labels above. (b), an allow-list, was refused.
 - **F-S2-2 (reduction, out of fence): `tests/1319` and this index hold one fact twice,** each guard field row's heading line and page.
   - All 1,754 rule-placed rows agree on the line.
   - 67 of the 80 hand `range` field rows start where 1319's `form` or `name` rule finds them, so only 13 need a hand.
   - One home would be this index, which also covers bench rows, DS12117 and the citations. That would remove about 2,000 lines of `tests/1319` and two mutant rows. The cost: a refusal of `off-page` on field rows (1319 fails where this index only marks), and the loss of the Python/Rust cross-check.
-  - It's for a later WO.
+  - **Decision needed (architect, after the merge):** the proposed single home is this index. `tests/1319/` is not edited in this PR, as ruled.
 - **F-S2-3 (the adversarial pass, fixed):**
   - **Three DS12117 citations read as RM0433.** The clause rule reads one line: RCC.cs:86 and :1135, and GPIOPort.cs:46. Each named its document on the line before, and each now has an `attribute` row. Every other default-resolved citation below a DS12117 line was read, and it is RM0433.
   - **The log covers the excerpts' inputs.** It now names `inputs sha256:` over each ledger row's placing fields and the rules (`cites.rs`, `pages.rs`), so a moved row or rule is refused in CI.
@@ -158,7 +159,10 @@ Stage 2 (F9's labels and `needlabel`, F17, the citation index and its Furnace lo
   - A `default` row counts as used even when every citation it covers has an `attribute` row.
   - The log's `held` lines repeat the index's. Both are only open to a forged log, and the pin already shows any change.
 - **F-S2-6 (backlog):** folding `needlabel`'s two arms (`tests/mutants.sh:156`) needs MV03's anchor moved, which is another WO's row.
-- **F-S2-7 (open since 12-26):** `spike/1316/measure/prose-hash.sh` is listed as citing `TVI-WO-1206.rm0433.md`, which it edits in a copy. `tests/spike.sh` (`id-prose`) and `tests/mutants.tsv` (1316-79) are now listed on the same terms. If the ruling is that such a file is code, all three move together.
+- **F-S2-7 (decision needed, at review; open since 12-26):**
+  - `spike/1316/measure/prose-hash.sh` is listed as citing `TVI-WO-1206.rm0433.md`, which it edits in a copy of the tree. `tests/spike.sh` (`id-prose`) and `tests/mutants.tsv` (1316-79) are now listed on the same terms.
+  - **Recommendation:** keep all three as citations. Each edits the prose to prove that the release does not read it, and none feeds it to the release or the router. Making them readers would make the three `.rm0433.md` files code again, which ties work-order prose back to the suite, the opposite of F17.
+  - Left as it stands on the branch, as ruled.
 - **Red 1 (carried from stage 1, unchanged):** `tools/tviburi-route/src/main.rs:266`'s `_ => continue` in `stale` is unreachable.
 
 **The index's cost for a future PR:**
