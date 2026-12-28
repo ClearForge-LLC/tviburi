@@ -77,6 +77,9 @@ Stage 2 (F9's labels and `needlabel`, F17, the citation index and its Furnace lo
 - `tests/mutants.sh`'s stale scan and apply are `tools/tviburi-route`'s: no Python decides a mutant's kill.
 - A mutant whose shell or awk does not parse, or whose run the kernel OOM-killed, reads BROKEN.
 - The seven generator compares run in the pinned tools image.
+- Stage 2: MANIFEST format 4. Its `image` line names the tools image's digest, read from `tests/spike.sh`'s one `IMAGE=` line, which is no source.
+- Stage 2: the release hash moves. `cites.rs`, `pages.rs` and `model/acknowledged.tsv` are new sources. The three `.rm0433.md` homes are no longer sources, so a work order's prose no longer moves the hash (F17).
+- Stage 2: every page citation in the release's sources, and every ledger row's excerpt, is indexed in `tests/ci/pages.tsv` and checked in CI against a Furnace run's pinned log.
 
 ## Stage 2 handoff (parked 2026-12-27T00:4xZ, the owner's cut to three builders)
 
@@ -106,3 +109,66 @@ Stage 2 (F9's labels and `needlabel`, F17, the citation index and its Furnace lo
 - **Open question for the architect:** `spike/1316/measure/prose-hash.sh` edits `TVI-WO-1206.rm0433.md`, in a copy of the
   tree: it is the planted-edit proof, run by hand on Furnace and in no CI job. The patch lists it as a citation rather than
   make that file code again. Posted on the bus on 12-26.
+
+## Stage 2 of 2: the citation index (invariant 2), F17 and format 4, F9's labels (resumed 2026-12-28)
+
+**Rulings quoted:**
+- Q7, Q8 and Q9 (2026-12-25T14:30Z): the defaults stand. A wrong clause-rule document gets an `attribute` row; an excerpt no rule finds gets a `range` row, marked `no-heading`.
+- Resumed 12-28T17:50Z: "Merge origin/main … Then build to the WO without a stop unless a flag-and-stop hits."
+
+**Built:**
+- **The index:**
+  - `tools/tviburi-release/src/cites.rs` (the scanner and page bounds) and `pages.rs` (`pages [--write]` on Furnace, `pages-check` in CI);
+  - `tests/ci/pages-hand.tsv` (20 default, 18 attribute, 101 range rows);
+  - the generated `tests/ci/pages.tsv`, and `pages.log` with its pin, from `tests/ci/held-pages.sh`;
+  - the `enforcing` job's step.
+  - The last run gave 555 pages and 1,898 excerpts (1,834 field, 64 bench): 0 `off-page`, 101 `no-heading`.
+- **F17:** the A-rows are in `model/acknowledged.tsv`, and the release reads no work-order prose. `READ_DOCS` and `HOMES` are gone, and the three `.rm0433.md` files route as documentation. `t_identity`'s `id-prose` case holds this in CI (one word changed: the same hash).
+- **Format 4:** the MANIFEST's `image` line.
+- **F9:** the six cases' checks are labelled (`rcc.sh`, `gpio.sh`). `needlabel` refuses a row on a multi-check test with plain labels, in the verdict, the shard's `plain` record and the aggregate. The eight F9 rows now name labels.
+- **Mutants:** 1316-21..79, less 1316-74, which the reduction pass removed.
+
+**Scored:** P14-P28 are scored in `spike/1316/RESULTS-2.md`.
+- Missed: P20 (the size), P21 (its wording), P23 (twice) and P26 (ADC_CR drawn twice). Each was posted before it was corrected.
+- P24 hit on its table; the merge's six rows are F-S2-1 below.
+
+**Findings:**
+- **F-S2-1 (flagged 12-28, ruling pending):**
+  - F9's rule refuses six rows that #130 brought. `rcc-stuck`'s second check is labelled `stuck-revy (TVI-WO-1314 R-c)`, and `pwr-flashvos3`'s `flashvos3-at (TVI-WO-1314 P1)`; neither is a slug.
+  - Labelling them needs `rcc.sh` beyond the six F9 cases and `tests/1308/pwr.sh`, both outside the fence.
+  - Measured, each fails one check: BS01 `stuck`; BS03, C01 and C02 `stuck-revy`; PW21 `flashvos3-at`; PW26 `flashvos3`.
+- **F-S2-2 (reduction, out of fence): `tests/1319` and this index hold one fact twice,** each guard field row's heading line and page.
+  - All 1,754 rule-placed rows agree on the line.
+  - 67 of the 80 hand `range` field rows start where 1319's `form` or `name` rule finds them, so only 13 need a hand.
+  - One home would be this index, which also covers bench rows, DS12117 and the citations. That would remove about 2,000 lines of `tests/1319` and two mutant rows. The cost: a refusal of `off-page` on field rows (1319 fails where this index only marks), and the loss of the Python/Rust cross-check.
+  - It's for a later WO.
+- **F-S2-3 (the adversarial pass, fixed):**
+  - **Three DS12117 citations read as RM0433.** The clause rule reads one line: RCC.cs:86 and :1135, and GPIOPort.cs:46. Each named its document on the line before, and each now has an `attribute` row. Every other default-resolved citation below a DS12117 line was read, and it is RM0433.
+  - **The log covers the excerpts' inputs.** It now names `inputs sha256:` over each ledger row's placing fields and the rules (`cites.rs`, `pages.rs`), so a moved row or rule is refused in CI.
+  - **`off-page` reads the document,** and a `range` row must give a page its row cites.
+  - **Tests and mutants** cover the guards that had none: 1316-65..78.
+  - **F17 is in CI:** `id-prose`, and 1316-79.
+- **F-S2-4 (backlog, the scanner):**
+  - A page number past u32 is dropped, not refused, and a reversed range `pN-M` with M < N reads as N.
+  - `p` and a no-break space, an em dash range, `pp. N; M`, `pp. N and M`, and "page N" are not scanned.
+  - None occurs in today's sources.
+  - A citation whose document is named only on an earlier line takes the file's default: in a file that cites both documents, add an `attribute` row.
+- **F-S2-5 (backlog):**
+  - The index's `held` sha is held to the log, not to `HELD`.
+  - A `default` row counts as used even when every citation it covers has an `attribute` row.
+  - The log's `held` lines repeat the index's. Both are only open to a forged log, and the pin already shows any change.
+- **F-S2-6 (backlog):** folding `needlabel`'s two arms (`tests/mutants.sh:156`) needs MV03's anchor moved, which is another WO's row.
+- **F-S2-7 (open since 12-26):** `spike/1316/measure/prose-hash.sh` is listed as citing `TVI-WO-1206.rm0433.md`, which it edits in a copy. `tests/spike.sh` (`id-prose`) and `tests/mutants.tsv` (1316-79) are now listed on the same terms. If the ruling is that such a file is code, all three move together.
+- **Red 1 (carried from stage 1, unchanged):** `tools/tviburi-route/src/main.rs:266`'s `_ => continue` in `stale` is unreachable.
+
+**The index's cost for a future PR:**
+- A PR that changes any of these must run `tests/ci/held-pages.sh --write` on Furnace (about 10 s, the release build included) and commit `pages.tsv`, `pages.log` and its pin:
+  - a page citation in a release source;
+  - a guard field row's register, field, bits, section or citation;
+  - a bench row's citation;
+  - `cites.rs` or `pages.rs`.
+- Otherwise CI's `pages-check` refuses, naming what is uncovered.
+- A citation in a file that cites both documents may need an `attribute` row. A field heading no rule finds needs a `range` row: the run refuses until it is given, and refuses one that isn't needed.
+
+**Reduction pass (diff):** −12 net · 1 duplicate removed (the index's `held` page count, a copy of `HELD`) · 2 dead paths removed (the write-only `SHARE` column, and the one-use `Source::defaults`) · 0 protected kept · 5 findings above (F-S2-2, F-S2-5's log lines, F-S2-6, and the `--unlabelled` awk and `needlabel` overlap, both kept). The adversarial pass also made `furnace`'s two refusal gates one.
+
