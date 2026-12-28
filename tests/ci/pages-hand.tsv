@@ -22,8 +22,8 @@ default	tools/tviburi-release/src/fields.rs	RM0433
 default	tools/tviburi-release/src/main.rs	RM0433
 # An attribute row is the document of one citation the clause rule names wrong (ruled 2026-12-25T14:30Z Q8).
 attribute	model/bench-checks.tsv	f028fc455af65879fcded1c3f311ff371412bafbcee70f751d30006c8c08bc34	1	DS12117	DS12117 Figure 6, after the Table 8 clause
-attribute	model/GuardedSTM32_GPIOPort.cs	b6d91385d5731612c3e335e4e1e32eebe3c88b097be92fbd5ce2e680c88a11f6	0	DS12117	DS12117 Table 9's MCO pins (PA8, PC9)
-attribute	model/GuardedSTM32_GPIOPort.cs	b6d91385d5731612c3e335e4e1e32eebe3c88b097be92fbd5ce2e680c88a11f6	1	DS12117	DS12117 Table 9's MCO pins (PA8, PC9)
+attribute	model/GuardedSTM32_GPIOPort.cs	859ce721198df0367d3659e4af22b2f563c1693b2709affa7bb216e7ce544b26	0	DS12117	DS12117 Table 9's MCO pins (PA8, PC9)
+attribute	model/GuardedSTM32_GPIOPort.cs	859ce721198df0367d3659e4af22b2f563c1693b2709affa7bb216e7ce544b26	1	DS12117	DS12117 Table 9's MCO pins (PA8, PC9)
 attribute	model/GuardedSTM32_GPIOPort.cs	c946a690f169ce77998fbf81639d1246e4430c687e180fcf33e7841e433a97c7	0	DS12117	DS12117 Table 9's MCO pins (PA8, PC9)
 attribute	model/GuardedSTM32_GPIOPort.cs	c946a690f169ce77998fbf81639d1246e4430c687e180fcf33e7841e433a97c7	1	DS12117	DS12117 Table 9's MCO pins (PA8, PC9)
 attribute	model/GuardedSTM32_GPIOPort.cs	f717b87191d9893a2ef0882b391a182541ad0ecb9913d930ee2ac817ca84ab43	0	DS12117	DS12117 Table 8 footnote 4

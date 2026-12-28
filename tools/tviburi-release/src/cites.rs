@@ -2,7 +2,7 @@
 //!
 //! A citation is `p` or `pp`, then an optional `.` followed by a space, an optional space, and a page number, then an
 //! optional range: `-` or an en dash, and the last page. It stands alone: no letter, digit or `_` touches it on either side.
-//! After a `pp` citation, each `, ` and a page or range is a citation too, of the same document (`pp. 202-206, 226-229`).
+//! After a `pp` citation, each `, ` and a page or range is a citation too, of the same document (`pp. A-B, C-D`).
 //! So `p.0` (a Rust closure's field) and `p2a` are not citations. This is step 0's counter (`spike/1316/measure/citations.sh`)
 //! with the `.` made to need its space, which removes exactly its two `p.N` matches, both in `props.rs`.
 //!
