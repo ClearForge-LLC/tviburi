@@ -1143,3 +1143,8 @@ BS27-nrsToPer	model/GuardedSTM32H7_RCC.cs	!pll1qRan && m.Def.Sources[m.Selector]
 1324-07-keepRunCol	tests/mutants.sh	"$s" "${work##*/}" "$1"	"$s" "$1" "$1"	keep	keep:run
 1324-08-keepFailed	tests/mutants.sh	s=failed; fi	continue; fi	keep	keep:failed
 1324-09-keepTotalCol	tests/mutants.sh	{ s += $5 }	{ s += $4 }	keep	keep:total
+# TVI-WO-1324 (4), ruled 2026-12-29T02:05Z (a): baselines.py's diagnostics no longer read as checks; t_reporters holds every FAIL/ok print under tests/ to tests/reporters.tsv.
+1324-10-baselinesFail	tests/1309/baselines.py	print("  baselines: " + f)	print("FAIL " + f)	reporters	reporters:prints
+1324-11-printsNew	tests/spike.sh	else print "new\\t" $0 }	}	reporters	reporters:printplant
+1324-12-printsGone	tests/spike.sh	if (a[k] == 1) print "gone\\t" k	if (a[k] == 3) print "gone\\t" k	reporters	reporters:printplant
+1324-13-printsQuote	tests/spike.sh	Write(Line)?)[ (]*[\\"']?(FAIL	Write(Line)?)[ (]*[\\"]?(FAIL	reporters	reporters:prints

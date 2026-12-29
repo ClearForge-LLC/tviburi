@@ -15,7 +15,7 @@
 set -euo pipefail
 
 IMAGE=ghcr.io/clearforge-llc/aethelgard-tools@sha256:8fa6db499afb6997d318c8ea3433fc5dcce5521933227794209dca140e0b44d3
-ACCEPTANCE="unit modf modeled ardupilot generated field stable cfg2first iolock rmw forge stock-forge stock-modf modf-page removed-console crash-console crash-runner nomark conditions fields load crash identity verify reproducible manifest lognames guards teardown witnessed recorded allowlist held pipes splitline mutstale mutverdict keep routeself labelrecord onmain"
+ACCEPTANCE="unit modf modeled ardupilot generated field stable cfg2first iolock rmw forge stock-forge stock-modf modf-page removed-console crash-console crash-runner nomark conditions fields load crash identity verify reproducible manifest lognames guards teardown witnessed recorded allowlist held pipes splitline mutstale mutverdict keep reporters routeself labelrecord onmain"
 ADVERSARIAL="adv-removed adv-extra-arg adv-bad-variant adv-hook adv-loglevel adv-spray adv-noend adv-version adv-recorded adv-noname adv-release adv-cache adv-bench"
 ACCEPTANCE="$ACCEPTANCE imagepin"   # TVI-WO-1312 F26: the one image pin, held to Aethelgard's
 ACCEPTANCE="$ACCEPTANCE budgetlisted"   # TVI-WO-1310c: budget-tests' runner class and its verdicts on a listed one
@@ -1300,6 +1300,28 @@ t_pipes() { # TVI-WO-1322: no check pipes into `grep -q` a writer that can outli
     "bare '$src/scripts' '$src/tests' '$src/bench'; [ \$? = 1 ]"
   check "lintplant: the lint finds each bare form and spelling in its plant (six writers and five listings; -m 1, --quiet, egrep, |&, -e, a filter, sort, tail -n +2, -ec), and neither a captured read, a one-line stage, --count, a -q inside a pattern, nor restarts" \
     "[ -n \"\$own\" ] && [ \"\$(wc -l <<<\"\$own\")\" = 1 ] && [ \"\$(bare '$d/bare.sh' | cut -d: -f1 | paste -sd' ')\" = '2 3 4 5 6 7 9 10 11 12 13 14 15 16 21 22 23 24 25 26' ]"
+}
+
+t_reporters() { # TVI-WO-1324 (4), ruled 2026-12-29T02:05Z (a): a line beginning `FAIL ` or `ok  ` in a test's block is a check to
+  # tests/mutants.sh, so only a reporter prints one: each print of either under tests/ is on tests/reporters.tsv (by path and
+  # exact text), and each entry there is still in its file. prints DIR LIST lists `new` prints and `gone` entries.
+  prints() { grep -rnE --exclude='*.tsv' --exclude='*.md' "(echo|printf|print|puts|println!|eprintln!|Write(Line)?)[ (]*[\"']?(FAIL |ok  )" "$1/tests" | sed -E "s#^$1/([^:]*):[0-9]+:#\1\t#" | awk -F'\t' 'NR == FNR { if ($0 !~ /^#/) a[$0] = 1; next } { if ($0 in a) a[$0] = 2; else print "new\t" $0 } END { for (k in a) if (a[k] == 1) print "gone\t" k }' "$2" -; }
+  local own d=$work/reporters F=FAIL O='ok  ' l; own=$(grep -E '^  prints\(\) \{' "$src/tests/spike.sh") || true; eval "$own"   # the tree's own
+  check "prints: every FAIL or ok print under tests/ is a reporter on tests/reporters.tsv, and every entry is still in its file" \
+    "[ -n \"\$own\" ] && [ \"\$(wc -l <<<\"\$own\")\" = 1 ] && l=\$(prints '$src' '$src/tests/reporters.tsv') && [ -z \"\$l\" ]"
+  # Plants: runner-class.sh's listed site, with its entry alone as the list; a helper's two prints (Python, both quotes); a new
+  # print in that listed file; an entry for a line no file holds.
+  mkdir -p "$d/a/tests/1201" "$d/b/tests/1201" "$d/c/tests/1201"
+  cp "$src/tests/1201/runner-class.sh" "$d/a/tests/1201/"; cp "$src/tests/1201/runner-class.sh" "$d/b/tests/1201/"
+  grep -P '^tests/1201/runner-class\.sh\t' "$src/tests/reporters.tsv" >"$d/list" || true
+  printf '%s\n' "    print(\"$F \" + f)" "    print('$O %s' % f)" >"$d/b/tests/helper.py"
+  { cat "$src/tests/1201/runner-class.sh"; echo "  echo \"$F x\""; } >"$d/c/tests/1201/runner-class.sh"
+  { cat "$d/list"; printf 'tests/x.sh\techo "%s y"\n' "$F"; } >"$d/gone.list"
+  check "printplant: a listed site passes; a helper's prints (either quote), a new print in a listed file, and an entry for no line are each refused, by name" \
+    "[ \"\$(wc -l <'$d/list')\" = 1 ] && l=\$(prints '$d/a' '$d/list') && [ -z \"\$l\" ] \
+       && [ \"\$(prints '$d/b' '$d/list' | cut -f1,2 | sort | paste -sd' ')\" = \"\$(printf 'new\\ttests/helper.py new\\ttests/helper.py')\" ] \
+       && [ \"\$(prints '$d/c' '$d/list')\" = \"\$(printf 'new\\ttests/1201/runner-class.sh\\t  echo \"%s x\"' \"\$F\")\" ] \
+       && [ \"\$(prints '$d/a' '$d/gone.list')\" = \"\$(printf 'gone\\ttests/x.sh\\techo \"%s y\"' \"\$F\")\" ]"
 }
 
 t_witnessed() {
