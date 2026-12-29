@@ -115,6 +115,26 @@ Reduction pass (diff): +2 net in `pages.rs` (−2,014 with step 2) · 5 duplicat
 - The 1316 rows re-anchored to the restructured code, still killed: 1316-22, -63, -83, -84, -92, -98 and -99.
 - The stale scan is clean. Read it by its output: it exits 0 either way.
 
+## The gate
+
+- **The full gate on `59cbf7b`** (a fresh clone, 12-29 04:56Z to 09:16Z):
+  - `shard.sh 1 1`: 624 cases and 1,205 mutants, ALL MUTANTS KILLED, 1,829 of 1,829 planned recorded;
+  - the aggregate: 1,829 expected, 1,829 ran, 0 failures;
+  - `test-budget.sh`: ALL PASS. The planted 256 MiB was refused by `budget`.
+- **The targeted runs on the final head `dd052b0`.** It is `59cbf7b` plus the adversarial and reduction passes, the log re-run, FEEDBACK and main's `52312d0` (#153, docs only):
+  - `cargo test`: 52 pass;
+  - all 93 index unit mutants killed on the host;
+  - the stale scan is clean;
+  - `held-pages --write`: PASS. The index is unchanged at `65e66a01…`, and inputs are now `33810e88…`;
+  - the plants through `pages-check` on fresh clones of `dd052b0`:
+    - the head: PAGES PASS;
+    - 1319's page plant (CTCIF0 661 → 660): `cites p660, not p661`, the off-page refusal, and the log refusal;
+    - 1319's width plant: `marked "no-heading", where having no range row makes it "-"`;
+    - the reversed range: `model/GuardedSTM32DMA.cs:1: a range from page 661 back to page 659: refused`;
+    - the page past u32: `… a page number, 4294967296, past the largest a page can be (4294967295): refused, never dropped`;
+  - route against `52312d0`: 11 paths, class=code, budget=yes, inventory 0 failures.
+- **A misstatement, posted on the bus before it was acted on:** at 05:07Z I wrote that no suite or harness file changed after `59cbf7b`. `tests/mutants.tsv` did: 19 `pages.rs` unit rows, 10 added and 9 re-anchored. Those 19 ran on the host, not in the gate's container.
+
 ## Backlog
 
 | # | Item | Input | Why it waits |
