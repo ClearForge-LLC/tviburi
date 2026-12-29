@@ -1110,10 +1110,8 @@ BS27-nrsToPer	model/GuardedSTM32H7_RCC.cs	!pll1qRan && m.Def.Sources[m.Selector]
 1322-06-hasPipe	tests/console.sh	local c; c=$(console "$1") || return; shift; if [ -n "$c" ]; then grep "$@" <<<"$c"; else grep "$@" </dev/null; fi	local n=$1; shift; console "$n" | grep "$@"	pipes	pipes:has
 1322-07-lintConsole	tests/spike.sh	'(?<![\\w-])(?:console (?:[^|&;]|>&)*|monitor-output	'(?<![\\w-])(?:monitor-output	pipes	pipes:lintplant
 1322-08-notswitchedPipe	tests/1300/rcc.sh	m=$(for p; do has "$n" -q "^Q $p: NOT running; the mux has not switched" || echo "miss $p"; done); [ -z "$m" ]	! for p; do has "$n" -q "^Q $p: NOT running; the mux has not switched" || echo "miss $p"; done | grep -q miss	pipes	pipes:notswitched
-1319-01-pageCompare	tests/1319/pages.py	        if p != page: bad.append(	        if False: bad.append(	pages-plant	pages-plant
-1319-02-widthKey	tests/1319/pages.py	        if how == 'width' and key not in WIDTH: bad.append(	        if False: bad.append(	pages-width	pages-width
 1316-21-citeLead	tools/tviburi-release/src/cites.rs	if chars[i] != 'p' || (i > 0 && word_char(chars[i - 1])) {	if chars[i] != 'p' {	unit	unit
-1316-22-citeTrail	tools/tviburi-release/src/cites.rs	if !chars.get(j).copied().is_some_and(word_char) {	if true {	unit	unit
+1316-22-citeTrail	tools/tviburi-release/src/cites.rs	            if let (Ok((first, last)), true) = (r, alone(j)) {	            if let (Ok((first, last)), _) = (r, alone(j)) {	unit	unit
 1316-23-citeDotSpace	tools/tviburi-release/src/cites.rs	if chars.get(j + 1) != Some(&' ') {	if false {	unit	unit
 1316-24-nameGap	tools/tviburi-release/src/cites.rs	(!(gap.contains(['(', ')', ';']) || gap.contains(": ") || gap.contains(". "))).then_some(d)	Some(d)	unit	unit
 1316-25-nameWord	tools/tviburi-release/src/cites.rs	Some(d) if !line.get(i + d.chars().count()).copied().is_some_and(word_char) =>	Some(d) =>	unit	unit
@@ -1148,7 +1146,7 @@ BS27-nrsToPer	model/GuardedSTM32H7_RCC.cs	!pll1qRan && m.Def.Sources[m.Selector]
 1316-54-plainRecord	tests/mutants.sh	else if (c > 1) print "plain " substr($0, 5)	(empty)	labelrecord	labelrecord:record-plain
 1316-55-plainRefused	tests/mutants.sh	$1 !~ /^(#|$)/ && (t in p) {	$1 !~ /^(#|$)/ && (t in p) && 0 {	labelrecord	labelrecord:refuse
 1316-62-ppList	tools/tviburi-release/src/cites.rs	while plural && chars.get(j) == Some(&',')	while false && chars.get(j) == Some(&',')	unit	unit
-1316-63-ppListWord	tools/tviburi-release/src/cites.rs	Some((f, l)) if !chars.get(k).copied().is_some_and(word_char) => push(f, l),	Some((f, l)) => push(f, l),	unit	unit
+1316-63-ppListWord	tools/tviburi-release/src/cites.rs	                        Some(Ok((f, l))) if alone(k) => push(f, l),	                        Some(Ok((f, l))) => push(f, l),	unit	unit
 1316-56-ackFields	tools/tviburi-release/src/main.rs	let good = f.len() == 4 && f.iter().all(|x| !x.is_empty())	let good = f.len() >= 2	unit	unit
 1316-57-ackNumber	tools/tviburi-release/src/main.rs	&& f[1].strip_prefix('A').is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()));	&& true;	unit	unit
 1316-58-ackRepeat	tools/tviburi-release/src/main.rs	if !good || !homes.entry(f[0].into()).or_default().insert(f[1].into()) {	if !good || !{ homes.entry(f[0].into()).or_default().insert(f[1].into()); true } {	unit	unit
@@ -1172,24 +1170,57 @@ BS27-nrsToPer	model/GuardedSTM32H7_RCC.cs	!pll1qRan && m.Def.Sources[m.Selector]
 1316-80-rangeRepeatP	tools/tviburi-release/src/cites.rs	if chars.get(k) == Some(&'p') {	if false {	unit	unit
 1316-81-offPageMarked	tools/tviburi-release/src/pages.rs	(Some((h, p, x)), None) if r.cited.iter().any(|(d, c)| *d == h.doc && *c == p) => (h, p, x, "-"),	(Some((h, p, x)), None) => (h, p, x, if r.cited.iter().any(|(d, c)| *d == h.doc && *c == p) { "-" } else { "off-page" }),	unit	unit
 1316-82-offPageRefusedCi	tools/tviburi-release/src/pages.rs	if off {	if false {	unit	unit
-1316-83-afTableRead	tools/tviburi-release/src/pages.rs	"AfTable" => {\n            for r in string_rows(table, text)? {	"AfTable" => {\n            for r in string_rows("AfTableX", text)? {	unit	unit
-1316-84-oscillatorsRead	tools/tviburi-release/src/pages.rs	text.split_once("Oscillators =")	text.split_once("OscillatorsX =")	unit	unit
+1316-83-afTableRead	tools/tviburi-release/src/pages.rs	"AfTable" => {\n            for r in string_rows(table, &lexed)? {	"AfTable" => {\n            for r in string_rows("AfTableX", &lexed)? {	unit	unit
+1316-84-oscillatorsRead	tools/tviburi-release/src/pages.rs	let decl = |b: &str| b.match_indices("Oscillators =")	let decl = |b: &str| b.match_indices("OscillatorsX =")	unit	unit
 1316-85-muxDefRead	tools/tviburi-release/src/pages.rs	let pat = "new MuxDef(";	let pat = "new MuxDefX(";	unit	unit
 1316-86-noRowRead	tools/tviburi-release/src/pages.rs	if out.is_empty() {	if false {	unit	unit
 1316-87-tableSource	tools/tviburi-release/src/pages.rs	let s = sources.iter().find(|s| s.path == path).ok_or(format!("{path}: not a source of this release, so its {table} is not read"))?;	let Some(s) = sources.iter().find(|s| s.path == path) else { continue };	unit	unit
 1316-88-ownPageOnly	tools/tviburi-release/src/pages.rs	let (a, b) = h.page(p);	let (a, b) = (0, h.lines.len() - 1);	unit	unit
 1316-89-spacedPin	tools/tviburi-release/src/pages.rs	|| t.strip_prefix(&spaced).is_some_and(	|| false && t.strip_prefix(&spaced).is_some_and(	unit	unit
 1316-91-findHashed	tools/tviburi-release/src/pages.rs	r.key, r.cited, r.bits, r.section, r.quotes, r.clauses, r.fields, r.find);	r.key, r.cited, r.bits, r.section, r.quotes, r.clauses, r.fields, None::<u8>);	unit	unit
-1316-92-lqfp144Read	tools/tviburi-release/src/pages.rs	"Lqfp144" => {\n            for r in string_rows(table, text)? {	"Lqfp144" => {\n            for r in string_rows("Lqfp144X", text)? {	unit	unit
+1316-92-lqfp144Read	tools/tviburi-release/src/pages.rs	"Lqfp144" => {\n            for r in string_rows(table, &lexed)? {	"Lqfp144" => {\n            for r in string_rows("Lqfp144X", &lexed)? {	unit	unit
 1316-93-pinBefore	tools/tviburi-release/src/pages.rs	!s[..a].ends_with(|c: char| c.is_ascii_alphabetic() || c == '_') && 	(empty)	unit	unit
 1316-94-pinAfter	tools/tviburi-release/src/pages.rs	|| !rest.starts_with(word)	|| true	unit	unit
 1316-95-tableCaption	tools/tviburi-release/src/pages.rs	Find::Row(_, t) | Find::Pin(_, t) if !captioned(t) => None,	Find::Row(_, t) | Find::Pin(_, t) if false && !captioned(t) => None,	unit	unit
 1316-96-spacedBound	tools/tviburi-release/src/pages.rs	t.strip_prefix(&spaced).is_some_and(|r| !r.trim_start().starts_with(|c: char| c.is_ascii_digit()))	t.starts_with(&spaced)	unit	unit
-1316-97-lineEnd	tools/tviburi-release/src/pages.rs	out.extend(body.strip_suffix("\\";").ok_or_else	out.extend(Some(body.trim_end_matches("\\";")).ok_or_else	unit	unit
-1316-98-commentRow	tools/tviburi-release/src/pages.rs	Some(c) if c.contains(pat) => Err(	Some(c) if false && c.contains(pat) => Err(	unit	unit
-1316-99-oscComment	tools/tviburi-release/src/pages.rs	commented(table, l, "(")?;	let _ = l;	unit	unit
+1316-97-lineEnd	tools/tviburi-release/src/pages.rs	            if !whole {	            if false {	unit	unit
+1316-98-commentRow	tools/tviburi-release/src/pages.rs	    if row.is_none() && holds(&l.comment, want) {	    if false {	unit	unit
+1316-99-oscComment	tools/tviburi-release/src/pages.rs	                if whole || (!l.code[from..].contains('(') && opens(&l.comment)) {	                if false {	unit	unit
 1316-100-muxArgs	tools/tviburi-release/src/pages.rs	if f.len() < 6 {	if f.len() < 5 {	unit	unit
 1316-101-muxCount	tools/tviburi-release/src/pages.rs	if made != out.len() {	if made < out.len() {	unit	unit
+1325-01-blockAcross	tools/tviburi-release/src/pages.rs	        let d = line.trim_start().strip_prefix('#').map(str::trim_start);	        block = None;\n        let d = line.trim_start().strip_prefix('#').map(str::trim_start);	unit	unit
+1325-02-underIf	tools/tviburi-release/src/pages.rs	    if row.is_some() && l.under_if {	    if false {	unit	unit
+1325-03-oscUnderIf	tools/tviburi-release/src/pages.rs	                if l.under_if {	                if false {	unit	unit
+1325-04-trailingComment	tools/tviburi-release/src/pages.rs	                ('/', Some('/')) => {	                ('/', Some('/')) if false => {	unit	unit
+1325-05-docComment	tools/tviburi-release/src/pages.rs	                    if !(c.get(i + 2) == Some(&'/') && c.get(i + 3) != Some(&'/')) {	                    if true {	unit	unit
+1325-06-docBlock	tools/tviburi-release/src/pages.rs	                    block = Some(c.get(i + 2) == Some(&'*') && !matches!(c.get(i + 3), Some('/' | '*')));	                    block = Some(false);	unit	unit
+1325-07-stringBlank	tools/tviburi-release/src/pages.rs	                            bare.push_str(&" ".repeat(y.len_utf8()));	                            bare.push(y);	unit	unit
+1325-08-targetTyped	tools/tviburi-release/src/pages.rs	t.get(j) == Some(&"(") && last.is_none_or(|w| w == "MuxDef")	t.get(j) == Some(&"(") && last == Some("MuxDef")	unit	unit
+1325-09-qualifiedNew	tools/tviburi-release/src/pages.rs	                    "." | ":" => {}	                    "." | ":" => break,	unit	unit
+1325-10-pastU32	tools/tviburi-release/src/cites.rs	                    Err(e) => return Some(Err(e)),	                    Err(_) => return None,	unit	unit
+1325-11-reversed	tools/tviburi-release/src/cites.rs	                        Some(Ok(l)) if l < first => {	                        Some(Ok(l)) if false && l < first => {	unit	unit
+1325-12-refusedPushed	tools/tviburi-release/src/cites.rs	                bad.push((n + 1, e.clone()));	                let _ = e;	unit	unit
+1325-13-listRefused	tools/tviburi-release/src/cites.rs	                        Some(Err(e)) if alone(k) => bad.push((n + 1, e)),	                        Some(Err(_)) if alone(k) => break,	unit	unit
+1325-14-resolveRefusals	tools/tviburi-release/src/pages.rs	        errs.extend(bad.into_iter().map(|(line, e)| format!("{}:{line}: {e}", s.path)));	        drop(bad);	unit	unit
+1325-15-ledgerRefusals	tools/tviburi-release/src/pages.rs	        if let Some((_, e)) = bad.first() {	        if let Some((_, e)) = bad.first().filter(|_| false) {	unit	unit
+1325-16-oneString	tools/tviburi-release/src/pages.rs	.strip_suffix("\\";").is_some_and(|b| !b.contains('"'));	.strip_suffix("\\";").is_some();	unit	unit
+1325-17-fieldWidth	tools/tviburi-release/src/pages.rs	                if width == 0 || lsb.checked_add(width).is_none_or(|e| e > 32) {	                if false {	unit	unit
+1325-18-unlexed	tools/tviburi-release/src/pages.rs	if let Some(l) = lexed.iter().find(|l| l.unlexed) {	if let Some(l) = lexed.iter().find(|l| false && l.unlexed) {	unit	unit
+1325-19-fourSlash	tools/tviburi-release/src/pages.rs	                    if !(c.get(i + 2) == Some(&'/') && c.get(i + 3) != Some(&'/')) {	                    if c.get(i + 2) != Some(&'/') {	unit	unit
+1325-20-commentTokens	tools/tviburi-release/src/pages.rs	    if row.is_none() && holds(&l.comment, want) {	    if row.is_none() && l.comment.contains(pat) {	unit	unit
+1325-21-trailingAccepted	tools/tviburi-release/src/pages.rs	    if row.is_none() && holds(&l.comment, want) {	    if holds(&l.comment, want) {	unit	unit
+1325-22-oscTwice	tools/tviburi-release/src/pages.rs	            if found.len() > 1 {	            if false {	unit	unit
+1325-23-oscDecl	tools/tviburi-release/src/pages.rs	.find(|&i| !b[i + 13..].starts_with('='))	.find(|_| true)	unit	unit
+1325-24-oscOpens	tools/tviburi-release/src/pages.rs	                if whole || (!l.code[from..].contains('(') && opens(&l.comment)) {	                if whole {	unit	unit
+1325-25-region	tools/tviburi-release/src/pages.rs	under_if: depth > 0, unlexed: false });	under_if: true, unlexed: false });	unit	unit
+1325-26-ifNoBlock	tools/tviburi-release/src/pages.rs	                ('/', Some('*')) if depth == 0 => {	                ('/', Some('*')) => {	unit	unit
+1325-27-banner	tools/tviburi-release/src/pages.rs	!matches!(c.get(i + 3), Some('/' | '*'))	c.get(i + 3) != Some(&'/')	unit	unit
+1325-28-atName	tools/tviburi-release/src/pages.rs	bare.match_indices('@').any(|(i, _)| bare[i + 1..].starts_with(|c: char| c.is_alphanumeric() || c == '_'))	false	unit	unit
+1325-29-uEscape	tools/tviburi-release/src/pages.rs	bare.contains("\\\\u") || bare.contains("\\\\U") ||	false ||	unit	unit
+1325-30-charLiteral	tools/tviburi-release/src/pages.rs	                (q @ ('"' | '\\''), _) => {	                (q @ '"', _) => {	unit	unit
+1325-31-blockDirective	tools/tviburi-release/src/pages.rs	        if let (None, Some(d)) = (block, d) {	        if let (_, Some(d)) = (block, d) {	unit	unit
+1325-32-ledgerBound	tools/tviburi-release/src/pages.rs	            bounded(d, c.first, c.last).map_err(	            Ok::<(), String>(()).map_err(	unit	unit
+1325-33-computedBound	tools/tviburi-release/src/pages.rs	            bounded(d, *p, *p).map_err(	            Ok::<(), String>(()).map_err(	unit	unit
 # TVI-WO-1323 (1322's review backlog): the two listings captured and planted; has refuses a missing line and gives an empty console no line; the lint's spellings.
 1323-01-copiesPipe	tests/spike.sh	nocopies() { local c; c=$(copies "$1"); [ -z "$c" ]; }	nocopies() { ! copies "$1" | grep -q .; }	pipes	pipes:pinnedcopies
 1323-02-rawPipe	tests/spike.sh	rawnone() { local r; r=$(raw "$@"); [ -z "$r" ]; }	rawnone() { ! raw "$@" | grep -q .; }	pipes	pipes:pinnedraw

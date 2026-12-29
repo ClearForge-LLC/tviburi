@@ -55,6 +55,17 @@ fn held(doc: &str) -> Option<u32> {
     HELD.iter().find(|h| h.0 == doc).map(|h| h.1)
 }
 
+/// Are pages FIRST-LAST of DOC a held text's pages? Else the refusal, by name, completing "citation …": checked before
+/// any range is expanded or any page looked up (#154's review: a page 0, or past the last, was a panic; a range to
+/// 4294967295 was 4e9 page pairs).
+fn bounded(doc: &str, first: u32, last: u32) -> Result<(), String> {
+    match held(doc) {
+        None => Err(format!(" is to {doc}, which has no held text")),
+        Some(total) if first == 0 || last > total => Err(format!(", p{first}-{last}, is past {doc}'s {total} pages")),
+        Some(_) => Ok(()),
+    }
+}
+
 fn num<T: std::str::FromStr>(s: &str, what: &str, at: &str) -> Result<T, String> {
     s.parse().map_err(|_| format!("{at}: {what} {s:?} is not a number"))
 }
@@ -114,7 +125,9 @@ pub fn resolve(sources: &[Source], hand: &Hand) -> (Vec<Resolved>, Vec<String>) 
     let (mut used_attrs, mut used_defaults) = (BTreeSet::new(), BTreeSet::new());
     for s in sources {
         let lines: Vec<&str> = s.text.lines().collect();
-        for Cite { line, ord, first, last, named } in cites::scan(&s.text) {
+        let (found, bad) = cites::scan(&s.text);
+        errs.extend(bad.into_iter().map(|(line, e)| format!("{}:{line}: {e}", s.path)));
+        for Cite { line, ord, first, last, named } in found {
             let at = format!("{}:{line}", s.path);
             let k = (s.path.clone(), sha256::hex(lines[line - 1].as_bytes()), ord);
             let by_rule = named.clone().or_else(|| hand.defaults.get(&s.path).cloned());
@@ -135,10 +148,9 @@ pub fn resolve(sources: &[Source], hand: &Hand) -> (Vec<Resolved>, Vec<String>) 
                     continue;
                 }
             };
-            match held(&doc) {
-                None => errs.push(format!("{at}: citation {ord} is to {doc}, which has no held text")),
-                Some(total) if first == 0 || last > total => errs.push(format!("{at}: citation {ord}, p{first}-{last}, is past {doc}'s {total} pages")),
-                Some(_) => out.push(Resolved { path: s.path.clone(), line, doc, first, last }),
+            match bounded(&doc, first, last) {
+                Err(e) => errs.push(format!("{at}: citation {ord}{e}")),
+                Ok(()) => out.push(Resolved { path: s.path.clone(), line, doc, first, last }),
             }
         }
     }
@@ -206,67 +218,247 @@ fn computed_row(table: &str, a: &str, b: &str, doc: &str, page: u32, find: Find)
     }
 }
 
-/// A commented-out row is refused, never skipped (#149's delta review): a row that should go is deleted. `l` is refused when
-/// its comment (from `//` or `/*`, or the whole line in a `*` block) holds `pat`.
-fn commented(table: &str, l: &str, pat: &str) -> Result<(), String> {
-    let t = l.trim_start();
-    let c = if t.starts_with('*') { Some(t) } else { [l.find("//"), l.find("/*")].into_iter().flatten().min().map(|i| &l[i..]) };
-    match c {
-        Some(c) if c.contains(pat) => Err(format!("{table}: a commented-out row is refused, never skipped: {}", t.chars().take(60).collect::<String>())),
-        _ => Ok(()),
-    }
+/// One line of a C# source as the table readers see it (TVI-WO-1325):
+/// - `code`, the line with its comments removed;
+/// - `bare`, that with each string's and char's contents blanked, byte for byte, so a match in it is live code and its
+///   offsets are `code`'s;
+/// - `comment`, the text of its `//` and `/* */` comments, a block tracked across lines. A doc comment (exactly `///`, or
+///   `/**` but not `/***`, a banner) is prose: it is in neither;
+/// - `under_if`, whether an `#if` holds it. Under `#if` no block comment opens: C# reads a skipped section as disabled text,
+///   so a `/*` there must not swallow its `#endif` (#154's review, B1). Its directives stay read, and every row is refused;
+/// - `unlexed`, whether it opens a string this reader does not lex: raw (`"""`), interpolated (`$"`) or verbatim (`@"`),
+///   each of which can hold a quote or a line break unescaped. The guard sources hold none; a table's source with one is
+///   refused (#149's fourth review).
+struct Lexed {
+    code: String,
+    bare: String,
+    comment: String,
+    under_if: bool,
+    unlexed: bool,
 }
-/// A `const string NAME = "…";` table's rows. Its line must end in `";`: a table split with `" +` would read one row and pass.
-fn string_rows<'a>(table: &str, text: &'a str) -> Result<Vec<&'a str>, String> {
+
+fn lex(text: &str) -> Vec<Lexed> {
+    let (mut out, mut block, mut depth): (Vec<Lexed>, Option<bool>, usize) = (Vec::new(), None, 0);
+    for line in text.lines() {
+        let d = line.trim_start().strip_prefix('#').map(str::trim_start);
+        if let (None, Some(d)) = (block, d) {
+            if d.starts_with("if") {
+                depth += 1;
+            } else if d.starts_with("endif") {
+                depth = depth.saturating_sub(1);
+            }
+            out.push(Lexed { code: String::new(), bare: String::new(), comment: String::new(), under_if: depth > 0, unlexed: false });
+            continue;
+        }
+        let c: Vec<char> = line.chars().collect();
+        let (mut code, mut bare, mut comment, mut unlexed) = (String::new(), String::new(), String::new(), false);
+        let mut i = 0;
+        while i < c.len() {
+            if let Some(doc) = block {
+                if c[i] == '*' && c.get(i + 1) == Some(&'/') {
+                    block = None;
+                    i += 2;
+                    continue;
+                }
+                if !doc {
+                    comment.push(c[i]);
+                }
+                i += 1;
+                continue;
+            }
+            match (c[i], c.get(i + 1).copied()) {
+                ('/', Some('/')) => {
+                    if !(c.get(i + 2) == Some(&'/') && c.get(i + 3) != Some(&'/')) {
+                        comment.extend(&c[i + 2..]);
+                    }
+                    break;
+                }
+                ('/', Some('*')) if depth == 0 => {
+                    block = Some(c.get(i + 2) == Some(&'*') && !matches!(c.get(i + 3), Some('/' | '*')));
+                    i += 2;
+                }
+                (q @ ('"' | '\''), _) => {
+                    unlexed |= q == '"' && (matches!(i.checked_sub(1).map(|k| c[k]), Some('@' | '$')) || c.get(i + 1..i + 3) == Some(&['"', '"']));
+                    code.push(q);
+                    bare.push(q);
+                    i += 1;
+                    while let Some(&x) = c.get(i) {
+                        if x == q {
+                            code.push(q);
+                            bare.push(q);
+                            i += 1;
+                            break;
+                        }
+                        let n = if x == '\\' && i + 1 < c.len() { 2 } else { 1 };
+                        for &y in &c[i..i + n] {
+                            code.push(y);
+                            bare.push_str(&" ".repeat(y.len_utf8()));
+                        }
+                        i += n;
+                    }
+                }
+                (x, _) => {
+                    code.push(x);
+                    bare.push(x);
+                    i += 1;
+                }
+            }
+        }
+        out.push(Lexed { code, bare, comment, under_if: depth > 0, unlexed });
+    }
+    out
+}
+
+/// Does BARE (code, its strings blanked) spell a name another way: `@` before an identifier (`new @MuxDef(`), or a `\u`
+/// escape (`new MuxD\u0065f(`)? C# reads either as the plain name; `tokens` does not, so neither the reader nor the count
+/// would see it (#154's review, B2). The guard sources hold none.
+fn unnamed(bare: &str) -> bool {
+    bare.contains("\\u") || bare.contains("\\U") || bare.match_indices('@').any(|(i, _)| bare[i + 1..].starts_with(|c: char| c.is_alphanumeric() || c == '_'))
+}
+
+/// TEXT's words and marks: each run of letters, digits and `_`, and each other character but a space.
+fn tokens(text: &str) -> Vec<&str> {
+    let mut t = Vec::new();
+    let mut i = 0;
+    while let Some(c) = text[i..].chars().next() {
+        let n = if c.is_ascii_alphanumeric() || c == '_' { text[i..].find(|x: char| !(x.is_ascii_alphanumeric() || x == '_')).unwrap_or(text.len() - i) } else { c.len_utf8() };
+        if !c.is_whitespace() {
+            t.push(&text[i..i + n]);
+        }
+        i += n;
+    }
+    t
+}
+
+/// Does TEXT hold the words WANT in a row, however spaced?
+fn holds(text: &str, want: &[&str]) -> bool {
+    tokens(text).windows(want.len()).any(|w| w == want)
+}
+
+/// Is a row (WANT, the words that open one; PAT, the exact text the reader reads) on line L of TABLE? Refused: a row a
+/// comment holds, unless the line's own row is live (a trailing comment after a well-formed row is accepted), and a row
+/// under `#if`. A commented-out row is refused, never skipped: a row that should go is deleted.
+fn live(table: &str, l: &Lexed, want: &[&str], pat: &str) -> Result<Option<usize>, String> {
+    let row = l.bare.find(pat);
+    if row.is_none() && holds(&l.comment, want) {
+        return Err(refused(table, GONE, &l.comment));
+    }
+    if row.is_some() && l.under_if {
+        return Err(refused(table, UNDER, &l.code));
+    }
+    Ok(row.map(|at| at + pat.len()))
+}
+
+const GONE: &str = "a commented-out row is refused, never skipped";
+const UNDER: &str = "a row under #if is refused, never read";
+
+/// A refusal of TABLE for WHAT, with the first 60 characters of the text S that earned it.
+fn refused(table: &str, what: &str, s: &str) -> String {
+    format!("{table}: {what}: {}", s.trim().chars().take(60).collect::<String>())
+}
+
+/// A `const string NAME = "…";` table's rows: one string, its line ending in `";` (a trailing comment aside). A table
+/// split with `" +`, on its line or across lines, would read one row and pass.
+fn string_rows(table: &str, lexed: &[Lexed]) -> Result<Vec<String>, String> {
     let pat = format!("const string {table} = \"");
     let mut out = Vec::new();
-    for l in text.lines().filter(|l| l.contains(&pat)) {
-        commented(table, l, &pat)?;
-        let body = l.split_once(&pat).map_or("", |x| x.1).trim_end();
-        out.extend(body.strip_suffix("\";").ok_or_else(|| format!("{table}: its line does not end in \";\", so it is not read whole"))?.split(';'));
+    for l in lexed {
+        if let Some(at) = live(table, l, &["const", "string", table, "="], &pat)? {
+            let whole = l.bare[at..].trim_end().strip_suffix("\";").is_some_and(|b| !b.contains('"'));
+            if !whole {
+                return Err(format!("{table}: its line is not one string ending in \";\", so it is not read whole"));
+            }
+            out.extend(l.code[at..].trim_end().trim_end_matches("\";").split(';').map(String::from));
+        }
     }
     Ok(out)
 }
-/// The `new MuxDef (` constructions in `text`, however spaced: the reader must read as many.
-fn constructions(text: &str) -> usize {
-    text.match_indices("MuxDef")
-        .filter(|(i, _)| {
-            let pre = &text[..*i];
-            pre.trim_end().ends_with("new") && pre.trim_end().len() < pre.len() && text[i + 6..].trim_start().starts_with('(')
+
+/// The `MuxDef` constructions live code (BARE: no comment, no string) may hold: each `new` of a type named `MuxDef`
+/// (`new MuxDef(`, `new Ns.MuxDef(`, `new global::MuxDef(`), and each target-typed `new(`, whose type the reader cannot
+/// see. The reader reads only `new MuxDef(` rows and must read as many.
+fn constructions(bare: &str) -> usize {
+    let t = tokens(bare);
+    (0..t.len())
+        .filter(|&k| t[k] == "new")
+        .filter(|&k| {
+            let mut j = k + 1;
+            let mut last = None;
+            while let Some(&w) = t.get(j) {
+                match w {
+                    "." | ":" => {}
+                    w if w.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') => last = Some(w),
+                    _ => break,
+                }
+                j += 1;
+            }
+            t.get(j) == Some(&"(") && last.is_none_or(|w| w == "MuxDef")
         })
         .count()
 }
-/// The rows of one table in TEXT:
+
+/// The rows of one table in TEXT, read from live code alone (`lex`):
 /// - `AfTable`, the string `PIN:PAGE:AF0,...;...` (DS12117 Table 9): each pin's row on its page;
 /// - `Lqfp144`, the string `PIN:NUMBER:PAGE;...` (DS12117 Table 8): each pin's row on its page;
 /// - `Oscillators`, the tuples `(mask, BIT, sel, "NAME", "OSC", PROSE, PAGE)`: NAME's bit heading on PAGE (§8.7.2), and on
 ///   PROSE the sentence the refusal quotes from §8.5.2;
 /// - `MuxDef`, each `new MuxDef("REG", offset, "FIELD", LSB, WIDTH, PAGE, ...)`: FIELD's heading, its bits, on PAGE.
-/// Each refuses a source it cannot read whole: no row read, a table line that does not end in `";`, a commented-out row, a
-/// `MuxDef` short of its page, or a count of `MuxDef` rows read that differs from the constructions in the source.
+/// Each refuses a source it cannot read whole: no row read, a table line that does not end in `";`, a commented-out row,
+/// a row under `#if`, a `MuxDef` short of its page, or a count of `MuxDef` rows read that differs from the constructions
+/// in the source. A doc comment, a string and a trailing comment after a row are not rows.
 pub fn computed(table: &str, doc: &str, text: &str) -> Result<Vec<LedgerRow>, String> {
     let n = |x: &str| x.trim().parse::<u32>().map_err(|_| format!("{table}: {x:?} is not a number"));
     let quoted = |x: &str| x.trim().trim_matches('"').to_string();
+    let lexed = lex(text);
+    if let Some(l) = lexed.iter().find(|l| l.unlexed) {
+        return Err(refused(table, "a raw, interpolated or verbatim string is refused in its source, which this reader does not lex", &l.code));
+    }
+    if let Some(l) = lexed.iter().find(|l| unnamed(&l.bare)) {
+        return Err(refused(table, "an @-name or a \\u escape outside a string is refused in its source, which this reader does not read as a name", &l.code));
+    }
     let mut out = Vec::new();
     match table {
         "AfTable" => {
-            for r in string_rows(table, text)? {
+            for r in string_rows(table, &lexed)? {
                 let f: Vec<&str> = r.split(':').collect();
                 out.push(computed_row(table, f[0], "-", doc, n(f.get(1).unwrap_or(&""))?, Find::Row(f[0].into(), "Table 9.".into())));
             }
         }
         "Lqfp144" => {
-            for r in string_rows(table, text)? {
+            for r in string_rows(table, &lexed)? {
                 let f: Vec<&str> = r.split(':').collect();
                 out.push(computed_row(table, f[0], "-", doc, n(f.get(2).unwrap_or(&""))?, Find::Pin(f[0].into(), "Table 8.".into())));
             }
         }
         "Oscillators" => {
-            let body = text.split_once("Oscillators =").map_or("", |(_, b)| b.split("};").next().unwrap_or(""));
-            for l in body.lines() {
-                commented(table, l, "(")?;
+            let tuples = |s: &str| s.split('(').skip(1).map(|t| t.split(')').next().unwrap_or(t).to_string()).collect::<Vec<_>>();
+            // The declaration, not a test of it (`Oscillators ==`); a second one would go unread, so it is refused.
+            let decl = |b: &str| b.match_indices("Oscillators =").map(|(i, _)| i).find(|&i| !b[i + 13..].starts_with('='));
+            let found: Vec<usize> = lexed.iter().enumerate().filter(|(_, l)| decl(&l.bare).is_some()).map(|(k, _)| k).collect();
+            if found.len() > 1 {
+                return Err(format!("{table}: declared {} times: only one table is read, so it is refused", found.len()));
             }
-            for t in body.split('(').skip(1).map(|t| t.split(')').next().unwrap_or(t)) {
+            let start = found.first().copied().unwrap_or(lexed.len());
+            // A row commented out: a comment holding a whole 7-tuple, or, on a line with no live tuple, one that opens a tuple of
+            // the table's shape, `(NAME, NUMBER` (a tuple commented out across lines). A trailing note is not one.
+            let opens = |s: &str| tokens(s).windows(4).any(|w| w[0] == "(" && w[1].starts_with(|c: char| c.is_ascii_alphabetic()) && w[2] == "," && w[3].chars().all(|c| c.is_ascii_digit()));
+            let mut body = String::new();
+            for (k, l) in lexed.iter().enumerate().skip(start) {
+                let from = if k == start { decl(&l.bare).unwrap_or(0) + "Oscillators =".len() } else { 0 };
+                let to = l.bare[from..].find("};").map(|e| from + e);
+                let whole = tuples(&l.comment).iter().any(|t| t.split(',').count() == 7);
+                if whole || (!l.code[from..].contains('(') && opens(&l.comment)) {
+                    return Err(refused(table, GONE, &l.comment));
+                }
+                if l.under_if {
+                    return Err(refused(table, UNDER, &l.code));
+                }
+                body += &l.code[from..to.unwrap_or(l.code.len())];
+                if to.is_some() {
+                    break;
+                }
+            }
+            for t in tuples(&body) {
                 let f: Vec<&str> = t.split(',').collect();
                 if f.len() != 7 {
                     return Err(format!("{table}: ({t}) is not a 7-tuple"));
@@ -278,17 +470,20 @@ pub fn computed(table: &str, doc: &str, text: &str) -> Result<Vec<LedgerRow>, St
         }
         _ => {
             let pat = "new MuxDef(";
-            for l in text.lines().filter(|l| l.contains(pat)) {
-                commented(table, l, pat)?;
-                let f: Vec<&str> = l.split_once(pat).map_or("", |x| x.1).split(',').collect();
+            for l in &lexed {
+                let Some(at) = live(table, l, &["new", "MuxDef", "("], pat)? else { continue };
+                let f: Vec<&str> = l.code[at..].split(',').collect();
                 if f.len() < 6 {
-                    return Err(format!("{table}: {} has fewer than six arguments on its line", l.trim()));
+                    return Err(format!("{table}: {} has fewer than six arguments on its line", l.code.trim()));
                 }
                 let (field, lsb, width) = (quoted(f[2]), n(f[3])?, n(f[4])?);
+                if width == 0 || lsb.checked_add(width).is_none_or(|e| e > 32) {
+                    return Err(format!("{table}: {field} is {width} bits from bit {lsb}, not a field of a 32-bit register"));
+                }
                 let bits = if width == 1 { lsb.to_string() } else { format!("{}:{lsb}", lsb + width - 1) };
                 out.push(computed_row(table, &field, "-", doc, n(f[5])?, Find::Heading(bits, field.clone())));
             }
-            let made = constructions(text);
+            let made = constructions(&lexed.iter().map(|l| l.bare.as_str()).collect::<Vec<_>>().join("\n"));
             if made != out.len() {
                 return Err(format!("{table}: the source constructs {made} and the reader read {}: a construction it does not match is refused", out.len()));
             }
@@ -296,6 +491,11 @@ pub fn computed(table: &str, doc: &str, text: &str) -> Result<Vec<LedgerRow>, St
     }
     if out.is_empty() {
         return Err(format!("{table}: no row read: its reader no longer matches the source"));
+    }
+    for r in &out {
+        for (d, p) in &r.cited {
+            bounded(d, *p, *p).map_err(|e| format!("{table}: {} {}: its citation{e}", r.key.1, r.key.2))?;
+        }
     }
     Ok(out)
 }
@@ -316,8 +516,16 @@ pub fn ledger_rows(ledger: &str) -> Result<Vec<LedgerRow>, String> {
             _ => continue,
         };
         let citation = s("citation");
-        let first = cites::scan(&citation).into_iter().find_map(|c| c.named);
-        let cited: Vec<(String, u32)> = cites::scan(&citation)
+        let (found, bad) = cites::scan(&citation);
+        if let Some((_, e)) = bad.first() {
+            return Err(format!("LEDGER.jsonl:{}: {} {}: {e}", i + 1, key.0, key.1));
+        }
+        let first = found.iter().find_map(|c| c.named.clone());
+        for c in &found {
+            let d = c.named.as_deref().or(first.as_deref()).unwrap_or_default();
+            bounded(d, c.first, c.last).map_err(|e| format!("LEDGER.jsonl:{}: {} {}: its citation{e}", i + 1, key.0, key.1))?;
+        }
+        let cited: Vec<(String, u32)> = found
             .into_iter()
             .flat_map(|c| {
                 let d = c.named.or(first.clone()).unwrap_or_default();
@@ -331,7 +539,7 @@ pub fn ledger_rows(ledger: &str) -> Result<Vec<LedgerRow>, String> {
         let sec = |t: &str| t.split_whitespace().find_map(|w| w.strip_prefix('\u{a7}')).map(str::to_string);
         let clauses = citation
             .split(';')
-            .filter_map(|c| Some((sec(c)?, cites::scan(c).into_iter().next()?)))
+            .filter_map(|c| Some((sec(c)?, cites::scan(c).0.into_iter().next()?)))
             .map(|(x, c)| (c.named.or(first.clone()).unwrap_or_default(), x, c.first))
             .collect();
         let bit = s("bit");
@@ -412,7 +620,7 @@ fn title(line: &str) -> Option<&str> {
 /// the contents' entry), then, before the next section's title and within the three pages after the cited one, the
 /// heading that names the row's bits and field, through the line before the next heading or its page's footer. Where the
 /// section names it more than once (RM0433 §25.6.3 draws ADC_CR for revision Y, then for V), the one on the cited page,
-/// else on the nearest page, else the first: `tests/1319/pages.py`'s choice. Lines are 0-based.
+/// else on the nearest page, else the first (TVI-WO-1319's choice). Lines are 0-based.
 fn find_field(h: &Held, page: u32, section: &str, field: &str, bits: Option<&str>) -> Option<(u32, (usize, usize))> {
     let last = h.pages.len() as u32;
     let (_, to) = h.page(page);
@@ -836,6 +1044,11 @@ mod tests {
         assert_eq!(errs, ["a.cs:1: citation 1's attribute row names RM0433, which its rule already gives: not needed"]);
         let (_, errs) = resolve(&[src("a.cs", &format!("x\n{}\n", p(3)))], &attr("DS12117"));
         assert!(errs.iter().any(|e| e.ends_with("matches no citation: stale")), "{errs:?}");
+        // A citation the scanner refuses is refused by its file and line (TVI-WO-1325 (4)), in a source and in a ledger row.
+        let (_, errs) = resolve(&[src("c.cs", &format!("RM0433 {}\nRM0433 {}-2", p(3), p(9)))], &Hand::default());
+        assert_eq!(errs, ["c.cs:2: a range from page 9 back to page 2: refused"]);
+        let row = format!("{{}}\n{{\"row\": \"field\", \"peripheral\": \"P\", \"register\": \"R\", \"field\": \"F\", \"citation\": \"RM0433 {}-2\"}}\n", p(9));
+        assert_eq!(ledger_rows(&row).err().unwrap(), "LEDGER.jsonl:2: field P: a range from page 9 back to page 2: refused");
         // No document, no default; a default no citation needs; a page past the document's last.
         let (_, errs) = resolve(&[src("b.cs", &p(3))], &Hand::default());
         assert_eq!(errs, [format!("b.cs:1: citation 0 names no document, and {HAND} has no default row for its file")]);
@@ -1096,8 +1309,8 @@ mod tests {
         assert_eq!(on_page(&h, 1, &Find::Row("PC10".into(), "Table 9.".into())), Some((1, 1)));
         // A table line split with `" +` is refused, not read as its first row.
         let err = |t: &str, x: &str| computed(t, "RM0433", x).unwrap_err();
-        assert_eq!(err("AfTable", "const string AfTable = \"PA0:2:-\" +\n\"PA1:3:-\";\n"), "AfTable: its line does not end in \";\", so it is not read whole");
-        assert_eq!(err("Lqfp144", "const string Lqfp144 = \"PA1:34:2;\"\n"), "Lqfp144: its line does not end in \";\", so it is not read whole");
+        assert_eq!(err("AfTable", "const string AfTable = \"PA0:2:-\" +\n\"PA1:3:-\";\n"), "AfTable: its line is not one string ending in \";\", so it is not read whole");
+        assert_eq!(err("Lqfp144", "const string Lqfp144 = \"PA1:34:2;\"\n"), "Lqfp144: its line is not one string ending in \";\", so it is not read whole");
         // A commented-out row is refused, never skipped, in each reader; a comment that holds no row is not.
         let gone = |t: &str| format!("{t}: a commented-out row is refused, never skipped: ");
         assert!(err("AfTable", "// const string AfTable = \"PA0:2:-\";\n").starts_with(&gone("AfTable")));
@@ -1106,13 +1319,120 @@ mod tests {
         assert!(err("Oscillators", &osc("// (CrCsion, 7, 1u, \"CSION\", \"CSI\", 3, 3),")).starts_with(&gone("Oscillators")));
         assert_eq!(computed("Oscillators", "RM0433", &osc("// two rows")).unwrap().len(), 2);
         let mux = "X = new MuxDef(\"R\", 0x04C, \"F\", 28, 2, 2,\n";
-        assert!(err("MuxDef", &format!("{mux}   * Y = new MuxDef(\"R\", 0x04C, \"G\", 2, 2, 2,\n")).starts_with(&gone("MuxDef")));
+        assert!(err("MuxDef", &format!("{mux}/* old\n   * Y = new MuxDef(\"R\", 0x04C, \"G\", 2, 2, 2,\n */\n")).starts_with(&gone("MuxDef")));
         // A MuxDef short of its page, by name; one the reader does not match, by the count of constructions.
         assert_eq!(err("MuxDef", "X = new MuxDef(\"R\", 0x04C, \"F\", 28, 2\n"), "MuxDef: X = new MuxDef(\"R\", 0x04C, \"F\", 28, 2 has fewer than six arguments on its line");
         for other in ["Y = new MuxDef (\"R\", 0, \"G\", 2, 2, 2,\n", "Y = new MuxDef\n(\"R\", 0, \"G\", 2, 2, 2,\n", "Y = new  MuxDef(\"R\", 0, \"G\", 2, 2, 2,\n"] {
             assert_eq!(err("MuxDef", &format!("{mux}{other}")), "MuxDef: the source constructs 2 and the reader read 1: a construction it does not match is refused");
         }
         assert_eq!(computed("MuxDef", "RM0433", &format!("{mux}public MuxDef(string r)\nMuxDef Def {{ get; }}\n")).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_guard_table_is_read_from_live_code_alone() {
+        // TVI-WO-1325 (3), #149's third review: one plant per case, each refused or accepted as stated.
+        let err = |t: &str, x: &str| computed(t, "RM0433", x).unwrap_err();
+        let rows = |t: &str, x: &str| computed(t, "RM0433", x).map(|r| r.len());
+        let gone = |t: &str| format!("{t}: a commented-out row is refused, never skipped: ");
+        let af = "const string AfTable = \"PA0:2:-\";";
+        let mux = "X = new MuxDef(\"R\", 0x04C, \"F\", 28, 2, 2,\n";
+        // A `/* */` comment is tracked across lines: a row inside one is commented out, and the code after it is live.
+        assert!(err("AfTable", &format!("/*\n{af}\n*/\n")).starts_with(&gone("AfTable")));
+        assert_eq!(rows("AfTable", &format!("/* a\n b */ {af}\n")), Ok(1));
+        // A row under any `#if` is refused; one after its `#endif` is read.
+        let under = |t: &str| format!("{t}: a row under #if is refused, never read: ");
+        assert!(err("AfTable", &format!("#if false\n{af}\n#endif\n")).starts_with(&under("AfTable")));
+        assert!(err("MuxDef", &format!("#if DEBUG\n#else\n{mux}#endif\n")).starts_with(&under("MuxDef")));
+        let osc = |pre: &str, row: &str| format!("{pre}Oscillators =\n{{\n    (CrHsion, 0, 0u, \"HSION\", \"HSI\", 2, 2), {row}\n}};\n");
+        assert!(err("Oscillators", &osc("#if X\n", "")).starts_with(&under("Oscillators")));
+        assert_eq!(rows("AfTable", &format!("#if X\n#endif\n{af}\n")), Ok(1));
+        // A trailing `//` comment after a well-formed row is accepted.
+        assert_eq!(rows("AfTable", &format!("{af} // note\n")), Ok(1));
+        assert_eq!(rows("Oscillators", &osc("", "// (the HSI, ruled)")), Ok(2));
+        // `new MuxDef(` in a doc comment or a string is no construction, and no row.
+        assert_eq!(rows("MuxDef", &format!("/// Y = new MuxDef(\"R\", 0, \"G\", 2, 2, 2,\n/** new MuxDef( */\n{mux}var s = \"new MuxDef(\";\n")), Ok(1));
+        assert_eq!(rows("AfTable", &format!("var s = \"const string AfTable = \\\"PA9:9:-\\\";\";\n{af}\n")), Ok(1));
+        // A target-typed `new(` a MuxDef takes is counted, so a table the reader does not match is refused.
+        let short = "MuxDef: the source constructs 2 and the reader read 1: a construction it does not match is refused";
+        assert_eq!(err("MuxDef", &format!("{mux}MuxDef Y = new(\"R\", 0, \"G\", 2, 2, 2,\n")), short);
+        assert_eq!(err("MuxDef", &format!("{mux}MuxDef[] T = {{\n    new(\"R\", 0, \"G\", 2, 2, 2),\n}};\n")), short);
+        assert_eq!(err("MuxDef", &format!("{mux}MuxDef[] T = new MuxDef[] {{ new(\"R\", 0, \"G\", 2, 2, 2) }};\n")), short);
+        assert_eq!(rows("MuxDef", &format!("{mux}MuxDef[] U = Array.Empty<MuxDef>();\npublic MuxDef(string r) {{ }}\n")), Ok(1));
+    }
+
+    #[test]
+    fn a_guard_table_s_reader_refuses_what_it_cannot_read() {
+        // #149's fourth review (TVI-WO-1325's adversarial pass): each input it found read or skipped silently, now refused.
+        let err = |t: &str, x: &str| computed(t, "RM0433", x).unwrap_err();
+        let rows = |t: &str, x: &str| computed(t, "RM0433", x).map(|r| r.len());
+        let gone = |t: &str| format!("{t}: a commented-out row is refused, never skipped: ");
+        let mux = "X = new MuxDef(\"R\", 0x04C, \"F\", 28, 2, 2,\n";
+        // A second string on the table's own line.
+        assert_eq!(err("AfTable", "const string AfTable = \"PA0:2:-\" + \"PA1:3:-\";\n"), "AfTable: its line is not one string ending in \";\", so it is not read whole");
+        // A field no 32-bit register has, by name, not by a panic.
+        assert_eq!(err("MuxDef", "X = new MuxDef(\"R\", 0, \"F\", 0, 0, 2,\n"), "MuxDef: F is 0 bits from bit 0, not a field of a 32-bit register");
+        assert_eq!(err("MuxDef", "X = new MuxDef(\"R\", 0, \"F\", 4294967295, 2, 2,\n"), "MuxDef: F is 2 bits from bit 4294967295, not a field of a 32-bit register");
+        assert_eq!(err("MuxDef", "X = new MuxDef(\"R\", 0, \"F\", 31, 2, 2,\n"), "MuxDef: F is 2 bits from bit 31, not a field of a 32-bit register");
+        assert_eq!(rows("MuxDef", "X = new MuxDef(\"R\", 0, \"F\", 30, 2, 2,\n"), Ok(1));
+        // Every `new` of a MuxDef, however named, and every target-typed `new(`, is counted against the rows read.
+        let short = "MuxDef: the source constructs 2 and the reader read 1: a construction it does not match is refused";
+        for other in ["Y = new Ns.MuxDef(\"R\", 0, \"G\", 2, 2, 2,", "Y = new global::MuxDef(\"R\", 0, \"G\", 2, 2, 2,", "MuxDef? Y = new(\"R\", 0, \"G\", 2, 2, 2,",
+            "List<MuxDef> L = new() { };", "Add(new(\"R\"));", "static MuxDef Mk() => new(\"R\");"] {
+            assert_eq!(err("MuxDef", &format!("{mux}{other}\n")), short, "{other}");
+        }
+        // A string this reader does not lex (raw, interpolated, verbatim) is refused, so none hides or forges a row.
+        for s in ["var t = \"\"\"\nY = new MuxDef(\"R\", 0, \"G\", 2, 2, 2,\n\"\"\";", "var t = $\"{\"new MuxDef(R, 0, G, 2, 2, 2,\"}\";", "var t = @\"a\nY = new MuxDef(\"\"R\"\", 0, \"\"G\"\", 2, 2, 2,\n\";"] {
+            assert!(err("MuxDef", &format!("{mux}{s}\n")).starts_with("MuxDef: a raw, interpolated or verbatim string is refused in its source"), "{s}");
+        }
+        // A row commented out however it is spaced, or with four slashes (an ordinary comment; a doc comment is exactly three).
+        assert!(err("AfTable", "//// const string AfTable = \"PA9:9:-\";\n").starts_with(&gone("AfTable")));
+        assert!(err("AfTable", "// const string AfTable=\"PA9:9:-\";\n").starts_with(&gone("AfTable")));
+        assert!(err("MuxDef", &format!("{mux}// Y = new  MuxDef(\"R\", 0, \"G\", 2, 2, 2,\n")).starts_with(&gone("MuxDef")));
+        let osc = |row: &str| format!("if (Oscillators == null) {{ }}\nOscillators =\n{{\n    (CrHsion, 0, 0u, \"HSION\", \"HSI\", 2, 2),\n{row}\n}};\n");
+        assert!(err("Oscillators", &osc("    // (CrCsion, 7, 1u, \"CSION\",\n    //  \"CSI\", 3, 3),")).starts_with(&gone("Oscillators")));
+        // One table is read: a second declaration is refused; a test of it (`==`) is no declaration.
+        assert_eq!(rows("Oscillators", &osc("")), Ok(2));
+        assert_eq!(err("Oscillators", &format!("{}Oscillators =\n{{ (CrCsion, 7, 1u, \"CSION\", \"CSI\", 3, 3), }};\n", osc(""))), "Oscillators: declared 2 times: only one table is read, so it is refused");
+        // No longer refused: `#region` inside a table, and a trailing comment after a row that names the pattern.
+        assert_eq!(rows("Oscillators", &osc("    #region old\n    #endregion")), Ok(2));
+        assert_eq!(rows("MuxDef", "X = new MuxDef(\"R\", 0x04C, \"F\", 28, 2, 2, // was new MuxDef( with 3\n"), Ok(1));
+    }
+
+    #[test]
+    fn a_table_s_source_is_lexed_as_csharp_reads_it() {
+        // #154's review: each input it found read wrongly or silently, now read as C# reads it, or refused by name.
+        let err = |t: &str, x: &str| computed(t, "RM0433", x).unwrap_err();
+        let rows = |t: &str, x: &str| computed(t, "RM0433", x).map(|r| r.len());
+        let mux = "X = new MuxDef(\"R\", 0x04C, \"F\", 28, 2, 2,\n";
+        // B1: a `/*` in a skipped `#if` section opens no comment, so it cannot swallow the `#endif` and hide a live row.
+        assert_eq!(rows("MuxDef", &format!("{mux}#if false\n/**\n#endif\nY = new MuxDef(\"R\", 0, \"G\", 2, 2, 2,\n#if false\n*/\n#endif\n")), Ok(2));
+        // ... while a directive inside a block comment opened outside `#if` is comment, not a directive.
+        assert_eq!(rows("MuxDef", &format!("/*\n#if X\n*/\n{mux}")), Ok(1));
+        // B2: a name spelt another way (`@`, a `\u` escape) is refused; either inside a string is no name.
+        let unnamed = "MuxDef: an @-name or a \\u escape outside a string is refused in its source";
+        assert!(err("MuxDef", &format!("{mux}Y = new @MuxDef(\"R\", 0, \"G\", 2, 2, 2,\n")).starts_with(unnamed));
+        assert!(err("MuxDef", &format!("{mux}Y = new MuxD\\u0065f(\"R\", 0, \"G\", 2, 2, 2,\n")).starts_with(unnamed));
+        assert_eq!(rows("MuxDef", &format!("{mux}var s = \"a@b \\u0041\";\n")), Ok(1));
+        // A char literal holding a quote opens no string, so the row after it on its line is read.
+        assert_eq!(rows("MuxDef", "var c = '\"'; X = new MuxDef(\"R\", 0x04C, \"F\", 28, 2, 2,\n"), Ok(1));
+        // A `/***` banner is an ordinary comment (a doc comment is `/**` alone, as it is `///` alone): a row in it is refused.
+        assert!(err("MuxDef", &format!("{mux}/***\n * Y = new MuxDef(\"R\", 0, \"G\", 2, 2, 2,\n ***/\n")).starts_with("MuxDef: a commented-out row is refused, never skipped: "));
+        assert_eq!(rows("MuxDef", &format!("/** new MuxDef( */\n/**/\n{mux}")), Ok(1));
+    }
+
+    #[test]
+    fn a_page_outside_its_document_is_refused_by_name() {
+        // #154's review: page 0, or one past the document's last, was a panic at the first page lookup; a ledger range to
+        // 4294967295 was about 4e9 page pairs before any bound. Each is refused by name before either.
+        let row = |c: String| format!("{{}}\n{{\"row\": \"field\", \"peripheral\": \"P\", \"register\": \"R\", \"field\": \"F\", \"citation\": \"{c}\"}}\n");
+        assert_eq!(ledger_rows(&row(format!("RM0433 {}-2", p(0)))).err().unwrap(), format!("LEDGER.jsonl:2: field P: its citation, {}-2, is past RM0433's 3329 pages", p(0)));
+        assert_eq!(ledger_rows(&row(format!("RM0433 {}", p(3330)))).err().unwrap(), format!("LEDGER.jsonl:2: field P: its citation, {}-3330, is past RM0433's 3329 pages", p(3330)));
+        assert_eq!(ledger_rows(&row(format!("RM0433 {}-4294967295", p(0)))).err().unwrap(), format!("LEDGER.jsonl:2: field P: its citation, {}-4294967295, is past RM0433's 3329 pages", p(0)));
+        assert_eq!(ledger_rows(&row(format!("RM0433 {}-3329", p(1)))).map(|r| r[0].cited.len()), Ok(3329));
+        let table = |page: u32| computed("AfTable", "DS12117", &format!("const string AfTable = \"PA0:{page}:-\";\n"));
+        assert!(table(0).unwrap_err().ends_with(&format!(": its citation, {}-0, is past DS12117's 357 pages", p(0))));
+        assert!(table(358).unwrap_err().ends_with(&format!(": its citation, {}-358, is past DS12117's 357 pages", p(358))));
+        assert_eq!(table(357).map(|r| r.len()), Ok(1));
     }
 
     fn read_rows(t: &str, x: &str) -> Vec<LedgerRow> {
