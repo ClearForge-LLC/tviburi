@@ -144,7 +144,7 @@ Reduction pass (diff): +2 net in `pages.rs` (−2,014 with step 2) · 5 duplicat
   The command, in the clone:
 
   ```
-  CARGO_BUILD_JOBS=6 RUST_TEST_THREADS=6 TVIBURI_MUTANTS="<the 19 ids>" flock -o ~/.cache/tvi1312-containers.lock tests/mutants.sh
+  CARGO_BUILD_JOBS=6 RUST_TEST_THREADS=6 TVIBURI_SCRATCH=/scratch/forge/tvi1312-work/w1325/scr TVIBURI_MUTANTS="<the 19 ids>" flock -o ~/.cache/tvi1312-containers.lock tests/mutants.sh
   ```
 
 ## Backlog
