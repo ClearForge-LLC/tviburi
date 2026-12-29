@@ -63,7 +63,7 @@
   - **Measured:** the shakedown's hsi console has port B's witness `"external":"none"`. The boot still passes with the pins on PUPDR's pull.
   - **Here:** `armed-inner.sh` points the gate at the tarball's `Tviburi.cs`, and the armed run's witness carries the levels.
   - **The fix:** a one-line change to `replay-1301.sh`, which is a release `source`, so it moves the hash. It is out of this work order's fence: "no checker change", and Scotty's 12-29 ruling sends fail-safe checker gaps to the backlog.
-  - Decision: the architect.
+  - **Ruled 12-29T23:55Z:** a backlog row. It fails safe, per Scotty's ruling on checker gaps.
 - **F2 · CI's enforcing HSE boot is not a DShot run** · `tests/1301/fixtures/aet-14357f4a-sentinel-03` · limit.
   - The fixture's argv runs 5.0 s of virtual time, and its boot records no DMA2 stream 3 field, so ArduPilot has not started DShot by then.
   - The DShot rehearsal here is the r5 replay, about 12 s of virtual time.
