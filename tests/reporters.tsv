@@ -40,7 +40,6 @@ tests/ci/route.sh	cargo_route test >"$ci/test.log" 2>&1 || { cat "$ci/test.log";
 tests/ci/route.sh	  [ "$p2" = "$TVIBURI_HEAD_SHA" ] || { echo "FAIL HEAD is not this pull request's merge: its second parent is '${p2:-none}', the head is $TVIBURI_HEAD_SHA"; exit 1; }
 tests/1315/dshot.sh	check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails + 1)); fi; }
 tests/1307/adc.sh	check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails + 1)); fi; }
-tests/1319/pages.sh	check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails + 1)); fi; }
 tests/1201/runner-class.sh	  echo "FAIL planted-256-MiB: on $1, a listed runner class: exit $2, the plant in $5 of $4 boots (want exit 3 and only '$want', every boot)"
 tests/1201/test-budget.sh	. "$here/tests/1201/runner-class.sh" || { echo "FAIL runner-class.sh did not load"; exit 1; }
 tests/1201/test-budget.sh	    && ! grep -q "release\|boot 1" <<<"$out"; then echo "ok   not-this-prs-merge ($1): stopped before any container"

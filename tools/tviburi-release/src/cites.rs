@@ -61,9 +61,11 @@ fn word_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_'
 }
 
-/// Every page citation in TEXT, in order.
-pub fn scan(text: &str) -> Vec<Cite> {
-    let mut out = Vec::new();
+/// Every page citation in TEXT, in order, and the ones refused, each with its 1-based line (TVI-WO-1325 (4)): a page
+/// number past the largest a page can be (`u32`), which would otherwise be dropped, and a range whose last page is before
+/// its first, which would otherwise read as its first page alone.
+pub fn scan(text: &str) -> (Vec<Cite>, Vec<(usize, String)>) {
+    let (mut out, mut bad) = (Vec::new(), Vec::new());
     for (n, line) in text.lines().enumerate() {
         let chars: Vec<char> = line.chars().collect();
         let mut i = 0;
@@ -87,33 +89,55 @@ pub fn scan(text: &str) -> Vec<Cite> {
             if chars.get(j) == Some(&' ') {
                 j += 1;
             }
+            let past = |d: String| format!("a page number, {d}, past the largest a page can be ({}): refused, never dropped", u32::MAX);
             let number = |at: &mut usize| {
                 let s = *at;
                 while chars.get(*at).is_some_and(char::is_ascii_digit) {
                     *at += 1;
                 }
-                (*at > s).then(|| chars[s..*at].iter().collect::<String>().parse::<u32>().ok()).flatten()
+                (*at > s).then(|| {
+                    let d: String = chars[s..*at].iter().collect();
+                    d.parse::<u32>().map_err(|_| past(d))
+                })
             };
-            let range = |at: &mut usize| {
-                let first = number(at)?;
+            let range = |at: &mut usize| -> Option<Result<(u32, u32), String>> {
+                let first = match number(at)? {
+                    Ok(f) => f,
+                    Err(e) => return Some(Err(e)),
+                };
                 let mut last = first;
                 if matches!(chars.get(*at), Some('-') | Some('\u{2013}')) {
                     let mut k = *at + 1;
                     if chars.get(k) == Some(&'p') {
                         k += 1;
                     }
-                    if let Some(l) = number(&mut k) {
-                        last = l.max(first);
-                        *at = k;
+                    match number(&mut k) {
+                        Some(Ok(l)) if l < first => {
+                            *at = k;
+                            return Some(Err(format!("a range from page {first} back to page {l}: refused")));
+                        }
+                        Some(Ok(l)) => {
+                            last = l;
+                            *at = k;
+                        }
+                        Some(Err(e)) => {
+                            *at = k;
+                            return Some(Err(e));
+                        }
+                        None => {}
                     }
                 }
-                Some((first, last))
+                Some(Ok((first, last)))
             };
-            let Some((first, last)) = range(&mut j) else {
+            let Some(r) = range(&mut j) else {
                 i += 1;
                 continue;
             };
-            if !chars.get(j).copied().is_some_and(word_char) {
+            let alone = |j: usize| !chars.get(j).copied().is_some_and(word_char);
+            if let (Err(e), true) = (&r, alone(j)) {
+                bad.push((n + 1, e.clone()));
+            }
+            if let (Ok((first, last)), true) = (r, alone(j)) {
                 let doc = named(&chars, i);
                 let mut push = |first, last| {
                     let ord = out.iter().filter(|c: &&Cite| c.line == n + 1).count();
@@ -123,7 +147,8 @@ pub fn scan(text: &str) -> Vec<Cite> {
                 while plural && chars.get(j) == Some(&',') && chars.get(j + 1) == Some(&' ') {
                     let mut k = j + 2;
                     match range(&mut k) {
-                        Some((f, l)) if !chars.get(k).copied().is_some_and(word_char) => push(f, l),
+                        Some(Ok((f, l))) if alone(k) => push(f, l),
+                        Some(Err(e)) if alone(k) => bad.push((n + 1, e)),
                         _ => break,
                     }
                     j = k;
@@ -132,7 +157,7 @@ pub fn scan(text: &str) -> Vec<Cite> {
             i = j.max(i + 1);
         }
     }
-    out
+    (out, bad)
 }
 
 /// The held text's lines, each with its line ending.
@@ -213,22 +238,38 @@ mod tests {
             "a {} b ({}) {} {} {}\n{} {} x{} {}a {}\n|p| p.0 p.1x",
             p("373"), p("661"), pp(". 662-664"), p("371-372"), p("12\u{2013}14"), pp("9"), p(" 5"), p("7"), p("8"), p("4-")
         );
-        let got: Vec<(usize, usize, u32, u32)> = scan(&text).iter().map(|c| (c.line, c.ord, c.first, c.last)).collect();
+        let got: Vec<(usize, usize, u32, u32)> = scan(&text).0.iter().map(|c| (c.line, c.ord, c.first, c.last)).collect();
         assert_eq!(got, [(1, 0, 373, 373), (1, 1, 661, 661), (1, 2, 662, 664), (1, 3, 371, 372), (1, 4, 12, 14), (2, 0, 9, 9), (2, 1, 5, 5), (2, 2, 4, 4)]);
         // A range's last page may repeat its `p` (#149's review: it read as the first page alone); a `-p` and no number does not range.
-        let got: Vec<(u32, u32)> = scan(&format!("{}{} {}{} {}", p("662-"), p("664"), p("20\u{2013}"), p("22"), p("30-px"))).iter().map(|c| (c.first, c.last)).collect();
+        let got: Vec<(u32, u32)> = scan(&format!("{}{} {}{} {}", p("662-"), p("664"), p("20\u{2013}"), p("22"), p("30-px"))).0.iter().map(|c| (c.first, c.last)).collect();
         assert_eq!(got, [(662, 664), (20, 22), (30, 30)]);
         // a pp list: each item its own citation of the first's document; a single p, a word after, or no space ends it
         let text = format!("RM0433 {}, 226-229, 300 x\n{}, 7 {}, 8a {},9", pp(". 202-206"), p("5"), pp("6"), pp("10"));
         let got: Vec<(usize, usize, u32, u32, Option<String>)> =
-            scan(&text).into_iter().map(|c| (c.line, c.ord, c.first, c.last, c.named)).collect();
+            scan(&text).0.into_iter().map(|c| (c.line, c.ord, c.first, c.last, c.named)).collect();
         let r = Some("RM0433".to_string());
         assert_eq!(got, [(1, 0, 202, 206, r.clone()), (1, 1, 226, 229, r.clone()), (1, 2, 300, 300, r), (2, 0, 5, 5, None), (2, 1, 6, 6, None), (2, 2, 10, 10, None)]);
     }
 
     #[test]
+    fn a_page_past_u32_and_a_reversed_range_are_refused_by_name() {
+        // TVI-WO-1325 (4): each was a citation lost (the page dropped; the range read as its first page), now refused.
+        let pp = |n: &str| ["pp", n].concat();
+        let big = "4294967296";
+        let text = format!("{} ok {}\n{} {}\n{} {}\n{}x", p(big), p("7"), p("664-662"), [p("20\u{2013}"), p("3")].concat(), pp(". 5, 9-2"), p(&format!("1-{big}")), p("9-2"));
+        let (got, bad) = scan(&text);
+        assert_eq!(got.iter().map(|c| (c.line, c.first, c.last)).collect::<Vec<_>>(), [(1, 7, 7), (3, 5, 5)]);
+        let past = format!("a page number, {big}, past the largest a page can be ({}): refused, never dropped", u32::MAX);
+        let back = |a: u32, b: u32| format!("a range from page {a} back to page {b}: refused");
+        assert_eq!(bad, [(1, past.clone()), (2, back(664, 662)), (2, back(20, 3)), (3, back(9, 2)), (3, past)]);
+        // The largest page is a page, and a range to the same page is one.
+        assert_eq!(scan(&p(&u32::MAX.to_string())).0.len(), 1);
+        assert_eq!(scan(&p("5-5")).0.iter().map(|c| (c.first, c.last)).collect::<Vec<_>>(), [(5, 5)]);
+    }
+
+    #[test]
     fn a_name_binds_its_own_clause_only() {
-        let docs = |t: String| scan(&t).into_iter().map(|c| c.named).collect::<Vec<_>>();
+        let docs = |t: String| scan(&t).0.into_iter().map(|c| c.named).collect::<Vec<_>>();
         let (rm, ds) = (Some("RM0433".to_string()), Some("DS12117".to_string()));
         assert_eq!(docs(format!("DS12117 {}, {}): x ({})", p("167"), p("273"), p("1003"))), [ds.clone(), ds.clone(), None]);
         assert_eq!(docs(format!("RM0433 Rev 9 \u{a7}8.5.10 {}; {} DS12117 Rev 10 Table 8 {}", p("373"), p("2"), p("64-88"))), [rm, None, ds.clone()]);
