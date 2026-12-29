@@ -1117,12 +1117,12 @@ BS27-nrsToPer	model/GuardedSTM32H7_RCC.cs	!pll1qRan && m.Def.Sources[m.Selector]
 1323-02-rawPipe	tests/spike.sh	rawnone() { local r; r=$(raw "$@"); [ -z "$r" ]; }	rawnone() { ! raw "$@" | grep -q .; }	pipes	pipes:pinnedraw
 1323-03-hasAlways	tests/console.sh	has() { local c;	has() { return 0; local c;	pipes	pipes:has
 1323-04-hasEmpty	tests/console.sh	if [ -n "$c" ]; then grep "$@" <<<"$c"; else grep "$@" </dev/null; fi	grep "$@" <<<"$c"	pipes	pipes:hasempty
-1323-05-lintQuiet	tests/spike.sh	|\\s--(?:quiet|silent)\\b)	|\\s--nosuch\\b)	pipes	pipes:lintplant
+1323-05-lintQuiet	tests/spike.sh	*q|--(?:quiet|silent)\\b)' "$@"	*q|--nosuch\\b)' "$@"	pipes	pipes:lintplant
 1323-06-lintAmp	tests/spike.sh	(?!\\|)&?\\s*(?:e|f)?grep	(?!\\|)\\s*(?:e|f)?grep	pipes	pipes:lintplant
 1323-07-lintEgrep	tests/spike.sh	\\s*(?:e|f)?grep\\b	\\s*grep\\b	pipes	pipes:lintplant
-1323-08-lintArgs	tests/spike.sh	grep\\b(?:[^|&;]|>&)*?(?:\\s-	grep(?: -[A-Za-z0-9]+)*(?:\\s-	pipes	pipes:lintplant
-1323-09-lintFilter	tests/spike.sh	(?:(?<!\\|)\\|(?!\\|)&?(?!\\s*(?:tail -n ?1|tail -1|wc|grep -[A-Za-z]*c[A-Za-z]*|sed -n \\x27?[0-9]+p\\x27?)\\b)(?:[^|&;]|>&)*)*?(?<!	(?<!	pipes	pipes:lintplant
-1323-10-lintWriters	tests/spike.sh	|raw\\b(?:[^|&;]|>&)*|grep -r[A-Za-z]*l(?:[^|&;]|>&)*)	)	pipes	pipes:lintplant
+1323-08-lintArgs	tests/spike.sh	(?:\\s+(?!-(?:(?![efmABCDd])[A-Za-z0-9])*q|--(?:quiet|silent)\\b)(?>-(?:(?![efmABCDd])[A-Za-z0-9])*[efmABCDd](?:[^\\s|&;]+|\\s+(?:[^\\s|&;\\x27"]|\\x27[^\\x27]*\\x27|"[^"]*")+)|(?:[^\\s|&;\\x27"]|\\x27[^\\x27]*\\x27|"[^"]*")+))*?	(?:\\s+-[A-Za-z0-9]+)*?	pipes	pipes:lintplant
+1323-09-lintFilter	tests/spike.sh	(?:(?<!\\|)\\|(?!\\|)&?(?!\\s*(?:tail -n ?1|tail -1|wc|grep (?:-(?:(?![efmABCDd])[A-Za-z0-9])*c[A-Za-z0-9]*|--count)|sed -n \\x27?[0-9]+p\\x27?)\\b)(?:[^|&;]|>&)*)*?(?<!	(?<!	pipes	pipes:lintplant
+1323-10-lintWriters	tests/spike.sh	|raw\\b(?:[^|&;]|>&)*|grep(?=(?:[^|&;]|>&)*?\\s-[A-Za-z]*[rR])(?=(?:[^|&;]|>&)*?\\s-[A-Za-z]*l)(?:[^|&;]|>&)*)	)	pipes	pipes:lintplant
 # TVI-WO-1323 (ruled 2026-12-28T17:00Z): tests/mutants.sh keeps a row's evidence for CI's failed shard (TVIBURI_KEEP, TVIBURI_KEEP_KILLED), with its caps; shard.sh names the runner.
 1323-11-keepDropped	tests/mutants.sh	|| keep "$id" || true	|| true	keep	keep:kept
 1323-12-keepInverted	tests/mutants.sh	{ [ "$killed" = 1 ] &&	{ [ "$killed" != 1 ] &&	keep	keep:kept
@@ -1133,3 +1133,13 @@ BS27-nrsToPer	model/GuardedSTM32H7_RCC.cs	!pll1qRan && m.Def.Sources[m.Selector]
 1323-17-keepOom	tests/mutants.sh	-o -name '*.oom' -o -name	-o -name	keep	keep:kept
 1323-18-keepPrune	tests/mutants.sh	\\( -name '*.tree' -o -name 'mutants.*' -o -name src \\) -prune	\\( -name nosuch \\) -prune	keep	keep:kept
 1323-19-keepUnset	tests/mutants.sh	[ -z "${TVIBURI_KEEP:-}" ] || { [ "$killed"	[ -z "${TVIBURI_KEEP:=$work/keep}" ] || { [ "$killed"	keep	keep:unset
+# TVI-WO-1324 (#147's review): t_mutstale's nested runs keep nothing; the lint's listings, -ec, --count and words; kept.tsv's run column and failed line.
+1324-01-mutstaleKeep	tests/spike.sh	env -u TVIBURI_MUTANTS -u TVIBURI_KEEP TVIBURI_SCRATCH="$work" "$src/tests/mutants.sh" "$t" >"$o"	env -u TVIBURI_MUTANTS TVIBURI_SCRATCH="$work" "$src/tests/mutants.sh" "$t" >"$o"	mutstale	mutstale:nokeep
+1324-02-lintListing	tests/spike.sh	grep(?=(?:[^|&;]|>&)*?\\s-[A-Za-z]*[rR])(?=(?:[^|&;]|>&)*?\\s-[A-Za-z]*l)	grep -r[A-Za-z]*l	pipes	pipes:lintplant
+1324-03-lintEc	tests/spike.sh	grep (?:-(?:(?![efmABCDd])[A-Za-z0-9])*c[A-Za-z0-9]*|--count)	grep (?:-[A-Za-z]*c[A-Za-z0-9]*|--count)	pipes	pipes:lintplant
+1324-04-lintCount	tests/spike.sh	c[A-Za-z0-9]*|--count)	c[A-Za-z0-9]*)	pipes	pipes:lintplant
+1324-05-lintQuoted	tests/spike.sh	(?:\\s+(?!-(?:(?![efmABCDd])[A-Za-z0-9])*q|--(?:quiet|silent)\\b)(?>-(?:(?![efmABCDd])[A-Za-z0-9])*[efmABCDd](?:[^\\s|&;]+|\\s+(?:[^\\s|&;\\x27"]|\\x27[^\\x27]*\\x27|"[^"]*")+)|(?:[^\\s|&;\\x27"]|\\x27[^\\x27]*\\x27|"[^"]*")+))*?	(?:[^|&;]|>&)*?	pipes	pipes:lintplant
+1324-06-lintEarg	tests/spike.sh	(?>-(?:(?![efmABCDd])[A-Za-z0-9])*[efmABCDd](?:[^\\s|&;]+|\\s+(?:[^\\s|&;\\x27"]|\\x27[^\\x27]*\\x27|"[^"]*")+)|	(?>	pipes	pipes:lintplant
+1324-07-keepRunCol	tests/mutants.sh	"$s" "${work##*/}" "$1"	"$s" "$1" "$1"	keep	keep:run
+1324-08-keepFailed	tests/mutants.sh	s=failed; fi	continue; fi	keep	keep:failed
+1324-09-keepTotalCol	tests/mutants.sh	{ s += $5 }	{ s += $4 }	keep	keep:total
