@@ -1193,7 +1193,7 @@ BS27-nrsToPer	model/GuardedSTM32H7_RCC.cs	!pll1qRan && m.Def.Sources[m.Selector]
 1325-03-oscUnderIf	tools/tviburi-release/src/pages.rs	                if l.under_if {	                if false {	unit	unit
 1325-04-trailingComment	tools/tviburi-release/src/pages.rs	                ('/', Some('/')) => {	                ('/', Some('/')) if false => {	unit	unit
 1325-05-docComment	tools/tviburi-release/src/pages.rs	                    if !(c.get(i + 2) == Some(&'/') && c.get(i + 3) != Some(&'/')) {	                    if true {	unit	unit
-1325-06-docBlock	tools/tviburi-release/src/pages.rs	                    block = Some(c.get(i + 2) == Some(&'*') && c.get(i + 3) != Some(&'/'));	                    block = Some(false);	unit	unit
+1325-06-docBlock	tools/tviburi-release/src/pages.rs	                    block = Some(c.get(i + 2) == Some(&'*') && !matches!(c.get(i + 3), Some('/' | '*')));	                    block = Some(false);	unit	unit
 1325-07-stringBlank	tools/tviburi-release/src/pages.rs	                            bare.push_str(&" ".repeat(y.len_utf8()));	                            bare.push(y);	unit	unit
 1325-08-targetTyped	tools/tviburi-release/src/pages.rs	t.get(j) == Some(&"(") && last.is_none_or(|w| w == "MuxDef")	t.get(j) == Some(&"(") && last == Some("MuxDef")	unit	unit
 1325-09-qualifiedNew	tools/tviburi-release/src/pages.rs	                    "." | ":" => {}	                    "." | ":" => break,	unit	unit
@@ -1213,6 +1213,14 @@ BS27-nrsToPer	model/GuardedSTM32H7_RCC.cs	!pll1qRan && m.Def.Sources[m.Selector]
 1325-23-oscDecl	tools/tviburi-release/src/pages.rs	.find(|&i| !b[i + 13..].starts_with('='))	.find(|_| true)	unit	unit
 1325-24-oscOpens	tools/tviburi-release/src/pages.rs	                if whole || (!l.code[from..].contains('(') && opens(&l.comment)) {	                if whole {	unit	unit
 1325-25-region	tools/tviburi-release/src/pages.rs	under_if: depth > 0, unlexed: false });	under_if: true, unlexed: false });	unit	unit
+1325-26-ifNoBlock	tools/tviburi-release/src/pages.rs	                ('/', Some('*')) if depth == 0 => {	                ('/', Some('*')) => {	unit	unit
+1325-27-banner	tools/tviburi-release/src/pages.rs	!matches!(c.get(i + 3), Some('/' | '*'))	c.get(i + 3) != Some(&'/')	unit	unit
+1325-28-atName	tools/tviburi-release/src/pages.rs	bare.match_indices('@').any(|(i, _)| bare[i + 1..].starts_with(|c: char| c.is_alphanumeric() || c == '_'))	false	unit	unit
+1325-29-uEscape	tools/tviburi-release/src/pages.rs	bare.contains("\\\\u") || bare.contains("\\\\U") ||	false ||	unit	unit
+1325-30-charLiteral	tools/tviburi-release/src/pages.rs	                (q @ ('"' | '\\''), _) => {	                (q @ '"', _) => {	unit	unit
+1325-31-blockDirective	tools/tviburi-release/src/pages.rs	        if let (None, Some(d)) = (block, d) {	        if let (_, Some(d)) = (block, d) {	unit	unit
+1325-32-ledgerBound	tools/tviburi-release/src/pages.rs	            bounded(d, c.first, c.last).map_err(	            Ok::<(), String>(()).map_err(	unit	unit
+1325-33-computedBound	tools/tviburi-release/src/pages.rs	            bounded(d, *p, *p).map_err(	            Ok::<(), String>(()).map_err(	unit	unit
 # TVI-WO-1323 (1322's review backlog): the two listings captured and planted; has refuses a missing line and gives an empty console no line; the lint's spellings.
 1323-01-copiesPipe	tests/spike.sh	nocopies() { local c; c=$(copies "$1"); [ -z "$c" ]; }	nocopies() { ! copies "$1" | grep -q .; }	pipes	pipes:pinnedcopies
 1323-02-rawPipe	tests/spike.sh	rawnone() { local r; r=$(raw "$@"); [ -z "$r" ]; }	rawnone() { ! raw "$@" | grep -q .; }	pipes	pipes:pinnedraw
