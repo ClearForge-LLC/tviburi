@@ -1184,12 +1184,12 @@ BS27-nrsToPer	model/GuardedSTM32H7_RCC.cs	!pll1qRan && m.Def.Sources[m.Selector]
 1316-95-tableCaption	tools/tviburi-release/src/pages.rs	Find::Row(_, t) | Find::Pin(_, t) if !captioned(t) => None,	Find::Row(_, t) | Find::Pin(_, t) if false && !captioned(t) => None,	unit	unit
 1316-96-spacedBound	tools/tviburi-release/src/pages.rs	t.strip_prefix(&spaced).is_some_and(|r| !r.trim_start().starts_with(|c: char| c.is_ascii_digit()))	t.starts_with(&spaced)	unit	unit
 1316-97-lineEnd	tools/tviburi-release/src/pages.rs	            if !whole {	            if false {	unit	unit
-1316-98-commentRow	tools/tviburi-release/src/pages.rs	    if !row && holds(&l.comment, want) {	    if false {	unit	unit
+1316-98-commentRow	tools/tviburi-release/src/pages.rs	    if row.is_none() && holds(&l.comment, want) {	    if false {	unit	unit
 1316-99-oscComment	tools/tviburi-release/src/pages.rs	                if whole || (!l.code[from..].contains('(') && opens(&l.comment)) {	                if false {	unit	unit
 1316-100-muxArgs	tools/tviburi-release/src/pages.rs	if f.len() < 6 {	if f.len() < 5 {	unit	unit
 1316-101-muxCount	tools/tviburi-release/src/pages.rs	if made != out.len() {	if made < out.len() {	unit	unit
 1325-01-blockAcross	tools/tviburi-release/src/pages.rs	        let d = line.trim_start().strip_prefix('#').map(str::trim_start);	        block = None;\n        let d = line.trim_start().strip_prefix('#').map(str::trim_start);	unit	unit
-1325-02-underIf	tools/tviburi-release/src/pages.rs	    if row && l.under_if {	    if false {	unit	unit
+1325-02-underIf	tools/tviburi-release/src/pages.rs	    if row.is_some() && l.under_if {	    if false {	unit	unit
 1325-03-oscUnderIf	tools/tviburi-release/src/pages.rs	                if l.under_if {	                if false {	unit	unit
 1325-04-trailingComment	tools/tviburi-release/src/pages.rs	                ('/', Some('/')) => {	                ('/', Some('/')) if false => {	unit	unit
 1325-05-docComment	tools/tviburi-release/src/pages.rs	                    if !(c.get(i + 2) == Some(&'/') && c.get(i + 3) != Some(&'/')) {	                    if true {	unit	unit
@@ -1207,8 +1207,8 @@ BS27-nrsToPer	model/GuardedSTM32H7_RCC.cs	!pll1qRan && m.Def.Sources[m.Selector]
 1325-17-fieldWidth	tools/tviburi-release/src/pages.rs	                if width == 0 || lsb.checked_add(width).is_none_or(|e| e > 32) {	                if false {	unit	unit
 1325-18-unlexed	tools/tviburi-release/src/pages.rs	if let Some(l) = lexed.iter().find(|l| l.unlexed) {	if let Some(l) = lexed.iter().find(|l| false && l.unlexed) {	unit	unit
 1325-19-fourSlash	tools/tviburi-release/src/pages.rs	                    if !(c.get(i + 2) == Some(&'/') && c.get(i + 3) != Some(&'/')) {	                    if c.get(i + 2) != Some(&'/') {	unit	unit
-1325-20-commentTokens	tools/tviburi-release/src/pages.rs	    if !row && holds(&l.comment, want) {	    if !row && l.comment.contains(pat) {	unit	unit
-1325-21-trailingAccepted	tools/tviburi-release/src/pages.rs	    if !row && holds(&l.comment, want) {	    if holds(&l.comment, want) {	unit	unit
+1325-20-commentTokens	tools/tviburi-release/src/pages.rs	    if row.is_none() && holds(&l.comment, want) {	    if row.is_none() && l.comment.contains(pat) {	unit	unit
+1325-21-trailingAccepted	tools/tviburi-release/src/pages.rs	    if row.is_none() && holds(&l.comment, want) {	    if holds(&l.comment, want) {	unit	unit
 1325-22-oscTwice	tools/tviburi-release/src/pages.rs	            if found.len() > 1 {	            if false {	unit	unit
 1325-23-oscDecl	tools/tviburi-release/src/pages.rs	.find(|&i| !b[i + 13..].starts_with('='))	.find(|_| true)	unit	unit
 1325-24-oscOpens	tools/tviburi-release/src/pages.rs	                if whole || (!l.code[from..].contains('(') && opens(&l.comment)) {	                if whole {	unit	unit

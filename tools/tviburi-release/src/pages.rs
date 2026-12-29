@@ -320,16 +320,23 @@ fn holds(text: &str, want: &[&str]) -> bool {
 /// Is a row (WANT, the words that open one; PAT, the exact text the reader reads) on line L of TABLE? Refused: a row a
 /// comment holds, unless the line's own row is live (a trailing comment after a well-formed row is accepted), and a row
 /// under `#if`. A commented-out row is refused, never skipped: a row that should go is deleted.
-fn live(table: &str, l: &Lexed, want: &[&str], pat: &str) -> Result<bool, String> {
-    let shown = |s: &str| s.trim().chars().take(60).collect::<String>();
-    let row = l.bare.contains(pat);
-    if !row && holds(&l.comment, want) {
-        return Err(format!("{table}: a commented-out row is refused, never skipped: {}", shown(&l.comment)));
+fn live(table: &str, l: &Lexed, want: &[&str], pat: &str) -> Result<Option<usize>, String> {
+    let row = l.bare.find(pat);
+    if row.is_none() && holds(&l.comment, want) {
+        return Err(refused(table, GONE, &l.comment));
     }
-    if row && l.under_if {
-        return Err(format!("{table}: a row under #if is refused, never read: {}", shown(&l.code)));
+    if row.is_some() && l.under_if {
+        return Err(refused(table, UNDER, &l.code));
     }
-    Ok(row)
+    Ok(row.map(|at| at + pat.len()))
+}
+
+const GONE: &str = "a commented-out row is refused, never skipped";
+const UNDER: &str = "a row under #if is refused, never read";
+
+/// A refusal of TABLE for WHAT, with the first 60 characters of the text S that earned it.
+fn refused(table: &str, what: &str, s: &str) -> String {
+    format!("{table}: {what}: {}", s.trim().chars().take(60).collect::<String>())
 }
 
 /// A `const string NAME = "…";` table's rows: one string, its line ending in `";` (a trailing comment aside). A table
@@ -338,8 +345,7 @@ fn string_rows(table: &str, lexed: &[Lexed]) -> Result<Vec<String>, String> {
     let pat = format!("const string {table} = \"");
     let mut out = Vec::new();
     for l in lexed {
-        if live(table, l, &["const", "string", table, "="], &pat)? {
-            let at = l.bare.find(&pat).unwrap_or(0) + pat.len();
+        if let Some(at) = live(table, l, &["const", "string", table, "="], &pat)? {
             let whole = l.bare[at..].trim_end().strip_suffix("\";").is_some_and(|b| !b.contains('"'));
             if !whole {
                 return Err(format!("{table}: its line is not one string ending in \";\", so it is not read whole"));
@@ -386,9 +392,8 @@ pub fn computed(table: &str, doc: &str, text: &str) -> Result<Vec<LedgerRow>, St
     let n = |x: &str| x.trim().parse::<u32>().map_err(|_| format!("{table}: {x:?} is not a number"));
     let quoted = |x: &str| x.trim().trim_matches('"').to_string();
     let lexed = lex(text);
-    let shown = |s: &str| s.trim().chars().take(60).collect::<String>();
     if let Some(l) = lexed.iter().find(|l| l.unlexed) {
-        return Err(format!("{table}: a raw, interpolated or verbatim string is refused in its source, which this reader does not lex: {}", shown(&l.code)));
+        return Err(refused(table, "a raw, interpolated or verbatim string is refused in its source, which this reader does not lex", &l.code));
     }
     let mut out = Vec::new();
     match table {
@@ -422,10 +427,10 @@ pub fn computed(table: &str, doc: &str, text: &str) -> Result<Vec<LedgerRow>, St
                 let to = l.bare[from..].find("};").map(|e| from + e);
                 let whole = tuples(&l.comment).iter().any(|t| t.split(',').count() == 7);
                 if whole || (!l.code[from..].contains('(') && opens(&l.comment)) {
-                    return Err(format!("{table}: a commented-out row is refused, never skipped: {}", shown(&l.comment)));
+                    return Err(refused(table, GONE, &l.comment));
                 }
                 if l.under_if {
-                    return Err(format!("{table}: a row under #if is refused, never read: {}", shown(&l.code)));
+                    return Err(refused(table, UNDER, &l.code));
                 }
                 body += &l.code[from..to.unwrap_or(l.code.len())];
                 if to.is_some() {
@@ -445,10 +450,7 @@ pub fn computed(table: &str, doc: &str, text: &str) -> Result<Vec<LedgerRow>, St
         _ => {
             let pat = "new MuxDef(";
             for l in &lexed {
-                if !live(table, l, &["new", "MuxDef", "("], pat)? {
-                    continue;
-                }
-                let at = l.bare.find(pat).unwrap_or(0) + pat.len();
+                let Some(at) = live(table, l, &["new", "MuxDef", "("], pat)? else { continue };
                 let f: Vec<&str> = l.code[at..].split(',').collect();
                 if f.len() < 6 {
                     return Err(format!("{table}: {} has fewer than six arguments on its line", l.code.trim()));
