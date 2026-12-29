@@ -133,7 +133,19 @@ Reduction pass (diff): +2 net in `pages.rs` (−2,014 with step 2) · 5 duplicat
     - the reversed range: `model/GuardedSTM32DMA.cs:1: a range from page 661 back to page 659: refused`;
     - the page past u32: `… a page number, 4294967296, past the largest a page can be (4294967295): refused, never dropped`;
   - route against `52312d0`: 11 paths, class=code, budget=yes, inventory 0 failures.
-- **A misstatement, posted on the bus before it was acted on:** at 05:07Z I wrote that no suite or harness file changed after `59cbf7b`. `tests/mutants.tsv` did: 19 `pages.rs` unit rows, 10 added and 9 re-anchored. Those 19 ran on the host, not in the gate's container.
+- **A misstatement, caught and posted on the bus (09:20Z) before it was acted on:** at 05:07Z I wrote that no suite or harness file changed after `59cbf7b`. That was false: `tests/mutants.tsv` changed by 28 lines.
+  - 1325-16..25 were added, 1325-09 was repurposed, and 1316-84, -97, -98, -99 and 1325-02, -05, -07, -08 were re-anchored.
+  - All 19 are `pages.rs` `unit` rows, and the rest of the table is byte-identical to the green gate's.
+  - The 05:30Z ruling sent any such change to a second full gate. Ruled (b) at 09:35Z: the 19 rows through the harness's own runner in the container.
+- **The 19 changed rows through `tests/mutants.sh`,** on a fresh clone of `b86e16d`: ALL MUTANTS KILLED, each `killed … by: unit`, its expected label, rc 0. The ids:
+
+  1316-84-oscillatorsRead, 1316-97-lineEnd, 1316-98-commentRow, 1316-99-oscComment, 1325-02-underIf, 1325-05-docComment, 1325-07-stringBlank, 1325-08-targetTyped, 1325-09-qualifiedNew, 1325-16-oneString, 1325-17-fieldWidth, 1325-18-unlexed, 1325-19-fourSlash, 1325-20-commentTokens, 1325-21-trailingAccepted, 1325-22-oscTwice, 1325-23-oscDecl, 1325-24-oscOpens, 1325-25-region.
+
+  The command, in the clone:
+
+  ```
+  CARGO_BUILD_JOBS=6 RUST_TEST_THREADS=6 TVIBURI_MUTANTS="<the 19 ids>" flock -o ~/.cache/tvi1312-containers.lock tests/mutants.sh
+  ```
 
 ## Backlog
 
