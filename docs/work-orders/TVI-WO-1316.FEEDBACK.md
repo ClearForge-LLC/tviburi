@@ -211,9 +211,18 @@ Stage 2 (F9's labels and `needlabel`, F17, the citation index and its Furnace lo
   - The index gained the 9 pages the review named (DS12117 90, 91, 93-99) and 181 excerpts (168 Table 9 rows, 6 oscillator, 7 `MuxDef`). It now holds 564 pages and 2,079 excerpts. No existing row changed.
   - Plants: `PA0:89`→`93`, HSI's §8.5.2 page `341`→`347`, `SPI123SEL`'s `414`→`415`, each refused by the Furnace run and by CI (PLANTS below).
   - Mutants: 1316-83..89 and 91, one per reader, plus the empty-table refusal, the missing source, the own-page search, the letter-spaced pin and the inputs hash.
-- **A fourth computed source, found by the survey, held for a ruling (posted 12-29):** `GPIOPort.cs`'s `Lqfp144` (DS12117 Table 8, `"Table 8 p" + b8.Page` at `:855`, `:860`).
-  - Its pages, 64-88, are all indexed today through the literal `Table 8 p64-88` at `:860`.
-  - Not read in this PR, as the ruling required. The recommendation: a fourth reader of the same shape.
+- **A fourth computed source, found by the survey: ruled (a) at 00:35Z, fixed.** `GPIOPort.cs`'s `Lqfp144` (DS12117 Table 8, `"Table 8 p" + b8.Page` at `:855`, `:860`) is the fourth `COMPUTED` table.
+  - Each row's pin must be found on its own cited page.
+  - Table 8's text is spaced at random (`P H 2 I / O`; `PC14-` with `OSC32_IN` on the next line; `P I 1 5I / O`). So a line holds the pin when, with its spaces removed, it has the name with no letter or `_` before it, and after it the line's end, `I/O`, or no letter, digit or `_`. The pin numbers are spaced the same way, so they are not used.
+  - **Measured on the held text:** by that rule, each of the 168 LQFP144 rows is on its own page, and on no other page of Table 8 (64-88). So a row moved inside 64-88 is caught, not only one moved outside.
+  - The index gained 168 excerpts and no page, since 64-88 were already indexed through the literal `Table 8 p64-88`.
+  - Plants: `PA0:34:68` moved to 69 (inside) and to 89 (outside), both refused (PLANTS).
+  - Mutants: 1316-92 (the reader), -93 and -94 (the name's two bounds).
+- **Coverage, the survey as its record (12-29):** every release source (55) was searched for a page number built at run time (`"p" +`, `p{…}`, `p" + x`, `Select(x => "p" + x)`). The sources are:
+  - **the four `COMPUTED` tables** (`AfTable`, `Lqfp144`, `Oscillators`, `MuxDef`), now read;
+  - **the allow-list rows' `f.Section + " p" + f.Page`** (DMA, I2C, USART, ADC, DMAMUX, Flash, PWR, SPI, Timer, `RCC.cs:1111`, `GPIOPort.cs:669`, `Refusal.cs:538`'s `AckRow`): the guards' `Fields` tables, from which `main.rs:240` builds the ledger's field rows, each with its excerpt row;
+  - **`RCC.cs:275`'s `p.EnablePage`:** literal text, already scanned. Its `p.Mux.Page` is `MuxDef`.
+  - No other source builds a page.
 - **The range form, fixed:** a range whose last page repeats its `p` now reads as the range; before, it read as its two ends. No release source writes it today. Plant: the scanner's unit test. Mutant: 1316-80.
 - **Known limits (no code, as ruled):**
   - A prose citation changed to another page the index already holds passes CI, so only review catches it. Computed citations are not in this class (B2's excerpts).
@@ -226,6 +235,8 @@ Stage 2 (F9's labels and `needlabel`, F17, the citation index and its Furnace lo
   | `AfTable` `PA0:89`→`93` | `AfTable PA0 - -: its page, DS12117 p93, does not hold it` | `cites p93, not p89`; `excerpt is on DS12117 p89, …` |
   | `Oscillators` HSI `341`→`347` | `Oscillators HSION prose -: its page, RM0433 p347, does not hold it` | `cites p347, not p341`; … |
   | `MuxDef` `SPI123SEL` `414`→`415` | `MuxDef SPI123SEL - -: its page, RM0433 p415, does not hold it` | `cites p415, not p414`; … |
+  | `Lqfp144` `PA0:34:68`→`69` (inside Table 8) | LQFP_INSIDE | LQFP_INSIDE_CI |
+  | `Lqfp144` `PA0:34:68`→`89` (outside) | LQFP_OUTSIDE | LQFP_OUTSIDE_CI |
 
   - Each CI run also refused the stale `inputs sha256`.
   - The unplanted head passed both runs.

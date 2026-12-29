@@ -167,10 +167,16 @@ pub struct LedgerRow {
 }
 
 /// What a computed citation's page must hold: a line that begins with the word (a Table 9 row's pin; the held DS12117 text
-/// spells some letter by letter, `P C 0`), the heading of those bits and that field, or the phrase.
+/// spells some letter by letter, `P C 0`), a line holding the pin's name (Table 8, below), the heading of those bits and that
+/// field, or the phrase.
+/// Table 8's text is spaced at random (`P H 2 I / O`, `PC14-` then `OSC32_IN`, `P I 1 5I / O`), so a line holds a pin when the
+/// line, its spaces removed, has the name with no letter or `_` before it and, after it, the line's end, `I/O`, or neither a
+/// letter, a digit nor `_` (`PA0_C` and `PA10` are not `PA0`; `SPI3` is not `PI3`). Measured on the held text: each of the
+/// 168 LQFP144 rows is on its own page by this rule and on no other page of Table 8, so a page moved inside it is caught.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Find {
     Row(String),
+    Pin(String),
     Heading(String, String),
     Phrase(String),
 }
@@ -178,8 +184,9 @@ pub enum Find {
 /// #149's review, B2: the guards' tables whose page numbers a refusal's citation is built from at run time
 /// (`"Table 9 p" + cell.Page`), read here so that each feeds the index as a citation with its excerpt: (path, table, document).
 /// Each table must be found in its source with a row, or the run is refused: a reader that no longer matches reads nothing.
-pub const COMPUTED: [(&str, &str, &str); 3] = [
+pub const COMPUTED: [(&str, &str, &str); 4] = [
     ("model/GuardedSTM32_GPIOPort.cs", "AfTable", "DS12117"),
+    ("model/GuardedSTM32_GPIOPort.cs", "Lqfp144", "DS12117"),
     ("model/GuardedSTM32H7_RCC.cs", "Oscillators", "RM0433"),
     ("model/GuardedSTM32H7_RCC.cs", "MuxDef", "RM0433"),
 ];
@@ -199,6 +206,7 @@ fn computed_row(table: &str, a: &str, b: &str, doc: &str, page: u32, find: Find)
 
 /// The rows of one table in TEXT:
 /// - `AfTable`, the string `PIN:PAGE:AF0,...;...` (DS12117 Table 9): each pin's row on its page;
+/// - `Lqfp144`, the string `PIN:NUMBER:PAGE;...` (DS12117 Table 8): each pin's row on its page;
 /// - `Oscillators`, the tuples `(mask, BIT, sel, "NAME", "OSC", PROSE, PAGE)`: NAME's bit heading on PAGE (§8.7.2), and on
 ///   PROSE the sentence the refusal quotes from §8.5.2;
 /// - `MuxDef`, each `new MuxDef("REG", offset, "FIELD", LSB, WIDTH, PAGE, ...)`: FIELD's heading, its bits, on PAGE.
@@ -212,6 +220,14 @@ pub fn computed(table: &str, doc: &str, text: &str) -> Result<Vec<LedgerRow>, St
                 for r in l.1.trim_end_matches("\";").split(';') {
                     let f: Vec<&str> = r.split(':').collect();
                     out.push(computed_row(table, f[0], "-", doc, n(f.get(1).unwrap_or(&""))?, Find::Row(f[0].into())));
+                }
+            }
+        }
+        "Lqfp144" => {
+            for l in text.lines().filter_map(|l| l.split_once("const string Lqfp144 = \"")) {
+                for r in l.1.trim_end_matches("\";").split(';') {
+                    let f: Vec<&str> = r.split(':').collect();
+                    out.push(computed_row(table, f[0], "-", doc, n(f.get(2).unwrap_or(&""))?, Find::Pin(f[0].into())));
                 }
             }
         }
@@ -394,6 +410,14 @@ fn on_page(h: &Held, p: u32, find: &Find) -> Option<(usize, usize)> {
             let t = text(&h.lines, *i);
             let spaced = w.chars().map(String::from).collect::<Vec<_>>().join(" ") + " ";
             t.split_whitespace().next() == Some(w.as_str()) || t.starts_with(&spaced)
+        }
+        Find::Pin(w) => {
+            let s: String = text(&h.lines, *i).split_whitespace().collect();
+            let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+            s.match_indices(w.as_str()).any(|(a, _)| {
+                let rest = &s[a + w.len()..];
+                !s[..a].ends_with(|c: char| c.is_ascii_alphabetic() || c == '_') && (rest.is_empty() || rest.starts_with("I/O") || !rest.starts_with(word))
+            })
         }
         Find::Heading(bits, name) => heading(&text(&h.lines, *i)).is_some_and(|(x, n)| x.contains(bits) && names(&n, name)),
         Find::Phrase(_) => false,
@@ -945,7 +969,7 @@ mod tests {
             fs::write(dir.join("MANIFEST"), m).unwrap();
         };
         release(&[TABLES[0], TABLES[1], ("a.cs", "x\n")]);
-        assert!(inputs(&dir, &dir).is_ok_and(|(_, ledger, _, _)| ledger.len() == 4), "the tables' four computed rows");
+        assert!(inputs(&dir, &dir).is_ok_and(|(_, ledger, _, _)| ledger.len() == 5), "the tables' five computed rows");
         fs::write(dir.join("a.cs"), "y\n").unwrap();
         assert!(inputs(&dir, &dir).err().is_some_and(|e| e == "a.cs: its sha256 is not the MANIFEST's: the release is not this tree's"));
         // A table's source missing from the release: refused, never read as no rows (B2).
@@ -976,7 +1000,7 @@ mod tests {
 
     // The two guard sources a release must hold, each with its tables (B2), the pages written without a `p`.
     const TABLES: [(&str, &str); 2] = [
-        ("model/GuardedSTM32_GPIOPort.cs", "        private const string AfTable = \"PA0:2:-,TIM2_CH1\";\n"),
+        ("model/GuardedSTM32_GPIOPort.cs", "        private const string AfTable = \"PA0:2:-,TIM2_CH1\";\n        private const string Lqfp144 = \"PA1:34:2\";\n"),
         ("model/GuardedSTM32H7_RCC.cs", "        private static readonly (uint, int)[] Oscillators =\n        {\n            (CrHsion, 0, 0u, \"HSION\", \"HSI\", 2, 2),\n        };\n        X = new MuxDef(\"R\", 0x04C, \"F\", 28, 2, 2,\n"),
     ];
 
@@ -986,27 +1010,29 @@ mod tests {
         let (gpio, rcc) = (TABLES[0].1, TABLES[1].1);
         let read = |t: &str, x: &str| computed(t, "RM0433", x).unwrap().into_iter().map(|r| (r.key.1, r.key.2, r.cited[0].1, r.find.unwrap())).collect::<Vec<_>>();
         assert_eq!(read("AfTable", gpio), [("PA0".into(), "-".into(), 2, Find::Row("PA0".into()))]);
+        assert_eq!(read("Lqfp144", gpio), [("PA1".into(), "-".into(), 2, Find::Pin("PA1".into()))]);
         let bit = ("HSION".into(), "bit".into(), 2, Find::Heading("0".into(), "HSION".into()));
         assert_eq!(read("Oscillators", rcc), [bit, ("HSION".into(), "prose".into(), 2, Find::Phrase("does not allow programming the HSION bit".into()))]);
         assert_eq!(read("MuxDef", rcc), [("F".into(), "-".into(), 2, Find::Heading("29:28".into(), "F".into()))]);
-        for t in ["AfTable", "Oscillators", "MuxDef"] {
+        for t in ["AfTable", "Lqfp144", "Oscillators", "MuxDef"] {
             assert_eq!(computed(t, "RM0433", "x\n").unwrap_err(), format!("{t}: no row read: its reader no longer matches the source"));
         }
         // Each excerpt on its cited page alone. A table row moved to another page is refused there, even one the index holds:
-        // the plants of #149's review (Table 9's PA0, an oscillator's page, a MuxDef's), in small.
-        let text = "intro\r\n1/3 X\r\nBit 0 HSION: on\r\nthe hardware does not allow\r\nprogramming the HSION bit to 0\r\nP A 0 --- TIM2\r\nBits 29:28 F[1:0]: sel\r\n2/3 X\r\nPA0x\r\nPA00 x\r\n3/3 X\r\n";
+        // the plants of #149's review (Table 9's PA0, Table 8's pin, an oscillator's page, a MuxDef's), in small. Table 8's line
+        // holds the name however its text is spaced; page 3's `PA1_C`, `PA10` and `SPA1` do not hold it.
+        let text = "intro\r\n1/3 X\r\nBit 0 HSION: on\r\nthe hardware does not allow\r\nprogramming the HSION bit to 0\r\nP A 0 --- TIM2\r\nBits 29:28 F[1:0]: sel\r\n22 G2 34 J5 P A 1 I / O\r\n2/3 X\r\nPA0x\r\nPA00 x\r\n34 PA1_C ANA\r\nP A 1 0 I/O\r\nSPA1 -\r\n3/3 X\r\n";
         let h = Held::paged("RM0433", text.as_bytes(), 3, false).unwrap();
         let rows = |page: u32| {
-            let mut r = [read_rows("AfTable", gpio), read_rows("Oscillators", rcc), read_rows("MuxDef", rcc)].concat();
+            let mut r = [read_rows("AfTable", gpio), read_rows("Lqfp144", gpio), read_rows("Oscillators", rcc), read_rows("MuxDef", rcc)].concat();
             r.iter_mut().for_each(|x| x.cited[0].1 = page);
             r
         };
         let out = index(&[], &rows(2), &Hand::default(), std::slice::from_ref(&h)).unwrap();
         let got: Vec<String> = out.lines().filter(|l| l.starts_with("excerpt")).map(|l| l.split('\t').skip(1).take(3).chain(l.split('\t').skip(7).take(3)).collect::<Vec<_>>().join(" ")).collect();
-        assert_eq!(got, ["AfTable PA0 - 2 6 6", "Oscillators HSION bit 2 3 3", "Oscillators HSION prose 2 4 5", "MuxDef F - 2 7 7"]);
+        assert_eq!(got, ["AfTable PA0 - 2 6 6", "Lqfp144 PA1 - 2 8 8", "Oscillators HSION bit 2 3 3", "Oscillators HSION prose 2 4 5", "MuxDef F - 2 7 7"]);
         let errs = index(&[], &rows(3), &Hand::default(), &[h]).unwrap_err();
         let page = |k: &str| format!("{k}: its page, RM0433 {}, does not hold it", p(3));
-        assert_eq!(errs, [page("AfTable PA0 - -"), page("Oscillators HSION bit -"), page("Oscillators HSION prose -"), page("MuxDef F - -")]);
+        assert_eq!(errs, [page("AfTable PA0 - -"), page("Lqfp144 PA1 - -"), page("Oscillators HSION bit -"), page("Oscillators HSION prose -"), page("MuxDef F - -")]);
     }
 
     fn read_rows(t: &str, x: &str) -> Vec<LedgerRow> {
