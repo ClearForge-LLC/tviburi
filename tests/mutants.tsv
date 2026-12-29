@@ -1183,6 +1183,7 @@ BS27-nrsToPer	model/GuardedSTM32H7_RCC.cs	!pll1qRan && m.Def.Sources[m.Selector]
 1316-92-lqfp144Read	tools/tviburi-release/src/pages.rs	split_once("const string Lqfp144 = \\"")	split_once("const string Lqfp144X = \\"")	unit	unit
 1316-93-pinBefore	tools/tviburi-release/src/pages.rs	!s[..a].ends_with(|c: char| c.is_ascii_alphabetic() || c == '_') && 	(empty)	unit	unit
 1316-94-pinAfter	tools/tviburi-release/src/pages.rs	|| !rest.starts_with(word)	|| true	unit	unit
+1316-95-tableCaption	tools/tviburi-release/src/pages.rs	Find::Row(_, t) | Find::Pin(_, t) if !captioned(t) => None,	Find::Row(_, t) | Find::Pin(_, t) if false && !captioned(t) => None,	unit	unit
 # TVI-WO-1323 (1322's review backlog): the two listings captured and planted; has refuses a missing line and gives an empty console no line; the lint's spellings.
 1323-01-copiesPipe	tests/spike.sh	nocopies() { local c; c=$(copies "$1"); [ -z "$c" ]; }	nocopies() { ! copies "$1" | grep -q .; }	pipes	pipes:pinnedcopies
 1323-02-rawPipe	tests/spike.sh	rawnone() { local r; r=$(raw "$@"); [ -z "$r" ]; }	rawnone() { ! raw "$@" | grep -q .; }	pipes	pipes:pinnedraw

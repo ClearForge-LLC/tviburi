@@ -215,9 +215,13 @@ Stage 2 (F9's labels and `needlabel`, F17, the citation index and its Furnace lo
   - Each row's pin must be found on its own cited page.
   - Table 8's text is spaced at random (`P H 2 I / O`; `PC14-` with `OSC32_IN` on the next line; `P I 1 5I / O`). So a line holds the pin when, with its spaces removed, it has the name with no letter or `_` before it, and after it the line's end, `I/O`, or no letter, digit or `_`. The pin numbers are spaced the same way, so they are not used.
   - **Measured on the held text:** by that rule, each of the 168 LQFP144 rows is on its own page, and on no other page of Table 8 (64-88). So a row moved inside 64-88 is caught, not only one moved outside.
+  - **Its table too:** a pin's cited page must also hold its table's caption, a line that begins `Table 8.` (or `Table 9.` for `AfTable`).
+    - In the held text, every page of 64-88 has `Table 8.` and every page of 89-100 has `Table 9.`.
+    - Without the caption check, the outside plant (`68`→`89`) found PA0 on Table 9's p89. The run failed only because the index differed, and a `--write` would have kept it.
+    - With the check it is refused by name. Mutant 1316-95.
   - The index gained 168 excerpts and no page, since 64-88 were already indexed through the literal `Table 8 p64-88`.
   - Plants: `PA0:34:68` moved to 69 (inside) and to 89 (outside), both refused (PLANTS).
-  - Mutants: 1316-92 (the reader), -93 and -94 (the name's two bounds).
+  - Mutants: 1316-92 (the reader), -93 and -94 (the name's two bounds), -95 (the caption).
 - **Coverage, the survey as its record (12-29):** every release source (55) was searched for a page number built at run time (`"p" +`, `p{…}`, `p" + x`, `Select(x => "p" + x)`). The sources are:
   - **the four `COMPUTED` tables** (`AfTable`, `Lqfp144`, `Oscillators`, `MuxDef`), now read;
   - **the allow-list rows' `f.Section + " p" + f.Page`** (DMA, I2C, USART, ADC, DMAMUX, Flash, PWR, SPI, Timer, `RCC.cs:1111`, `GPIOPort.cs:669`, `Refusal.cs:538`'s `AckRow`): the guards' `Fields` tables, from which `main.rs:240` builds the ledger's field rows, each with its excerpt row;
