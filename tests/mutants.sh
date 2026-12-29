@@ -167,8 +167,9 @@ while IFS=$'\t' read -r id file old new tests expect extra; do
   TVIBURI_TESTS="$tests" TVIBURI_SCRATCH="$work" "$here/tests/spike.sh" "$tree" >"$work/$id.log" 2>&1 || rc=$?
   mem=$(oomed "$id")
   # The expected test's block: its lines before its `RAN` line, after the previous one.
-  # A plain block is needlabel only beside an `ok` line (TVI-WO-1316 F-S2-8, ruled (d)): a helper's diagnostic may begin `FAIL `
-  # (tests/1309/baselines.py), never `ok`, so an `ok` beside a failure proves two real checks. A plain test whose mutant fails
+  # A plain block is needlabel only beside an `ok` line (TVI-WO-1316 F-S2-8, ruled (d)): a helper's diagnostic could begin `FAIL `
+  # (tests/1309/baselines.py's did until TVI-WO-1324; spike's t_reporters now refuses one), never `ok`, so an `ok` beside a failure
+  # proves two real checks. A plain test whose mutant fails
   # every check is left to the clean run's `plain` record and --unlabelled, which CI runs over every shard.
   got=$(awk -v t="${expect%%:*}" -v l="${expect#*:}" -v labelled="$([ "$expect" != "${expect#*:}" ] && echo 1)" '
     /^RAN / { if (substr($0, 5) == t) for (i = 0; i < n; i++) {
