@@ -44,7 +44,8 @@ The one true case was **`tests/1309/baselines.py:123`**:
      - an option that takes an argument (`e f m A B C d D`) takes it, bundled or not.
    - So a `-q` inside a pattern (`-x 'a -q'`, `-e -q`) is not a `-q`.
    - `grep -ec x` is a pattern, not a count, so it is no longer exempt, while `--count` is now exempt.
-   - The plant gained nine lines. The lint flags exactly its 22 unsafe lines and is silent on the tree.
+   - Outside quotes, a `\` takes the next character, so `grep -x \"a\" -q` keeps its `-q` (#152's review, B1).
+   - The plant gained ten lines. The lint flags exactly its 23 unsafe lines and is silent on the tree.
 3. **`kept.tsv`.**
    - Columns are `status run id path bytes`; the run is the nested work's name (`mutants.XXXXXX`).
    - A gzip that cannot write is a `failed` line, with no `.gz`.
@@ -63,24 +64,25 @@ The one true case was **`tests/1309/baselines.py:123`**:
      - `prints` refuses any print not listed, and any entry no longer in its file;
      - `printplant`:
        - a listed site passes;
-       - a helper's twelve prints are each refused: Python, shell and Rust; each quote; a first or later argument; after a `\n`. Two greps beside them pass.
+       - a helper's nineteen prints are each refused: Python, shell, C and Rust; each quote; a Python prefix (`Rf`, `b`); a first or later argument; after a `\n`; a bare word after echo or printf; `eprint!`, `fprintf`, `fputs` and `write_all` (the last four and the prefix and bare word from #152's review, S1). Two greps beside them pass.
        - a new print in a listed file is refused, by name;
        - a listed line appearing twice is refused;
        - an entry for no line is refused.
 
 ### Mutants
 
-There are 14 new rows, 1324-01 to 14, and every one is killed by its own label:
+There are 19 new rows, 1324-01 to 19, and every one is killed by its own label:
 
 | Rows | Killed by |
 |---|---|
 | 01 | mutstale:nokeep |
-| 02 to 06 | pipes:lintplant (listing, -ec, --count, quoted words, -e's argument) |
+| 02 to 06, 15 | pipes:lintplant (listing, -ec, --count, quoted words, -e's argument, a `\`-escape) |
 | 07 | keep:run |
 | 08 | keep:failed |
 | 09 | keep:total |
+| 16 | keep:oldcap |
 | 10 and 13 | reporters:prints |
-| 11, 12 and 14 | reporters:printplant |
+| 11, 12, 14, 17, 18 and 19 | reporters:printplant (new, gone, once, a bare word, a prefix, the verbs) |
 
 - The new lint stranded 1323-05/08/09/10. Each is re-anchored with its property kept, and all are killed by `pipes:lintplant`.
 - All 36 rows of 1322-1324 were killed on 9f5683f. After the later fixes, the 17 lint and print rows, 1324-01 and S5-12 (still killed by `rcc-baselines`) were run again. The gate runs every row.
@@ -93,6 +95,7 @@ There are 14 new rows, 1324-01 to 14, and every one is killed by its own label:
 3. **The adversarial pass found that my first `prints()` missed most print forms**, the f-string among them, which is how baselines.py would likely be written today. It also missed a single-space `ok `, and let one entry hide an identical second line. All are fixed and planted (S1-S3 below).
 4. **My first token reader lost two forms the old `bare()` caught:** `>&2 -q` and an escaped quote (S4). Both are fixed and planted.
 5. **`tests/ci/route.sh` passed with four mutant rows stranded.** A script that counts every anchor caught them. Route does not scan every row's anchor, so that scan was mine to run.
+6. **B1, found by #152's independent review: a regression I shipped in 52215b7.** My token reader read a `\` outside quotes as an ordinary character, so in `grep -x \"a\" -q` the `"` after it opened a word that swallowed the `-q`. 737912e's `bare()` flagged that line and 52215b7's did not. Miss 4's escaped-quote fix held only inside a quoted word, one level down; my plant had no unquoted `\"`.
 
 ## Findings
 
@@ -102,7 +105,8 @@ There are 14 new rows, 1324-01 to 14, and every one is killed by its own label:
   - `grep -- -q` and `grep a\ -q` are flagged too.
 - **F3. Backtracking is quadratic, not catastrophic.** A line of 20000 `grep ` words took 5.2 s; every other pathological line tried took about 0.01 s. A grep error exits 2, which fails the check (`[ $? = 1 ]`).
 - **F4. A line grep cannot see what a print prints from a heredoc or a variable** (`echo "$F x"`). t_reporters' own plants rely on that.
-- **F5. A reused `TVIBURI_KEEP` holding an old four-column `kept.tsv`** sums the wrong column, so the total cap is off. CI's directory is fresh per job.
+  - Known gaps beside it, recorded as ruled at 07:50Z: a multi-line `print(`; `sed 's/^/FAIL /'`; a here-string; `os.write`; `writelines`; an apostrophe before the `\n`; `fails.append("FAIL …")`.
+- **F5. Fixed after #152's review (S2):** a reused `TVIBURI_KEEP` holding an old four-column `kept.tsv` summed the wrong column, so the total cap was off. The total now sums each line's last field, and t_keep's `oldcap` plants one such line at the cap.
 - **F6. The mode-000 plant assumes the run is not root.** As root, gzip would succeed and `failed` would fail (closed).
 - **F7. Live acceptance of 1323's upload** is still the next red shard of any PR. Its artifact's `kept.tsv` now carries the run column.
 
@@ -126,6 +130,25 @@ A fresh subagent (Opus), read-only, ran on `43c09e3..29e8a9c`, with experiments 
   - no function-name collision;
   - route, scheduling and the inventory are unaffected.
 
+## #152's review
+
+An independent read-only review of 52215b7, run by the architect, found one blocking defect (B1, miss 6) and two fixes (S2, S1), ruled at 07:50Z and made in 20d6346:
+- **B1.** Both unquoted-word alternatives in `bare()` now read `\\.` and leave `\` out of the plain class (the reviewer's tested fix). Plant line 32 is the review's input. 1323-08, 1324-05 and 1324-06 are re-anchored, and 1324-15 restores the old word.
+- **S2.** `keep()`'s total sums `$NF` (F5). t_keep's new check `oldcap`: under a four-column line at 268435456, row `old`'s 32 MiB console is skipped. 1324-09 is re-anchored, and 1324-16 (`$5`) is killed by `keep:oldcap`.
+- **S1.** `prints()` takes a bare FAIL/ok word after echo or printf, Python prefixes `[bBfFrRuU]{0,2}`, and `eprint`, `fprintf`, `fputs` and `write_all`, with seven printplant lines. 1324-13 is re-anchored, and 1324-17 to 19 cover the word, the prefix and the verbs.
+  - My first bare-word form flagged `tests/1301/ci-enforcing.sh`'s `echo "ENFORCING FAIL ($fails)"`, which prints no check line. I posted it, then made the words before the bare word read like `bare()`'s, a quoted word whole. The line is not on the allowlist, and `tests/reporters.tsv` is unchanged.
+  - The other gaps are recorded beside F4.
+- **Nits, recorded only:**
+  - `prints` with an empty list file reads stdin as the list (awk's `NR == FNR`), so every print shows as `gone`. That fails closed; the tree's list is never empty.
+  - `tools/` is outside the lint, by the WO.
+  - `bare()`'s long-option misses (F1) fail safe.
+  - The root-uid plant (F6).
+
+**The runs on 20d6346, as ruled** (the 39c998d gate stands for everything else; only the lint functions and `keep()` changed). Run under the suite lock, 10:04-10:18Z:
+- `pipes`, `reporters`, `keep`, `mutverdict`, `labelrecord` and `mutstale`: ALL PASS, 34 checks, 176 s.
+- Every 1323 and 1324 row, 38 of them: all killed, each by its own label, 659 s.
+- The anchor scan: 1211 rows, 0 bad, ASCII. route: rc 0, 779 files, 0 failures.
+
 ## Gate
 
 The full pre-push gate ran once on `39c998d`, under the suite lock, from 02:42:12Z to 07:05:12Z on an Intel Core Ultra 7 265K. Every step passed:
@@ -146,6 +169,7 @@ The full pre-push gate ran once on `39c998d`, under the suite lock, from 02:42:1
   - all come from t_mutverdict's 28 nested runs (24 ids, among them #149's `plainrow`);
   - t_mutstale kept nothing. 1323's gate kept 9 of its files.
 - Main `737912e` (#149) was merged after the passes, as ruled at 02:45Z, with no conflicts. One comment changed with it: #149's verdict comment in `tests/mutants.sh` named baselines.py as a helper that "may begin `FAIL `", and now says that was until this WO (`39c998d`). Before the gate, the nine tests this WO touches passed on the merged tree (41 ok).
+- CI on 52215b7 (#152): every job green but `compare`, which is the image drift (Aethelgard #572), repinned in TVI-WO-1326.
 
 ## Reduction pass (diff)
 
