@@ -144,12 +144,12 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
   stuck)
     # TVI-WO-1314 (R-c): on revision V the mux left the never-run pll1_q_ck for per_ck (bench/results/2026-12-25.tsv rows R2, B7).
     run_case stuck stuck "$run" 'echo "TVIBURI-MARK-AFTER"' "$after" "$qspi"
-    check "stuck (TVI-WO-1314 R-c): SPI123SEL to per_ck (running) while the input pll1_q_ck never ran, revision V: the mux switches, SPI1 starts on per_ck and passes (silicon: SCK at 250 kHz, rows R2, B7)" \
+    check "stuck: (TVI-WO-1314 R-c) SPI123SEL to per_ck (running) while the input pll1_q_ck never ran, revision V: the mux switches, SPI1 starts on per_ck and passes (silicon: SCK at 250 kHz, rows R2, B7)" \
       "[ \$rc = 0 ] && grep -qx 'CHECK PASS' '$work/stuck.stdout' && console stuck | grep -A1 -x 'TVIBURI-MARK-AFTER' | tail -n1 | grep -qx '0xAF7E0002' && has stuck -q '^Q spi1: running; per_ck: CKPERSEL = 00'"
     # The same order on revision Y, in this case so that rcc-stuck still holds p371-372's rule (mutants C01, C02).
     t=stuck-revy
     PLATFORM_SED='/^tviburiPwr:$/,${s/^    revision: "V"$/    revision: "Y"/}' run_case $t stuck "$run"
-    check "$t (TVI-WO-1314 R-c): the stuck order on revision Y: the mux has not switched from pll1_q_ck, TVI-SPI-KERNEL, predicted-fault, as before (p371-372)" \
+    check "$t: (TVI-WO-1314 R-c) the stuck order on revision Y: the mux has not switched from pll1_q_ck, TVI-SPI-KERNEL, predicted-fault, as before (p371-372)" \
       "[ \$rc = 3 ] && first_kernel $t 'r[\"rule\"] == \"TVI-SPI-KERNEL\" and r[\"kind\"] == \"predicted-fault\" and r[\"bit\"] == \"RCC_D2CCIP1R.SPI123SEL = 100\" and \"has not switched from pll1_q_ck\" in r[\"condition\"] and \"per_ck\" in r[\"condition\"]'" ;;
   stuck-nopwr)
     # TVI-WO-1314 (R-c): only revision V was measured; with no PWR guard the revision is unknown: p371-372's rule stands.
@@ -398,7 +398,7 @@ sys.exit(0 if [r[\"rule\"] for r in recs] == [$want] and all(r[\"access\"][\"val
     if [ $t = gen-s03 ]; then
       # TVI-WO-1314 (R-c): the per_ck scar (ruled 17:16Z) is gone on revision V: SPI123SEL = 100 with pll1_q_ck never run switches
       # to per_ck, as silicon did (bench/results/2026-12-25.tsv rows R2, B7). The generated per_ck boards' order passes here.
-      check "gen-s03: sentinel-03's RCC sequence (Aethelgard 75da8053), then SPI1's start as generated: passes enforcing on revision V, the mux on per_ck (TVI-WO-1314 R-c; was the per_ck scar, TVI-SPI-KERNEL)" \
+      check "gen-s03-enforcing: sentinel-03's RCC sequence (Aethelgard 75da8053), then SPI1's start as generated: passes enforcing on revision V, the mux on per_ck (TVI-WO-1314 R-c; was the per_ck scar, TVI-SPI-KERNEL)" \
         "[ \$rc = 0 ] && grep -qx 'CHECK PASS' '$work/$t.stdout' && console $t | grep -A1 -x 'TVIBURI-MARK-AFTER' | tail -n1 | grep -qx '0xAF7E0002'"
     elif [ $t = gen-hc16 ]; then
       # A planted board mismatch (TVI-WO-1309 S2, ruled 2026-12-02T19:27Z; was TVI-WO-1300c Q9's flash case): hse-crystal-16's
@@ -406,16 +406,16 @@ sys.exit(0 if [r[\"rule\"] for r in recs] == [$want] and all(r[\"access\"][\"val
       # hseFrequency 8 MHz, so PLL1's reference is 1.6 MHz and its VCO 128 MHz, below p404's 192 MHz. TVI-RCC-PLL-RANGE refuses at
       # PLL1ON, before the switch, and the firmware stops there: SPI1 is never enabled (the board itself, at 16 MHz, runs PLL1 at
       # 256 MHz: TVI-WO-1300c.measure.md §2.2).
-      check "gen-hc16: hse-crystal-16's RCC sequence on this board's 8 MHz HSE (a planted board mismatch: ref 1.6 MHz, a 128 MHz VCO, below p404's range) is refused at PLL1ON, TVI-RCC-PLL-RANGE, unmodeled; nothing else refuses, and the firmware stops before its marker" \
+      check "gen-hc16-refused: hse-crystal-16's RCC sequence on this board's 8 MHz HSE (a planted board mismatch: ref 1.6 MHz, a 128 MHz VCO, below p404's range) is refused at PLL1ON, TVI-RCC-PLL-RANGE, unmodeled; nothing else refuses, and the firmware stops before its marker" \
         "[ \$rc = 3 ] && records $t 'len(recs) == 1 and recs[0][\"rule\"] == \"TVI-RCC-PLL-RANGE\" and recs[0][\"kind\"] == \"unmodeled\" and recs[0][\"bit\"] == \"PLL1ON (bit 24) = 1\" and recs[0][\"access\"][\"value\"] == \"0x1090001\" and \"ref 1600000 Hz, VCO 128000000 Hz\" in recs[0][\"condition\"] and \"p403-404\" in recs[0][\"citation\"]' && ! console $t | grep -A1 -x 'TVIBURI-MARK-AFTER' | tail -n1 | grep -qx '0xAF7E0002'"
     else
-      check "$t: the measured RCC sequence, after the consumer's cold writes (pc none), passes enforcing (WO §2)" \
+      check "$t-enforcing: the measured RCC sequence, after the consumer's cold writes (pc none), passes enforcing (WO §2)" \
         "[ \$rc = 0 ] && grep -qx 'CHECK PASS' '$work/$t.stdout' && console $t | grep -A1 -x 'TVIBURI-MARK-AFTER' | tail -n1 | grep -qx '0xAF7E0002'"
     fi
     case $t in
-      ardupilot) check "ardupilot: the query finds spi1, spi2, i2c1, usart1 and rng running (§5)" "[ \$(console $t | grep -c '^Q [a-z0-9]*: running') = 5 ]" ;;
-      gen-s03) check "gen-s03: SPI1's and SPI2's mux left the never-run pll1_q_ck for per_ck (TVI-WO-1314 R-c): both run on per_ck" "[ \$(console $t | grep -c '^Q spi[12]: running; per_ck: CKPERSEL = 00') = 2 ]" ;;
-      gen-hc16) check "gen-hc16: SPI1 never started: the firmware stopped at PLL1ON, before SPI1EN (§5)" "has $t -q '^Q spi1: NOT running; RCC_APB2ENR.SPI1EN = 0'" ;;
+      ardupilot) check "ardupilot-query: the query finds spi1, spi2, i2c1, usart1 and rng running (§5)" "[ \$(console $t | grep -c '^Q [a-z0-9]*: running') = 5 ]" ;;
+      gen-s03) check "gen-s03-mux: SPI1's and SPI2's mux left the never-run pll1_q_ck for per_ck (TVI-WO-1314 R-c): both run on per_ck" "[ \$(console $t | grep -c '^Q spi[12]: running; per_ck: CKPERSEL = 00') = 2 ]" ;;
+      gen-hc16) check "gen-hc16-stopped: SPI1 never started: the firmware stopped at PLL1ON, before SPI1EN (§5)" "has $t -q '^Q spi1: NOT running; RCC_APB2ENR.SPI1EN = 0'" ;;
     esac ;;
   oscclear)
     # TVI-WO-1309 S2 (ruled 2026-12-02T11:57Z Q2): DIVM2 = 4 (was 32), so PLL2 is in range when it starts (the HSE / 4 = 2 MHz, x129 =
@@ -464,9 +464,9 @@ sys.exit(0 if len(f) == 677 and a and all(r[\"reason\"].startswith((\"TVI-WO-130
       "[ \$rc = 0 ] && grep -qx 'CHECK PASS' '$work/alias17c.stdout' && console alias17c | grep -A1 -x 'R-17C' | tail -n1 | grep -qx '0x0421DEAA'" ;;
   registrations)
     run_case registrations - 'echo "R-APB4ENR"' 'sysbus ReadDoubleWord 0x580244F4' 'python "print(\"Q \" + str(self.Machine[\"sysbus.rcc\"].QueryKernelClock(\"spi1\")))"' 'python "import System; B = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance; g = self.Machine[\"sysbus.rcc\"]; i = g.GetType().GetField(\"inner\", B).GetValue(g); print(\"REGISTERED \" + str(i.GetType().GetField(\"RegisteredPeripherals\", B).GetValue(i).Count))"' 'peripherals'
-    check "the 58 restated registrations, and the board's spi1, resolve on the guard; peripherals lists rcc as the guard" \
+    check "registrations-resolve: the 58 restated registrations, and the board's spi1, resolve on the guard; peripherals lists rcc as the guard" \
       "has registrations -q 'REGISTERED 59' && has registrations -q 'rcc (GuardedSTM32H7_RCC)'"
-    check "registrations: at reset APB4ENR reads 0x00010000 (RTCAPBEN, p471), and SPI1 has no kernel clock because SPI1EN = 0 (Table 62 p376)" \
+    check "registrations-reset: at reset APB4ENR reads 0x00010000 (RTCAPBEN, p471), and SPI1 has no kernel clock because SPI1EN = 0 (Table 62 p376)" \
       "console registrations | grep -A1 -x 'R-APB4ENR' | tail -n1 | grep -qx '0x00010000' && has registrations -q '^Q spi1: NOT running; RCC_APB2ENR.SPI1EN = 0'" ;;
   hse16)
     hse='python "import System; B = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance; g = self.Machine[\"sysbus.rcc\"]; i = g.GetType().GetField(\"inner\", B).GetValue(g); print(\"HSE guard=\" + str(g.HseFrequency) + \" stock=\" + str(i.GetType().GetField(\"hseFrequency\", B).GetValue(i)))"'

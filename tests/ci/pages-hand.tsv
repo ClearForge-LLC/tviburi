@@ -1,0 +1,143 @@
+# TVI-WO-1316 (1): the page index's hand inputs (tools/tviburi-release/src/pages.rs says what each row is). Tab-separated.
+# A default row is the document of its file's citations that name none (step 0's Q2).
+default	model/acknowledged.tsv	RM0433
+default	model/bench-checks.tsv	RM0433
+default	model/ds12117-rev10-lqfp144.tsv	DS12117
+default	model/GuardedSTM32DMA.cs	RM0433
+default	model/GuardedSTM32F7_I2C.cs	RM0433
+default	model/GuardedSTM32F7_USART.cs	RM0433
+default	model/GuardedSTM32_GPIOPort.cs	RM0433
+default	model/GuardedSTM32H7_ADC.cs	RM0433
+default	model/GuardedSTM32H7_DMAMUX.cs	RM0433
+default	model/GuardedSTM32H7_Flash.cs	RM0433
+default	model/GuardedSTM32H7_PWR.cs	RM0433
+default	model/GuardedSTM32H7_RCC.cs	RM0433
+default	model/GuardedSTM32H7_SPI.cs	RM0433
+default	model/GuardedSTM32_Timer.cs	RM0433
+default	model/Refusal.cs	RM0433
+default	model/stm32h7-gpio-restate.awk	RM0433
+default	model/tviburi-nucleo-h753zi.repl	DS12117
+default	tools/tviburi-release/pins.tsv	RM0433
+default	tools/tviburi-release/src/fields.rs	RM0433
+default	tools/tviburi-release/src/main.rs	RM0433
+# An attribute row is the document of one citation the clause rule names wrong (ruled 2026-12-25T14:30Z Q8).
+attribute	model/bench-checks.tsv	f028fc455af65879fcded1c3f311ff371412bafbcee70f751d30006c8c08bc34	1	DS12117	DS12117 Figure 6, after the Table 8 clause
+attribute	model/GuardedSTM32_GPIOPort.cs	859ce721198df0367d3659e4af22b2f563c1693b2709affa7bb216e7ce544b26	0	DS12117	DS12117 Table 9's MCO pins (PA8, PC9)
+attribute	model/GuardedSTM32_GPIOPort.cs	859ce721198df0367d3659e4af22b2f563c1693b2709affa7bb216e7ce544b26	1	DS12117	DS12117 Table 9's MCO pins (PA8, PC9)
+attribute	model/GuardedSTM32_GPIOPort.cs	c946a690f169ce77998fbf81639d1246e4430c687e180fcf33e7841e433a97c7	0	DS12117	DS12117 Table 9's MCO pins (PA8, PC9)
+attribute	model/GuardedSTM32_GPIOPort.cs	c946a690f169ce77998fbf81639d1246e4430c687e180fcf33e7841e433a97c7	1	DS12117	DS12117 Table 9's MCO pins (PA8, PC9)
+attribute	model/GuardedSTM32_GPIOPort.cs	f717b87191d9893a2ef0882b391a182541ad0ecb9913d930ee2ac817ca84ab43	0	DS12117	DS12117 Table 8 footnote 4
+attribute	model/GuardedSTM32_GPIOPort.cs	22f0e4191ac4574d045690b0aa7e54688c5903f8349c45f5ffc2f70049cdf759	1	DS12117	DS12117 Table 9 and Figure 6, inside a C# expression
+attribute	model/GuardedSTM32_GPIOPort.cs	22f0e4191ac4574d045690b0aa7e54688c5903f8349c45f5ffc2f70049cdf759	2	DS12117	DS12117 Table 9 and Figure 6, inside a C# expression
+attribute	model/GuardedSTM32H7_ADC.cs	3e5eb384fd49124e780b13662e1e426aa344777a92890bd7afc7da5f8351d9a6	0	DS12117	DS12117 Tables 173 and 76, inside a C# expression
+attribute	model/GuardedSTM32H7_ADC.cs	3e5eb384fd49124e780b13662e1e426aa344777a92890bd7afc7da5f8351d9a6	1	DS12117	DS12117 Tables 173 and 76, inside a C# expression
+attribute	model/GuardedSTM32H7_PWR.cs	7b757c3ea6570f86f3d66edee3460136da3d55c3c2511dc861e847611b6f1fce	0	DS12117	DS12117 Table 39, rev Y's limits
+attribute	model/GuardedSTM32H7_PWR.cs	114aa368718c51b643340f7bd152d9b565529e27010623cbd5eeba6a7d0564db	1	DS12117	DS12117 Table 39, after its Table 111 clause
+attribute	model/GuardedSTM32H7_PWR.cs	88cbab325f789ce9bbe499a211931bd1ac80b09f829d0d9742c1bba1a35cbf68	1	DS12117	DS12117 Table 112, after the Table 111 clause
+attribute	model/GuardedSTM32H7_PWR.cs	c4a1137d018f19e339f604761c9d11446c22c37d8ee8f75f4cc9a68f747b5ed1	1	DS12117	DS12117 Table 39, after the Table 111 clause
+attribute	model/GuardedSTM32H7_PWR.cs	27dfefccb7415dc965eddb440deef6a4a4f459b0bb06c5be531c54ca6dbcd52b	4	DS12117	DS12117 Table 39, rev Y's limits
+attribute	model/GuardedSTM32H7_RCC.cs	8649fc77de6214db55f41c65d354e029746f4fccb2bcc4c28a85411da4765acf	0	DS12117	DS12117 Table 39, named on the line before
+attribute	model/GuardedSTM32H7_RCC.cs	60aef3119e20b6135a1daf238be689eb6902c561ee786a907212d6b71d89534b	0	DS12117	DS12117 Table 39, named on the line before
+attribute	model/GuardedSTM32_GPIOPort.cs	d41f02f68e609596bc682a22d873b36354a201a8c440ba800b6f34fb694c5e86	0	DS12117	DS12117 Table 9 (port K), named on the line before
+# A range row is the excerpt of a ledger row no rule finds, by line (ruled 2026-12-25T14:30Z Q9: marked no-heading).
+range	bench	D1	-	-	RM0433	108	4611	4617	DMA memory and peripheral buses cannot reach ITCM and DTCM
+range	field	Tviburi.GuardedSTM32F7_I2C	I2C_ICR	Res0	RM0433	2012	78646	78646	Bits 2:0 Reserved heading covering bit 0
+range	field	Tviburi.GuardedSTM32F7_I2C	I2C_ICR	Res2_1	RM0433	2012	78646	78646	Bits 2:0 Reserved heading covering bits 2:1
+range	field	Tviburi.GuardedSTM32F7_I2C	I2C_ICR	Res6	RM0433	2012	78638	78638	Bits 7:6 Reserved heading covering bit 6
+range	field	Tviburi.GuardedSTM32F7_I2C	I2C_ICR	Res7	RM0433	2012	78638	78638	Bits 7:6 Reserved heading covering bit 7
+range	field	Tviburi.GuardedSTM32H7_Flash	FLASH_OPTSR_CUR	Res23_22	RM0433	213	8717	8717	Bits 23:22 Reserved heading
+range	bench	F1	-	-	RM0433	160	6528	6535	Table 17 header and the LATENCY 0 wait-state row
+range	bench	F2	-	-	RM0433	164	6709	6712	WRHIGHFREQ trimmed per Table 17 for programming delay
+range	bench	F3	-	-	RM0433	201	8171	8173	FLASH_ACR title and reset value 0x37 (WRHIGHFREQ field)
+range	bench	F4	-	-	RM0433	182	7438	7447	unlock sequence KEY1 then KEY2; wrong sequence locks until reset
+range	bench	F5	-	-	RM0433	182	7436	7441	control registers write-locked after reset; unlock via KEYR
+range	field	Tviburi.GuardedSTM32H7_PWR	PWR_CR1	Res27_19	RM0433	304	12295	12295	Bits 31:19 Reserved heading covering 27:19
+range	field	Tviburi.GuardedSTM32H7_PWR	PWR_CR1	Res31_28	RM0433	304	12295	12295	Bits 31:19 Reserved heading covering 31:28
+range	field	Tviburi.GuardedSTM32H7_PWR	PWR_CR3	Res5_3	RM0433	308	12523	12523	Bits 7:3 Reserved heading covering 5:3
+range	field	Tviburi.GuardedSTM32H7_PWR	PWR_CR3	Res6	RM0433	308	12523	12523	Bits 7:3 Reserved heading covering bit 6
+range	field	Tviburi.GuardedSTM32H7_PWR	PWR_CR3	Res7	RM0433	308	12523	12523	Bits 7:3 Reserved heading covering bit 7
+range	field	Tviburi.GuardedSTM32H7_PWR	PWR_WKUPCR	WKUPC	RM0433	311	12639	12642	Bits 5:0 WKUPCn clear wakeup pin flags
+range	field	Tviburi.GuardedSTM32H7_PWR	PWR_WKUPEPR	WKUPEN	RM0433	312	12697	12700	Bits 5:0 WKUPENn enable wakeup pins
+range	field	Tviburi.GuardedSTM32H7_PWR	PWR_WKUPEPR	WKUPP	RM0433	312	12692	12695	Bits 13:8 WKUPPn wakeup pin polarity
+range	field	Tviburi.GuardedSTM32H7_PWR	PWR_WKUPFR	WKUPF	RM0433	311	12656	12660	Bits 5:0 WKUPn wakeup pin flags
+range	bench	P2	-	-	RM0433	308	12473	12474	PWR_CR3 lower byte written once after POR
+range	bench	P4	-	-	RM0433	310	12603	12614	PWR_D3CR VOS 15:14 description, 01 is Scale 3
+range	bench	P5	-	-	RM0433	308	12475	12480	PWR_CR3 invalid LDOEN/BYPASS combination ignored
+range	field	Tviburi.GuardedSTM32H7_RCC	RCC_CSICFGR	Res23_10	RM0433	390	15620	15620	Bits 23:8 Reserved heading covering 23:10
+range	bench	R10	-	-	RM0433	386	15509	15518	RCC_CR HSION: cannot be cleared when HSI is sysclk or PLL1 ref
+range	bench	R12	-	-	DS12117	210	12725	12730	Table 111 continued: the APB clock maximum per VOS scale
+range	bench	R14	-	-	RM0433	398	15906	15909	DIVM2 prescaler not modifiable while PLL2ON = 1
+range	bench	R15	-	-	RM0433	341	13765	13770	HSI cannot be switched off if sysclk or PLL1 reference
+range	bench	R3	-	-	RM0433	401	16003	16022	DIVR1EN, DIVQ1EN, DIVP1EN writable only with PLL1 off
+range	bench	R9	-	-	RM0433	403	16092	16094	DIVR1 writable only when PLL1 disabled; DIVQ1, DIVP1, DIVN1 on p404
+range	field	Tviburi.GuardedSTM32H7_SPI	SPI_SR	SR	RM0433	2224	87297	87307	SPI_SR title, reset value and bit diagram (whole register)
+range	bench	B1	-	-	RM0433	2184	85742	85749	mode fault: NSS low or SSI low in software slave select mode
+range	field	Tviburi.GuardedSTM32_GPIOPort	GPIOx_AFRH	AFSEL[15:8]	RM0433	546	21481	21482	AFR[15:8][3:0] heading for pins 15 to 8
+range	field	Tviburi.GuardedSTM32_GPIOPort	GPIOx_AFRL	AFSEL[7:0]	RM0433	546	21451	21452	AFR[7:0][3:0] heading for pins 7 to 0 (on p546, not p545)
+range	field	Tviburi.GuardedSTM32_GPIOPort	GPIOx_PUPDR	PUPDR0	RM0433	542	21331	21335	PUPDR[15:0][1:0] templated heading for all pins
+range	field	Tviburi.GuardedSTM32_GPIOPort	GPIOx_PUPDR	PUPDR1	RM0433	542	21331	21335	PUPDR[15:0][1:0] templated heading for all pins
+range	field	Tviburi.GuardedSTM32_GPIOPort	GPIOx_PUPDR	PUPDR10	RM0433	542	21331	21335	PUPDR[15:0][1:0] templated heading for all pins
+range	field	Tviburi.GuardedSTM32_GPIOPort	GPIOx_PUPDR	PUPDR11	RM0433	542	21331	21335	PUPDR[15:0][1:0] templated heading for all pins
+range	field	Tviburi.GuardedSTM32_GPIOPort	GPIOx_PUPDR	PUPDR12	RM0433	542	21331	21335	PUPDR[15:0][1:0] templated heading for all pins
+range	field	Tviburi.GuardedSTM32_GPIOPort	GPIOx_PUPDR	PUPDR13	RM0433	542	21331	21335	PUPDR[15:0][1:0] templated heading for all pins
+range	field	Tviburi.GuardedSTM32_GPIOPort	GPIOx_PUPDR	PUPDR14	RM0433	542	21331	21335	PUPDR[15:0][1:0] templated heading for all pins
+range	field	Tviburi.GuardedSTM32_GPIOPort	GPIOx_PUPDR	PUPDR15	RM0433	542	21331	21335	PUPDR[15:0][1:0] templated heading for all pins
+range	field	Tviburi.GuardedSTM32_GPIOPort	GPIOx_PUPDR	PUPDR2	RM0433	542	21331	21335	PUPDR[15:0][1:0] templated heading for all pins
+range	field	Tviburi.GuardedSTM32_GPIOPort	GPIOx_PUPDR	PUPDR3	RM0433	542	21331	21335	PUPDR[15:0][1:0] templated heading for all pins
+range	field	Tviburi.GuardedSTM32_GPIOPort	GPIOx_PUPDR	PUPDR4	RM0433	542	21331	21335	PUPDR[15:0][1:0] templated heading for all pins
+range	field	Tviburi.GuardedSTM32_GPIOPort	GPIOx_PUPDR	PUPDR5	RM0433	542	21331	21335	PUPDR[15:0][1:0] templated heading for all pins
+range	field	Tviburi.GuardedSTM32_GPIOPort	GPIOx_PUPDR	PUPDR6	RM0433	542	21331	21335	PUPDR[15:0][1:0] templated heading for all pins
+range	field	Tviburi.GuardedSTM32_GPIOPort	GPIOx_PUPDR	PUPDR7	RM0433	542	21331	21335	PUPDR[15:0][1:0] templated heading for all pins
+range	field	Tviburi.GuardedSTM32_GPIOPort	GPIOx_PUPDR	PUPDR8	RM0433	542	21331	21335	PUPDR[15:0][1:0] templated heading for all pins
+range	field	Tviburi.GuardedSTM32_GPIOPort	GPIOx_PUPDR	PUPDR9	RM0433	542	21331	21335	PUPDR[15:0][1:0] templated heading for all pins
+range	bench	G1	-	-	DS12117	89	5317	5322	Table 9 PA5 row; AF6 column
+range	bench	G2	-	-	DS12117	68	3632	3633	Table 8 PH2 row; package columns
+range	field	Tviburi.GuardedSTM32_Timer	TIMx_AF1	BKCMP1E	RM0433	1620	63688	63694	TIM1_AF1 bit 1 BKCMP1E
+range	field	Tviburi.GuardedSTM32_Timer	TIMx_AF1	BKCMP1P	RM0433	1620	63659	63665	TIM1_AF1 bit 10 BKCMP1P
+range	field	Tviburi.GuardedSTM32_Timer	TIMx_AF1	BKCMP2E	RM0433	1620	63681	63687	TIM1_AF1 bit 2 BKCMP2E
+range	field	Tviburi.GuardedSTM32_Timer	TIMx_AF1	BKCMP2P	RM0433	1620	63652	63658	TIM1_AF1 bit 11 BKCMP2P
+range	field	Tviburi.GuardedSTM32_Timer	TIMx_AF1	BKDF1BK0E	RM0433	1620	63673	63679	TIM1_AF1 bit 8 BKDF1BK0E
+range	field	Tviburi.GuardedSTM32_Timer	TIMx_AF1	BKINE	RM0433	1621	63697	63703	TIM1_AF1 bit 0 BKINE (continues from p1620)
+range	field	Tviburi.GuardedSTM32_Timer	TIMx_AF1	BKINP	RM0433	1620	63666	63672	TIM1_AF1 bit 9 BKINP
+range	field	Tviburi.GuardedSTM32_Timer	TIMx_AF1	ETRSEL[1:0]	RM0433	1619	63634	63645	ETRSEL[3:0] at bits 17:14; the guard splits it
+range	field	Tviburi.GuardedSTM32_Timer	TIMx_AF1	ETRSEL[3:2]	RM0433	1619	63634	63645	ETRSEL[3:0] at bits 17:14; the guard splits it
+range	field	Tviburi.GuardedSTM32_Timer	TIMx_AF1	Res13_12	RM0433	1619	63648	63648	Bits 13:12 Reserved heading
+range	field	Tviburi.GuardedSTM32_Timer	TIMx_AF1	Res31_18	RM0433	1619	63633	63633	Bits 31:18 Reserved heading
+range	field	Tviburi.GuardedSTM32_Timer	TIMx_AF1	Res7_3	RM0433	1620	63680	63680	Bits 7:3 Reserved heading
+range	field	Tviburi.GuardedSTM32_Timer	TIMx_AF2	BK2CMP1E	RM0433	1622	63758	63764	TIM1_AF2 bit 1 BK2CMP1E
+range	field	Tviburi.GuardedSTM32_Timer	TIMx_AF2	BK2CMP1P	RM0433	1621	63726	63732	TIM1_AF2 bit 10 BK2CMP1P
+range	field	Tviburi.GuardedSTM32_Timer	TIMx_AF2	BK2CMP2E	RM0433	1622	63751	63757	TIM1_AF2 bit 2 BK2CMP2E
+range	field	Tviburi.GuardedSTM32_Timer	TIMx_AF2	BK2CMP2P	RM0433	1621	63719	63725	TIM1_AF2 bit 11 BK2CMP2P
+range	field	Tviburi.GuardedSTM32_Timer	TIMx_AF2	BK2DF1BK1E	RM0433	1622	63743	63749	TIM1_AF2 bit 8 BK2DF1BK1E
+range	field	Tviburi.GuardedSTM32_Timer	TIMx_AF2	BK2INE	RM0433	1622	63765	63771	TIM1_AF2 bit 0 BK2INE
+range	field	Tviburi.GuardedSTM32_Timer	TIMx_AF2	BK2INP	RM0433	1621	63733	63739	TIM1_AF2 bit 9 BK2INP
+range	field	Tviburi.GuardedSTM32_Timer	TIMx_AF2	Res31_12	RM0433	1621	63718	63718	Bits 31:12 Reserved heading
+range	field	Tviburi.GuardedSTM32_Timer	TIMx_AF2	Res7_3	RM0433	1622	63750	63750	Bits 7:3 Reserved heading
+range	field	Tviburi.GuardedSTM32_Timer	TIMx_ARR	Res31_16	RM0433	1609	63141	63145	TIMx_ARR title and diagram; only bits 15:0 are shown
+range	field	Tviburi.GuardedSTM32_Timer	TIMx_CCMR3	OC5M[2:0]	RM0433	1617	63552	63553	OC5M[3:0] at bits 16, 6:4; the guard splits it
+range	field	Tviburi.GuardedSTM32_Timer	TIMx_CCMR3	OC6M[2:0]	RM0433	1617	63543	63544	OC6M[3:0] at bits 24, 14:12; the guard splits it
+range	field	Tviburi.GuardedSTM32_Timer	TIMx_CCR1	Res31_16	RM0433	1610	63176	63181	TIMx_CCR1 title and diagram; only bits 15:0 are shown
+range	field	Tviburi.GuardedSTM32_Timer	TIMx_CCR2	Res31_16	RM0433	1611	63198	63203	TIMx_CCR2 title and diagram; only bits 15:0 are shown
+range	field	Tviburi.GuardedSTM32_Timer	TIMx_CCR3	Res31_16	RM0433	1611	63218	63223	TIMx_CCR3 title and diagram; only bits 15:0 are shown
+range	field	Tviburi.GuardedSTM32_Timer	TIMx_CCR4	Res31_16	RM0433	1612	63241	63246	TIMx_CCR4 title and diagram; only bits 15:0 are shown
+range	field	Tviburi.GuardedSTM32_Timer	TIMx_CCR6	Res31_16	RM0433	1619	63605	63610	TIMx_CCR6 title and diagram; only bits 15:0 are shown
+range	field	Tviburi.GuardedSTM32_Timer	TIMx_CR1	Res31_16	RM0433	1588	62118	62122	TIMx_CR1 title and diagram; only bits 15:0 are shown
+range	field	Tviburi.GuardedSTM32_Timer	TIMx_DCR	Res31_16	RM0433	1615	63459	63464	TIMx_DCR title and diagram; only bits 15:0 are shown
+range	field	Tviburi.GuardedSTM32_Timer	TIMx_DIER	Res31_16	RM0433	1594	62443	62448	TIMx_DIER title and diagram; only bits 15:0 are shown
+range	field	Tviburi.GuardedSTM32_Timer	TIMx_EGR	Res31_16	RM0433	1598	62597	62601	TIMx_EGR title and diagram; only bits 15:0 are shown
+range	field	Tviburi.GuardedSTM32_Timer	TIMx_PSC	Res31_16	RM0433	1609	63127	63131	TIMx_PSC title and diagram; only bits 15:0 are shown
+range	field	Tviburi.GuardedSTM32_Timer	TIMx_RCR	Res31_16	RM0433	1610	63157	63161	TIMx_RCR title and diagram; only bits 15:0 are shown
+range	field	Tviburi.GuardedSTM32_Timer	TIMx_SMCR	SMS[2:0]	RM0433	1594	62409	62411	SMS[3:0] at bits 16, 2:0 (on p1594, not p1592)
+range	field	Tviburi.GuardedSTM32_Timer	TIMx_SMCR	TS[2:0]	RM0433	1593	62390	62392	TS[4:0] at bits 21:20, 6:4 (on p1593, not p1592)
+range	field	Tviburi.GuardedSTM32_Timer	TIMx_SMCR	TS[4:3]	RM0433	1593	62390	62392	TS[4:0] at bits 21:20, 6:4; the guard splits it
+range	field	Tviburi.GuardedSTM32_Timer	TIMx_TISEL	Res15_12	RM0433	1626	63947	63947	Bits 15:12 Reserved heading
+range	field	Tviburi.GuardedSTM32_Timer	TIMx_TISEL	Res23_20	RM0433	1626	63943	63943	Bits 23:20 Reserved heading
+range	field	Tviburi.GuardedSTM32_Timer	TIMx_TISEL	Res31_28	RM0433	1626	63939	63939	Bits 31:28 Reserved heading
+range	field	Tviburi.GuardedSTM32_Timer	TIMx_TISEL	Res7_4	RM0433	1626	63951	63951	Bits 7:4 Reserved heading
+range	field	Tviburi.GuardedSTM32_Timer	TIMx_TISEL	TI1SEL[3:0]	RM0433	1626	63952	63955	Bits 3:0 TI1SEL
+range	field	Tviburi.GuardedSTM32_Timer	TIMx_TISEL	TI2SEL[3:0]	RM0433	1626	63948	63950	Bits 11:8 TI2SEL
+range	field	Tviburi.GuardedSTM32_Timer	TIMx_TISEL	TI3SEL[3:0]	RM0433	1626	63944	63946	Bits 19:16 TI3SEL
+range	field	Tviburi.GuardedSTM32_Timer	TIMx_TISEL	TI4SEL[3:0]	RM0433	1626	63940	63942	Bits 27:24 TI4SEL
+range	bench	T1	-	-	RM0433	1615	63427	63434	BDTR LOCK[1:0] levels; level 2 locks CC polarity bits
+range	bench	T2	-	-	RM0433	1615	63427	63439	BDTR LOCK[1:0] description; LOCK bits written once after reset
+range	bench	P6	-	-	RM0433	308	12475	12477	an invalid LDOEN/BYPASS pair locks PWR_CR3 and ignores later writes

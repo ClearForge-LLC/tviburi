@@ -15,22 +15,25 @@
 # Exit 0 only if every mutant run was killed. Same environment as tests/spike.sh (TVIBURI_CI, scratch).
 # Before any run, every selected row's old text must occur exactly once in its file (TVI-WO-1309 S7, 1309-F21): a row that
 # does not is printed `STALE` and counts as not killed, and the run goes on with the rest. It never aborts the run.
-#   tests/mutants.sh --labelled LOG...   each test in a tests/spike.sh output that makes several checks, each with its own
-#                                        label: `labelled <test>` (TVI-WO-1312 F29; a CI shard's record of its clean cases),
-#                                        then `labelled-record` once every log was read (exit 1 and none otherwise).
-#   tests/mutants.sh --unlabelled RAN... from the records' `labelled` lines: each row of this tree's tests/mutants.tsv whose
-#                                        expect names such a test without a label (exit 1); a record whose shard ran cases
-#                                        without its one `labelled-record`, or no `labelled` line at all (exit 2).
+#   tests/mutants.sh --labelled LOG...   each test in a tests/spike.sh output that makes several checks: `labelled <test>`
+#                                        if each has its own label, else `plain <test>` (TVI-WO-1312 F29, TVI-WO-1316 F9; a
+#                                        CI shard's record of its clean cases), then `labelled-record` once every log was
+#                                        read (exit 1 and none otherwise).
+#   tests/mutants.sh --unlabelled RAN... from the records: each row of this tree's tests/mutants.tsv whose expect names a
+#                                        `labelled` test without a label, or a `plain` test at all (exit 1); a record whose
+#                                        shard ran cases without its one `labelled-record`, or no `labelled` line (exit 2).
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")/.." && pwd)
 # A check line of a test's block, b[i], counted: c checks, and plain if a label is not a lower-case word or repeats. A test
-# with c > 1 and not plain makes several labelled checks, so a row must name one (F24); the one home of that rule.
+# with c > 1 makes several checks, so a row must name one of its labels (F24), and a plain one has none a row can name
+# (TVI-WO-1316 F9: its checks must be labelled first); the one home of that rule.
 count='if (b[i] ~ /^(ok  |FAIL) /) { c++; x = substr(b[i], 6); sub(/: .*/, "", x); if (x !~ /^[a-z0-9][a-z0-9.-]*$/ || seen[x]++) plain = 1 }'
 case "${1:-}" in
   --labelled) shift   # then `labelled-record`, only once every log was read: a shard whose count failed records none (#113 review, 3)
     awk '/^RAN / { c = 0; plain = 0; split("", seen); for (i = 0; i < n; i++) '"$count"'
-                        if (c > 1 && !plain) print "labelled " substr($0, 5); n = 0; next }
+                        if (c > 1 && !plain) print "labelled " substr($0, 5); else if (c > 1) print "plain " substr($0, 5)
+                        n = 0; next }
               { b[n++] = $0 }' "$@" || exit 1
     echo labelled-record; exit 0 ;;
   --unlabelled) shift
@@ -40,8 +43,11 @@ case "${1:-}" in
     done
     L=$(sed -n 's/^labelled //p' "$@" | sort -u)
     [ -n "$L" ] || { echo "no record names a labelled test: no clean case recorded its checks"; exit 2; }
-    bad=$(L=$L awk -F'\t' 'BEGIN { n = split(ENVIRON["L"], a, "\n"); for (i = 1; i <= n; i++) s[a[i]] = 1 }
-      $1 !~ /^(#|$)/ && $6 !~ /:/ && ($6 in s) { print $1 " expects " $6 ", a test whose clean run makes several labelled checks: the row must name one" }' \
+    bad=$(L=$L P=$(sed -n 's/^plain //p' "$@" | sort -u) awk -F'\t' 'BEGIN { n = split(ENVIRON["L"], a, "\n"); for (i = 1; i <= n; i++) s[a[i]] = 1
+                                                                     n = split(ENVIRON["P"], a, "\n"); for (i = 1; i <= n; i++) p[a[i]] = 1 }
+      $1 !~ /^(#|$)/ { t = $6; sub(/:.*/, "", t) }
+      $1 !~ /^(#|$)/ && $6 !~ /:/ && ($6 in s) { print $1 " expects " $6 ", a test whose clean run makes several labelled checks: the row must name one" }
+      $1 !~ /^(#|$)/ && (t in p) { print $1 " expects " $6 ", a test whose clean run makes several checks without a label for each: label them first" }' \
       "$here/tests/mutants.tsv")
     [ -z "$bad" ] || { echo "$bad"; exit 1; }
     exit 0 ;;
@@ -159,14 +165,18 @@ while IFS=$'\t' read -r id file old new tests expect extra; do
   TVIBURI_TESTS="$tests" TVIBURI_SCRATCH="$work" "$here/tests/spike.sh" "$tree" >"$work/$id.log" 2>&1 || rc=$?
   mem=$(oomed "$id")
   # The expected test's block: its lines before its `RAN` line, after the previous one.
+  # A plain block is needlabel only beside an `ok` line (TVI-WO-1316 F-S2-8, ruled (d)): a helper's diagnostic may begin `FAIL `
+  # (tests/1309/baselines.py), never `ok`, so an `ok` beside a failure proves two real checks. A plain test whose mutant fails
+  # every check is left to the clean run's `plain` record and --unlabelled, which CI runs over every shard.
   got=$(awk -v t="${expect%%:*}" -v l="${expect#*:}" -v labelled="$([ "$expect" != "${expect#*:}" ] && echo 1)" '
     /^RAN / { if (substr($0, 5) == t) for (i = 0; i < n; i++) {
                 if (b[i] ~ /^FAIL [^ ]+: no verdict \(/) nv = 1
                 else if (b[i] ~ /^FAIL / && (!labelled || index(b[i], "FAIL " l ": ") == 1)) hit = 1
+                if (b[i] ~ /^ok  /) ok = 1
                 '"$count"' }
               n = 0; next }
     { b[n++] = $0 }
-    END { print nv ? "noverdict" : (!labelled && c > 1 && !plain) ? "needlabel" : hit ? "hit" : "miss" }' "$work/$id.log")
+    END { print nv ? "noverdict" : (!labelled && c > 1 && !plain) ? "needlabel" : (c > 1 && plain && ok) ? "needlabel" : hit ? "hit" : "miss" }' "$work/$id.log")
   invalid() {
     local x
     # TVI-WO-1316 F33, TVI-WO-1320: a run that ran out of memory is no verdict (oomed, above); first, since a killed rustc
@@ -212,7 +222,7 @@ while IFS=$'\t' read -r id file old new tests expect extra; do
     echo "BROKEN $id (${expect%%:*} gave no verdict; log $work/$id.log)"
     alive=$((alive + 1))
   elif [ $rc -eq 1 ] && [ "$got" = needlabel ]; then
-    echo "WRONG  $id (expects $expect, a test that makes several labelled checks: the row must name one; log $work/$id.log)"
+    echo "WRONG  $id (expects $expect, a test that makes several checks: the row must name one of their labels, which must be its own slugs; log $work/$id.log)"
     alive=$((alive + 1))
   elif [ $rc -eq 1 ] && [ "$got" = hit ]; then
     echo "killed $id by: $expect"; killed=1

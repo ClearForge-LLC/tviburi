@@ -2,10 +2,7 @@
 # a comment, or a string a record or the ledger carries. tools/tviburi-route's inventory fails on a name not listed here
 # (a new reader: make the path code, or list it after checking it only cites) and on a row that no longer holds.
 # Checked by hand 2026-11-24 (TVI-WO-1202), every row read in its file. FILE<tab>NAME.
-# TVI-WO-1206 (A), ruled 2026-11-27T00:10Z: the release reads TVI-WO-0100b.rm0433.md, TVI-WO-1300.rm0433.md and TVI-WO-1206.rm0433.md (their A-rows), so they route as code (tools/tviburi-route READ_DOCS) and a file naming them is listed no more; tools/tviburi-release/src/main.rs names their directory, docs/, to read them (HOMES).
-docs/work-orders/TVI-WO-0100b.rm0433.md	FEEDBACK.md
-docs/work-orders/TVI-WO-0100b.rm0433.md	architecture.md
-docs/work-orders/TVI-WO-1300.rm0433.md	architecture.md
+# TVI-WO-1206 (A), ruled 2026-11-27T00:10Z, until TVI-WO-1316 F17: the release read TVI-WO-0100b.rm0433.md, TVI-WO-1300.rm0433.md and TVI-WO-1206.rm0433.md (their A-rows), so they routed as code (READ_DOCS) and a file naming them was not listed. Since F17 the A-rows are model/acknowledged.tsv's: see the F17 note below.
 firmware/gpio.rs	TVI-WO-1301.rm0433.md
 firmware/timer.rs	TVI-WO-1302.measure.md
 model/bench-checks.tsv	FEEDBACK.md
@@ -49,7 +46,6 @@ tests/1301/replay-1301.sh	TVI-WO-1302.measure.md
 tests/1302/fields.py	TVI-WO-1302.measure.md
 tests/1302/timer.sh	TVI-WO-1302.measure.md
 tools/tviburi-route/src/main.rs	CLAUDE.md
-tools/tviburi-release/src/main.rs	docs/
 tools/tviburi-route/src/main.rs	docs/
 tools/tviburi-route/src/main.rs	FEEDBACK.md
 tools/tviburi-route/src/main.rs	LICENSE-APACHE
@@ -146,3 +142,44 @@ spike/1316/PREDICTIONS.md	FEEDBACK.md
 spike/1316/PREDICTIONS.md	TVI-WO-1312.FEEDBACK.md
 spike/1316/PREDICTIONS.md	docs/
 spike/1316/measure/prose-hash.sh	docs/
+# TVI-WO-1316 F17 (ruled 2026-12-25T14:30Z), read in each file 2026-12-26: the A-rows live in model/acknowledged.tsv, so the release
+# reads no .rm0433.md file, READ_DOCS and HOMES are gone, and TVI-WO-0100b/1206/1300.rm0433.md route as documentation (the rows
+# above that named them, or docs/ from tools/tviburi-release, go). Each file below cites them: a comment, a ledger reason string
+# (rcc.sh, the guards), acknowledged.tsv's home column, or check-rows.py's docstring (it opens the path it is given). One reads
+# one: spike/1316/measure/prose-hash.sh edits TVI-WO-1206.rm0433.md in a copy of the tree, the planted-edit proof that
+# such an edit leaves the release hash unchanged, run by hand on Furnace and by no CI job.
+firmware/flash.rs	TVI-WO-1300.rm0433.md
+firmware/pwr.rs	TVI-WO-1300.rm0433.md
+firmware/rcc.rs	TVI-WO-1300.rm0433.md
+firmware/spi1.rs	TVI-WO-0100b.rm0433.md
+model/GuardedSTM32H7_RCC.cs	TVI-WO-0100b.rm0433.md
+model/GuardedSTM32H7_RCC.cs	TVI-WO-1300.rm0433.md
+model/GuardedSTM32H7_SPI.cs	TVI-WO-0100b.rm0433.md
+model/acknowledged.tsv	TVI-WO-0100b.rm0433.md
+model/acknowledged.tsv	TVI-WO-1206.rm0433.md
+model/acknowledged.tsv	TVI-WO-1300.rm0433.md
+model/acknowledged.tsv	docs/
+model/tviburi-nucleo-h753zi.repl	TVI-WO-1300.rm0433.md
+spike/1206/check-rows.py	TVI-WO-1206.rm0433.md
+spike/1206/readings.py	TVI-WO-1206.rm0433.md
+spike/1316/PREDICTIONS.md	TVI-WO-0100b.rm0433.md
+spike/1316/PREDICTIONS.md	TVI-WO-1206.rm0433.md
+spike/1316/PREDICTIONS.md	TVI-WO-1300.rm0433.md
+spike/1316/RESULTS.md	TVI-WO-1206.rm0433.md
+spike/1316/measure/prose-hash.sh	TVI-WO-1206.rm0433.md
+tests/1300/allowlist.py	TVI-WO-1300.rm0433.md
+tests/1300/rcc.sh	TVI-WO-1206.rm0433.md
+tests/1300/rcc.sh	TVI-WO-1300.rm0433.md
+tests/1300/replay-1300.sh	TVI-WO-1300.rm0433.md
+tests/conditions.resc	TVI-WO-0100b.rm0433.md
+tests/mutants.tsv	TVI-WO-0100b.rm0433.md
+tests/mutants.tsv	TVI-WO-1300.rm0433.md
+tools/tviburi-release/src/main.rs	TVI-WO-0100b.rm0433.md
+tools/tviburi-release/src/main.rs	TVI-WO-1206.rm0433.md
+tools/tviburi-release/src/main.rs	TVI-WO-1300.rm0433.md
+tools/tviburi-route/src/main.rs	TVI-WO-1300.rm0433.md
+# TVI-WO-1316 stage 2's adversarial pass, read 2026-12-28: t_identity's id-prose case edits TVI-WO-1206.rm0433.md in a copy of the tree to prove the release does not read it (F17), as spike/1316/measure/prose-hash.sh does on Furnace; listed as a citation on the same terms. Mutant 1316-79 (tests/mutants.tsv) names it as the read it plants.
+tests/mutants.tsv	docs/
+tests/mutants.tsv	TVI-WO-1206.rm0433.md
+tests/spike.sh	docs/
+tests/spike.sh	TVI-WO-1206.rm0433.md

@@ -255,7 +255,7 @@ sys.exit(0 if len(f) == 31 and len({r[\"register\"] for r in f}) == 10 and pairs
     PLATFORM_SED='s/^    mode: "enforcing"$/    mode: "recorded"/' run_case opendrain - "$clk" 'sysbus WriteDoubleWord 0x58020404 0x3' \
       'sysbus WriteDoubleWord 0x58020400 0xFFFFFEB1' 'sysbus WriteDoubleWord 0x58020404 0x2' 'sysbus WriteDoubleWord 0x58020404 0x3' \
       'sysbus WriteDoubleWord 0x58020400 0xFFFFFEB5'
-    check "opendrain: port B recorded: PB0 put in output mode with OT0 = 1, by MODER then again by OTYPER, and PB1 by MODER, each records TVI-GPIO-OPENDRAIN, unmodeled, naming the pin, and nothing else (OT on analog and input pins; OT0 cleared)" \
+    check "opendrain-recorded: port B: PB0 put in output mode with OT0 = 1, by MODER then again by OTYPER, and PB1 by MODER, each records TVI-GPIO-OPENDRAIN, unmodeled, naming the pin, and nothing else (OT on analog and input pins; OT0 cleared)" \
       "python3 -I -c '
 import json, sys
 recs = [json.loads(l.split(\"gpioPortB: \", 1)[1]) for l in open(sys.argv[1]) if \"gpioPortB: {\\\"tviburi\\\":\\\"would-refuse\" in l]
@@ -263,7 +263,7 @@ sys.exit(0 if [(r[\"rule\"], r[\"kind\"], r[\"access\"][\"offset\"], r[\"bit\"])
 ' '$work/opendrain/renode-log.txt'"
     # Enforcing (the port as every CI boot runs it): OT0 set, then PB0 to output refuses at the MODER write.
     run_case opendrain-enf - "$clk" 'sysbus WriteDoubleWord 0x58020404 0x1' 'sysbus WriteDoubleWord 0x58020400 0xFFFFFEBD'
-    check "opendrain: port B enforcing: PB0 put in output mode with OT0 = 1 refuses TVI-GPIO-OPENDRAIN, unmodeled, at the MODER write, its first record" \
+    check "opendrain-enforcing: port B: PB0 put in output mode with OT0 = 1 refuses TVI-GPIO-OPENDRAIN, unmodeled, at the MODER write, its first record" \
       "[ \$rc = 3 ] && first opendrain-enf 'r[\"rule\"] == \"TVI-GPIO-OPENDRAIN\" and r[\"kind\"] == \"unmodeled\" and r[\"register\"] == \"GPIOB_MODER\" and r[\"bit\"] == \"pin 0: MODER = 01 with OT = 1\"'" ;;
   twoaddr)
     PLATFORM_SED='$a\
@@ -284,7 +284,7 @@ tviburiGpioA: @ {\
     run_case "$t" "$t" "$run" "${marks[@]}" 'echo "R-GreenLED"' 'sysbus.gpioPortB.GreenLED State'
     check "$t: ODR set on PB0 and PB0 made an output, in the firmware's order: GreenLED lit (p537); the switch drives the latched ODR" \
       "passes $t && [ \"\$(readout $t GreenLED)\" = True ]"
-    [ $t != analogout ] || check "analogout: IDR0 reads the driven pin, 1 (p537)" "[ \$(bit \$(readmark analogout) 0) = 1 ]" ;;
+    [ $t != analogout ] || check "analogout-idr: IDR0 reads the driven pin, 1 (p537)" "[ \$(bit \$(readmark analogout) 0) = 1 ]" ;;
   analoghold)
     run_case analoghold analoghold "$run" "${marks[@]}" 'echo "R-GreenLED"' 'sysbus.gpioPortB.GreenLED State'
     check "analoghold: PB0 driven high, then analog: nothing drives it, so it is low (GreenLED dark, p539; ruled 2026-11-24T01:05Z); IDR0 reads 0 (p539)" \
