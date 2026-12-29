@@ -241,6 +241,7 @@ Stage 2 (F9's labels and `needlabel`, F17, the citation index and its Furnace lo
   | `MuxDef` `SPI123SEL` `414`→`415` | `MuxDef SPI123SEL - -: its page, RM0433 p415, does not hold it` | `cites p415, not p414`; … |
   | `Lqfp144` `PA0:34:68`→`69` (inside Table 8) | `Lqfp144 PA0 - -: its page, DS12117 p69, does not hold it` | `cites p69, not p68`; `excerpt is on DS12117 p68, …` |
   | `Lqfp144` `PA0:34:68`→`89` (outside) | `Lqfp144 PA0 - -: its page, DS12117 p89, does not hold it` (with the caption check) | `cites p89, not p68`; … |
+  | `AfTable` `PC1:91`→`92` (delta review; on `059c8c9`) | `AfTable PC1 - -: its page, DS12117 p92, does not hold it` | `cites p92, not p91`; `excerpt is on DS12117 p91, …` |
 
   - Each CI run also refused the stale `inputs sha256`.
   - The unplanted head passed both runs.
@@ -248,3 +249,35 @@ Stage 2 (F9's labels and `needlabel`, F17, the citation index and its Furnace lo
   - The head plant passed only because its Furnace run rewrote the log in the clone first.
   - The log is re-run here, and CI's step was re-checked on a fresh clone of the final head with no Furnace run before it: `e0a17d7`, PAGES PASS.
 - **Unit mutants:** all 62 of 1316's on `pages.rs` and `cites.rs` killed on the host at `e0a17d7`, each by a named test.
+
+### #149's delta review (12-29 01:25Z): fixed, in the same PR
+
+Every claim below was written after its run, on `059c8c9`.
+
+- **Blocking: Table 9's letter-spaced pin had no right bound.**
+  - `P C 1 ` also began PC10's row, so a `PC1` row moved to the next page passed whenever that page letter-spaced a PC1x row.
+  - Fixed with `Pin`'s bound: after the spaced name, the next character (spaces ignored) is no digit. Mutant 1316-96 (the bound removed) is killed.
+  - **Measured on Furnace, with the Rust rule itself** (`on_page` over the held DS12117 text, in a scratch copy of the crate with one ignored test added):
+
+    | Table | Rows | On its own page | Also on another page of its table |
+    |---|---|---|---|
+    | 9 (p89-100), before the fix | 168 | 168 | 6: PC1→92, PD1→93, PG1→97, PH1→98, PI1→99, PJ1→100 |
+    | 9, after | 168 | 168 | 0 |
+    | 8 (p64-88), after | 168 | 168 | 0 |
+
+    That replaces the Python prototype as the evidence for Table 8's 168/168.
+  - Plant: `AfTable` `PC1:91`→`92` gives `AfTable PC1 - -: its page, DS12117 p92, does not hold it` (Furnace). CI gives `cites p92, not p91` and `excerpt is on DS12117 p91, a page its row does not cite`.
+- **A table read whole or refused, by name.** One unit test, `a_guard_table_is_read_whole_or_refused`, holds each case, with one mutant per guard, each killed:
+  - a `const string` table line that does not end in `";` (one split with `" +`): 1316-97;
+  - **a commented-out row is refused, never skipped** (my call, as the review left it open), in all four readers: in a `//` or `/*` comment, or on a `*` block line. A comment that holds no row (`// two rows`) is not refused. 1316-98 (the shared helper), 1316-99 (Oscillators' tuples);
+  - a `MuxDef` with fewer than six arguments on its line, by name, not by a panic on its page argument: 1316-100;
+  - the reader's `MuxDef` count must equal the `new MuxDef (` constructions in the file, however spaced or broken across lines. `new MuxDef (`, `new MuxDef` then a line break, and `new  MuxDef(` are each refused as `the source constructs 2 and the reader read 1`. 1316-101.
+  - Re-anchored to the restructured readers, still killed: 1316-83, -85, -89, -92.
+- **Known limit (no code):** anyone who edits `pages.tsv`, `pages.log` and `pages.log.sha256` together can still pass a wrong citation through CI, and only review catches it. That predates this PR (R1): the log's pin binds the index to a Furnace run only as far as review checks that the run happened.
+- **Re-run, on `059c8c9`:**
+  - `cargo test`: 49 pass, 0 warnings.
+  - `held-pages.sh --write`: PASS. The index is unchanged (sha `65e66a01…`, 564 pages, 2,247 excerpts); `inputs sha256` is `176f3767…`.
+  - All seven plants (the six above plus PC1) were refused by name on Furnace and refused by CI.
+  - `pages-check` on a fresh clone, with no Furnace run before it: PAGES PASS.
+  - All 68 of 1316's unit mutants on `pages.rs` and `cites.rs` killed on the host.
+- **A lesson for the next builder:** `tviburi-route stale` exits 0 even when it lists stale rows, so read its output and never its exit code. Four rows went stale in this round and were caught by reading it.
