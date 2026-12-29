@@ -191,3 +191,44 @@ Stage 2 (F9's labels and `needlabel`, F17, the citation index and its Furnace lo
 
 **Reduction pass (diff):** −12 net · 1 duplicate removed (the index's `held` page count, a copy of `HELD`) · 2 dead paths removed (the write-only `SHARE` column, and the one-use `Source::defaults`) · 0 protected kept · 5 findings above (F-S2-2, F-S2-5's log lines, F-S2-6, and the `--unlabelled` awk and `needlabel` overlap, both kept). The adversarial pass also made `furnace`'s two refusal gates one.
 
+
+### #149's independent review (12-29 00:10Z): fixed, in the same PR
+
+- **B1, fixed: an excerpt off its cited page is refused, never marked.**
+  - `index()` refuses it, naming the page the rule found: `… its excerpt is on RM0433 p414, a page its citation (p417) does not name: refused, never moved`.
+  - CI's `check()` refuses any excerpt row on a page its row does not cite, whatever its mark. The `off-page` mark is gone, from the index's format and from the log's count line.
+  - The nearest heading only names the error now; it never moves a citation (Q3, as ruled). 1316-68's guard, a range row on an uncited page, became that one refusal, so its row is removed.
+  - Plant: bench row R2's `§8.7.20 p414` changed to `p417`, refused by the Furnace run and by CI (PLANTS below).
+  - Mutants: 1316-81 (the refusal turned back into a mark) and 1316-82 (CI's refusal dropped).
+- **B2, fixed: the guards' computed citations are indexed.**
+  - `COMPUTED` names three tables, each read from its release source: `AfTable` (DS12117 Table 9), `Oscillators` and `MuxDef` (RM0433).
+  - Each table row is a citation with its own excerpt, found on its cited page alone:
+    - an `AfTable` row: a line on its page that begins with the pin (the held text spells some letter by letter, `P C 0`);
+    - an `Oscillators` row: NAME's bit heading on PAGE, and §8.5.2's "does not allow programming the NAME bit" on PROSE;
+    - a `MuxDef` row: FIELD's heading with its bits, on PAGE.
+  - **Why excerpts, not page rows alone:** after the change, every page of Table 9 (p89-100) is indexed, so `PA0:89`→`93` would land on an indexed page and pass. Held to its own page, it is refused.
+  - A table not found in its source, or one that reads no row, is refused, so a renamed table cannot read as no citations.
+  - The index gained the 9 pages the review named (DS12117 90, 91, 93-99) and 181 excerpts (168 Table 9 rows, 6 oscillator, 7 `MuxDef`). It now holds 564 pages and 2,079 excerpts. No existing row changed.
+  - Plants: `PA0:89`→`93`, HSI's §8.5.2 page `341`→`347`, `SPI123SEL`'s `414`→`415`, each refused by the Furnace run and by CI (PLANTS below).
+  - Mutants: 1316-83..89 and 91, one per reader, plus the empty-table refusal, the missing source, the own-page search, the letter-spaced pin and the inputs hash.
+- **A fourth computed source, found by the survey, held for a ruling (posted 12-29):** `GPIOPort.cs`'s `Lqfp144` (DS12117 Table 8, `"Table 8 p" + b8.Page` at `:855`, `:860`).
+  - Its pages, 64-88, are all indexed today through the literal `Table 8 p64-88` at `:860`.
+  - Not read in this PR, as the ruling required. The recommendation: a fourth reader of the same shape.
+- **The range form, fixed:** a range whose last page repeats its `p` now reads as the range; before, it read as its two ends. No release source writes it today. Plant: the scanner's unit test. Mutant: 1316-80.
+- **Known limits (no code, as ruled):**
+  - A prose citation changed to another page the index already holds passes CI, so only review catches it. Computed citations are not in this class (B2's excerpts).
+  - `DS12117 Rev 10: Table 9 p95` resolves to its file's default document, because `: ` ends the clause (F-S2-4's class).
+- **PLANTS (12-29):** each ran on a clone of `3641ef3` with one edit. `tests/ci/held-pages.sh` (Furnace) refused each, and so did CI's step (`pages-check` on its built release):
+
+  | Plant | The Furnace run | CI |
+  |---|---|---|
+  | bench R2 `§8.7.20 p414`→`p417` (B1) | `bench R2 - -: its excerpt is on RM0433 p414, a page its citation (p371,372,417,412) does not name` | `cites p371,372,417,412, not p371,372,414,412`; `excerpt is on RM0433 p414, a page its row does not cite` |
+  | `AfTable` `PA0:89`→`93` | `AfTable PA0 - -: its page, DS12117 p93, does not hold it` | `cites p93, not p89`; `excerpt is on DS12117 p89, …` |
+  | `Oscillators` HSI `341`→`347` | `Oscillators HSION prose -: its page, RM0433 p347, does not hold it` | `cites p347, not p341`; … |
+  | `MuxDef` `SPI123SEL` `414`→`415` | `MuxDef SPI123SEL - -: its page, RM0433 p415, does not hold it` | `cites p415, not p414`; … |
+
+  - Each CI run also refused the stale `inputs sha256`.
+  - The unplanted head passed both runs.
+- **Caught before the push:** `3641ef3`'s log was stale. I added a unit assertion to `pages.rs`, one of the hashed rules, after the `--write` run, so `inputs sha256` moved.
+  - The head plant passed only because its Furnace run rewrote the log in the clone first.
+  - The log is re-run here, and CI's step was re-checked on a fresh clone of the final head with no Furnace run before it.
