@@ -1134,7 +1134,7 @@ BS27-nrsToPer	model/GuardedSTM32H7_RCC.cs	!pll1qRan && m.Def.Sources[m.Selector]
 1323-18-keepPrune	tests/mutants.sh	\\( -name '*.tree' -o -name 'mutants.*' -o -name src \\) -prune	\\( -name nosuch \\) -prune	keep	keep:kept
 1323-19-keepUnset	tests/mutants.sh	[ -z "${TVIBURI_KEEP:-}" ] || { [ "$killed"	[ -z "${TVIBURI_KEEP:=$work/keep}" ] || { [ "$killed"	keep	keep:unset
 # TVI-WO-1324 (#147's review): t_mutstale's nested runs keep nothing; the lint's listings, -ec, --count and words; kept.tsv's run column and failed line.
-1324-01-mutstaleKeep	tests/spike.sh	env -u TVIBURI_MUTANTS -u TVIBURI_KEEP TVIBURI_SCRATCH="$work" "$src/tests/mutants.sh" "$t" >"$o"	env -u TVIBURI_MUTANTS TVIBURI_SCRATCH="$work" "$src/tests/mutants.sh" "$t" >"$o"	mutstale	mutstale:nokeep
+1324-01-mutstaleKeep	tests/spike.sh	nested() { env -u TVIBURI_MUTANTS -u TVIBURI_KEEP TVIBURI_SCRATCH=	nested() { env -u TVIBURI_MUTANTS TVIBURI_SCRATCH=	mutstale	mutstale:nokeep
 1324-02-lintListing	tests/spike.sh	grep(?=(?:[^|&;]|>&)*?\\s-[A-Za-z]*[rR])(?=(?:[^|&;]|>&)*?\\s-[A-Za-z]*l)	grep -r[A-Za-z]*l	pipes	pipes:lintplant
 1324-03-lintEc	tests/spike.sh	grep (?:-(?:(?![efmABCDd])[A-Za-z0-9])*c[A-Za-z0-9]*|--count)	grep (?:-[A-Za-z]*c[A-Za-z0-9]*|--count)	pipes	pipes:lintplant
 1324-04-lintCount	tests/spike.sh	c[A-Za-z0-9]*|--count)	c[A-Za-z0-9]*)	pipes	pipes:lintplant
