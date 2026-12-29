@@ -231,7 +231,7 @@ Stage 2 (F9's labels and `needlabel`, F17, the citation index and its Furnace lo
 - **Known limits (no code, as ruled):**
   - A prose citation changed to another page the index already holds passes CI, so only review catches it. Computed citations are not in this class (B2's excerpts).
   - `DS12117 Rev 10: Table 9 p95` resolves to its file's default document, because `: ` ends the clause (F-S2-4's class).
-- **PLANTS (12-29):** each ran on a clone of `3641ef3` with one edit. `tests/ci/held-pages.sh` (Furnace) refused each, and so did CI's step (`pages-check` on its built release):
+- **PLANTS (12-29):** each ran on a clone with one edit: the first four on `3641ef3`; all six again on `e0a17d7`, the final rules, with the same refusals. `tests/ci/held-pages.sh` (Furnace) refused each, and so did CI's step (`pages-check` on its built release):
 
   | Plant | The Furnace run | CI |
   |---|---|---|
@@ -239,11 +239,12 @@ Stage 2 (F9's labels and `needlabel`, F17, the citation index and its Furnace lo
   | `AfTable` `PA0:89`→`93` | `AfTable PA0 - -: its page, DS12117 p93, does not hold it` | `cites p93, not p89`; `excerpt is on DS12117 p89, …` |
   | `Oscillators` HSI `341`→`347` | `Oscillators HSION prose -: its page, RM0433 p347, does not hold it` | `cites p347, not p341`; … |
   | `MuxDef` `SPI123SEL` `414`→`415` | `MuxDef SPI123SEL - -: its page, RM0433 p415, does not hold it` | `cites p415, not p414`; … |
-  | `Lqfp144` `PA0:34:68`→`69` (inside Table 8) | LQFP_INSIDE | LQFP_INSIDE_CI |
-  | `Lqfp144` `PA0:34:68`→`89` (outside) | LQFP_OUTSIDE | LQFP_OUTSIDE_CI |
+  | `Lqfp144` `PA0:34:68`→`69` (inside Table 8) | `Lqfp144 PA0 - -: its page, DS12117 p69, does not hold it` | `cites p69, not p68`; `excerpt is on DS12117 p68, …` |
+  | `Lqfp144` `PA0:34:68`→`89` (outside) | `Lqfp144 PA0 - -: its page, DS12117 p89, does not hold it` (with the caption check) | `cites p89, not p68`; … |
 
   - Each CI run also refused the stale `inputs sha256`.
   - The unplanted head passed both runs.
 - **Caught before the push:** `3641ef3`'s log was stale. I added a unit assertion to `pages.rs`, one of the hashed rules, after the `--write` run, so `inputs sha256` moved.
   - The head plant passed only because its Furnace run rewrote the log in the clone first.
-  - The log is re-run here, and CI's step was re-checked on a fresh clone of the final head with no Furnace run before it.
+  - The log is re-run here, and CI's step was re-checked on a fresh clone of the final head with no Furnace run before it: `e0a17d7`, PAGES PASS.
+- **Unit mutants:** all 62 of 1316's on `pages.rs` and `cites.rs` killed on the host at `e0a17d7`, each by a named test.
