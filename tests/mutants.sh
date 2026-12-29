@@ -132,13 +132,13 @@ oomed() {
 # A row not killed, always; a killed row only with TVIBURI_KEEP_KILLED=1, which t_mutverdict's nested run sets (#136, run
 # 52098413418: oomrt's run out of memory, with neither sign in its renode.out, read `killed oomrt by: pwr-second`). DIR/kept.tsv
 # lists each file kept, skipped or failed, with its run's work, row id, path and size in bytes: one over 32 MiB, or one that
-# would take the total kept past 256 MiB, is skipped; both caps on its size before gzip (TVI-WO-1324); one gzip could not write, failed.
+# would take the total kept past 256 MiB, is skipped; both caps on its size before gzip, the total summed from each line's last field, so an older DIR's four-column lines count too (TVI-WO-1324); one gzip could not write, failed.
 keep() {
   local d=$TVIBURI_KEEP/${work##*/}/$1 f r b t s
   mkdir -p "$d" || return 0
   while IFS= read -r -d '' f; do
     r=${f#"$work"/}; b=$(stat -c %s "$f" 2>/dev/null) || continue
-    t=$(awk -F'\t' '$1 == "kept" { s += $5 } END { print s + 0 }' "$TVIBURI_KEEP/kept.tsv" 2>/dev/null) || t=0
+    t=$(awk -F'\t' '$1 == "kept" { s += $NF } END { print s + 0 }' "$TVIBURI_KEEP/kept.tsv" 2>/dev/null) || t=0
     if [ "$b" -gt 33554432 ] || [ $((t + b)) -gt 268435456 ]; then s=skipped
     elif mkdir -p "$(dirname "$d/$r")" && gzip -c "$f" >"$d/$r.gz"; then s=kept
     else rm -f "$d/$r.gz"; s=failed; fi   # no partial .gz (a full disk)

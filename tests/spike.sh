@@ -1048,7 +1048,8 @@ t_mutverdict() { # TVI-WO-1312 F24 (ruled 2026-12-24T14:48Z Q3): a mutant is kil
 t_keep() { # TVI-WO-1323 (ruled 2026-12-28T17:00Z): tests/mutants.sh's keep (its TVIBURI_KEEP comment is the spec), on a planted
   # tree: two rows of pwr.sh's planted `quoted` case, which runs no Renode. alive writes a console, a sign file (x.oom), a console
   # in a fixture tree (n.tree, which the keep prunes), nine of 31 MiB (sparse) and one gzip cannot read (u, mode 000), and passes; dead writes a console and one of
-  # 40 MiB, and fails, a kill (kept only with the flag, so only the file cap can skip its 40 MiB). Then shard.sh's runner line.
+  # 40 MiB, and fails, a kill (kept only with the flag, so only the file cap can skip its 40 MiB). Then old's 32 MiB console under a
+  # four-column line at the cap (#152's review, S2), and shard.sh's runner line.
   local t=$work/keep.tree k=$work/keep rc=0 q='>"$work/quoted.verdicts"; check "quoted: it passes" true'
   mkdir "$t"
   tar -C "$src" --exclude=.git -cf - . | tar -C "$t" -xf -
@@ -1080,6 +1081,13 @@ t_keep() { # TVI-WO-1323 (ruled 2026-12-28T17:00Z): tests/mutants.sh's keep (its
   rc=0; env -u TVIBURI_KEEP -u TVIBURI_KEEP_KILLED TVIBURI_SCRATCH="$work/keep-c" TVIBURI_MUTANTS=alive "$t/tests/mutants.sh" "$t" >"$work/keep-c.out" 2>&1 || rc=$?
   check "unset: with TVIBURI_KEEP unset, the row not killed (alive) keeps nothing: no kept.tsv and no .gz anywhere in its run's scratch" \
     "[ $rc = 1 ] && grep -q '^ALIVE  alive ' '$work/keep-c.out' && [ -z \"\$(find '$work/keep-c' \\( -name kept.tsv -o -name '*.gz' \\) -print)\" ]"
+  # A DIR reused from before TVI-WO-1324 holds four-column lines (status id path bytes): one at the cap still counts.
+  printf 'old\ttests/1308/pwr.sh\t%s\t%s\tpwr-quoted\tpwr-quoted\n' "$q" '>"$work/quoted.verdicts"; truncate -s 32M "$work/renode.out"; check "quoted: it passes" true' >>"$t/tests/mutants.tsv"
+  mkdir -p "$k/d"; printf 'kept\tc1\tspike.x/renode.out\t268435456\n' >"$k/d/kept.tsv"
+  rc=0; env -u TVIBURI_KEEP_KILLED TVIBURI_SCRATCH="$work" TVIBURI_KEEP="$k/d" TVIBURI_MUTANTS=old "$t/tests/mutants.sh" "$t" >"$work/keep-d.out" 2>&1 || rc=$?
+  check "oldcap: under a four-column line already at 256 MiB, a 32 MiB console of a row not killed (old) is skipped, not kept" \
+    "[ $rc = 1 ] && grep -q '^ALIVE  old ' '$work/keep-d.out' && grep -qP '^skipped\\t[^\\t]+\\told\\tspike[.][^/]*/pwr[.][^/]*/renode[.]out\\t33554432$' '$k/d/kept.tsv' \
+       && ! ls '$k'/d/mutants.*/old/spike.*/pwr.*/renode.out.gz >/dev/null 2>&1"
   local rl; rl=$(grep -F '"$TVIBURI_KEEP/runner.txt"' "$src/tests/ci/shard.sh") || true
   check "runner: tests/ci/shard.sh's line writes the runner's CPU model and MemTotal into DIR/runner.txt" \
     "[ -n \"\$rl\" ] && [ \"\$(wc -l <<<\"\$rl\")\" = 1 ] && ( . '$src/tests/1201/runner-class.sh'; TVIBURI_KEEP='$k/r'; eval \"\$rl\" ) && grep -qE '^cpu .+' '$k/r/runner.txt' && grep -qE '^mem [0-9]+ kB$' '$k/r/runner.txt'"
@@ -1302,8 +1310,8 @@ t_pipes() { # TVI-WO-1322: no check pipes into `grep -q` a writer that can outli
   # tail write their whole output after the end, so they still take SIGPIPE (1323 adversarial pass, 1). GNU grep -P.
   # TVI-WO-1324 (#147's review): a listing is any grep with an r or R flag and an l flag (-Irl, -lr, -R -l); grep's words are
   # read as words, a quoted one whole and an option that takes an argument (e, f, m, A, B, C, d, D) with it, so a -q inside a
-  # pattern (-x 'a -q', -e -q) is no -q, and -ec is a pattern, not a count, while --count is one; a word may hold >& or \".
-  bare() { grep -rnP --exclude='*.tsv' '(?<![\w-])(?:console (?:[^|&;]|>&)*|monitor-output(?:[^|&;]|>&)*|tr -d (?:[^|&;]|>&)*|starts(?:[^|&;]|>&)*|ls -l (?:[^|&;]|>&)*|done\s*|raw\b(?:[^|&;]|>&)*|grep(?=(?:[^|&;]|>&)*?\s-[A-Za-z]*[rR])(?=(?:[^|&;]|>&)*?\s-[A-Za-z]*l)(?:[^|&;]|>&)*)(?:(?<!\|)\|(?!\|)&?(?!\s*(?:tail -n ?1|tail -1|wc|grep (?:-(?:(?![efmABCDd])[A-Za-z0-9])*c[A-Za-z0-9]*|--count)|sed -n \x27?[0-9]+p\x27?)\b)(?:[^|&;]|>&)*)*?(?<!\|)\|(?!\|)&?\s*(?:e|f)?grep\b(?:\s+(?!-(?:(?![efmABCDd])[A-Za-z0-9])*q|--(?:quiet|silent)\b)(?>-(?:(?![efmABCDd])[A-Za-z0-9])*[efmABCDd](?:[^\s|&;]+|\s+(?:>&|[^\s|&;\x27"]|\x27[^\x27]*\x27|"(?:[^"\\]|\\.)*")+)|(?:>&|[^\s|&;\x27"]|\x27[^\x27]*\x27|"(?:[^"\\]|\\.)*")+))*?\s+(?:-(?:(?![efmABCDd])[A-Za-z0-9])*q|--(?:quiet|silent)\b)' "$@"; }
+  # pattern (-x 'a -q', -e -q) is no -q, and -ec is a pattern, not a count, while --count is one; a word may hold >& or \", and outside quotes a \ takes the next character (#152's review, B1).
+  bare() { grep -rnP --exclude='*.tsv' '(?<![\w-])(?:console (?:[^|&;]|>&)*|monitor-output(?:[^|&;]|>&)*|tr -d (?:[^|&;]|>&)*|starts(?:[^|&;]|>&)*|ls -l (?:[^|&;]|>&)*|done\s*|raw\b(?:[^|&;]|>&)*|grep(?=(?:[^|&;]|>&)*?\s-[A-Za-z]*[rR])(?=(?:[^|&;]|>&)*?\s-[A-Za-z]*l)(?:[^|&;]|>&)*)(?:(?<!\|)\|(?!\|)&?(?!\s*(?:tail -n ?1|tail -1|wc|grep (?:-(?:(?![efmABCDd])[A-Za-z0-9])*c[A-Za-z0-9]*|--count)|sed -n \x27?[0-9]+p\x27?)\b)(?:[^|&;]|>&)*)*?(?<!\|)\|(?!\|)&?\s*(?:e|f)?grep\b(?:\s+(?!-(?:(?![efmABCDd])[A-Za-z0-9])*q|--(?:quiet|silent)\b)(?>-(?:(?![efmABCDd])[A-Za-z0-9])*[efmABCDd](?:[^\s|&;]+|\s+(?:>&|\\.|[^\s|&;\x27"\\]|\x27[^\x27]*\x27|"(?:[^"\\]|\\.)*")+)|(?:>&|\\.|[^\s|&;\x27"\\]|\x27[^\x27]*\x27|"(?:[^"\\]|\\.)*")+))*?\s+(?:-(?:(?![efmABCDd])[A-Za-z0-9])*q|--(?:quiet|silent)\b)' "$@"; }
   local own; own=$(grep -E '^  bare\(\) \{' "$src/tests/spike.sh") || true; eval "$own"   # the tree's own, as t_held's
   printf '%s\n' "x=\$(has registrations -q 'a') $p grep -c a" "console registrations $p grep -q 'gpioPortA'" "\"\$src/scripts/monitor-output\" f $p grep -qx TVIBURI-END" \
     "tr -d '\\r' <f $p grep -a -qx 'TVIBURI-GC'" "! starts $p grep -q /dev/null" "ls -l \"\$q/fd\" $p grep -qF held." "for p in a b; do echo miss; done $p grep -q miss" "console x $p grep -A1 -x M $p tail -n1 $p grep -qx V" \
@@ -1312,23 +1320,24 @@ t_pipes() { # TVI-WO-1322: no check pipes into `grep -q` a writer that can outli
     "restarts $p grep -q a" "console x $p grep -c a $p grep -qx 3" "console x $p sort $p grep -q a" "console x $p tail -n +2 $p grep -q a" \
     "! grep -Irl x d $p grep -q ." "! grep -lr x d $p grep -q ." "! grep -R -l x d $p grep -q ." "console x $p grep -ec a $p grep -qx 3" \
     "console x $p grep -x 'a -q'" "console x $p grep -e -q" "console x $p grep --count a $p grep -qx 3" "console x $p grep -A1 x >&2 -q" \
-    "console x $p grep \"a\\\"b\" -q" >"$d/bare.sh"
+    "console x $p grep \"a\\\"b\" -q" "console x $p grep -x \\\"a\\\" -q" >"$d/bare.sh"
   check "lint: no line in scripts/, tests/ or bench/ pipes a writer that can outlive the match into grep -q (has, or a captured variable)" \
     "bare '$src/scripts' '$src/tests' '$src/bench'; [ \$? = 1 ]"
   check "lintplant: the lint finds each bare form and spelling in its plant (six writers and five listings; -m 1, --quiet, egrep, |&, -e, a filter, sort, tail -n +2, -ec, a >&2 or an escaped quote before -q), and neither a captured read, a one-line stage, --count, a -q inside a pattern, nor restarts" \
-    "[ -n \"\$own\" ] && [ \"\$(wc -l <<<\"\$own\")\" = 1 ] && [ \"\$(bare '$d/bare.sh' | cut -d: -f1 | paste -sd' ')\" = '2 3 4 5 6 7 9 10 11 12 13 14 15 16 21 22 23 24 25 26 30 31' ]"
+    "[ -n \"\$own\" ] && [ \"\$(wc -l <<<\"\$own\")\" = 1 ] && [ \"\$(bare '$d/bare.sh' | cut -d: -f1 | paste -sd' ')\" = '2 3 4 5 6 7 9 10 11 12 13 14 15 16 21 22 23 24 25 26 30 31 32' ]"
 }
 
 t_reporters() { # TVI-WO-1324 (4), ruled 2026-12-29T02:05Z (a): a line beginning `FAIL ` or `ok  ` in a test's block is a check to
   # tests/mutants.sh, so only a reporter prints one: each print of either under tests/ is on tests/reporters.tsv (by path and
   # exact text, once per line that prints), and each entry there is still in its file. prints DIR LIST lists `new` prints and
-  # `gone` entries. A print is a line with a print verb and a string literal that begins FAIL or ok, or holds one after a \n.
-  prints() { grep -rnP --exclude='*.tsv' --exclude='*.md' '^(?=.*(?<![\w-])(?:echo|printf|print|println|eprintln|puts|write|writeln|Write|WriteLine)\b).*?(?<![\w\\])[fr]?["\x27](?:[^"\x27\n]*?\\n)?(?:FAIL|ok)[ "\x27,]' "$1/tests" | sed -E "s#^$1/([^:]*):[0-9]+:#\1\t#" | awk -F'\t' 'NR == FNR { if ($0 !~ /^#/) a[$0]++; next } { if (a[$0] > 0) a[$0]--; else print "new\t" $0 } END { for (k in a) if (a[k] > 0) print "gone\t" k }' "$2" -; }
+  # `gone` entries. A print is a line with a print verb and a string literal (any Python prefix) that begins FAIL or ok, or
+  # holds one after a \n; or a bare FAIL or ok word (a quoted word read whole) after echo or printf (#152's review, S1).
+  prints() { grep -rnP --exclude='*.tsv' --exclude='*.md' '^(?:(?=.*(?<![\w-])(?:echo|printf|fprintf|print|eprint|println|eprintln|puts|fputs|write|writeln|write_all|Write|WriteLine)\b).*?(?<![\w\\])[bBfFrRuU]{0,2}["\x27](?:[^"\x27\n]*?\\n)?(?:FAIL|ok)[ "\x27,]|.*?(?<![\w-])(?:echo|printf)(?:\s+(?>[^\s|&;\x27"]|\x27[^\x27]*\x27|"(?:[^"\\]|\\.)*")+)*?\s+(?:FAIL|ok)(?=\s|$))' "$1/tests" | sed -E "s#^$1/([^:]*):[0-9]+:#\1\t#" | awk -F'\t' 'NR == FNR { if ($0 !~ /^#/) a[$0]++; next } { if (a[$0] > 0) a[$0]--; else print "new\t" $0 } END { for (k in a) if (a[k] > 0) print "gone\t" k }' "$2" -; }
   local own d=$work/reporters F=FAIL O='ok  ' l; own=$(grep -E '^  prints\(\) \{' "$src/tests/spike.sh") || true; eval "$own"   # the tree's own
   check "prints: every FAIL or ok print under tests/ is a reporter on tests/reporters.tsv, and every entry is still in its file" \
     "[ -n \"\$own\" ] && [ \"\$(wc -l <<<\"\$own\")\" = 1 ] && l=\$(prints '$src' '$src/tests/reporters.tsv') && [ -z \"\$l\" ]"
-  # Plants: runner-class.sh's listed site, with its entry alone as the list; a helper's twelve prints (Python, shell and Rust,
-  # each quote, a first argument or a later one, after a \n) beside two greps that print nothing; a new print in that listed
+  # Plants: runner-class.sh's listed site, with its entry alone as the list; a helper's nineteen prints (Python, shell, C and
+  # Rust, each quote, a Python prefix, a first argument or a later one, after a \n, a bare word) beside two greps that print nothing; a new print in that listed
   # file, and its listed line twice; an entry for a line no file holds.
   mkdir -p "$d/a/tests/1201" "$d/b/tests/1201" "$d/c/tests/1201" "$d/e/tests/1201"
   cp "$src/tests/1201/runner-class.sh" "$d/a/tests/1201/"; cp "$src/tests/1201/runner-class.sh" "$d/b/tests/1201/"
@@ -1346,15 +1355,22 @@ printf 'a\n$F b\n'
     print!("$F x");
     writeln!(o, "$F x");
 echo "$O done"
+echo $F x
+printf '%s %s\n' $F "\$x"
+    print(Rf"$F {f}")
+    eprint!("$F x");
+fprintf(stderr, "$F x\n");
+fputs("$F x\n", stdout);
+    o.write_all(b"$F x\n")?;
 grep -q '^$F ' x
 grep -qx '$F splitline labels' f
 EOF
   { cat "$src/tests/1201/runner-class.sh"; grep -F "  echo \"$F planted-256-MiB:" "$src/tests/1201/runner-class.sh"; } >"$d/e/tests/1201/runner-class.sh"
   { cat "$src/tests/1201/runner-class.sh"; echo "  echo \"$F x\""; } >"$d/c/tests/1201/runner-class.sh"
   { cat "$d/list"; printf 'tests/x.sh\techo "%s y"\n' "$F"; } >"$d/gone.list"
-  check "printplant: a listed site passes; a helper's twelve prints (each form), a new print in a listed file, a listed line twice, and an entry for no line are each refused, by name" \
+  check "printplant: a listed site passes; a helper's nineteen prints (each form), a new print in a listed file, a listed line twice, and an entry for no line are each refused, by name" \
     "[ \"\$(wc -l <'$d/list')\" = 1 ] && l=\$(prints '$d/a' '$d/list') && [ -z \"\$l\" ] \
-       && [ \"\$(prints '$d/b' '$d/list' | cut -f1,2 | sort | uniq -c | tr -s ' ' | paste -sd' ')\" = \"\$(printf ' 12 new\\ttests/helper.py')\" ] \
+       && [ \"\$(prints '$d/b' '$d/list' | cut -f1,2 | sort | uniq -c | tr -s ' ' | paste -sd' ')\" = \"\$(printf ' 19 new\\ttests/helper.py')\" ] \
        && [ \"\$(prints '$d/e' '$d/list')\" = \"\$(printf 'new\\t%s' \"\$(cat '$d/list')\")\" ] \
        && [ \"\$(prints '$d/c' '$d/list')\" = \"\$(printf 'new\\ttests/1201/runner-class.sh\\t  echo \"%s x\"' \"\$F\")\" ] \
        && [ \"\$(prints '$d/a' '$d/gone.list')\" = \"\$(printf 'gone\\ttests/x.sh\\techo \"%s y\"' \"\$F\")\" ]"
