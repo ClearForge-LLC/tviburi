@@ -168,6 +168,15 @@ The review was read-only. It found two blocking bugs and five should-fixes. Each
   CARGO_BUILD_JOBS=6 RUST_TEST_THREADS=6 TVIBURI_SCRATCH=/scratch/forge/tvi1312-work/w1325/scr TVIBURI_MUTANTS="<the 19 ids>" flock -o ~/.cache/tvi1312-containers.lock tests/mutants.sh
   ```
 
+- **After #154's review, on `2a0d05a`:**
+  - `cargo test`: 54 pass;
+  - all 101 index unit mutants killed on the host;
+  - the stale scan is clean;
+  - `held-pages --write`: PASS, index unchanged at `65e66a01…`, inputs `7041b4d8…`;
+  - the five plants through `pages-check` on fresh clones, each as before: the head passes, and the others are refused by name;
+  - route: 0 failures;
+  - the 28 rows new or changed after `59cbf7b`, through `tests/mutants.sh` in the container (the same command, `TVIBURI_MUTANTS` = these ids): ALL MUTANTS KILLED, each `by: unit`. The ids: 1316-84-oscillatorsRead, 1316-97-lineEnd, 1316-98-commentRow, 1316-99-oscComment, 1325-02-underIf, 1325-05-docComment, 1325-06-docBlock, 1325-07-stringBlank, 1325-08-targetTyped, 1325-09-qualifiedNew, 1325-16-oneString, 1325-17-fieldWidth, 1325-18-unlexed, 1325-19-fourSlash, 1325-20-commentTokens, 1325-21-trailingAccepted, 1325-22-oscTwice, 1325-23-oscDecl, 1325-24-oscOpens, 1325-25-region, 1325-26-ifNoBlock, 1325-27-banner, 1325-28-atName, 1325-29-uEscape, 1325-30-charLiteral, 1325-31-blockDirective, 1325-32-ledgerBound, 1325-33-computedBound.
+
 ## Backlog
 
 | # | Item | Input | Why it waits |
