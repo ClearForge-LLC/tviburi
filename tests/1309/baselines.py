@@ -120,5 +120,5 @@ for name in ("GuardedSTM32H7_ADC", "GuardedSTM32H7_DMAMUX", "GuardedSTM32H7_Flas
             fails.append("%s: row %s.%s is %s: this guard has no acknowledged trigger" % (name, a[0], a[3], cls))
 
 for f in fails:
-    print("FAIL " + f)
+    print("  baselines: " + f)
 sys.exit(1 if fails else 0)

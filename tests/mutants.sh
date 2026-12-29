@@ -131,16 +131,18 @@ oomed() {
 # evidence before it is removed below: each renode.out and *.oom of its run, and its log, gzipped, under DIR/<this run's work>/<id>/.
 # A row not killed, always; a killed row only with TVIBURI_KEEP_KILLED=1, which t_mutverdict's nested run sets (#136, run
 # 52098413418: oomrt's run out of memory, with neither sign in its renode.out, read `killed oomrt by: pwr-second`). DIR/kept.tsv
-# lists each file kept or skipped: one over 32 MiB, or one that would take the total kept past 256 MiB, is skipped.
+# lists each file kept, skipped or failed, with its run's work, row id, path and size in bytes: one over 32 MiB, or one that
+# would take the total kept past 256 MiB, is skipped; both caps on its size before gzip, the total summed from each line's last field, so an older DIR's four-column lines count too (TVI-WO-1324); one gzip could not write, failed.
 keep() {
-  local d=$TVIBURI_KEEP/${work##*/}/$1 f r b t
+  local d=$TVIBURI_KEEP/${work##*/}/$1 f r b t s
   mkdir -p "$d" || return 0
   while IFS= read -r -d '' f; do
     r=${f#"$work"/}; b=$(stat -c %s "$f" 2>/dev/null) || continue
-    t=$(awk -F'\t' '$1 == "kept" { s += $4 } END { print s + 0 }' "$TVIBURI_KEEP/kept.tsv" 2>/dev/null) || t=0
-    if [ "$b" -gt 33554432 ] || [ $((t + b)) -gt 268435456 ]; then printf 'skipped\t%s\t%s\t%s\n' "$1" "$r" "$b" >>"$TVIBURI_KEEP/kept.tsv"
-    elif mkdir -p "$(dirname "$d/$r")" && gzip -c "$f" >"$d/$r.gz"; then printf 'kept\t%s\t%s\t%s\n' "$1" "$r" "$b" >>"$TVIBURI_KEEP/kept.tsv"
-    else rm -f "$d/$r.gz"; fi   # no partial .gz (a full disk)
+    t=$(awk -F'\t' '$1 == "kept" { s += $NF } END { print s + 0 }' "$TVIBURI_KEEP/kept.tsv" 2>/dev/null) || t=0
+    if [ "$b" -gt 33554432 ] || [ $((t + b)) -gt 268435456 ]; then s=skipped
+    elif mkdir -p "$(dirname "$d/$r")" && gzip -c "$f" >"$d/$r.gz"; then s=kept
+    else rm -f "$d/$r.gz"; s=failed; fi   # no partial .gz (a full disk)
+    printf '%s\t%s\t%s\t%s\t%s\n' "$s" "${work##*/}" "$1" "$r" "$b" >>"$TVIBURI_KEEP/kept.tsv"
   done < <(find "$work/$1.log" "$work"/spike.* \( -name '*.tree' -o -name 'mutants.*' -o -name src \) -prune -o -type f \
              \( -name renode.out -o -name '*.oom' -o -name "$1.log" \) -print0 2>/dev/null)
 }
@@ -165,8 +167,9 @@ while IFS=$'\t' read -r id file old new tests expect extra; do
   TVIBURI_TESTS="$tests" TVIBURI_SCRATCH="$work" "$here/tests/spike.sh" "$tree" >"$work/$id.log" 2>&1 || rc=$?
   mem=$(oomed "$id")
   # The expected test's block: its lines before its `RAN` line, after the previous one.
-  # A plain block is needlabel only beside an `ok` line (TVI-WO-1316 F-S2-8, ruled (d)): a helper's diagnostic may begin `FAIL `
-  # (tests/1309/baselines.py), never `ok`, so an `ok` beside a failure proves two real checks. A plain test whose mutant fails
+  # A plain block is needlabel only beside an `ok` line (TVI-WO-1316 F-S2-8, ruled (d)): a helper's diagnostic could begin `FAIL `
+  # (tests/1309/baselines.py's did until TVI-WO-1324; spike's t_reporters now refuses one), never `ok`, so an `ok` beside a failure
+  # proves two real checks. A plain test whose mutant fails
   # every check is left to the clean run's `plain` record and --unlabelled, which CI runs over every shard.
   got=$(awk -v t="${expect%%:*}" -v l="${expect#*:}" -v labelled="$([ "$expect" != "${expect#*:}" ] && echo 1)" '
     /^RAN / { if (substr($0, 5) == t) for (i = 0; i < n; i++) {
