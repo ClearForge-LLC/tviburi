@@ -1,7 +1,7 @@
 //! TVI-WO-1316 (1), invariant 2: the page citations in a release's sources, and the pages of a held text.
 //!
 //! A citation is `p` or `pp`, then an optional `.` followed by a space, an optional space, and a page number, then an
-//! optional range: `-` or an en dash, and the last page. It stands alone: no letter, digit or `_` touches it on either side.
+//! optional range: `-` or an en dash, an optional `p`, and the last page (#149's review: a range that repeats its `p` read as its first page alone). It stands alone: no letter, digit or `_` touches it on either side.
 //! After a `pp` citation, each `, ` and a page or range is a citation too, of the same document (`pp. A-B, C-D`).
 //! So `p.0` (a Rust closure's field) and `p2a` are not citations. This is step 0's counter (`spike/1316/measure/citations.sh`)
 //! with the `.` made to need its space, which removes exactly its two `p.N` matches, both in `props.rs`.
@@ -99,6 +99,9 @@ pub fn scan(text: &str) -> Vec<Cite> {
                 let mut last = first;
                 if matches!(chars.get(*at), Some('-') | Some('\u{2013}')) {
                     let mut k = *at + 1;
+                    if chars.get(k) == Some(&'p') {
+                        k += 1;
+                    }
                     if let Some(l) = number(&mut k) {
                         last = l.max(first);
                         *at = k;
@@ -212,6 +215,9 @@ mod tests {
         );
         let got: Vec<(usize, usize, u32, u32)> = scan(&text).iter().map(|c| (c.line, c.ord, c.first, c.last)).collect();
         assert_eq!(got, [(1, 0, 373, 373), (1, 1, 661, 661), (1, 2, 662, 664), (1, 3, 371, 372), (1, 4, 12, 14), (2, 0, 9, 9), (2, 1, 5, 5), (2, 2, 4, 4)]);
+        // A range's last page may repeat its `p` (#149's review: it read as the first page alone); a `-p` and no number does not range.
+        let got: Vec<(u32, u32)> = scan(&format!("{}{} {}{} {}", p("662-"), p("664"), p("20\u{2013}"), p("22"), p("30-px"))).iter().map(|c| (c.first, c.last)).collect();
+        assert_eq!(got, [(662, 664), (20, 22), (30, 30)]);
         // a pp list: each item its own citation of the first's document; a single p, a word after, or no space ends it
         let text = format!("RM0433 {}, 226-229, 300 x\n{}, 7 {}, 8a {},9", pp(". 202-206"), p("5"), pp("6"), pp("10"));
         let got: Vec<(usize, usize, u32, u32, Option<String>)> =

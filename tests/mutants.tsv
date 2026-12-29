@@ -1159,10 +1159,9 @@ BS27-nrsToPer	model/GuardedSTM32H7_RCC.cs	!pll1qRan && m.Def.Sources[m.Selector]
 1316-65-offPageDoc	tools/tviburi-release/src/pages.rs	r.cited.iter().any(|(d, c)| *d == h.doc && *c == p)	r.cited.iter().any(|(_, c)| *c == p)	unit	unit
 1316-66-offPageDocCi	tools/tviburi-release/src/pages.rs	let off = !r.cited.iter().any(|(cd, c)| *cd == d && *c == p);	let off = !r.cited.iter().any(|(_, c)| *c == p);	unit	unit
 1316-67-rangeCited	tools/tviburi-release/src/pages.rs	(None, Some((d, p, _, _))) if !r.cited.iter().any(|(cd, c)| cd == d && c == p) =>	(None, Some((d, p, _, _))) if false =>	unit	unit
-1316-68-rangeCitedCi	tools/tviburi-release/src/pages.rs	if ranged.is_some() && off {	if false {	unit	unit
 1316-69-inputsLogged	tools/tviburi-release/src/pages.rs	if !names(format!("inputs sha256:{placed}")) {	if false {	unit	unit
 1316-70-rulesHashed	tools/tviburi-release/src/pages.rs	        s += &fs::read_to_string(repo.join(f)).map_err(|e| format!("{f}: {e}"))?;	        fs::read_to_string(repo.join(f)).map_err(|e| format!("{f}: {e}"))?;	unit	unit
-1316-71-rowsHashed	tools/tviburi-release/src/pages.rs	r.key, r.cited, r.bits, r.section, r.quotes, r.clauses, r.fields);	r.key, r.cited, None::<u8>, r.section, r.quotes, r.clauses, r.fields);	unit	unit
+1316-71-rowsHashed	tools/tviburi-release/src/pages.rs	r.key, r.cited, r.bits, r.section, r.quotes, r.clauses, r.fields, r.find);	r.key, r.cited, None::<u8>, r.section, r.quotes, r.clauses, r.fields, r.find);	unit	unit
 1316-72-dupIndexRow	tools/tviburi-release/src/pages.rs	errs.push(format!("{at}: a second row for the same document, page or ledger row"));	drop(format!("{at}: a second row for the same document, page or ledger row"));	unit	unit
 1316-73-pageNumbers	tools/tviburi-release/src/pages.rs	errs.push(format!("{at}: a page row's numbers do not read"));	drop(format!("{at}: a page row's numbers do not read"));	unit	unit
 1316-75-rangePast	tools/tviburi-release/src/pages.rs	Some(h) if *to <= h.lines.len() =>	Some(h) =>	unit	unit
@@ -1170,6 +1169,17 @@ BS27-nrsToPer	model/GuardedSTM32H7_RCC.cs	!pll1qRan && m.Def.Sources[m.Selector]
 1316-77-citesNoPage	tools/tviburi-release/src/pages.rs	        if cited.is_empty() {	        if false {	unit	unit
 1316-78-furnaceRefuses	tools/tviburi-release/src/pages.rs	        return Err(errs.join("\\n"));	        drop(errs.join("\\n"));	unit	unit
 1316-79-proseSource	tools/tviburi-release/src/main.rs	    let ack = sources.iter().find(|f| f.path == ACKNOWLEDGED)	    sources.push(Source { path: "docs/work-orders/TVI-WO-1206.rm0433.md".into(), bytes: fs::read(repo.join("docs/work-orders/TVI-WO-1206.rm0433.md")).map_err(|e| e.to_string())? });\n    let ack = sources.iter().find(|f| f.path == ACKNOWLEDGED)	identity	identity:id-prose
+1316-80-rangeRepeatP	tools/tviburi-release/src/cites.rs	if chars.get(k) == Some(&'p') {	if false {	unit	unit
+1316-81-offPageMarked	tools/tviburi-release/src/pages.rs	(Some((h, p, x)), None) if r.cited.iter().any(|(d, c)| *d == h.doc && *c == p) => (h, p, x, "-"),	(Some((h, p, x)), None) => (h, p, x, if r.cited.iter().any(|(d, c)| *d == h.doc && *c == p) { "-" } else { "off-page" }),	unit	unit
+1316-82-offPageRefusedCi	tools/tviburi-release/src/pages.rs	if off {	if false {	unit	unit
+1316-83-afTableRead	tools/tviburi-release/src/pages.rs	split_once("const string AfTable = \\"")	split_once("const string AfTableX = \\"")	unit	unit
+1316-84-oscillatorsRead	tools/tviburi-release/src/pages.rs	text.split_once("Oscillators =")	text.split_once("OscillatorsX =")	unit	unit
+1316-85-muxDefRead	tools/tviburi-release/src/pages.rs	split_once("new MuxDef(")	split_once("new MuxDefX(")	unit	unit
+1316-86-noRowRead	tools/tviburi-release/src/pages.rs	if out.is_empty() {	if false {	unit	unit
+1316-87-tableSource	tools/tviburi-release/src/pages.rs	let s = sources.iter().find(|s| s.path == path).ok_or(format!("{path}: not a source of this release, so its {table} is not read"))?;	let Some(s) = sources.iter().find(|s| s.path == path) else { continue };	unit	unit
+1316-88-ownPageOnly	tools/tviburi-release/src/pages.rs	let (a, b) = h.page(p);	let (a, b) = (0, h.lines.len() - 1);	unit	unit
+1316-89-spacedPin	tools/tviburi-release/src/pages.rs	|| t.starts_with(&spaced)	|| false	unit	unit
+1316-91-findHashed	tools/tviburi-release/src/pages.rs	r.key, r.cited, r.bits, r.section, r.quotes, r.clauses, r.fields, r.find);	r.key, r.cited, r.bits, r.section, r.quotes, r.clauses, r.fields, None::<u8>);	unit	unit
 # TVI-WO-1323 (1322's review backlog): the two listings captured and planted; has refuses a missing line and gives an empty console no line; the lint's spellings.
 1323-01-copiesPipe	tests/spike.sh	nocopies() { local c; c=$(copies "$1"); [ -z "$c" ]; }	nocopies() { ! copies "$1" | grep -q .; }	pipes	pipes:pinnedcopies
 1323-02-rawPipe	tests/spike.sh	rawnone() { local r; r=$(raw "$@"); [ -z "$r" ]; }	rawnone() { ! raw "$@" | grep -q .; }	pipes	pipes:pinnedraw

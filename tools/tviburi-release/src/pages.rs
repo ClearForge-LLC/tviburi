@@ -9,9 +9,10 @@
 //! - `pages.tsv`, the index, written on Furnace from the held texts by `tviburi-release pages`:
 //!   - `held DOC SHA256`;
 //!   - `page DOC PAGE FROM TO SHA256`: the page's lines (a page with no footer has its neighbours' range: step 0's Q3);
-//!   - `excerpt KIND A B C DOC CITED PAGE FROM TO SHA256 MARK`: a ledger row's excerpt. KIND A B C is `field PERIPHERAL
-//!     REGISTER FIELD` or `bench FIELD - -`; CITED, the row's pages in its citation, comma-separated. MARK is `off-page` when
-//!     PAGE is not among them, `no-heading` when a `range` row gave the lines, else `-` (Q9).
+//!   - `excerpt KIND A B C DOC CITED PAGE FROM TO SHA256 MARK`: a ledger row's excerpt, or a computed citation's. KIND A B C
+//!     is `field PERIPHERAL REGISTER FIELD`, `bench FIELD - -`, or a guard table's row (`computed`, below); CITED, the row's
+//!     pages in its citation, comma-separated. PAGE is always among them: an excerpt found on another page is refused, never
+//!     marked (#149's review, B1). MARK is `no-heading` when a `range` row gave the lines, else `-` (Q9).
 //! - `pages.log`, the Furnace run's record, pinned by `pages.log.sha256` (R1).
 //!
 //! Lines are numbered from 1. Hashes are over the held text's raw bytes, line endings included; a line's sha256 in an
@@ -161,6 +162,84 @@ pub struct LedgerRow {
     /// A bench row's clauses, (document, section, page), and the fields its `bit` names (`RCC_AHB1ENR.DMA1EN`).
     pub clauses: Vec<(String, String, u32)>,
     pub fields: Vec<String>,
+    /// A computed citation's excerpt, found on its cited page alone (`computed`); None for a ledger row.
+    pub find: Option<Find>,
+}
+
+/// What a computed citation's page must hold: a line that begins with the word (a Table 9 row's pin; the held DS12117 text
+/// spells some letter by letter, `P C 0`), the heading of those bits and that field, or the phrase.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Find {
+    Row(String),
+    Heading(String, String),
+    Phrase(String),
+}
+
+/// #149's review, B2: the guards' tables whose page numbers a refusal's citation is built from at run time
+/// (`"Table 9 p" + cell.Page`), read here so that each feeds the index as a citation with its excerpt: (path, table, document).
+/// Each table must be found in its source with a row, or the run is refused: a reader that no longer matches reads nothing.
+pub const COMPUTED: [(&str, &str, &str); 3] = [
+    ("model/GuardedSTM32_GPIOPort.cs", "AfTable", "DS12117"),
+    ("model/GuardedSTM32H7_RCC.cs", "Oscillators", "RM0433"),
+    ("model/GuardedSTM32H7_RCC.cs", "MuxDef", "RM0433"),
+];
+
+fn computed_row(table: &str, a: &str, b: &str, doc: &str, page: u32, find: Find) -> LedgerRow {
+    LedgerRow {
+        key: (table.into(), a.into(), b.into(), "-".into()),
+        cited: vec![(doc.into(), page)],
+        bits: None,
+        section: None,
+        quotes: vec![],
+        clauses: vec![],
+        fields: vec![],
+        find: Some(find),
+    }
+}
+
+/// The rows of one table in TEXT:
+/// - `AfTable`, the string `PIN:PAGE:AF0,...;...` (DS12117 Table 9): each pin's row on its page;
+/// - `Oscillators`, the tuples `(mask, BIT, sel, "NAME", "OSC", PROSE, PAGE)`: NAME's bit heading on PAGE (§8.7.2), and on
+///   PROSE the sentence the refusal quotes from §8.5.2;
+/// - `MuxDef`, each `new MuxDef("REG", offset, "FIELD", LSB, WIDTH, PAGE, ...)`: FIELD's heading, its bits, on PAGE.
+pub fn computed(table: &str, doc: &str, text: &str) -> Result<Vec<LedgerRow>, String> {
+    let n = |x: &str| x.trim().parse::<u32>().map_err(|_| format!("{table}: {x:?} is not a number"));
+    let quoted = |x: &str| x.trim().trim_matches('"').to_string();
+    let mut out = Vec::new();
+    match table {
+        "AfTable" => {
+            for l in text.lines().filter_map(|l| l.split_once("const string AfTable = \"")) {
+                for r in l.1.trim_end_matches("\";").split(';') {
+                    let f: Vec<&str> = r.split(':').collect();
+                    out.push(computed_row(table, f[0], "-", doc, n(f.get(1).unwrap_or(&""))?, Find::Row(f[0].into())));
+                }
+            }
+        }
+        "Oscillators" => {
+            let body = text.split_once("Oscillators =").map_or("", |(_, b)| b.split("};").next().unwrap_or(""));
+            for t in body.split('(').skip(1).map(|t| t.split(')').next().unwrap_or(t)) {
+                let f: Vec<&str> = t.split(',').collect();
+                if f.len() != 7 {
+                    return Err(format!("{table}: ({t}) is not a 7-tuple"));
+                }
+                let name = quoted(f[3]);
+                out.push(computed_row(table, &name, "bit", doc, n(f[6])?, Find::Heading(n(f[1])?.to_string(), name.clone())));
+                out.push(computed_row(table, &name, "prose", doc, n(f[5])?, Find::Phrase(format!("does not allow programming the {name} bit"))));
+            }
+        }
+        _ => {
+            for l in text.lines().filter_map(|l| l.split_once("new MuxDef(")) {
+                let f: Vec<&str> = l.1.split(',').collect();
+                let (field, lsb, width) = (quoted(f[2]), n(f[3])?, n(f[4])?);
+                let bits = if width == 1 { lsb.to_string() } else { format!("{}:{lsb}", lsb + width - 1) };
+                out.push(computed_row(table, &field, "-", doc, n(f[5])?, Find::Heading(bits, field.clone())));
+            }
+        }
+    }
+    if out.is_empty() {
+        return Err(format!("{table}: no row read: its reader no longer matches the source"));
+    }
+    Ok(out)
 }
 
 /// The field and bench rows of a LEDGER.jsonl. A citation's pages take the document its clause names, else the first the
@@ -203,7 +282,7 @@ pub fn ledger_rows(ledger: &str) -> Result<Vec<LedgerRow>, String> {
             .filter_map(|w| w.split_once('.').map(|(_, f)| f.to_string()))
             .filter(|f| !f.is_empty() && f.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
             .collect();
-        out.push(LedgerRow { key, cited, bits: (s("row") == "field").then(|| s("bits")), section: sec(&citation), quotes, clauses, fields });
+        out.push(LedgerRow { key, cited, bits: (s("row") == "field").then(|| s("bits")), section: sec(&citation), quotes, clauses, fields, find: None });
     }
     Ok(out)
 }
@@ -307,6 +386,24 @@ fn find_phrase(lines: &[&[u8]], (from, to): (usize, usize), phrase: &str) -> Opt
     Some((line_of(at)?, line_of(at + want.len() - 1)?))
 }
 
+/// A computed citation's excerpt: the one line on page P of H that FIND names.
+fn on_page(h: &Held, p: u32, find: &Find) -> Option<(usize, usize)> {
+    let (a, b) = h.page(p);
+    let line = |i: &usize| match find {
+        Find::Row(w) => {
+            let t = text(&h.lines, *i);
+            let spaced = w.chars().map(String::from).collect::<Vec<_>>().join(" ") + " ";
+            t.split_whitespace().next() == Some(w.as_str()) || t.starts_with(&spaced)
+        }
+        Find::Heading(bits, name) => heading(&text(&h.lines, *i)).is_some_and(|(x, n)| x.contains(bits) && names(&n, name)),
+        Find::Phrase(_) => false,
+    };
+    match find {
+        Find::Phrase(ph) => find_phrase(&h.lines, (a, b), ph),
+        _ => (a..=b).find(line).map(|i| (i, i)),
+    }
+}
+
 /// A held text: its sha256, lines and page bounds.
 pub struct Held<'a> {
     pub doc: String,
@@ -342,13 +439,17 @@ pub fn index(cited: &[Resolved], rows: &[LedgerRow], hand: &Hand, held: &[Held])
     let (mut excerpts, mut placed) = (String::new(), BTreeSet::new());
     for r in rows {
         let name = format!("{} {} {} {}", r.key.0, r.key.1, r.key.2, r.key.3);
-        let found = match (&r.bits, &r.section) {
-            (Some(bits), Some(sec)) => r.cited.first().and_then(|(d, p)| {
+        let found = match (&r.find, &r.bits, &r.section) {
+            (Some(f), _, _) => r.cited.first().and_then(|(d, p)| {
+                let h = doc(d)?;
+                on_page(h, *p, f).map(|x| (h, *p, x))
+            }),
+            (None, Some(bits), Some(sec)) => r.cited.first().and_then(|(d, p)| {
                 let h = doc(d)?;
                 find_field(h, *p, sec, &r.key.3, Some(bits)).map(|(q, x)| (h, q, x))
             }),
-            (Some(_), None) => None,
-            (None, _) => r
+            (None, Some(_), None) => None,
+            (None, None, _) => r
                 .clauses
                 .iter()
                 .find_map(|(d, sec, p)| {
@@ -364,7 +465,11 @@ pub fn index(cited: &[Resolved], rows: &[LedgerRow], hand: &Hand, held: &[Held])
         };
         let cited = r.cited.iter().map(|(_, p)| p.to_string()).collect::<Vec<_>>().join(",");
         let (h, page, (a, b), mark) = match (found, hand.ranges.get(&r.key)) {
-            (Some((h, p, x)), None) => (h, p, x, if r.cited.iter().any(|(d, c)| *d == h.doc && *c == p) { "-" } else { "off-page" }),
+            (Some((h, p, x)), None) if r.cited.iter().any(|(d, c)| *d == h.doc && *c == p) => (h, p, x, "-"),
+            (Some((h, p, _)), None) => {
+                errs.push(format!("{name}: its excerpt is on {} p{p}, a page its citation (p{cited}) does not name: refused, never moved", h.doc));
+                continue;
+            }
             (Some((_, p, (a, b))), Some(_)) => {
                 errs.push(format!("{HAND}: the range row for {name} is not needed: the rule finds it, p{p} lines {}-{}", a + 1, b + 1));
                 continue;
@@ -380,6 +485,10 @@ pub fn index(cited: &[Resolved], rows: &[LedgerRow], hand: &Hand, held: &[Held])
                     continue;
                 }
             },
+            (None, None) if r.find.is_some() => {
+                errs.push(format!("{name}: its page, {} p{cited}, does not hold it", r.cited[0].0));
+                continue;
+            }
             (None, None) => {
                 errs.push(format!("{name}: no rule finds its excerpt on p{cited}: give {HAND} a range row"));
                 continue;
@@ -417,7 +526,7 @@ pub const RULES: [&str; 2] = ["tools/tviburi-release/src/cites.rs", "tools/tvibu
 pub fn placed_by(rows: &[LedgerRow], repo: &Path) -> Result<String, String> {
     let mut s = String::new();
     for r in rows {
-        s += &format!("{:?}\t{:?}\t{:?}\t{:?}\t{:?}\t{:?}\t{:?}\n", r.key, r.cited, r.bits, r.section, r.quotes, r.clauses, r.fields);
+        s += &format!("{:?}\t{:?}\t{:?}\t{:?}\t{:?}\t{:?}\t{:?}\t{:?}\n", r.key, r.cited, r.bits, r.section, r.quotes, r.clauses, r.fields, r.find);
     }
     for f in RULES {
         s += &fs::read_to_string(repo.join(f)).map_err(|e| format!("{f}: {e}"))?;
@@ -433,8 +542,8 @@ pub fn log(held: &[Held], hand: &str, placed: &str, committed: &str, made: &str)
     }
     out += &format!("hand sha256:{}\ninputs sha256:{placed}\nindex sha256:{}\n", sha256::hex(hand.as_bytes()), sha256::hex(committed.as_bytes()));
     let count = |k: &str| made.lines().filter(|l| l.starts_with(k)).count();
-    let marked = |m: &str| made.lines().filter(|l| l.starts_with("excerpt\t") && l.ends_with(&format!("\t{m}"))).count();
-    out += &format!("rows page {} excerpt {} (off-page {}, no-heading {})\n", count("page\t"), count("excerpt\t"), marked("off-page"), marked("no-heading"));
+    let ranged = made.lines().filter(|l| l.starts_with("excerpt\t") && l.ends_with("\tno-heading")).count();
+    out += &format!("rows page {} excerpt {} (no-heading {ranged})\n", count("page\t"), count("excerpt\t"));
     match committed.lines().zip(made.lines()).position(|(a, b)| a != b) {
         _ if committed == made => out += "PASS\n",
         Some(i) => out += &format!("FAIL {INDEX} line {} differs from what the held texts give\n", i + 1),
@@ -507,17 +616,13 @@ pub fn check(cited: &[Resolved], ledger: &[LedgerRow], hand: &Hand, hand_text: &
         }
         need.insert((d.clone(), p));
         let off = !r.cited.iter().any(|(cd, c)| *cd == d && *c == p);
-        let ranged = hand.ranges.get(&r.key);
-        let must = match ranged {
-            Some(_) => "no-heading",
-            None if off => "off-page",
-            None => "-",
-        };
-        if mark != must {
-            errs.push(format!("{at}: {name} is marked {mark:?}, where its {} makes it {must:?}", if ranged.is_some() { "range row" } else if off { "page" } else { "cited page" }));
+        if off {
+            errs.push(format!("{at}: {name}'s excerpt is on {d} p{p}, a page its row does not cite"));
         }
-        if ranged.is_some() && off {
-            errs.push(format!("{at}: {name}'s range row gives {d} p{p}, a page its row does not cite"));
+        let ranged = hand.ranges.get(&r.key);
+        let must = if ranged.is_some() { "no-heading" } else { "-" };
+        if mark != must {
+            errs.push(format!("{at}: {name} is marked {mark:?}, where {} makes it {must:?}", if ranged.is_some() { "its range row" } else { "having no range row" }));
         }
         if let Some((rd, rp, ra, rb)) = ranged {
             if (rd, *rp, *ra, *rb) != (&d, p, a, b) {
@@ -573,7 +678,11 @@ fn inputs(release: &Path, repo: &Path) -> Result<(Vec<Source>, Vec<LedgerRow>, H
     if sources.is_empty() {
         return Err("MANIFEST: no source line".into());
     }
-    let ledger = ledger_rows(&String::from_utf8_lossy(&read(&release.join("LEDGER.jsonl"))?))?;
+    let mut ledger = ledger_rows(&String::from_utf8_lossy(&read(&release.join("LEDGER.jsonl"))?))?;
+    for (path, table, doc) in COMPUTED {
+        let s = sources.iter().find(|s| s.path == path).ok_or(format!("{path}: not a source of this release, so its {table} is not read"))?;
+        ledger.extend(computed(table, doc, &s.text).map_err(|e| format!("{path}: {e}"))?);
+    }
     let hand_text = String::from_utf8(read(&repo.join(HAND))?).map_err(|_| format!("{HAND}: not UTF-8"))?;
     Ok((sources, ledger, parse_hand(&hand_text)?, hand_text))
 }
@@ -692,6 +801,7 @@ mod tests {
             quotes: if field { vec![] } else { vec!["a quoted line".into()] },
             clauses: vec![],
             fields: vec![],
+            find: None,
         }
     }
 
@@ -707,15 +817,14 @@ mod tests {
 
     #[test]
     fn excerpts_are_found_and_marked() {
-        let rows = [row("field", "EN", 2), row("field", "Res31_1", 3), row("bench", "B1", 3)];
+        let rows = [row("field", "EN", 2), row("bench", "B1", 3)];
         let out = built(&rows, &Hand::default()).unwrap();
         // EN on its cited page: its heading through the line before the footer, 1-based.
         assert_eq!(excerpt(&out, "EN")[7..], ["2", "5", "6", &cites::hash(&cites::lines(HELD_TEXT.as_bytes()), 4, 5), "-"]);
-        // Reserved bits cited on page 3: their section's title is the last one before page 3's end, so the heading on page 2 is
-        // found, and marked off-page.
-        assert_eq!(excerpt(&out, "Res31_1")[7..10], ["2", "4", "4"]);
-        assert_eq!(excerpt(&out, "Res31_1")[11], "off-page");
         assert_eq!(excerpt(&out, "B1")[7..10], ["3", "9", "9"]);
+        // Reserved bits cited on page 3 (#149's review, B1, as bench row R2's page moved): their section's title is the last one
+        // before page 3's end, so the heading is found on page 2, and refused there, never moved to it or marked.
+        assert_eq!(built(&[row("field", "Res31_1", 3)], &Hand::default()).unwrap_err(), [format!("field P R_A Res31_1: its excerpt is on RM0433 {}, a page its citation ({}) does not name: refused, never moved", p(2), p(3))]);
         assert!(out.contains("page\tRM0433\t2\t3\t7\t") && out.contains("page\tRM0433\t3\t8\t10\t") && !out.contains("page\tRM0433\t1\t"));
     }
 
@@ -754,7 +863,7 @@ mod tests {
         let uncited = LedgerRow { cited: vec![("RM0433".into(), 3)], ..lone.clone() };
         assert_eq!(built(std::slice::from_ref(&uncited), &hand).unwrap_err(), [format!("{HAND}: the range row for field P R_A EN gives RM0433 {}, a page its row does not cite", p(2))]);
         let errs = check(&cited, std::slice::from_ref(&uncited), &hand, "", "", &out, "", "");
-        assert!(errs.iter().any(|e| e.contains(&format!("field P R_A EN's range row gives RM0433 {}, a page its row does not cite", p(2)))), "{errs:?}");
+        assert!(errs.iter().any(|e| e.contains(&format!("field P R_A EN's excerpt is on RM0433 {}, a page its row does not cite", p(2)))), "{errs:?}");
     }
 
     fn checked(index: &str, hand: &Hand, hand_text: &str, edit_log: impl Fn(String) -> String) -> Vec<String> {
@@ -776,7 +885,7 @@ mod tests {
         let edit = |from: &str, to: &str| good.replacen(from, to, 1);
         let en = excerpt(&good, "EN").join("\t");
         let cases = [
-            (edit(&en, &en.replace("\t-", "\toff-page")), "is marked \"off-page\", where its cited page makes it \"-\"".to_string()),
+            (edit(&en, &en.replace("\t-", "\tno-heading")), "is marked \"no-heading\", where having no range row makes it \"-\"".to_string()),
             (edit(&en, &en.replace("\t2\t5\t6\t", "\t2\t5\t9\t")), format!("lines 5-9 are outside RM0433 {}'s, 3-7", p(2))),
             (edit(&en, &en.replace("\t2\t2\t5", "\t3\t2\t5")), format!("cites {}, not {}", p(2), p(3))),
             (good.lines().filter(|l| !l.starts_with("page\tRM0433\t3\t")).map(|l| l.to_string() + "\n").collect(), "has no page row".to_string()),
@@ -793,23 +902,17 @@ mod tests {
             let errs = checked(&index, &hand, "", |l| l);
             assert!(errs.iter().any(|e| e.contains(want.as_str())), "{want}: {errs:?}");
         }
-        // An off-page excerpt unmarked, and a no-heading mark with no range row: both directions of each mark.
-        let res = built(&[row("field", "Res31_1", 3)], &hand).unwrap();
-        let r = excerpt(&res, "Res31_1").join("\t");
-        assert!(r.ends_with("\toff-page"));
+        // An excerpt on a page its row does not cite: CI refuses it too (B1), whatever its mark.
         let h2 = Hand::default();
-        let c = |index: String| {
-            let cited = vec![Resolved { path: "a.cs".into(), line: 1, doc: "RM0433".into(), first: 2, last: 2 }];
-            check(&cited, &[row("field", "Res31_1", 3)], &h2, "", "", &index, "", "")
-        };
-        assert!(c(res.replace(&r, &r.replace("\toff-page", "\t-"))).iter().any(|e| e.contains("marked \"-\", where its page makes it \"off-page\"")));
-        assert!(c(res.replace(&r, &r.replace("\toff-page", "\tno-heading"))).iter().any(|e| e.contains("marked \"no-heading\", where its page makes it \"off-page\"")));
-        // The page number cited, but in the other document: off-page too, as the run marks it and as CI holds it.
-        let two = LedgerRow { cited: vec![("RM0433".into(), 3), ("DS12117".into(), 2)], ..row("field", "EN", 2) };
-        assert_eq!(excerpt(&built(&[two], &Hand::default()).unwrap(), "EN")[11], "off-page");
-        let other = LedgerRow { cited: vec![("DS12117".into(), 2)], ..row("field", "EN", 2) };
+        let res = good.clone() + &en.replace("\tR_A\tEN\t", "\tR_A\tRes31_1\t").replace("\t2\t2\t5", "\t3\t2\t5") + "\n";
         let cited = vec![Resolved { path: "a.cs".into(), line: 1, doc: "RM0433".into(), first: 2, last: 2 }];
-        assert!(check(&cited, &[other], &h2, "", "", &good, "", "").iter().any(|e| e.contains("marked \"-\", where its page makes it \"off-page\"")));
+        let off = format!("field P R_A Res31_1's excerpt is on RM0433 {}, a page its row does not cite", p(2));
+        assert!(check(&cited, &[row("field", "Res31_1", 3)], &h2, "", "", &res, "", "").iter().any(|e| e.contains(&off)));
+        // The page number cited, but in the other document: refused too, by the run and by CI.
+        let two = LedgerRow { cited: vec![("RM0433".into(), 3), ("DS12117".into(), 2)], ..row("field", "EN", 2) };
+        assert!(built(&[two], &Hand::default()).unwrap_err()[0].contains(&format!("its excerpt is on RM0433 {}, a page its citation", p(2))));
+        let other = LedgerRow { cited: vec![("DS12117".into(), 2)], ..row("field", "EN", 2) };
+        assert!(check(&cited, &[other], &h2, "", "", &good, "", "").iter().any(|e| e.contains(&format!("field P R_A EN's excerpt is on RM0433 {}, a page its row does not cite", p(2)))));
         // The log: its pin, its coverage of the index and the hand file, and its verdict.
         let has = |errs: Vec<String>, want: &str| assert!(errs.iter().any(|e| e.contains(want)), "{want}: {errs:?}");
         has(checked(&good, &hand, "x", |l| l), "does not cover tests/ci/pages-hand.tsv");
@@ -830,16 +933,27 @@ mod tests {
         assert!(Held::new("RM0433", HELD_TEXT.as_bytes()).err().is_some_and(|e| e.contains("is not the held one")));
         let dir = std::env::temp_dir().join(format!("tviburi-pages-inputs-{}", std::process::id()));
         fs::create_dir_all(dir.join("tests/ci")).unwrap();
-        fs::write(dir.join("a.cs"), "x\n").unwrap();
+        fs::create_dir_all(dir.join("model")).unwrap();
         fs::write(dir.join(HAND), "").unwrap();
         fs::write(dir.join("LEDGER.jsonl"), "").unwrap();
-        fs::write(dir.join("MANIFEST"), format!("source {} a.cs\n", sha256::hex(b"x\n"))).unwrap();
-        assert!(inputs(&dir, &dir).is_ok());
+        let release = |files: &[(&str, &str)]| {
+            let mut m = String::new();
+            for (f, t) in files {
+                fs::write(dir.join(f), t).unwrap();
+                m += &format!("source {} {f}\n", sha256::hex(t.as_bytes()));
+            }
+            fs::write(dir.join("MANIFEST"), m).unwrap();
+        };
+        release(&[TABLES[0], TABLES[1], ("a.cs", "x\n")]);
+        assert!(inputs(&dir, &dir).is_ok_and(|(_, ledger, _, _)| ledger.len() == 4), "the tables' four computed rows");
         fs::write(dir.join("a.cs"), "y\n").unwrap();
         assert!(inputs(&dir, &dir).err().is_some_and(|e| e == "a.cs: its sha256 is not the MANIFEST's: the release is not this tree's"));
+        // A table's source missing from the release: refused, never read as no rows (B2).
+        release(&[TABLES[1], ("a.cs", "x\n")]);
+        assert_eq!(inputs(&dir, &dir).err().unwrap(), format!("{}: not a source of this release, so its AfTable is not read", TABLES[0].0));
         // A citation that names no document, with no default row: refused before any held text is read.
-        fs::write(dir.join("a.cs"), format!("see {}\n", p(5))).unwrap();
-        fs::write(dir.join("MANIFEST"), format!("source {} a.cs\n", sha256::hex(format!("see {}\n", p(5)).as_bytes()))).unwrap();
+        let see = format!("see {}\n", p(5));
+        release(&[TABLES[0], TABLES[1], ("a.cs", see.as_str())]);
         let none = dir.join("none");
         assert!(furnace(false, &dir, &dir, [&none, &none]).err().is_some_and(|e| e.contains("citation 0 names no document")));
         fs::write(dir.join("MANIFEST"), "").unwrap();
@@ -854,9 +968,49 @@ mod tests {
         fs::write(dir.join(RULES[1]), "a\n").unwrap();
         assert_eq!(placed_by(&rows, &dir).unwrap(), was);
         assert_ne!(placed_by(&[LedgerRow { bits: Some("1".into()), ..row("field", "EN", 2) }], &dir).unwrap(), was);
+        assert_ne!(placed_by(&[LedgerRow { find: Some(Find::Row("EN".into())), ..row("field", "EN", 2) }], &dir).unwrap(), was);
         // A ledger row whose citation holds no page.
         assert!(ledger_rows("{}\n{\"row\": \"field\", \"peripheral\": \"P\", \"register\": \"R\", \"field\": \"F\", \"citation\": \"x\"}\n").err().is_some_and(|e| e.contains("cites no page")));
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // The two guard sources a release must hold, each with its tables (B2), the pages written without a `p`.
+    const TABLES: [(&str, &str); 2] = [
+        ("model/GuardedSTM32_GPIOPort.cs", "        private const string AfTable = \"PA0:2:-,TIM2_CH1\";\n"),
+        ("model/GuardedSTM32H7_RCC.cs", "        private static readonly (uint, int)[] Oscillators =\n        {\n            (CrHsion, 0, 0u, \"HSION\", \"HSI\", 2, 2),\n        };\n        X = new MuxDef(\"R\", 0x04C, \"F\", 28, 2, 2,\n"),
+    ];
+
+    #[test]
+    fn a_guard_table_s_pages_are_citations_each_held_to_its_own_page() {
+        // The three readers, and each refuses a source it reads no row from (B2).
+        let (gpio, rcc) = (TABLES[0].1, TABLES[1].1);
+        let read = |t: &str, x: &str| computed(t, "RM0433", x).unwrap().into_iter().map(|r| (r.key.1, r.key.2, r.cited[0].1, r.find.unwrap())).collect::<Vec<_>>();
+        assert_eq!(read("AfTable", gpio), [("PA0".into(), "-".into(), 2, Find::Row("PA0".into()))]);
+        let bit = ("HSION".into(), "bit".into(), 2, Find::Heading("0".into(), "HSION".into()));
+        assert_eq!(read("Oscillators", rcc), [bit, ("HSION".into(), "prose".into(), 2, Find::Phrase("does not allow programming the HSION bit".into()))]);
+        assert_eq!(read("MuxDef", rcc), [("F".into(), "-".into(), 2, Find::Heading("29:28".into(), "F".into()))]);
+        for t in ["AfTable", "Oscillators", "MuxDef"] {
+            assert_eq!(computed(t, "RM0433", "x\n").unwrap_err(), format!("{t}: no row read: its reader no longer matches the source"));
+        }
+        // Each excerpt on its cited page alone. A table row moved to another page is refused there, even one the index holds:
+        // the plants of #149's review (Table 9's PA0, an oscillator's page, a MuxDef's), in small.
+        let text = "intro\r\n1/3 X\r\nBit 0 HSION: on\r\nthe hardware does not allow\r\nprogramming the HSION bit to 0\r\nP A 0 --- TIM2\r\nBits 29:28 F[1:0]: sel\r\n2/3 X\r\nPA0x\r\nPA00 x\r\n3/3 X\r\n";
+        let h = Held::paged("RM0433", text.as_bytes(), 3, false).unwrap();
+        let rows = |page: u32| {
+            let mut r = [read_rows("AfTable", gpio), read_rows("Oscillators", rcc), read_rows("MuxDef", rcc)].concat();
+            r.iter_mut().for_each(|x| x.cited[0].1 = page);
+            r
+        };
+        let out = index(&[], &rows(2), &Hand::default(), std::slice::from_ref(&h)).unwrap();
+        let got: Vec<String> = out.lines().filter(|l| l.starts_with("excerpt")).map(|l| l.split('\t').skip(1).take(3).chain(l.split('\t').skip(7).take(3)).collect::<Vec<_>>().join(" ")).collect();
+        assert_eq!(got, ["AfTable PA0 - 2 6 6", "Oscillators HSION bit 2 3 3", "Oscillators HSION prose 2 4 5", "MuxDef F - 2 7 7"]);
+        let errs = index(&[], &rows(3), &Hand::default(), &[h]).unwrap_err();
+        let page = |k: &str| format!("{k}: its page, RM0433 {}, does not hold it", p(3));
+        assert_eq!(errs, [page("AfTable PA0 - -"), page("Oscillators HSION bit -"), page("Oscillators HSION prose -"), page("MuxDef F - -")]);
+    }
+
+    fn read_rows(t: &str, x: &str) -> Vec<LedgerRow> {
+        computed(t, "RM0433", x).unwrap()
     }
 
     #[test]
