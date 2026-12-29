@@ -1172,18 +1172,24 @@ BS27-nrsToPer	model/GuardedSTM32H7_RCC.cs	!pll1qRan && m.Def.Sources[m.Selector]
 1316-80-rangeRepeatP	tools/tviburi-release/src/cites.rs	if chars.get(k) == Some(&'p') {	if false {	unit	unit
 1316-81-offPageMarked	tools/tviburi-release/src/pages.rs	(Some((h, p, x)), None) if r.cited.iter().any(|(d, c)| *d == h.doc && *c == p) => (h, p, x, "-"),	(Some((h, p, x)), None) => (h, p, x, if r.cited.iter().any(|(d, c)| *d == h.doc && *c == p) { "-" } else { "off-page" }),	unit	unit
 1316-82-offPageRefusedCi	tools/tviburi-release/src/pages.rs	if off {	if false {	unit	unit
-1316-83-afTableRead	tools/tviburi-release/src/pages.rs	split_once("const string AfTable = \\"")	split_once("const string AfTableX = \\"")	unit	unit
+1316-83-afTableRead	tools/tviburi-release/src/pages.rs	"AfTable" => {\n            for r in string_rows(table, text)? {	"AfTable" => {\n            for r in string_rows("AfTableX", text)? {	unit	unit
 1316-84-oscillatorsRead	tools/tviburi-release/src/pages.rs	text.split_once("Oscillators =")	text.split_once("OscillatorsX =")	unit	unit
-1316-85-muxDefRead	tools/tviburi-release/src/pages.rs	split_once("new MuxDef(")	split_once("new MuxDefX(")	unit	unit
+1316-85-muxDefRead	tools/tviburi-release/src/pages.rs	let pat = "new MuxDef(";	let pat = "new MuxDefX(";	unit	unit
 1316-86-noRowRead	tools/tviburi-release/src/pages.rs	if out.is_empty() {	if false {	unit	unit
 1316-87-tableSource	tools/tviburi-release/src/pages.rs	let s = sources.iter().find(|s| s.path == path).ok_or(format!("{path}: not a source of this release, so its {table} is not read"))?;	let Some(s) = sources.iter().find(|s| s.path == path) else { continue };	unit	unit
 1316-88-ownPageOnly	tools/tviburi-release/src/pages.rs	let (a, b) = h.page(p);	let (a, b) = (0, h.lines.len() - 1);	unit	unit
-1316-89-spacedPin	tools/tviburi-release/src/pages.rs	|| t.starts_with(&spaced)	|| false	unit	unit
+1316-89-spacedPin	tools/tviburi-release/src/pages.rs	|| t.strip_prefix(&spaced).is_some_and(	|| false && t.strip_prefix(&spaced).is_some_and(	unit	unit
 1316-91-findHashed	tools/tviburi-release/src/pages.rs	r.key, r.cited, r.bits, r.section, r.quotes, r.clauses, r.fields, r.find);	r.key, r.cited, r.bits, r.section, r.quotes, r.clauses, r.fields, None::<u8>);	unit	unit
-1316-92-lqfp144Read	tools/tviburi-release/src/pages.rs	split_once("const string Lqfp144 = \\"")	split_once("const string Lqfp144X = \\"")	unit	unit
+1316-92-lqfp144Read	tools/tviburi-release/src/pages.rs	"Lqfp144" => {\n            for r in string_rows(table, text)? {	"Lqfp144" => {\n            for r in string_rows("Lqfp144X", text)? {	unit	unit
 1316-93-pinBefore	tools/tviburi-release/src/pages.rs	!s[..a].ends_with(|c: char| c.is_ascii_alphabetic() || c == '_') && 	(empty)	unit	unit
 1316-94-pinAfter	tools/tviburi-release/src/pages.rs	|| !rest.starts_with(word)	|| true	unit	unit
 1316-95-tableCaption	tools/tviburi-release/src/pages.rs	Find::Row(_, t) | Find::Pin(_, t) if !captioned(t) => None,	Find::Row(_, t) | Find::Pin(_, t) if false && !captioned(t) => None,	unit	unit
+1316-96-spacedBound	tools/tviburi-release/src/pages.rs	t.strip_prefix(&spaced).is_some_and(|r| !r.trim_start().starts_with(|c: char| c.is_ascii_digit()))	t.starts_with(&spaced)	unit	unit
+1316-97-lineEnd	tools/tviburi-release/src/pages.rs	out.extend(body.strip_suffix("\\";").ok_or_else	out.extend(Some(body.trim_end_matches("\\";")).ok_or_else	unit	unit
+1316-98-commentRow	tools/tviburi-release/src/pages.rs	Some(c) if c.contains(pat) => Err(	Some(c) if false && c.contains(pat) => Err(	unit	unit
+1316-99-oscComment	tools/tviburi-release/src/pages.rs	commented(table, l, "(")?;	let _ = l;	unit	unit
+1316-100-muxArgs	tools/tviburi-release/src/pages.rs	if f.len() < 6 {	if f.len() < 5 {	unit	unit
+1316-101-muxCount	tools/tviburi-release/src/pages.rs	if made != out.len() {	if made < out.len() {	unit	unit
 # TVI-WO-1323 (1322's review backlog): the two listings captured and planted; has refuses a missing line and gives an empty console no line; the lint's spellings.
 1323-01-copiesPipe	tests/spike.sh	nocopies() { local c; c=$(copies "$1"); [ -z "$c" ]; }	nocopies() { ! copies "$1" | grep -q .; }	pipes	pipes:pinnedcopies
 1323-02-rawPipe	tests/spike.sh	rawnone() { local r; r=$(raw "$@"); [ -z "$r" ]; }	rawnone() { ! raw "$@" | grep -q .; }	pipes	pipes:pinnedraw
