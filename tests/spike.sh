@@ -664,6 +664,11 @@ t_identity() {
     "[ \$(version_of id-platform) != $v ] && [ \"\$(grep '^overlay ' '$work/id-platform/release/MANIFEST')\" = \"\$(grep '^overlay ' '$work/modeled/release/MANIFEST')\" ]"
   check "bench: one byte changed in the bench data (no C#): a different release hash, and different ledger rows" \
     "[ \$(version_of id-bench) != $v ] && ! cmp -s <(tail -n +2 '$work/id-bench/release/LEDGER.jsonl') <(tail -n +2 '$work/modeled/release/LEDGER.jsonl')"
+  # TVI-WO-1316 F17: work-order prose is no source of the release. One word of TVI-WO-1206.rm0433.md changed (the planted edit
+  # spike/1316/measure/prose-hash.sh made on Furnace): the same release hash.
+  fixture id-prose docs/work-orders/TVI-WO-1206.rm0433.md 'the pinned build' 'teh pinned build'
+  pod id-prose "$work/id-prose.tree" -- /repo/scripts/build-release
+  check "id-prose: one word changed in a work order's prose (TVI-WO-1206.rm0433.md, F17): the same release hash" "[ \$(version_of id-prose) = $v ]"
 }
 
 t_verify() {
@@ -726,9 +731,14 @@ t_manifest() { # TVI-WO-1203 (1): the MANIFEST restates or retypes onto a guard 
   # TVI-WO-2100 Q23 (B), Q25: every property row, in pins.tsv's order, and each build line with its assembly's sha256.
   check "props: the MANIFEST carries every property row of pins.tsv in its order, and each build line its string and sha256" \
     "[ \"\$(sed -n 's/^property /property\t/p' '$work/manifest/release/MANIFEST')\" = \"\$(grep '^property' '$src/tools/tviburi-release/pins.tsv' | sed 's/\t/ /2g')\" ] \
-     && [ \$(grep -c '^property ' '$work/manifest/release/MANIFEST') -gt 30 ] && grep -qx 'tviburi-release-manifest 3' '$work/manifest/release/MANIFEST' \
+     && [ \$(grep -c '^property ' '$work/manifest/release/MANIFEST') -gt 30 ] && grep -qx 'tviburi-release-manifest 4' '$work/manifest/release/MANIFEST' \
      && [ \"\$(grep '^build ' '$work/manifest/release/MANIFEST')\" = \"\$(grep '^build' '$src/tools/tviburi-release/pins.tsv' | tr '\t' ' ')\" ] \
      && [ \$(grep -cE '^build [a-z]+ [^ ]+ [0-9a-f]{64}\$' '$work/manifest/release/MANIFEST') = 2 ]"
+  # TVI-WO-1316 R2 (Q7, ruled 2026-12-25T14:30Z): format 4 names the pinned image by digest, read from tests/spike.sh's one
+  # IMAGE= line, which is not a source, so the rest of tests/spike.sh can change without moving the release hash.
+  check "image: the MANIFEST names the pinned image's digest on its own line, from tests/spike.sh's IMAGE= line, which is no source" \
+    "grep -qx \"image \$(sed -n 's/^IMAGE=.*@//p' '$src/tests/spike.sh') tests/spike.sh IMAGE\" '$work/manifest/release/MANIFEST' \
+     && ! grep -q '^source [0-9a-f]* tests/spike.sh\$' '$work/manifest/release/MANIFEST'"
   # TVI-WO-1300d Q4: the ten restatements shipped, each a `file` line in load order (the core, then the units) and a member.
   local order="rcc gpio dmamux timer dma flash usart i2c adc pwr"
   check "restates: the MANIFEST lists the ten restatements as files in load order, each its committed bytes, and the tarball holds them after the four" \
@@ -937,10 +947,12 @@ t_mutverdict() { # TVI-WO-1312 F24 (ruled 2026-12-24T14:48Z Q3): a mutant is kil
   # though its expected check fails (F28): Renode stopped at a 1 s limit (only renode-held saying so), a container on an image that does not exist, a
   # fields.py that does not parse, a board platform that does not load. Then a test whose checks share a label fails, and a
   # top-level test that makes no check fails as no verdict, while a guard's case beside it, whose checks t_sub counts, passes (F30).
+  # A case whose checks have no label a row can name (a planted `twoplain`, two checks sharing the plain label `plain one`) is
+  # WRONG on a row that expects it, though it failed (TVI-WO-1316 F9).
   local t=$work/mutverdict.tree rc=0 c='# tests/1308/pwr.sh [SRC]' r="# grep -q 'Q x' 'w/renode.out' [SRC]"
   mkdir "$t"
   tar -C "$src" --exclude=.git -cf - . | tar -C "$t" -xf -
-  sed -i 's/^CASES="second /CASES="zero quoted second /; s/^  \*) echo "unknown case: $t" >&2; exit 2 ;;$/  zero) ;;\n  quoted) echo "BROKEN q (it does not build: error: could not compile)" >"$work\/quoted.verdicts"; check "quoted: it passes" true ;;\n&/' "$t/tests/1308/pwr.sh"
+  sed -i 's/^CASES="second /CASES="zero twoplain quoted second /; s/^  \*) echo "unknown case: $t" >&2; exit 2 ;;$/  zero) ;;\n  twoplain) check "plain one: x" true; check "plain one: y" true ;;\n  quoted) echo "BROKEN q (it does not build: error: could not compile)" >"$work\/quoted.verdicts"; check "quoted: it passes" true ;;\n&/' "$t/tests/1308/pwr.sh"
   { printf 'right\ttests/1308/pwr.sh\t%s\t%s\tsplitline\tsplitline:raw\n' "$c" "$r"
     printf 'wrong\ttests/1308/pwr.sh\t%s\t%s\tsplitline\tsplitline:through\n' "$c" "$r"
     printf 'unnamed\ttests/1308/pwr.sh\t%s\t%s\tsplitline\tsplitline\n' "$c" "$r"
@@ -989,6 +1001,8 @@ t_mutverdict() { # TVI-WO-1312 F24 (ruled 2026-12-24T14:48Z Q3): a mutant is kil
     # .out file (where this case kept the nested run's verdicts before), the same failure is BROKEN.
     printf 'verdicts\ttests/1308/pwr.sh\t%s\t%s\tpwr-quoted\tpwr-quoted\n' 'check "quoted: it passes" true' 'check "quoted: it passes" false'
     printf 'outfile\ttests/1308/pwr.sh\t%s\t%s\tpwr-quoted\tpwr-quoted\n' '>"$work/quoted.verdicts"; check "quoted: it passes" true' '>"$work/quoted.out"; check "quoted: it passes" false'
+    # TVI-WO-1316 F9: a case whose two checks share a plain label (no label a row can name), failed and expected unlabelled
+    printf 'plainrow\ttests/1308/pwr.sh\t%s\t%s\tpwr-twoplain\tpwr-twoplain\n' 'check "plain one: y" true' 'check "plain one: y" false'
   } >"$t/tests/mutants.tsv"
   # Its verdicts (stdout) go to a file no sign search reads (tests/mutants.sh `outs` takes *.out, *.txt, *.log, *.stdout): a
   # nested row's BROKEN reason, such as "it does not build: error: could not compile", is that run's verdict, not an outer
@@ -998,9 +1012,9 @@ t_mutverdict() { # TVI-WO-1312 F24 (ruled 2026-12-24T14:48Z Q3): a mutant is kil
   # On CI (TVIBURI_KEEP set) every row of this run is kept, killed or not (TVI-WO-1323): oomrt's kill on #136 is what a runner should keep.
   env -u TVIBURI_MUTANTS -u TVIBURI_KEEP_KILLED TVIBURI_SCRATCH="$work" ${TVIBURI_KEEP:+TVIBURI_KEEP_KILLED=1} "$t/tests/mutants.sh" "$t" >"$work/mutverdict.verdicts" 2>"$work/mutverdict.stderr.txt" || rc=$?
   podman rm -f "$oc" >/dev/null 2>&1 || true   # the oom row's own container, if the kill left it (TVI-WO-1320; by its name only)
-  check "mutverdict: each row by its expected check: right killed, wrong, unnamed and cross WRONG, broken BROKEN (it does not build), silent BROKEN (no verdict); a nested verdict's text read as a sign only from a .out file; exit 1" \
+  check "mutverdict: each row by its expected check: right killed, wrong, unnamed and cross WRONG, broken BROKEN (it does not build), silent BROKEN (no verdict); a nested verdict's text read as a sign only from a .out file; a row naming a test with a plain label WRONG; exit 1" \
     "[ $rc = 1 ] && grep -E '^(killed|ALIVE|STALE|WRONG|BROKEN) ' '$work/mutverdict.verdicts' | tr -s ' ' | cut -d' ' -f1-4 | tr '\n' '|' \
-       | grep -qx 'killed right by: splitline:raw|WRONG wrong (expects splitline:through;|WRONG unnamed (expects splitline,|WRONG cross (expects verify;|BROKEN broken (it does|BROKEN silent (pwr-zero gave|BROKEN hang (Renode reached|BROKEN nocontainer (its container|BROKEN pysyntax (a Python|BROKEN platform (its platform|BROKEN parsecond (a script|BROKEN awkparse (a script|BROKEN parselate (a script|killed arithonly by: pwr-second|BROKEN regenbox (its container|BROKEN oom (the kernel|BROKEN oomrt (Renode ran|BROKEN oombare (Renode ran|BROKEN oomexc (Renode ran|killed oommid by: pwr-quoted|BROKEN unread (its OOM|killed verdicts by: pwr-quoted|BROKEN outfile (it does|' \
+       | grep -qx 'killed right by: splitline:raw|WRONG wrong (expects splitline:through;|WRONG unnamed (expects splitline,|WRONG cross (expects verify;|BROKEN broken (it does|BROKEN silent (pwr-zero gave|BROKEN hang (Renode reached|BROKEN nocontainer (its container|BROKEN pysyntax (a Python|BROKEN platform (its platform|BROKEN parsecond (a script|BROKEN awkparse (a script|BROKEN parselate (a script|killed arithonly by: pwr-second|BROKEN regenbox (its container|BROKEN oom (the kernel|BROKEN oomrt (Renode ran|BROKEN oombare (Renode ran|BROKEN oomexc (Renode ran|killed oommid by: pwr-quoted|BROKEN unread (its OOM|killed verdicts by: pwr-quoted|BROKEN outfile (it does|WRONG plainrow (expects pwr-twoplain,|' \
        && grep -q '^BROKEN broken (it does not build: error CS1061' '$work/mutverdict.verdicts' \
        && grep -q '^BROKEN oom (the kernel OOM-killed a process in its container (' '$work/mutverdict.verdicts' \
        && grep -qE '^BROKEN oomrt \\(Renode ran out of memory in its runtime \\((System\\.OutOfMemoryException|Out of memory\\.) in its renode\\.out\\);' '$work/mutverdict.verdicts' \
@@ -1078,13 +1092,15 @@ t_labelrecord() { # TVI-WO-1312 F29 (ruled 2026-12-25T03:35Z Q-B (i)): a row's e
   local d=$work/labelrecord rc=0
   mkdir -p "$d/tests"; cp "$src/tests/mutants.sh" "$d/tests/"
   printf 'ok   a: x\nFAIL b: y\nRAN two\nok   a: x\nok   a: y\nRAN plain\nok   one: x\nRAN single\n' >"$d/cases.log"
-  printf 'r1\tf\to\tn\ttwo\ttwo\nr2\tf\to\tn\ttwo\ttwo:a\nr3\tf\to\tn\tplain\tplain\n' >"$d/tests/mutants.tsv"
+  printf 'r1\tf\to\tn\ttwo\ttwo\nr2\tf\to\tn\ttwo\ttwo:a\nr3\tf\to\tn\tplain\tplain\nr4\tf\to\tn\tplain\tplain:a\nr5\tf\to\tn\tsingle\tsingle\n' >"$d/tests/mutants.tsv"
   { echo 'case two'; "$d/tests/mutants.sh" --labelled "$d/cases.log"; } >"$d/ran.txt"
   check "record: a test with two distinctly labelled checks is recorded labelled; one whose labels repeat, or with one check, is not" \
     "[ \"\$(grep '^labelled ' '$d/ran.txt' | paste -sd' ')\" = 'labelled two' ]"
+  check "record-plain: the test whose labels repeat is recorded plain (TVI-WO-1316 F9); the one with one check is not" \
+    "[ \"\$(grep '^plain ' '$d/ran.txt' | paste -sd' ')\" = 'plain plain' ]"
   "$d/tests/mutants.sh" --unlabelled "$d/ran.txt" >"$d/out" 2>&1 || rc=$?
-  check "refuse: the aggregate refuses the unlabelled row on that test (exit 1), not its labelled row, nor a row on the other" \
-    "[ $rc = 1 ] && [ \"\$(cut -d' ' -f1-3 '$d/out' | paste -sd'|')\" = 'r1 expects two,' ]"
+  check "refuse: the aggregate refuses the unlabelled row on that test (exit 1), not its labelled row; every row on the plain test, labelled or not (F9); not the row on the single check" \
+    "[ $rc = 1 ] && [ \"\$(cut -d' ' -f1-3 '$d/out' | paste -sd'|')\" = 'r1 expects two,|r3 expects plain,|r4 expects plain:a,' ]"
   rc=0; printf 'case two\nlabelled-record\n' >"$d/bare.txt"; "$d/tests/mutants.sh" --unlabelled "$d/bare.txt" >/dev/null 2>&1 || rc=$?
   check "unrecorded: records with no labelled line (a shard that recorded no checks) are refused (exit 2)" "[ $rc = 2 ]"
   rc=0; "$d/tests/mutants.sh" --labelled "$d/none.log" >"$d/none.txt" 2>/dev/null || rc=$?

@@ -113,10 +113,10 @@ F01-allowedList	tools/tviburi-release/src/fields.rs	return list.split(',').map(	
 U10-ledgerRowsBound	tools/tviburi-release/src/main.rs	(Ok(n), Some(h)) if t.split_once('\\n')	(Ok(n), Some(h)) if true || t.split_once('\\n')	verify	verify
 U11-ackHomeRow	tools/tviburi-release/src/main.rs	if !known {	if false {	unit	unit
 # One mutant per rule TVI-WO-1300 adds (model/GuardedSTM32H7_RCC.cs), killed by the tests/1300/rcc.sh cases named (rcc-<case>).
-C01-muxSwitch	model/GuardedSTM32H7_RCC.cs	if(m.Current != m.Selector && Running(m.Def.Sources[m.Current]) && Running(m.Def.Sources[m.Selector]))	if(m.Current != m.Selector)	rcc-stuck rcc-switch	rcc-stuck
-C02-muxPending	model/GuardedSTM32H7_RCC.cs	if(mux.Current != mux.Selector)	if(false)	rcc-stuck	rcc-stuck
+C01-muxSwitch	model/GuardedSTM32H7_RCC.cs	if(m.Current != m.Selector && Running(m.Def.Sources[m.Current]) && Running(m.Def.Sources[m.Selector]))	if(m.Current != m.Selector)	rcc-stuck rcc-switch	rcc-stuck:stuck-revy
+C02-muxPending	model/GuardedSTM32H7_RCC.cs	if(mux.Current != mux.Selector)	if(false)	rcc-stuck	rcc-stuck:stuck-revy
 C03-muxKeptOnReset	model/GuardedSTM32H7_RCC.cs	divr[off] = DivrReset;\n            }\n            Settle();	divr[off] = DivrReset;\n            }\n            foreach(var m in muxes) { m.Current = 0; }\n            Settle();	rcc-resetfwd	rcc-resetfwd
-C04-enableGates	model/GuardedSTM32H7_RCC.cs	if(!enabled)	if(false)	rcc-registrations	rcc-registrations
+C04-enableGates	model/GuardedSTM32H7_RCC.cs	if(!enabled)	if(false)	rcc-registrations	rcc-registrations:registrations-reset
 C05-pllOutputEnable	model/GuardedSTM32H7_RCC.cs	return PllOn(n) && en && PllReference(n, cr);	return PllOn(n) && PllReference(n, cr);	rcc-divq	rcc-divq
 C06-perCk	model/GuardedSTM32H7_RCC.cs	return per.Current == per.Selector && Running(PerMux.Sources[per.Current]);	return false;	rcc-switched	rcc-switched
 C07-kernelKind	model/GuardedSTM32H7_RCC.cs	records.Refuse("TVI-RCC-KERNEL", PredictedFault,	records.Refuse("TVI-RCC-KERNEL", Unmodeled,	rcc-kernelq	rcc-kernelq
@@ -131,7 +131,7 @@ C15-noRegisterRead	model/GuardedSTM32H7_RCC.cs	if(!Fields.Any(f => f.Offset == b
 C16-servedFromCopy	model/GuardedSTM32H7_RCC.cs	return (c & mask) | (inner.ReadDoubleWord(b) & ~mask);	return inner.ReadDoubleWord(b);	rcc-resetfwd	rcc-resetfwd
 C17-copiesTakeWrites	model/GuardedSTM32H7_RCC.cs	if(copies.ContainsKey(b))	if(false)	rcc-clocked	rcc-clocked
 C18-recordedPassesOn	model/GuardedSTM32H7_RCC.cs	if(fired && !records.Recorded)\n            {\n                return;\n            }\n            Pass(Base(offset), value);	if(fired)\n            {\n                return;\n            }\n            Pass(Base(offset), value);	rcc-recordedfield	rcc-recordedfield
-C19-apb4enrReset	model/GuardedSTM32H7_RCC.cs	case 0x0F4: return 0x00010000;	case 0x0F4: return 0;	rcc-registrations	rcc-registrations
+C19-apb4enrReset	model/GuardedSTM32H7_RCC.cs	case 0x0F4: return 0x00010000;	case 0x0F4: return 0;	rcc-registrations	rcc-registrations:registrations-reset
 C20-subWordRegisters	model/GuardedSTM32H7_RCC.cs	return b == BdcrOffset || b == CsrOffset || b == RsrOffset;	return false;	rcc-rsrbyte	rcc-rsrbyte
 C21-misalignedWrite	model/GuardedSTM32H7_RCC.cs	Width(offset, value, 32, "write");\n                return true;	return false;	rcc-misaligned	rcc-misaligned
 C22-sourceCleared	model/GuardedSTM32H7_RCC.cs	if((cr & on) != 0 && !PllReference(n, cr))	if((cr & on) != 0 && (inner.ReadDoubleWord(CrOffset) & on) == 0 && !PllReference(n, cr))	rcc-oscclear	rcc-oscclear
@@ -183,7 +183,7 @@ G23-registrationCount	model/GuardedSTM32_GPIOPort.cs	if(points.Length != 1)	if(f
 G24-latchRecorded	model/GuardedSTM32_GPIOPort.cs	afFaulted |= entering;	;	gpio-recorded	gpio-recorded
 # TVI-WO-1301a: one mutant per guard it adds (diff-sized), each with the case that must kill it.
 H01-driveByMode	model/GuardedSTM32_GPIOPort.cs	var level = m == 1 ? ((odr >> pin) & 1) == 1                       //	var level = true ? ((odr >> pin) & 1) == 1                       //	gpio-analogled	gpio-analogled
-H02-switchDrives	model/GuardedSTM32_GPIOPort.cs	            Drive(changed);	            ;	gpio-analogout	gpio-analogout
+H02-switchDrives	model/GuardedSTM32_GPIOPort.cs	            Drive(changed);	            ;	gpio-analogout	gpio-analogout:analogout
 H03-afEntry	model/GuardedSTM32_GPIOPort.cs	return sources.Any(g => g.IsSet) ^ inverted.Contains(pin * 16 + af);	return null;	gpio-afenter	gpio-afenter
 H04-afInverted	model/GuardedSTM32_GPIOPort.cs	return sources.Any(g => g.IsSet) ^ inverted.Contains(pin * 16 + af);	return sources.Any(g => g.IsSet);	dshot-chxn	dshot-chxn:chxn-stock
 H05-odrLatched	model/GuardedSTM32_GPIOPort.cs	: b == OdrOffset ? odr :	: b == OdrOffset ? Idr() :	gpio-afodr	gpio-afodr
@@ -606,12 +606,12 @@ PW17-readNoReg	model/GuardedSTM32H7_PWR.cs	if(!Fields.Any(f => f.Offset == b))	i
 PW18-misaligned	model/GuardedSTM32H7_PWR.cs	if((offset & (width / 8 - 1)) == 0)	if(true)	pwr-misaligned	pwr-misaligned
 PW19-subword	model/GuardedSTM32H7_PWR.cs	var word = width == 32 && shift == 0 ? value :	var word = true ? value :	pwr-byte	pwr-byte
 PW20-revYBit6	model/GuardedSTM32H7_PWR.cs	if(b == Cr3Offset && Revision == "Y" && (word & Cr3Bit6) != 0)	if(false)	pwr-revy	pwr-revy
-PW21-vos00	model/GuardedSTM32H7_PWR.cs	return v == 3 ? 1 : v == 2 ? 2 : 3;	return v == 3 ? 1 : v == 2 ? 2 : v == 1 ? 3 : 1;	pwr-flashvos3	pwr-flashvos3
+PW21-vos00	model/GuardedSTM32H7_PWR.cs	return v == 3 ? 1 : v == 2 ? 2 : 3;	return v == 3 ? 1 : v == 2 ? 2 : v == 1 ? 3 : 1;	pwr-flashvos3	pwr-flashvos3:flashvos3-at
 PW22-rccVos	model/GuardedSTM32H7_RCC.cs	if(after == null || after == before)	if(true)	pwr-clockfirst pwr-apbvos3	pwr-clockfirst
 PW23-rccNoGuard	model/GuardedSTM32H7_RCC.cs	            if(p == null)\n            {\n                return false;   // ruled 2026-11-26T11:06Z Q20 (A): not judged without a PWR guard\n            }\n            var revision = p.Revision;\n            var scale = p.Scale;\n            var held = p.ScaleCitation;	            var revision = p?.Revision ?? "V";\n            var scale = p?.Scale ?? 1;\n            var held = p?.ScaleCitation ?? "no PWR guard, judged at VOS1";	pwr-notjudged flash-order flash-clockfirst	pwr-notjudged
 PW24-rccTrialSw	model/GuardedSTM32H7_RCC.cs	var sys = SysHz(b == CfgrOffset ? value & 7 : inner.ReadDoubleWord(CfgrOffset) >> 3 & 7, ref why);	var sys = SysHz(inner.ReadDoubleWord(CfgrOffset) >> 3 & 7, ref why);	pwr-clockfirst	pwr-clockfirst
 PW25-rccDbp	model/GuardedSTM32H7_RCC.cs	if(p == null || p.Dbp || value == Served(b))	if(true)	pwr-bdcr	pwr-bdcr
-PW26-flashAsksPwr	model/GuardedSTM32H7_Flash.cs	if(guard != null)	if(false)	pwr-flashvos3	pwr-flashvos3
+PW26-flashAsksPwr	model/GuardedSTM32H7_Flash.cs	if(guard != null)	if(false)	pwr-flashvos3	pwr-flashvos3:flashvos3
 MF11-cannedNamed	tools/tviburi-release/src/main.rs	c.2 == stock_ty && names.contains(&c.0) &&	c.2 == stock_ty &&	unit	unit
 MF12-cannedRow	tools/tviburi-release/src/main.rs	let (restates, retypes) = restated(&declared, stock_ty, names, consumer)?;	let (restates, retypes) = restated(&chain.declared, stock_ty, names, consumer)?;	manifest pwr-ledger	manifest:builds
 PW27-vos0Kind	model/GuardedSTM32H7_PWR.cs	kind = vos0 ? Unmodeled : PredictedFault;	kind = PredictedFault;	pwr-vos0	pwr-vos0
@@ -804,11 +804,11 @@ S6b-43-i2cTimingThree	model/GuardedSTM32F7_I2C.cs	            if(low > 2)	      
 S6b-44-i2cTimingPresc	model/GuardedSTM32F7_I2C.cs	var low = ((timingr & 0xFF) + 1) * (((timingr >> 28) & 0xF) + 1);	var low = ((timingr & 0xFF) + 1);	i2c-timing	i2c-timing
 S6b-45-i2cTimingScll	model/GuardedSTM32F7_I2C.cs	var low = ((timingr & 0xFF) + 1) *	var low = (timingr & 0xFF) *	i2c-timing	i2c-timing
 S6b-46-i2cTimingOff	model/GuardedSTM32F7_I2C.cs	refused |= RefusedTiming(value);	refused |= false;	i2c-timing	i2c-timing
-S6b-47-gpioOdOff	model/GuardedSTM32_GPIOPort.cs	|| RefusedPackage(offset, b, word, width) || RefusedOpenDrain(offset, b, word, width))	|| RefusedPackage(offset, b, word, width))	gpio-opendrain	gpio-opendrain
-S6b-48-gpioOdOtyper	model/GuardedSTM32_GPIOPort.cs	if(b != ModerOffset && b != OtyperOffset)	if(b != ModerOffset)	gpio-opendrain	gpio-opendrain
-S6b-49-gpioOdAdded	model/GuardedSTM32_GPIOPort.cs	 & ~OpenDrainOutputs(moder, otyper);	;	gpio-opendrain	gpio-opendrain
-S6b-50-gpioOdMode	model/GuardedSTM32_GPIOPort.cs	v |= ((moder >> (2 * pin)) & 3) == 1 && 	v |= ((moder >> (2 * pin)) & 1) == 1 && 	gpio-opendrain	gpio-opendrain
-S6b-51-gpioOdRecorded	model/GuardedSTM32_GPIOPort.cs	                fired |= RefusedOpenDrain(offset, b, word, width);\n	(empty)	gpio-opendrain	gpio-opendrain
+S6b-47-gpioOdOff	model/GuardedSTM32_GPIOPort.cs	|| RefusedPackage(offset, b, word, width) || RefusedOpenDrain(offset, b, word, width))	|| RefusedPackage(offset, b, word, width))	gpio-opendrain	gpio-opendrain:opendrain-enforcing
+S6b-48-gpioOdOtyper	model/GuardedSTM32_GPIOPort.cs	if(b != ModerOffset && b != OtyperOffset)	if(b != ModerOffset)	gpio-opendrain	gpio-opendrain:opendrain-recorded
+S6b-49-gpioOdAdded	model/GuardedSTM32_GPIOPort.cs	 & ~OpenDrainOutputs(moder, otyper);	;	gpio-opendrain	gpio-opendrain:opendrain-recorded
+S6b-50-gpioOdMode	model/GuardedSTM32_GPIOPort.cs	v |= ((moder >> (2 * pin)) & 3) == 1 && 	v |= ((moder >> (2 * pin)) & 1) == 1 && 	gpio-opendrain	gpio-opendrain:opendrain-recorded
+S6b-51-gpioOdRecorded	model/GuardedSTM32_GPIOPort.cs	                fired |= RefusedOpenDrain(offset, b, word, width);\n	(empty)	gpio-opendrain	gpio-opendrain:opendrain-recorded
 S6b-52-flashSpace	model/GuardedSTM32H7_Flash.cs	State(), Local(offset), value, width, Space(offset));\n            }	State(), Local(offset), value, width);\n            }	flash-clockfirst	flash-clockfirst
 S6b-53-flashLocal	model/GuardedSTM32H7_Flash.cs	return offset == (long)PwrD3cr ? offset - (long)PwrBase : offset >= RccBase ? offset - RccBase : offset;	return offset;	flash-clockfirst pwr-flashlow	flash-clockfirst
 S6b-54-pairSpace	model/GuardedSTM32H7_DMAMUX.cs	State(), crOffset, crValue, 32, space);	State(), crOffset, crValue, 32);	dmamux-pair	dmamux-pair
@@ -1060,9 +1060,9 @@ T10-48-marksShifted	tests/1301/ci-memory.sh	for (j = 1; j <= 4; j++) printf "%s\
 1317-05-ceilingNoRunFor	tools/tviburi-budget/src/main.rs	[self.peak_kib, self.vmhwm_kib, self.hwm_re, self.hwm_ez]	[self.peak_kib, self.vmhwm_kib, self.hwm_ez]	unit	unit
 1317-06-ceilingNoEnd	tools/tviburi-budget/src/main.rs	[self.peak_kib, self.vmhwm_kib, self.hwm_re, self.hwm_ez]	[self.peak_kib, self.vmhwm_kib, self.hwm_re]	unit	unit
 1317-07-ceilingSmallest	tools/tviburi-budget/src/main.rs	.max().flatten()	.min().flatten()	unit	unit
-BS01-neverRanSwitch	model/GuardedSTM32H7_RCC.cs	else if(NeverRanSwitch(m) && Running(m.Def.Sources[m.Selector]))	else if(false)	rcc-stuck	rcc-stuck
+BS01-neverRanSwitch	model/GuardedSTM32H7_RCC.cs	else if(NeverRanSwitch(m) && Running(m.Def.Sources[m.Selector]))	else if(false)	rcc-stuck	rcc-stuck:stuck
 BS02-ranNoted	model/GuardedSTM32H7_RCC.cs	            pll1qRan |= Running("pll1_q_ck");\n	(empty)	rcc-ranstop	rcc-ranstop
-BS03-revisionV	model/GuardedSTM32H7_RCC.cs	                && Pwr()?.Revision == "V";	;	rcc-stuck	rcc-stuck
+BS03-revisionV	model/GuardedSTM32H7_RCC.cs	                && Pwr()?.Revision == "V";	;	rcc-stuck	rcc-stuck:stuck-revy
 BS04-cr3ReadBack	model/GuardedSTM32H7_PWR.cs	return (v | Cr3Bit6) & ~ScuenBit;	return v;	pwr-second	pwr-second
 BS05-actvosRdyRead	model/GuardedSTM32H7_PWR.cs	return b == Csr1Offset && locked ? v | ActvosRdyBit : v;	return v;	pwr-locked	pwr-locked
 BS06-revVRead	model/GuardedSTM32H7_PWR.cs	if(Revision != "V" || !written)	if(!written)	pwr-revyread	pwr-revyread
@@ -1112,6 +1112,84 @@ BS27-nrsToPer	model/GuardedSTM32H7_RCC.cs	!pll1qRan && m.Def.Sources[m.Selector]
 1322-08-notswitchedPipe	tests/1300/rcc.sh	m=$(for p; do has "$n" -q "^Q $p: NOT running; the mux has not switched" || echo "miss $p"; done); [ -z "$m" ]	! for p; do has "$n" -q "^Q $p: NOT running; the mux has not switched" || echo "miss $p"; done | grep -q miss	pipes	pipes:notswitched
 1319-01-pageCompare	tests/1319/pages.py	        if p != page: bad.append(	        if False: bad.append(	pages-plant	pages-plant
 1319-02-widthKey	tests/1319/pages.py	        if how == 'width' and key not in WIDTH: bad.append(	        if False: bad.append(	pages-width	pages-width
+1316-21-citeLead	tools/tviburi-release/src/cites.rs	if chars[i] != 'p' || (i > 0 && word_char(chars[i - 1])) {	if chars[i] != 'p' {	unit	unit
+1316-22-citeTrail	tools/tviburi-release/src/cites.rs	if !chars.get(j).copied().is_some_and(word_char) {	if true {	unit	unit
+1316-23-citeDotSpace	tools/tviburi-release/src/cites.rs	if chars.get(j + 1) != Some(&' ') {	if false {	unit	unit
+1316-24-nameGap	tools/tviburi-release/src/cites.rs	(!(gap.contains(['(', ')', ';']) || gap.contains(": ") || gap.contains(". "))).then_some(d)	Some(d)	unit	unit
+1316-25-nameWord	tools/tviburi-release/src/cites.rs	Some(d) if !line.get(i + d.chars().count()).copied().is_some_and(word_char) =>	Some(d) =>	unit	unit
+1316-26-markerOrder	tools/tviburi-release/src/cites.rs	if n.parse::<u32>().ok() != Some(at.len() as u32 + 1) {	if false {	unit	unit
+1316-27-markerCount	tools/tviburi-release/src/cites.rs	if at.len() != total as usize {	if false {	unit	unit
+1316-28-footerOrder	tools/tviburi-release/src/cites.rs	if page == 0 || page > total || page <= last {	if page == 0 || page > total {	unit	unit
+1316-29-lastFooter	tools/tviburi-release/src/cites.rs	let end = footer[total as usize].ok_or(format!("page {total}, the last, has no footer"))?;	let end = footer[total as usize].unwrap_or(lines.len() - 1);	unit	unit
+1316-30-attrNeeded	tools/tviburi-release/src/pages.rs	if rule.as_deref() == Some(d.as_str()) {	if false {	unit	unit
+1316-31-noDefault	tools/tviburi-release/src/pages.rs	errs.push(format!("{at}: citation {ord} names no document	drop(format!("{at}: citation {ord} names no document	unit	unit
+1316-32-pastPages	tools/tviburi-release/src/pages.rs	Some(total) if first == 0 || last > total =>	Some(total) if first == 0 && last > total =>	unit	unit
+1316-33-staleAttr	tools/tviburi-release/src/pages.rs	for k in hand.attrs.keys().filter(|k| !used_attrs.contains(*k)) {	for k in hand.attrs.keys().filter(|_| false) {	unit	unit
+1316-34-defaultNeeded	tools/tviburi-release/src/pages.rs	for p in hand.defaults.keys().filter(|p| !used_defaults.contains(*p)) {	for p in hand.defaults.keys().filter(|_| false) {	unit	unit
+1316-35-heldSha	tools/tviburi-release/src/pages.rs	if sha256::hex(bytes) != *sha {	if false {	unit	unit
+1316-36-rangeNeeded	tools/tviburi-release/src/pages.rs	errs.push(format!("{HAND}: the range row for {name} is not needed	drop(format!("{HAND}: the range row for {name} is not needed	unit	unit
+1316-37-noRange	tools/tviburi-release/src/pages.rs	errs.push(format!("{name}: no rule finds its excerpt	drop(format!("{name}: no rule finds its excerpt	unit	unit
+1316-38-pageRow	tools/tviburi-release/src/pages.rs	if !pages.contains_key(&(r.doc.clone(), p)) {	if false {	unit	unit
+1316-39-noExcerpt	tools/tviburi-release/src/pages.rs	errs.push(format!("{name}: no excerpt row in {INDEX}"));	drop(format!("{name}: no excerpt row in {INDEX}"));	unit	unit
+1316-40-citedCol	tools/tviburi-release/src/pages.rs	if *cited != want {	if false {	unit	unit
+1316-41-outside	tools/tviburi-release/src/pages.rs	Some(&(pa, pb)) if a >= pa && b <= pb && a <= b => {}	Some(_) => {}	unit	unit
+1316-42-mark	tools/tviburi-release/src/pages.rs	if mark != must {	if false {	unit	unit
+1316-43-rangeMatch	tools/tviburi-release/src/pages.rs	if (rd, *rp, *ra, *rb) != (&d, p, a, b) {	if false {	unit	unit
+1316-44-orphan	tools/tviburi-release/src/pages.rs	for (k, (n, _)) in &excerpts {	for (k, (n, _)) in excerpts.iter().filter(|_| false) {	unit	unit
+1316-45-uncited	tools/tviburi-release/src/pages.rs	for (d, p) in pages.keys().filter(|k| !need.contains(*k)) {	for (d, p) in pages.keys().filter(|_| false) {	unit	unit
+1316-46-logPin	tools/tviburi-release/src/pages.rs	if pinned != sha256::hex(log.as_bytes()) {	if false {	unit	unit
+1316-47-logPass	tools/tviburi-release/src/pages.rs	log.lines().last() != Some("PASS") {	false {	unit	unit
+1316-48-logIndex	tools/tviburi-release/src/pages.rs	if !names(format!("index sha256:{}", sha256::hex(index.as_bytes()))) {	if false {	unit	unit
+1316-49-logHand	tools/tviburi-release/src/pages.rs	if !names(format!("hand sha256:{}", sha256::hex(hand_text.as_bytes()))) {	if false {	unit	unit
+1316-50-logHeld	tools/tviburi-release/src/pages.rs	if !names(format!("held {d} sha256:{sha}")) {	if false {	unit	unit
+1316-51-heldRows	tools/tviburi-release/src/pages.rs	if HELD.iter().any(|h| !helds.contains_key(h.0)) {	if false {	unit	unit
+1316-52-sourceSha	tools/tviburi-release/src/pages.rs	if sha256::hex(&bytes) != sha {	if false {	unit	unit
+1316-53-plainVerdict	tests/mutants.sh	(c > 1 && plain && ok) ? "needlabel" : 	(empty)	mutverdict	mutverdict:mutverdict
+1316-54-plainRecord	tests/mutants.sh	else if (c > 1) print "plain " substr($0, 5)	(empty)	labelrecord	labelrecord:record-plain
+1316-55-plainRefused	tests/mutants.sh	$1 !~ /^(#|$)/ && (t in p) {	$1 !~ /^(#|$)/ && (t in p) && 0 {	labelrecord	labelrecord:refuse
+1316-62-ppList	tools/tviburi-release/src/cites.rs	while plural && chars.get(j) == Some(&',')	while false && chars.get(j) == Some(&',')	unit	unit
+1316-63-ppListWord	tools/tviburi-release/src/cites.rs	Some((f, l)) if !chars.get(k).copied().is_some_and(word_char) => push(f, l),	Some((f, l)) => push(f, l),	unit	unit
+1316-56-ackFields	tools/tviburi-release/src/main.rs	let good = f.len() == 4 && f.iter().all(|x| !x.is_empty())	let good = f.len() >= 2	unit	unit
+1316-57-ackNumber	tools/tviburi-release/src/main.rs	&& f[1].strip_prefix('A').is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()));	&& true;	unit	unit
+1316-58-ackRepeat	tools/tviburi-release/src/main.rs	if !good || !homes.entry(f[0].into()).or_default().insert(f[1].into()) {	if !good || !{ homes.entry(f[0].into()).or_default().insert(f[1].into()); true } {	unit	unit
+1316-59-imageCount	tools/tviburi-release/src/main.rs	_ => Err(format!("{spike}: {} IMAGE= lines, not one", pins.len())),	_ => Ok(String::new()),	unit	unit
+1316-60-imageDigest	tools/tviburi-release/src/main.rs	.filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()))	(empty)	unit	unit
+1316-61-imageLine	tools/tviburi-release/src/main.rs	m += &format!("image {image} tests/spike.sh IMAGE\\n");	(empty)	manifest	manifest:image
+1316-64-nearestHeading	tools/tviburi-release/src/pages.rs	.min_by_key(|&(q, i)| (q.abs_diff(page), i))?;	.min_by_key(|&(_, i)| i)?;	unit	unit
+1316-65-offPageDoc	tools/tviburi-release/src/pages.rs	r.cited.iter().any(|(d, c)| *d == h.doc && *c == p)	r.cited.iter().any(|(_, c)| *c == p)	unit	unit
+1316-66-offPageDocCi	tools/tviburi-release/src/pages.rs	let off = !r.cited.iter().any(|(cd, c)| *cd == d && *c == p);	let off = !r.cited.iter().any(|(_, c)| *c == p);	unit	unit
+1316-67-rangeCited	tools/tviburi-release/src/pages.rs	(None, Some((d, p, _, _))) if !r.cited.iter().any(|(cd, c)| cd == d && c == p) =>	(None, Some((d, p, _, _))) if false =>	unit	unit
+1316-69-inputsLogged	tools/tviburi-release/src/pages.rs	if !names(format!("inputs sha256:{placed}")) {	if false {	unit	unit
+1316-70-rulesHashed	tools/tviburi-release/src/pages.rs	        s += &fs::read_to_string(repo.join(f)).map_err(|e| format!("{f}: {e}"))?;	        fs::read_to_string(repo.join(f)).map_err(|e| format!("{f}: {e}"))?;	unit	unit
+1316-71-rowsHashed	tools/tviburi-release/src/pages.rs	r.key, r.cited, r.bits, r.section, r.quotes, r.clauses, r.fields, r.find);	r.key, r.cited, None::<u8>, r.section, r.quotes, r.clauses, r.fields, r.find);	unit	unit
+1316-72-dupIndexRow	tools/tviburi-release/src/pages.rs	errs.push(format!("{at}: a second row for the same document, page or ledger row"));	drop(format!("{at}: a second row for the same document, page or ledger row"));	unit	unit
+1316-73-pageNumbers	tools/tviburi-release/src/pages.rs	errs.push(format!("{at}: a page row's numbers do not read"));	drop(format!("{at}: a page row's numbers do not read"));	unit	unit
+1316-75-rangePast	tools/tviburi-release/src/pages.rs	Some(h) if *to <= h.lines.len() =>	Some(h) =>	unit	unit
+1316-76-noSourceLine	tools/tviburi-release/src/pages.rs	    if sources.is_empty() {	    if false {	unit	unit
+1316-77-citesNoPage	tools/tviburi-release/src/pages.rs	        if cited.is_empty() {	        if false {	unit	unit
+1316-78-furnaceRefuses	tools/tviburi-release/src/pages.rs	        return Err(errs.join("\\n"));	        drop(errs.join("\\n"));	unit	unit
+1316-79-proseSource	tools/tviburi-release/src/main.rs	    let ack = sources.iter().find(|f| f.path == ACKNOWLEDGED)	    sources.push(Source { path: "docs/work-orders/TVI-WO-1206.rm0433.md".into(), bytes: fs::read(repo.join("docs/work-orders/TVI-WO-1206.rm0433.md")).map_err(|e| e.to_string())? });\n    let ack = sources.iter().find(|f| f.path == ACKNOWLEDGED)	identity	identity:id-prose
+1316-80-rangeRepeatP	tools/tviburi-release/src/cites.rs	if chars.get(k) == Some(&'p') {	if false {	unit	unit
+1316-81-offPageMarked	tools/tviburi-release/src/pages.rs	(Some((h, p, x)), None) if r.cited.iter().any(|(d, c)| *d == h.doc && *c == p) => (h, p, x, "-"),	(Some((h, p, x)), None) => (h, p, x, if r.cited.iter().any(|(d, c)| *d == h.doc && *c == p) { "-" } else { "off-page" }),	unit	unit
+1316-82-offPageRefusedCi	tools/tviburi-release/src/pages.rs	if off {	if false {	unit	unit
+1316-83-afTableRead	tools/tviburi-release/src/pages.rs	"AfTable" => {\n            for r in string_rows(table, text)? {	"AfTable" => {\n            for r in string_rows("AfTableX", text)? {	unit	unit
+1316-84-oscillatorsRead	tools/tviburi-release/src/pages.rs	text.split_once("Oscillators =")	text.split_once("OscillatorsX =")	unit	unit
+1316-85-muxDefRead	tools/tviburi-release/src/pages.rs	let pat = "new MuxDef(";	let pat = "new MuxDefX(";	unit	unit
+1316-86-noRowRead	tools/tviburi-release/src/pages.rs	if out.is_empty() {	if false {	unit	unit
+1316-87-tableSource	tools/tviburi-release/src/pages.rs	let s = sources.iter().find(|s| s.path == path).ok_or(format!("{path}: not a source of this release, so its {table} is not read"))?;	let Some(s) = sources.iter().find(|s| s.path == path) else { continue };	unit	unit
+1316-88-ownPageOnly	tools/tviburi-release/src/pages.rs	let (a, b) = h.page(p);	let (a, b) = (0, h.lines.len() - 1);	unit	unit
+1316-89-spacedPin	tools/tviburi-release/src/pages.rs	|| t.strip_prefix(&spaced).is_some_and(	|| false && t.strip_prefix(&spaced).is_some_and(	unit	unit
+1316-91-findHashed	tools/tviburi-release/src/pages.rs	r.key, r.cited, r.bits, r.section, r.quotes, r.clauses, r.fields, r.find);	r.key, r.cited, r.bits, r.section, r.quotes, r.clauses, r.fields, None::<u8>);	unit	unit
+1316-92-lqfp144Read	tools/tviburi-release/src/pages.rs	"Lqfp144" => {\n            for r in string_rows(table, text)? {	"Lqfp144" => {\n            for r in string_rows("Lqfp144X", text)? {	unit	unit
+1316-93-pinBefore	tools/tviburi-release/src/pages.rs	!s[..a].ends_with(|c: char| c.is_ascii_alphabetic() || c == '_') && 	(empty)	unit	unit
+1316-94-pinAfter	tools/tviburi-release/src/pages.rs	|| !rest.starts_with(word)	|| true	unit	unit
+1316-95-tableCaption	tools/tviburi-release/src/pages.rs	Find::Row(_, t) | Find::Pin(_, t) if !captioned(t) => None,	Find::Row(_, t) | Find::Pin(_, t) if false && !captioned(t) => None,	unit	unit
+1316-96-spacedBound	tools/tviburi-release/src/pages.rs	t.strip_prefix(&spaced).is_some_and(|r| !r.trim_start().starts_with(|c: char| c.is_ascii_digit()))	t.starts_with(&spaced)	unit	unit
+1316-97-lineEnd	tools/tviburi-release/src/pages.rs	out.extend(body.strip_suffix("\\";").ok_or_else	out.extend(Some(body.trim_end_matches("\\";")).ok_or_else	unit	unit
+1316-98-commentRow	tools/tviburi-release/src/pages.rs	Some(c) if c.contains(pat) => Err(	Some(c) if false && c.contains(pat) => Err(	unit	unit
+1316-99-oscComment	tools/tviburi-release/src/pages.rs	commented(table, l, "(")?;	let _ = l;	unit	unit
+1316-100-muxArgs	tools/tviburi-release/src/pages.rs	if f.len() < 6 {	if f.len() < 5 {	unit	unit
+1316-101-muxCount	tools/tviburi-release/src/pages.rs	if made != out.len() {	if made < out.len() {	unit	unit
 # TVI-WO-1323 (1322's review backlog): the two listings captured and planted; has refuses a missing line and gives an empty console no line; the lint's spellings.
 1323-01-copiesPipe	tests/spike.sh	nocopies() { local c; c=$(copies "$1"); [ -z "$c" ]; }	nocopies() { ! copies "$1" | grep -q .; }	pipes	pipes:pinnedcopies
 1323-02-rawPipe	tests/spike.sh	rawnone() { local r; r=$(raw "$@"); [ -z "$r" ]; }	rawnone() { ! raw "$@" | grep -q .; }	pipes	pipes:pinnedraw

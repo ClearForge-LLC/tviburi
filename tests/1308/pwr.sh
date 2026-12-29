@@ -161,13 +161,13 @@ for t in ${TVIBURI_TESTS:-$CASES}; do
       "refuses bdcr TVI-RCC-DBP unmodeled 'r[\"register\"] == \"RCC_BDCR\" and \"p427\" in r[\"citation\"]' rcc" ;;
   bdcrok) check "bdcrok: DBP = 1, then RCC_BDCR.RTCEN = 1 passes; BDCR reads 0x8000" \
       "passes bdcrok && [ \"\$(readout bdcrok READ)\" = 0x00008000 ]" ;;
-  flashvos3) check "flashvos3 (ruled Q21): with VOS 00 (Scale 3, p310) the flash guard asks the PWR guard: LATENCY 1 at an AXI clock of 100 MHz (enough at VOS1) refuses TVI-FLASH-WAIT, predicted-fault, at RCC_CFGR, naming VOS3 (Table 17 p160 needs 2); the clocks are within VOS3's limits, so no TVI-RCC-VOS" \
+  flashvos3) check "flashvos3: (ruled Q21) with VOS 00 (Scale 3, p310) the flash guard asks the PWR guard: LATENCY 1 at an AXI clock of 100 MHz (enough at VOS1) refuses TVI-FLASH-WAIT, predicted-fault, at RCC_CFGR, naming VOS3 (Table 17 p160 needs 2); the clocks are within VOS3's limits, so no TVI-RCC-VOS" \
       "refuses flashvos3 TVI-FLASH-WAIT predicted-fault '\"100000000 Hz at VOS3: Table 17 needs 2\" in r[\"condition\"] and r[\"access\"][\"space\"] == \"sysbus.rcc\" and r[\"access\"][\"offset\"] == \"0x10\"' flashController"
     # TVI-WO-1314 (P1): VOS 00 is Scale 3, so writing it from Scale 3 starts no band: D3CR reads VOSRDY 1 at once. The firmware run
     # above cannot show it, since a band would hold Scale 3 through its clock raise (mutant PW21's reading of 00 as Scale 1).
     run_case flashvos3-at - 'cpu IsHalted true' 'sysbus WriteDoubleWord 0x5802480C 0x2' 'sysbus WriteDoubleWord 0x58024818 0x0' \
       'echo "R-V00"' 'sysbus ReadDoubleWord 0x58024818'
-    check "flashvos3-at (TVI-WO-1314 P1): VOS 00 from Scale 3 (Scale 3 to Scale 3): D3CR reads 0x2000 at once, no band" \
+    check "flashvos3-at: (TVI-WO-1314 P1) VOS 00 from Scale 3 (Scale 3 to Scale 3): D3CR reads 0x2000 at once, no band" \
       "[ \$rc = 0 ] && [ \"\$(readout flashvos3-at V00)\" = 0x00002000 ]" ;;
   apbvos3) check "apbvos3: at Scale 3, APB4 (RTCAPBEN enabled from reset, p471) brought to 32 MHz by D3PPRE (passes), APB1 at 64 MHz with no APB1 peripheral enabled (not judged), then USART3EN refuses TVI-RCC-VOS, predicted-fault, at RCC_APB1LENR: VOS3's 50 MHz holds \"when at least one peripheral is enabled\" (DS12117 p210 note 6)" \
       "refuses apbvos3 TVI-RCC-VOS predicted-fault 'r[\"register\"] == \"RCC_APB1LENR\" and r[\"bit\"] == \"APB1 (rcc_pclk1) above VOS3\"' rcc" ;;
