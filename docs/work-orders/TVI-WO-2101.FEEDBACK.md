@@ -119,7 +119,7 @@ A fresh agent read the notes against the code at `0166dc9`, `git diff ddeaad6 01
 ## Carried from TVI-WO-1325
 
 - **Read `git diff --stat BASE HEAD` before saying "only X changed"** (my lesson from #154's merge of main). The mutant table is a harness input, so a merge that touches it changes what the suite runs, even with no source changed.
-- Here, every "changed" claim names its diff: `0166dc9..HEAD` adds five files, and the ledger's rows were compared with `cmp` after the header.
+- Here, every "changed" claim names its diff: `0166dc9..HEAD` adds five files, and the ledger's rows were compared by `diff` past the header line.
 
 ## Reduction pass
 
