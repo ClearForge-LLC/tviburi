@@ -116,14 +116,16 @@ A fresh agent read the notes against the code at `0166dc9`, `git diff ddeaad6 01
 - **Unclear, now said:** UG needs UDIS = 0 as well as URS = 0; the clock-off read record carries `reset` (`none: a read changes no field`); only SPI records a narrow clock-off read.
 - **Mine, before the review:** the notes named `tests/1319/pages.sh`, which #154 removed.
 
-## Vault
+## Carried from TVI-WO-1325
 
-Not searched: the work order, the bus and the code answered each item.
+- **Read `git diff --stat BASE HEAD` before saying "only X changed"** (my lesson from #154's merge of main). The mutant table is a harness input, so a merge that touches it changes what the suite runs, even with no source changed.
+- Here, every "changed" claim names its diff: `0166dc9..HEAD` adds five files, and the ledger's rows were compared with `cmp` after the header.
 
 ## Reduction pass
 
 Reduction pass (diff): −2 lines net · 2 duplicates removed · 0 dead paths removed · 0 protected kept · 2 findings below.
 - **Removed:** `armed.sh`'s header restated `armed-inner.sh`'s patch, and `dshot.sh` printed the witness modes the kit's own `witness_modes` line gives.
+- **After the recorded runs:** both removals came after the runs, so the committed `armed.sh` and `dshot.sh` differ from the scripts that made them: by a header comment, and by one `echo` line. Nothing either run measured changes.
 - **Kept, reported:**
   - `armed.sh` builds its `--expect` file as `ci-enforcing.sh`'s `boot()` does. That is a copy of one fact, but `ci-enforcing.sh` is a release source with no callable form, so making it one home moves the hash. Backlog, with F1.
   - `armed.sh` and `dshot.sh` each lay out a tarball-only tree, for two harnesses with different layouts (`replay-1301.sh`'s `/repo`, the kit's `/cache`). One layer for both would add a mechanism, not remove one.
