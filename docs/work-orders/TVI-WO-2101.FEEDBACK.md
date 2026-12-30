@@ -1,6 +1,6 @@
 # TVI-WO-2101 FEEDBACK: Tviburi v0.4.0, DShot under the guards and the corrected citations
 
-**Builder:** tvi1312. **Branch:** `wo/tvi-2101-release-0.4.0`, from main `4dc8464`, at `4f5ef02` (#152), then «MERGE» (main after #154).
+**Builder:** tvi1312. **Branch:** `wo/tvi-2101-release-0.4.0`, from main `4dc8464`, at `4f5ef02` (#152), then merged with main `0166dc9` (#154; the release commit, ruled 23:55Z) at `c8c7a6d`.
 
 ## Step 0 and the ruling
 
@@ -36,7 +36,25 @@
 
 ## Measured
 
-«FINAL: the release, `ci/release.sh all` on the release commit; the rehearsal on its tarball; the gate.»
+**The release, `ci/release.sh all 0166dc9a… refs/remotes/origin/main`** (23:51:54-23:52:00Z, then 23:52:59-23:53:05Z, load 0.8): rc 0 both times. Two builds byte-identical, `verify` passed, and the second run's tarball `cmp`-equal to the first's.
+- release `sha256:068be6f7363c48cd548bdb775da5edc0e35688bfa695a2a08fd125158e750326`;
+- ledger `sha256:bfce8147142e6589dad39727315c73d0ce7447a5388922822ea72fe08fd0f20b`, ledger-rows `sha256:5de9f71e…4144`;
+- tarball `sha256:59c6a32698679170ed7be97027d0633dc392117cce4bdb8ea4a78c4a2c9ae2ad`, 2,168,320 bytes.
+- **The ledger's 1,974 rows are byte for byte the shakedown's** (`4dc8464`); only the header's release hash differs. #154 moved the hash through its two sources, not a row.
+- **The first run's log lost its head:** `all` runs `twice … | tee /dev/stderr`, and with stderr redirected to a file that reopens and truncates it. The release was whole; the rerun went through a pipe. A log-only quirk of a redirect, not a release fault.
+
+**The recorded rehearsal, on that tarball alone** (23:53:15-00:05:48Z, one lock, load 1.2 → 12.5 → 5.1):
+
+| Run | rc | wall | witnesses / ends | refusals | acknowledged | result |
+|---|---|---|---|---|---|---|
+| `ci-enforcing.sh`, hsi | 0 | 132 s (the job) | 34 / 34 | 0 | 320 | CHECK PASS; port B `"external":"none"` (F1) |
+| `ci-enforcing.sh`, hse | 0 | | 34 / 34 | 0 | 492 | CHECK PASS; the plant REFUSED in three guards |
+| `armed.sh` | 0 | 81 s | 34 / 34 | 0 | 444 | CHECK PASS; ACK 400 at 9.001 s, armed from 9.331 s; port B `"external":"PB6:up PB7:up"` |
+| `dshot.sh` | 0 | 540 s | 34 / 34 | 0 | 506 | CHECK PASS, VERIFY PASS; DMAR 556,624 = 76 × DCR 7,324; DMA2 stream 3 acknowledged |
+
+Each run's figures equal its shakedown's on `36cb9df9`: the same sources but #154's two.
+
+**The gate:** «GATE»
 
 **Shakedown, on main `4dc8464` / `4f5ef02`** (release `sha256:36cb9df9…1a85`, from `ci/release.sh tree`; the same sources):
 - **`ci/release.sh consumer <tarball> <hash> image`:** VERIFY PASS, against the image's `Renode.dll`, `Infrastructure.dll` and three stock files.
@@ -77,7 +95,17 @@
   - Decision: the architect.
 - **F4 · The WO's "zero records" for the rehearsal predates the `acknowledged` kind** (v0.3.0).
   - **Read as:** enforcing, CHECK PASS, zero refusals, the acknowledged records counted, and the arm.
-  - **Each run's acknowledged count:** «armed», «hsi», «hse», «dshot».
+  - **Each run's acknowledged count:** armed 444, hsi 320, hse 492, dshot 506.
+
+## The adversarial pass
+
+A fresh agent read the notes against the code at `0166dc9`, `git diff ddeaad6 0166dc9 -- model/`, the built ledger and the FEEDBACKs. It found no wrong number, hash, request number, name or PR. It found three overstated claims and four unclear ones, each checked against the code before changing the notes:
+- **`TVI-TIM-DMAR`'s triggers were in "can now refuse".** At v0.3.0, `TIMx_DIER.UDE`, `TIMx_DCR.DBL` and `DBA` were 0 only, and every DMAR write refused (`ddeaad6:model/GuardedSTM32_Timer.cs`:37, 753, 873, 875). None of the triggers can reach a firmware that passed v0.3.0, including the CPU write and "UDE cleared". They moved to "Relaxed", as the DMA path's own refusals. The agent had kept "UDE cleared"; the code says otherwise.
+- **`DMDIS` = 1 at EN was in "can now refuse".** It was 0 only at v0.3.0 (`ddeaad6:model/GuardedSTM32DMA.cs`:1290). It is now in "Relaxed": the refusal moved from the FCR write to EN.
+- **"Every guarded class" refuses a clock-off write:** RCC, PWR and Flash have no ENABLE rule, so it now reads "every guarded class behind a bus clock".
+- **1317 F1's 45×:** the timer state is needed but not enough, as 1317 says. "Not the guard's" was dropped.
+- **Unclear, now said:** UG needs UDIS = 0 as well as URS = 0; the clock-off read record carries `reset` (`none: a read changes no field`); only SPI records a narrow clock-off read.
+- **Mine, before the review:** the notes named `tests/1319/pages.sh`, which #154 removed.
 
 ## Vault
 
@@ -85,4 +113,8 @@ Not searched: the work order, the bus and the code answered each item.
 
 ## Reduction pass
 
-«after the final head»
+Reduction pass (diff): −3 lines net · 2 duplicates removed · 0 dead paths removed · 0 protected kept · 2 findings below.
+- **Removed:** `armed.sh`'s header restated `armed-inner.sh`'s patch, and `dshot.sh` printed the witness modes the kit's own `witness_modes` line gives.
+- **Kept, reported:**
+  - `armed.sh` builds its `--expect` file as `ci-enforcing.sh`'s `boot()` does. That is a copy of one fact, but `ci-enforcing.sh` is a release source with no callable form, so making it one home moves the hash. Backlog, with F1.
+  - `armed.sh` and `dshot.sh` each lay out a tarball-only tree, for two harnesses with different layouts (`replay-1301.sh`'s `/repo`, the kit's `/cache`). One layer for both would add a mechanism, not remove one.

@@ -9,8 +9,7 @@
 # The release is bound first: `ci/release.sh consumer TARBALL HASH image` (the one verifier, TVI-WO-1312 F25) against the image's
 # Renode. Then the replay loads only the tarball's members: Tviburi.cs from the tarball, and the ten restatements laid out as
 # model/ in a tree that holds nothing else of this checkout but tools/ (tviburi-check, built in the image). The harness is this
-# checkout's tests/1301/replay-1301.sh, patched at run time in the container (never edited) by spike/2101/armed-inner.sh, as
-# spike/1100a/harness/inner.sh patches it: the argv's `emulation RunFor "16.0000000005"` cut to 0.000000001, the injection included before it (its own 14 s).
+# checkout's tests/1301/replay-1301.sh, patched at run time in the container (never edited) by spike/2101/armed-inner.sh.
 # The board's facts are 1300c's and 1307's, as spike/1205/harness/replay-armed.sh gives them: usart1's receive request 41, the
 # PB6/PB7 pull-ups, the battery at 1.40 V on adcM1S2 channel 10. Judged by tviburi-check --expect (each instance's live items and
 # guard class, from the MANIFEST, as ci-enforcing.sh holds them; acknowledged fields counted, not held), and the arm read from the
