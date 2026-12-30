@@ -54,7 +54,16 @@
 
 Each run's figures equal its shakedown's on `36cb9df9`: the same sources but #154's two.
 
-**The gate:** «GATE»
+**The gate:** CI's jobs for `class=code`, `budget=no`, on head `d12ad80`, one at a time under the suite lock (12-30 00:07-04:50Z):
+- **route:** rc 0 (00:07:47-00:08:08Z, load 4.4); inventory 785 tracked files, 0 failures.
+- **`tests/ci/shard.sh 1 1`:** every case and mutant (from 00:08:08Z, load 3.6).
+  - The 625 cases ran ALL PASS by 01:14Z.
+  - Then 1,065 of the 1,242 mutants were killed before my own 4 h `timeout` stopped the shard (rc 124, 04:08Z). None was alive, stale, wrong or broken.
+  - The 177 left, from the plan minus those recorded, ran with `TVIBURI_MUTANTS` (04:18:36-04:50:16Z, load 0.4): ALL MUTANTS KILLED, the set id for id.
+  - So all 1,242 are killed; the stop was my timeout, not a verdict.
+- **budget** (`tests/1301/ci-memory.sh origin/main HEAD`): PASS (04:08-04:10Z). Medians: main 795,758 KiB, branch 712,888 KiB (−80.9 MiB). This change adds no source, so it shows the run's spread, not a cost.
+- **enforcing:** `scripts/build-release` on the head's tree gives release `sha256:068be6f7…0326`, the release commit's, since docs and `spike/` are no source. `ci-enforcing.sh`: ENFORCING PASS. `pages-check`: PAGES PASS (04:10-04:12Z).
+- **bench:** `bench/selftest.sh`, 0 failures (04:12-04:17Z, load 8.0).
 
 **Shakedown, on main `4dc8464` / `4f5ef02`** (release `sha256:36cb9df9…1a85`, from `ci/release.sh tree`; the same sources):
 - **`ci/release.sh consumer <tarball> <hash> image`:** VERIFY PASS, against the image's `Renode.dll`, `Infrastructure.dll` and three stock files.
