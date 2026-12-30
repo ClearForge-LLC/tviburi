@@ -113,7 +113,7 @@ Not searched: the work order, the bus and the code answered each item.
 
 ## Reduction pass
 
-Reduction pass (diff): −3 lines net · 2 duplicates removed · 0 dead paths removed · 0 protected kept · 2 findings below.
+Reduction pass (diff): −2 lines net · 2 duplicates removed · 0 dead paths removed · 0 protected kept · 2 findings below.
 - **Removed:** `armed.sh`'s header restated `armed-inner.sh`'s patch, and `dshot.sh` printed the witness modes the kit's own `witness_modes` line gives.
 - **Kept, reported:**
   - `armed.sh` builds its `--expect` file as `ci-enforcing.sh`'s `boot()` does. That is a copy of one fact, but `ci-enforcing.sh` is a release source with no callable form, so making it one home moves the hash. Backlog, with F1.
